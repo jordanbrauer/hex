@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
+
+const rollbackTimeout = 5 * time.Second
 
 // Registry manages an ordered list of service providers and drives their
 // lifecycle. The zero value is not usable; call NewRegistry.
@@ -50,7 +53,9 @@ func (r *Registry) Boot(ctx context.Context, app Application) error {
 	for _, p := range r.providers {
 		if err := p.Boot(ctx, app); err != nil {
 			bootErr := fmt.Errorf("provider: boot %T: %w", p, err)
-			if rollbackErr := r.rollback(ctx, app); rollbackErr != nil {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
+			defer cancel()
+			if rollbackErr := r.rollback(cleanupCtx, app); rollbackErr != nil {
 				return errors.Join(bootErr, rollbackErr)
 			}
 

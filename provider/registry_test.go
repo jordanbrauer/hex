@@ -34,11 +34,13 @@ func (a *fakeApp) Environment() env.Environment         { return env.Test }
 
 // recorder tracks lifecycle calls for assertion.
 type recorder struct {
-	name     string
-	log      *[]string
-	regErr   error
-	bootErr  error
-	closeErr error
+	name       string
+	log        *[]string
+	regErr     error
+	bootErr    error
+	closeErr   error
+	bootFn     func(context.Context) error
+	shutdownFn func(context.Context) error
 }
 
 func (r *recorder) Register(provider.Application) error {
@@ -47,14 +49,22 @@ func (r *recorder) Register(provider.Application) error {
 	return r.regErr
 }
 
-func (r *recorder) Boot(context.Context, provider.Application) error {
+func (r *recorder) Boot(ctx context.Context, _ provider.Application) error {
 	*r.log = append(*r.log, r.name+":boot")
+
+	if r.bootFn != nil {
+		return r.bootFn(ctx)
+	}
 
 	return r.bootErr
 }
 
-func (r *recorder) Shutdown(context.Context, provider.Application) error {
+func (r *recorder) Shutdown(ctx context.Context, _ provider.Application) error {
 	*r.log = append(*r.log, r.name+":shutdown")
+
+	if r.shutdownFn != nil {
+		return r.shutdownFn(ctx)
+	}
 
 	return r.closeErr
 }
@@ -179,6 +189,72 @@ func TestRegistry_bootErrorRollsBackAndClearsBootedProviders(t *testing.T) {
 
 	if len(log) != len(want) {
 		t.Fatalf("rollback log changed after Shutdown = %v, want %v", log, want)
+	}
+}
+
+func TestRegistry_bootCanceledContextRollsBackWithFreshBoundedContext(t *testing.T) {
+	log := []string{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	r := provider.NewRegistry()
+	r.Add(
+		&recorder{
+			name: "a",
+			log:  &log,
+			shutdownFn: func(cleanupCtx context.Context) error {
+				if err := cleanupCtx.Err(); err != nil {
+					t.Errorf("rollback context error = %v, want nil", err)
+				}
+				if _, ok := cleanupCtx.Deadline(); !ok {
+					t.Error("rollback context has no deadline")
+				}
+
+				return nil
+			},
+		},
+		&recorder{
+			name: "b",
+			log:  &log,
+			bootFn: func(ctx context.Context) error {
+				return ctx.Err()
+			},
+		},
+	)
+
+	app := newFakeApp()
+	if err := r.Register(app); err != nil {
+		t.Fatalf("Register error = %v", err)
+	}
+
+	if err := r.Boot(ctx, app); !errors.Is(err, context.Canceled) {
+		t.Errorf("Boot error = %v, want context canceled", err)
+	}
+}
+
+func TestRegistry_shutdownPassesCallerContextToProviders(t *testing.T) {
+	log := []string{}
+	r := provider.NewRegistry()
+	r.Add(&recorder{
+		name: "a",
+		log:  &log,
+		shutdownFn: func(ctx context.Context) error {
+			return ctx.Err()
+		},
+	})
+
+	app := newFakeApp()
+	if err := r.Register(app); err != nil {
+		t.Fatalf("Register error = %v", err)
+	}
+	if err := r.Boot(context.Background(), app); err != nil {
+		t.Fatalf("Boot error = %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := r.Shutdown(ctx, app); !errors.Is(err, context.Canceled) {
+		t.Errorf("Shutdown error = %v, want context canceled", err)
 	}
 }
 
