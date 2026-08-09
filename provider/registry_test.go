@@ -138,7 +138,7 @@ func TestRegistry_registerErrorStopsSequence(t *testing.T) {
 	}
 }
 
-func TestRegistry_bootErrorStopsSequenceButShutsDownWhatBooted(t *testing.T) {
+func TestRegistry_bootErrorRollsBackAndClearsBootedProviders(t *testing.T) {
 	log := []string{}
 	r := provider.NewRegistry()
 	r.Add(
@@ -157,11 +157,6 @@ func TestRegistry_bootErrorStopsSequenceButShutsDownWhatBooted(t *testing.T) {
 		t.Fatal("Boot returned nil error")
 	}
 
-	if err := r.Shutdown(context.Background(), app); err != nil {
-		t.Fatalf("Shutdown error = %v", err)
-	}
-
-	// a booted, b failed, c never ran. Only a should be shut down.
 	want := []string{
 		"a:register", "b:register", "c:register",
 		"a:boot", "b:boot",
@@ -176,6 +171,43 @@ func TestRegistry_bootErrorStopsSequenceButShutsDownWhatBooted(t *testing.T) {
 		if log[i] != want[i] {
 			t.Errorf("log[%d] = %q, want %q", i, log[i], want[i])
 		}
+	}
+
+	if err := r.Shutdown(context.Background(), app); err != nil {
+		t.Fatalf("Shutdown error = %v", err)
+	}
+
+	if len(log) != len(want) {
+		t.Fatalf("rollback log changed after Shutdown = %v, want %v", log, want)
+	}
+}
+
+func TestRegistry_bootErrorReturnsOriginalAndRollbackErrors(t *testing.T) {
+	log := []string{}
+	bootErr := errors.New("boom")
+	rollbackErr := errors.New("cleanup failed")
+
+	r := provider.NewRegistry()
+	r.Add(
+		&recorder{name: "a", log: &log, closeErr: rollbackErr},
+		&recorder{name: "b", log: &log, bootErr: bootErr},
+	)
+
+	app := newFakeApp()
+
+	if err := r.Register(app); err != nil {
+		t.Fatalf("Register error = %v", err)
+	}
+
+	err := r.Boot(context.Background(), app)
+	if err == nil {
+		t.Fatal("Boot returned nil error")
+	}
+	if !errors.Is(err, bootErr) {
+		t.Errorf("Boot error = %v, want boot error", err)
+	}
+	if !errors.Is(err, rollbackErr) {
+		t.Errorf("Boot error = %v, want rollback error", err)
 	}
 }
 

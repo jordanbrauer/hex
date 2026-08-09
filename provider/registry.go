@@ -42,13 +42,19 @@ func (r *Registry) Register(app Application) error {
 }
 
 // Boot invokes Boot on every provider in insertion order, recording each
-// successfully booted provider so Shutdown can visit them in reverse. On the
-// first Boot error the sequence stops and the error is returned; providers
-// booted before the failure are still recorded and will be shut down.
+// successfully booted provider so Shutdown can visit them in reverse. If a
+// Boot step fails, the registry immediately shuts down the providers that did
+// boot, in reverse order, and returns the original boot error joined with any
+// rollback error.
 func (r *Registry) Boot(ctx context.Context, app Application) error {
 	for _, p := range r.providers {
 		if err := p.Boot(ctx, app); err != nil {
-			return fmt.Errorf("provider: boot %T: %w", p, err)
+			bootErr := fmt.Errorf("provider: boot %T: %w", p, err)
+			if rollbackErr := r.rollback(ctx, app); rollbackErr != nil {
+				return errors.Join(bootErr, rollbackErr)
+			}
+
+			return bootErr
 		}
 
 		r.booted = append(r.booted, p)
@@ -57,11 +63,7 @@ func (r *Registry) Boot(ctx context.Context, app Application) error {
 	return nil
 }
 
-// Shutdown invokes Shutdown on booted providers in reverse order. Only
-// providers that implement Shutdowner are visited. Shutdown errors are
-// collected and returned as a joined error; every provider is given a
-// chance to clean up even if earlier ones fail.
-func (r *Registry) Shutdown(ctx context.Context, app Application) error {
+func (r *Registry) rollback(ctx context.Context, app Application) error {
 	var errs []error
 
 	for i := len(r.booted) - 1; i >= 0; i-- {
@@ -78,4 +80,12 @@ func (r *Registry) Shutdown(ctx context.Context, app Application) error {
 	r.booted = nil
 
 	return errors.Join(errs...)
+}
+
+// Shutdown invokes Shutdown on booted providers in reverse order. Only
+// providers that implement Shutdowner are visited. Shutdown errors are
+// collected and returned as a joined error; every provider is given a
+// chance to clean up even if earlier ones fail.
+func (r *Registry) Shutdown(ctx context.Context, app Application) error {
+	return r.rollback(ctx, app)
 }
