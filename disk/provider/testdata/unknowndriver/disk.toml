@@ -1,0 +1,5 @@
+default = "archive"
+
+[disks.archive]
+driver = "s3"
+root = "bucket-name"

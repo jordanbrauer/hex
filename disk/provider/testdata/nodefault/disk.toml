@@ -1,0 +1,7 @@
+[disks.uploads]
+driver = "local"
+root = "storage/uploads"
+
+[disks.public]
+driver = "local"
+root = "storage/public"

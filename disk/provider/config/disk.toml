@@ -1,0 +1,7 @@
+# hex/disk defaults: one local disk rooted at ./storage, bound as both
+# "disk.local" and (via default) the bare "disk" binding.
+default = "local"
+
+[disks.local]
+driver = "local"
+root = "storage"

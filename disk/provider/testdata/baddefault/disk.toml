@@ -1,0 +1,5 @@
+default = "missing"
+
+[disks.uploads]
+driver = "local"
+root = "storage/uploads"
