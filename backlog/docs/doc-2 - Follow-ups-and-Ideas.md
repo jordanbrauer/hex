@@ -1,3 +1,10 @@
+---
+id: doc-2
+title: Follow-ups and Ideas
+type: other
+created_date: '2026-12-04T20:48:00Z'
+---
+
 # Follow-ups
 
 Subsystems not built yet, sorted by category. Decisions and ADRs land as each is picked up.

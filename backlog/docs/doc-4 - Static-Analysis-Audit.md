@@ -1,3 +1,10 @@
+---
+id: doc-4
+title: Static Analysis Audit
+type: other
+created_date: '2026-12-04T20:53:00Z'
+---
+
 # Static analysis
 
 What hex runs today, what's available in the Go ecosystem beyond that,

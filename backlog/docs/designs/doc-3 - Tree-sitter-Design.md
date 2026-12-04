@@ -1,3 +1,10 @@
+---
+id: doc-3
+title: Tree-sitter Design
+type: other
+created_date: '2026-12-04T20:48:00Z'
+---
+
 # Design: Tree-sitter integration
 
 **Status:** Draft — scoping. Not yet an ADR.

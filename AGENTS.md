@@ -20,8 +20,10 @@ not the app template.
 - `CONTEXT.md` — glossary of hex-specific terms (App, Container, Binding,
   Provider, Bootstrap, Disk, Cache, Job, Pool, …). Match this vocabulary
   in code, tests, docs, and commit messages. Never invent a synonym.
-- `docs/PLAN.md` — the framework's scope, package roster, phase plan.
-  Consult this before adding a new package.
+- `backlog/docs/doc-1 - Hex-Framework-Plan.md` — the framework's scope,
+  package roster, phase plan. Consult this before adding a new package.
+  Planning docs and deferred ideas live in `backlog/docs/` (tracked with
+  `backlog`); ADRs stay in `docs/adr/`.
 - `docs/adr/` — architecture decisions that are locked in. Read the ADR
   covering the area you're touching before changing it. If your change
   invalidates an ADR, propose a new ADR to supersede it in the same PR.

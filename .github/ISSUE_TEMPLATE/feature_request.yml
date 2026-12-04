@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Before filing, check `docs/PLAN.md` (package roster/scope) and
-        `docs/FOLLOWUPS.md` (deferred subsystems) — your idea may
-        already be tracked there.
+        Before filing, check the framework plan (`backlog/docs/doc-1 - Hex-Framework-Plan.md`,
+        package roster/scope) and the follow-ups doc (`backlog/docs/doc-2 - Follow-ups-and-Ideas.md`,
+        deferred subsystems) — your idea may already be tracked there.
 
   - type: textarea
     id: problem

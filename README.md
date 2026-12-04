@@ -168,14 +168,15 @@ Runnable example apps under [`examples/`](./examples):
 
 ## Documentation
 
-- [`docs/PLAN.md`](./docs/PLAN.md) — the framework's scope and package
-  roster.
+- [`backlog/docs/doc-1 - Hex-Framework-Plan.md`](./backlog/docs/doc-1%20-%20Hex-Framework-Plan.md)
+  — the framework's scope and package roster (tracked in the project
+  backlog).
 - [`docs/adr/`](./docs/adr) — architecture decisions, numbered and
   written in past tense. Read the ADR covering the area you're touching
   before changing it.
 - [`docs/repl.md`](./docs/repl.md) — user-facing REPL reference.
-- [`docs/designs/`](./docs/designs) — design docs for work-in-flight
-  proposals.
+- [`backlog/docs/`](./backlog/docs) — planning docs and design docs for
+  work-in-flight proposals, tracked alongside tasks in the backlog.
 - [`CONTEXT.md`](./CONTEXT.md) — hex-specific vocabulary (App, Container,
   Binding, Provider, Bootstrap, Disk, Cache, Job, Pool, …). Use this
   vocabulary in code and prose.

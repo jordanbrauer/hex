@@ -270,15 +270,15 @@ so you can recall a function definition and edit it as a unit.
 ## Limitations & follow-ups
 
 - **No Ctrl+R reverse history search** — medium effort; a
-  dedicated "search mode" over the persisted history.
-- **No syntax highlighting** — design doc at
-  [docs/designs/tree-sitter.md](designs/tree-sitter.md).
+  dedicated "search mode" over the persisted history. Tracked as TASK-29.
+- **No syntax highlighting** — design doc in the backlog:
+  [doc-3 Tree-sitter Design](../backlog/docs/designs/doc-3%20-%20Tree-sitter-Design.md).
 - **No fuzzy completion** — Tab currently matches by prefix only.
-  Fzf-style middle-of-word matching is a future enhancement.
+  Fzf-style middle-of-word matching is a future enhancement (TASK-30).
 - **No multi-line continuation** — function definitions must be
-  one-liners or come from a script file. Follow-up: pi-fox.6.
+  one-liners or come from a script file. Tracked as TASK-31.
 - **No dot-commands** — `.help`, `.mode`, `.env`, `.reset` are on
-  the roadmap. Follow-up: pi-fox.6.
+  the roadmap. Tracked as TASK-32.
 - **Events/queue subscribe from Lua** — v1 is emit/publish-only.
   Cross-goroutine callbacks into an LState need serialisation
-  work. Follow-up: separate beads task when needed.
+  work. Tracked as TASK-33.

@@ -14,8 +14,9 @@ By participating, you're expected to uphold the
    its core concepts (App, Container, Binding, Provider, Bootstrap,
    Disk, Cache, Job, Pool, …). Match it in code, tests, docs, and
    commit messages.
-2. Skim [`docs/PLAN.md`](./docs/PLAN.md) for the scope and package
-   roster.
+2. Skim the framework plan (backlog doc-1,
+   [`backlog/docs/doc-1 - Hex-Framework-Plan.md`](./backlog/docs/doc-1%20-%20Hex-Framework-Plan.md))
+   for the scope and package roster.
 3. If your change touches an area covered by an [ADR](./docs/adr), read
    the relevant ADR first. If your change invalidates one, propose a
    new ADR that supersedes it in the same PR.
@@ -142,7 +143,8 @@ Full detail lives in [`AGENTS.md`](./AGENTS.md). The most-cited ones:
 1. Open a discussion or issue first — is it in scope for hex?
 2. If yes, write the ADR under `docs/adr/NNNN-kebab-case-title.md`
    (past tense: it records a decision that's been made).
-3. Add the package to the "In scope" table in `docs/PLAN.md`.
+3. Add the package to the "In scope" table in the framework plan
+   (backlog doc-1).
 4. Add the package to the wrapped-libraries table in `AGENTS.md` if it
    wraps something.
 5. Ship the package + its `provider/` subpackage + tests + doc comment.

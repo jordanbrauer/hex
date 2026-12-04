@@ -1,3 +1,10 @@
+---
+id: doc-1
+title: Hex Framework Plan
+type: specification
+created_date: '2026-12-04T20:48:00Z'
+---
+
 # hex
 
 An opinionated Go application framework — like Laravel, Phoenix, or Hugo — that standardises the foundational patterns needed to build long-running Go services and CLIs. Fresh rewrite, informed by patterns extracted from real production Go codebases.
@@ -36,11 +43,11 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/log` | Structured logging setup |
 | `hex/cli` | Cobra root command scaffolding + common flags |
 | `hex/cron` | Scheduled job runner |
-| `hex/cache` | Multi-backend cache (memcached, redis/valkey, memory) |
+| `hex/cache` | Multi-backend cache (`memory` shipped; redis/valkey/memcached deferred) |
 | `hex/disk` | Laravel-style multi-backend filesystem (`local` first; `s3`/`minio`/`gcs` as subpackages) |
 | `hex/tui` | Terminal renderer, markup, console, styles |
 | `hex/web` | HTTP server (echo) with standard middleware + graceful shutdown |
-| `hex/lua` | Lua runtime (gopher-lua). No bindings, no plugin system (ADR-0007) |
+| `hex/lua` | Lua runtime (gopher-lua, ADR-0007) plus Teal/Fennel compilers, embeddable REPL, and repo-local command plugins (ADR-0017). Per-package bindings live in `<pkg>/lua` subpackages |
 | `hex/queue` | Generic message queue interface + Jobs layer (ADR-0009). Backends: memory, sqlite; later sqs/rabbitmq/kafka |
 | `hex/pool` | Worker pool for bounded in-process concurrency (wraps alitto/pond, ADR-0010) |
 | `hex/policy` | Authorisation via Casbin — model + adapter, ACL/RBAC/ABAC (ADR-0011). Adapters: memory, file; later sql |
@@ -54,8 +61,13 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/ratelimit` | Token-bucket rate limiter (wraps x/time/rate) |
 | `hex/httpx` | Outbound HTTP client with retries, backoff, timeout, hex/log integration |
 | `hex/validate` | Struct/request validation via zog (Zod-style API) |
-| `hex/telemetry` | OpenTelemetry setup (tracer + metrics + log bridge) |
+| `hex/telemetry` | OpenTelemetry setup (tracer + metrics + propagation; log bridge deferred — ADR-0014) |
 | `hex/bdd` | BDD test runner via gobdd; Gherkin `.feature` support + embed.FS (ADR-0015) |
+| `hex/env` | Runtime environment (dev/test/prod) detection via `HEX_ENV`/`APP_ENV` (ADR-0016) |
+| `hex/view` | Server-side view engine (html/template) with `md` (goldmark) and `jade` preprocessors + echo renderer |
+| `hex/webtest` | supertest-style HTTP test client with DOM assertions, cookies, and BDD steps |
+| `hex/hextest` | Boot a full `hex.App` in tests with automatic shutdown |
+| `hex/ai` | LLM agent wrapper (charm.land/fantasy) with per-provider factories (`anthropic`, `openai`) + Lua bindings |
 | **`cmd/hex`** | **Scaffolding CLI (`hex init`, `hex make`)** |
 
 ### Out of scope
@@ -796,99 +808,71 @@ This is the directory structure `hex init` creates. Generators place files into 
 
 ## Dependencies
 
+hex wraps well-known libraries rather than reinventing them (see AGENTS.md for the full wrapper table and ADR references). Direct dependencies include:
+
 ```
-github.com/spf13/cobra          # CLI framework
-github.com/spf13/viper          # Config loading
-github.com/charmbracelet/log    # Structured logging
-github.com/charmbracelet/lipgloss # Log level styling
+github.com/spf13/cobra             # CLI framework
+github.com/spf13/viper             # Config loading
+cuelang.org/go                     # Config schema validation (CUE)
+github.com/charmbracelet/log       # Structured logging (via slog)
+github.com/charmbracelet/bubbletea # TUI + REPL
+github.com/labstack/echo/v4        # HTTP server (hex/web)
 github.com/golang-migrate/migrate/v4  # Database migrations
+modernc.org/sqlite                 # SQLite driver (pure Go, cgo-free)
+github.com/yuin/gopher-lua         # Lua runtime
+github.com/casbin/casbin/v2        # Authorisation (hex/policy)
+github.com/alitto/pond/v2          # Worker pool (hex/pool)
+go.opentelemetry.io/otel           # Telemetry
+github.com/thomaspoignant/go-feature-flag  # Feature flags
+github.com/leonelquinteros/gotext  # i18n (gettext)
+charm.land/fantasy                 # LLM agent runtime (hex/ai)
 ```
 
-Database drivers are **not** hex dependencies. Consumer apps blank-import their own:
-- `modernc.org/sqlite` (CLI)
-- `github.com/lib/pq` (bot)
-
-All hex dependencies are already used by both consumer apps — hex introduces zero new deps.
-
-The hex CLI tool itself (`cmd/hex`) adds no extra deps beyond what the library already pulls in — it uses `text/template` and `embed` from stdlib for code generation.
+Database drivers beyond sqlite are **not** hex dependencies. Consumer apps blank-import their own (ADR-0004).
 
 ## hex Repository Structure
 
 ```
 hex/
-├── app.go                      # App kernel
-├── provider.go                 # Provider interface
-├── container/
-│   ├── container.go
-│   └── container_test.go
-├── provider/
-│   ├── registry.go
-│   └── registry_test.go
-├── events/
-│   ├── bus.go
-│   └── bus_test.go
-├── db/
-│   ├── db.go
-│   ├── sqlite.go
-│   ├── postgres.go
-│   └── migrate.go
-├── config/
-│   ├── config.go
-│   ├── loader.go
-│   └── config_test.go
-├── build/
-│   ├── info.go
-│   └── ldflags.go
-├── log/
-│   ├── log.go
-│   └── levels.go
-├── cli/
-│   ├── root.go
-│   ├── flags.go
-│   └── version.go
-├── cmd/
-│   └── hex/                    # ← the scaffolding CLI binary
-│       ├── main.go
-│       ├── init.go             # hex init command
-│       ├── make.go             # hex make parent command
-│       ├── make_provider.go    # hex make provider
-│       ├── make_domain.go      # hex make domain
-│       ├── make_migration.go   # hex make migration
-│       ├── make_command.go     # hex make command
-│       ├── make_adapter.go     # hex make adapter
-│       ├── make_event.go       # hex make:event
-│       ├── project.go          # Project detection (find go.mod, parse module path)
-│       ├── generator.go        # Template engine (load, render, write, wire)
-│       └── templates/          # Embedded Go templates
-│           ├── init/           # Full project scaffold
-│           │   ├── main.go.tmpl
-│           │   ├── boot.go.tmpl
-│           │   ├── root.go.tmpl
-│           │   ├── database_provider.go.tmpl
-│           │   ├── build.go.tmpl
-│           │   ├── Makefile.tmpl
-│           │   ├── gitignore.tmpl
-│           │   ├── env.example.tmpl
-│           │   ├── config.toml.tmpl
-│           │   └── README.md.tmpl
-│           ├── provider.go.tmpl
-│           ├── domain/
-│           │   ├── entity.go.tmpl
-│           │   ├── repository.go.tmpl
-│           │   ├── service.go.tmpl
-│           │   └── errors.go.tmpl
-│           ├── adapter.go.tmpl
-│           ├── migration.up.sql.tmpl
-│           ├── migration.down.sql.tmpl
-│           ├── command.go.tmpl
-│           ├── command_group.go.tmpl
-│           └── event_handler.go.tmpl
-├── go.mod
-├── go.sum
-└── README.md
+├── app.go                      # App kernel (hex.New, Bootstrap, Shutdown)
+├── container/                  # IoC container
+├── provider/                   # Provider interface + ordered registry
+├── events/                     # Event bus
+├── config/                     # Layered TOML config + CUE schemas + env bindings
+├── db/                         # Driver-agnostic open/migrate
+│   ├── sqlite/                 # modernc.org/sqlite driver
+│   └── postgres/               # postgres driver
+├── log/                        # slog-first logging (charmbracelet/log handler)
+├── build/                      # ldflags build info
+├── cli/                        # Cobra scaffolding helpers
+├── env/                        # Runtime environment detection (ADR-0016)
+├── cron/  cache/  disk/  tui/  web/  view/  queue/  pool/
+├── policy/  i18n/  featureflag/  telemetry/  validate/
+├── clock/  id/  errors/  hash/  retry/  ratelimit/  httpx/
+├── ai/                         # LLM agent wrapper (charm.land/fantasy)
+├── bdd/  hextest/  webtest/    # Test support
+├── lua/                        # Lua runtime (ADR-0007/0017)
+│   ├── teal/  fennel/          # Teal + Fennel compilers
+│   ├── repl/                   # Interactive + embeddable REPL
+│   ├── plugin/                 # .hex/command/ repo-local plugins
+│   └── provider/               # Shared runtime provider
+├── <pkg>/provider/             # Optional service provider per package
+├── <pkg>/lua/                  # Optional Lua bindings per package
+├── cmd/hex/                    # The scaffolding CLI — itself a hex app
+│   ├── main.go
+│   ├── app/boot.go             # Provider registration (// hex:providers marker)
+│   ├── app/command/            # Cobra tree: init, make:*, publish, repl, run
+│   ├── app/provider/           # lua + generator providers
+│   ├── domain/generator/       # Blueprint/WireSpec generator engine
+│   └── infrastructure/embedfs/ # Embedded templates + blueprints
+├── examples/                   # Runnable example apps (swapi, bare-hex-app, ai-lua)
+├── docs/                       # PLAN, ADRs, designs, reference docs
+└── man/                        # Rendered manpages (generated via hex gen-man)
 ```
 
 ## Implementation Phases
+
+> **Status (v0.0.8-alpha):** Phases 1–19 are complete. Phases 20–21 happen in the consumer repos, not here. Packages that landed outside the original phase plan: `hex/env` (ADR-0016), `hex/view`, `hex/webtest`, `hex/hextest`, `hex/ai`.
 
 ### Phase 1 — Core (container + provider + app kernel)
 
@@ -927,9 +911,9 @@ A scheduler with cron expression parsing and named jobs. Provider-friendly (Star
 
 ### Phase 6 — Cache
 
-Multi-backend key-value cache. Interface + `memory` backend in v1; `redis`/`valkey`/`memcached` as opt-in subpackages under `hex/cache/*` following the `hex/db/sqlite`+`hex/db/postgres` pattern.
+Multi-backend key-value cache. Interface + `memory` backend in v1; `redis`/`valkey`/`memcached` as opt-in subpackages under `hex/cache/*` following the `hex/db/sqlite`+`hex/db/postgres` pattern (deferred until a consumer needs them).
 
-**Package:** `hex/cache`, `hex/cache/memory`, `hex/cache/redis`
+**Package:** `hex/cache`, `hex/cache/memory`
 **Tests:** Get/Set/Delete/TTL semantics, atomic increments, eviction.
 
 ### Phase 7 — Disk
@@ -955,9 +939,9 @@ Echo-backed HTTP server with the standard middleware stack (ADR-0006): request I
 
 ### Phase 10 — Lua
 
-Runtime-only (ADR-0007): compile, load, execute scripts. No bindings, no plugin system.
+Runtime (ADR-0007): compile, load, execute scripts. Later extended by ADR-0017: Teal (`hex/lua/teal`) and Fennel (`hex/lua/fennel`) compilers, an interactive REPL (`hex/lua/repl`, embeddable in other Bubble Tea programs via `Eval`/`Console`/`Completer`), repo-local command plugins discovered from `.hex/command/` (`hex/lua/plugin`), and per-package Lua bindings under `<pkg>/lua` (`db`, `cache`, `queue`, `config`, `log`, `events`, `env`, `ai`).
 
-**Package:** `hex/lua`
+**Package:** `hex/lua` (+ `teal`, `fennel`, `repl`, `plugin`, `provider` subpackages)
 **Tests:** Script compilation cache, error propagation with Lua stack traces, panic isolation across scripts.
 
 ### Phase 11 — Queue
@@ -1003,7 +987,7 @@ Eight small, mostly-independent packages that batteries-included frameworks ship
 
 ### Phase 17 — Telemetry
 
-OpenTelemetry setup wrapper. Provides configured tracer + meter + a logger bridge from hex/log so spans carry log correlation.
+OpenTelemetry setup wrapper. Provides configured tracer + meter + propagation behind a single `Shutdown`. The hex/log bridge was deferred out of v1 (ADR-0014) and remains an open follow-up.
 
 **Package:** `hex/telemetry`
 
