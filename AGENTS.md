@@ -29,6 +29,11 @@ not the app template.
   invalidates an ADR, propose a new ADR to supersede it in the same PR.
 - `docs/repl.md` — user-facing REPL reference; keep in sync with
   `lua/repl/` changes.
+- `.agents/skills/` — Agent Skills (spec-compliant `SKILL.md`) for the
+  repo's multi-step workflows: `add-hex-package`, `add-generator`,
+  `cut-release`, `regen-manpages`. Load the matching skill before
+  starting one of those workflows; their `references/` files carry the
+  detailed conventions that used to live inline here.
 
 ## Repo layout
 
@@ -57,7 +62,9 @@ not the app template.
 │                       #   cmd/hex's own AGENTS-style comments before
 │                       #   editing make_*.go)
 ├── examples/           # runnable example apps (ai-lua, swapi, …)
-└── docs/               # PLAN, ADRs, designs, reference docs
+├── .agents/skills/     # Agent Skills for repo workflows (see above)
+├── backlog/            # project state: tasks, docs, decisions (backlog CLI)
+└── docs/               # ADRs, manpage sources, reference docs
 ```
 
 ## Conventions
@@ -65,29 +72,12 @@ not the app template.
 ### Wrap known-good libraries, don't reinvent
 
 Every `hex/<pkg>` that wraps a well-known library is deliberate and
-documented in an ADR:
-
-| Package | Wraps | ADR |
-|---|---|---|
-| `hex/cron` | `robfig/cron` | — |
-| `hex/log` | `charmbracelet/log` | — |
-| `hex/web` | `labstack/echo` | 0006 |
-| `hex/lua` | `yuin/gopher-lua` | 0007 |
-| `hex/queue` | (bespoke; sqlite via `mattn/go-sqlite3`) | 0009 |
-| `hex/pool` | `alitto/pond` | 0010 |
-| `hex/policy` | `casbin/casbin` | 0011 |
-| `hex/i18n` | `leonelquinteros/gotext` | 0012 |
-| `hex/featureflag` | `thomaspoignant/go-feature-flag` | 0013 |
-| `hex/telemetry` | OpenTelemetry SDK | 0014 |
-| `hex/bdd` | `go-bdd/gobdd` | 0015 |
-| `hex/view/md` | `yuin/goldmark` | — |
-| `hex/view/jade` | `Joker/jade` | — |
-| `hex/lua/fennel` | vendored `fennel-1.6.1.lua` | — |
-
-Wrappers stay thin. Escape hatches to the underlying type are expected
-(`web.Server.Echo()`, `db.DB()`). Do not fork; do not vendor unless the
-upstream is unmaintained and pinned (only `fennel-1.6.1.lua` qualifies
-today, with a NOTICE.md).
+documented in an ADR. Wrappers stay thin; escape hatches to the
+underlying type are expected (`web.Server.Echo()`, `db.DB()`). Do not
+fork or vendor (sole exception: `fennel-1.6.1.lua`, with NOTICE.md).
+The full wrapper table and dependency policy live in
+`.agents/skills/add-hex-package/references/wrapped-libraries.md` —
+update it when adding a wrapper.
 
 ### No import aliases
 
@@ -118,25 +108,18 @@ describes the *guarantee under test*, not the setup. Subtests use
 - **Shutdown**: reverse-order cleanup. Only providers that need it
   implement `Shutdown`.
 
-Do not call `container.Make` inside `Register()` — the value you need
-may not be bound yet, and singleton errors get cached (see
-`hex/container` docs). If you need a value in Register, defer it: bind a
-closure that resolves the dependency lazily on first call.
+Never call `container.Make` inside `Register()` — bind a lazy closure
+instead. Full rules and the canonical provider shape:
+`.agents/skills/add-hex-package/references/provider-lifecycle.md`.
 
 ### Scaffolder marker comments
 
-The `hex make` generators insert new registrations above magic
-comments in the scaffolded app's tree:
-
-- `// hex:providers` in `app/boot.go`
-- `// hex:commands` in `app/command/root.go`
-- `// hex:routes` in `app/provider/routes.go`
-- `// hex:repl` in `app/provider/repl_bindings.go`
-
-The marker must be the first non-whitespace token on its line — Go
-docstrings do not qualify. If you edit a scaffolder template, keep the
-marker on its own line, unindented from the pattern the generator
-expects.
+Generators insert registrations above marker comments (`//
+hex:providers`, `// hex:commands`, `// hex:routes`, `// hex:repl`) in
+the scaffolded app's tree. The marker must be the first non-whitespace
+token on its own line — Go docstrings do not qualify. Never delete
+markers from templates or scaffolded apps. Full contract:
+`.agents/skills/add-generator/references/markers.md`.
 
 ## Building and testing
 
@@ -170,14 +153,10 @@ spin their wheels on it.
 
 ## Dependency policy
 
-- New direct dependencies require justification in the PR description
-  or a follow-up ADR.
-- Wrapping a well-known library is strongly preferred over hand-rolling.
-- Prefer pure-Go libraries. Cgo is acceptable when there's no viable
-  alternative (`modernc.org/sqlite` is our go-to over `mattn/go-sqlite3`
-  for cross-compilation reasons).
-- Deprecated / unmaintained libraries get vendored with a NOTICE.md, not
-  imported.
+New direct dependencies require justification (PR description or ADR);
+wrapping a well-known library is preferred; prefer pure Go; vendor
+(unmaintained upstreams) only with a NOTICE.md. Details:
+`.agents/skills/add-hex-package/references/wrapped-libraries.md`.
 
 ## Docs discipline
 

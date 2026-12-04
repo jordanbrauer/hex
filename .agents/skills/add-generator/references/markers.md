@@ -1,0 +1,25 @@
+# Scaffolder marker comments
+
+The `hex make` generators insert new registrations above magic comments
+in the scaffolded app's tree:
+
+- `// hex:providers` in `app/boot.go`
+- `// hex:commands` in `app/command/root.go`
+- `// hex:routes` in `app/provider/routes.go`
+- `// hex:repl` in `app/provider/repl_bindings.go`
+
+Rules:
+
+- The marker must be the **first non-whitespace token on its own line**.
+  Go docstrings do not qualify — a marker mentioned in prose is not a
+  marker.
+- `Service.WireMarker` matches bare marker lines only and preserves the
+  line's indentation on the inserted code.
+- Wiring is **idempotent**: re-running a generator must not insert a
+  duplicate. If you change `WireMarker`, verify this property explicitly.
+- If a marker is missing from the target file, the generator reports it
+  and tells the user to wire manually — it never guesses a location.
+- When editing scaffolder templates, keep each marker on its own line,
+  unindented from the pattern the generator expects. When editing a
+  scaffolded app (including `examples/swapi`), never delete the markers —
+  they are the generator's insertion contract.

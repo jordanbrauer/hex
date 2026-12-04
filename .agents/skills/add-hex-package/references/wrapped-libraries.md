@@ -1,0 +1,42 @@
+# Wrapped libraries & dependency policy
+
+Every `hex/<pkg>` that wraps a well-known library is deliberate and
+documented in an ADR:
+
+| Package | Wraps | ADR |
+|---|---|---|
+| `hex/cron` | `robfig/cron` | — |
+| `hex/log` | `charmbracelet/log` | — |
+| `hex/web` | `labstack/echo` | 0006 |
+| `hex/lua` | `yuin/gopher-lua` | 0007 |
+| `hex/queue` | (bespoke; sqlite via `mattn/go-sqlite3`) | 0009 |
+| `hex/pool` | `alitto/pond` | 0010 |
+| `hex/policy` | `casbin/casbin` | 0011 |
+| `hex/i18n` | `leonelquinteros/gotext` | 0012 |
+| `hex/featureflag` | `thomaspoignant/go-feature-flag` | 0013 |
+| `hex/telemetry` | OpenTelemetry SDK | 0014 |
+| `hex/bdd` | `go-bdd/gobdd` | 0015 |
+| `hex/ai` | `charm.land/fantasy` | — |
+| `hex/view/md` | `yuin/goldmark` | — |
+| `hex/view/jade` | `Joker/jade` | — |
+| `hex/lua/fennel` | vendored `fennel-1.6.1.lua` | — |
+
+## Wrapper philosophy
+
+- Wrappers stay **thin**. Escape hatches to the underlying type are
+  expected (`web.Server.Echo()`, `db.DB()`).
+- Do not fork; do not vendor unless the upstream is unmaintained and
+  pinned (only `fennel-1.6.1.lua` qualifies today, with a NOTICE.md).
+- Type aliases + hex-owned constructors are the preferred binding style
+  (see `hex/bdd`, `hex/validate`).
+
+## Dependency policy
+
+- New direct dependencies require justification in the PR description or
+  a follow-up ADR.
+- Wrapping a well-known library is strongly preferred over hand-rolling.
+- Prefer pure-Go libraries. Cgo is acceptable when there's no viable
+  alternative (`modernc.org/sqlite` is the go-to over `mattn/go-sqlite3`
+  for cross-compilation reasons).
+- Deprecated / unmaintained libraries get vendored with a NOTICE.md, not
+  imported.

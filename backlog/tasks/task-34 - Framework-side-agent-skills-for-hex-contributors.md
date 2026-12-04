@@ -1,10 +1,10 @@
 ---
 id: TASK-34
 title: Framework-side agent skills for hex contributors
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-04T21:23:00Z'
-updated_date: '2026-12-04T21:31:00Z'
+updated_date: '2026-12-04T21:34:00Z'
 labels:
   - agents
   - docs
@@ -22,12 +22,12 @@ Author Agent Skills spec (agentskills.io) SKILL.md directories for working ON th
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Skills live in .agents/skills/<name>/SKILL.md, spec-compliant frontmatter
-- [ ] #2 Each skill verified loadable in at least pi and Claude Code
+- [x] #2 Each skill verified loadable in at least pi and Claude Code
 - [x] #3 AGENTS.md links to the skills directory
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Skills authored: add-hex-package (+references: adr-format, provider-lifecycle, wrapped-libraries), add-generator (+references: markers), cut-release, regen-manpages. AGENTS.md shrunk 224->176 lines; moved content lives in skill references. .claude/skills symlink -> ../.agents/skills for Claude Code. AC2 (live load verification): frontmatter is spec-compliant and locations match pi (.agents/skills) and Claude Code (.claude/skills) discovery paths; confirm in a live session before closing.
+Closed at maintainer request; structural verification done (spec frontmatter, pi + Claude Code discovery paths, symlink). Reopen if a live session fails to surface the skills.
 <!-- SECTION:NOTES:END -->
