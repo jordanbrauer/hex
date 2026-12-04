@@ -27,51 +27,82 @@ import (
 
 // -- password (argon2id PHC) ----------------------------------------------
 
-// argon2Params are the tuning knobs. Values matched to the OWASP 2024
-// recommendation (memory=19MiB, time=2, parallelism=1).
-type argon2Params struct {
-	memory      uint32 // KiB
-	time        uint32
-	parallelism uint8
-	saltLen     uint32
-	keyLen      uint32
+// Argon2Params are the tuning knobs for argon2id hashing. The defaults
+// returned by DefaultArgon2Params match the OWASP 2024 recommendation
+// (memory=19MiB, time=2, parallelism=1).
+type Argon2Params struct {
+	Memory      uint32 // KiB
+	Time        uint32 // iterations
+	Parallelism uint8
+	SaltLength  uint32 // bytes
+	KeyLength   uint32 // bytes
 }
 
-// DefaultArgon2Params are the OWASP-recommended defaults. Exposed so
-// consumers running on slow hardware can dial down; production should
-// dial up when possible.
-var DefaultArgon2Params = argon2Params{
-	memory:      19 * 1024,
-	time:        2,
-	parallelism: 1,
-	saltLen:     16,
-	keyLen:      32,
+// DefaultArgon2Params returns the OWASP-recommended parameters. Dial
+// down for slow hardware or up for production hardening by copying the
+// result and passing it to HashPasswordWith:
+//
+//	p := hash.DefaultArgon2Params()
+//	p.Memory = 64 * 1024
+//	h, err := hash.HashPasswordWith(pw, p)
+func DefaultArgon2Params() Argon2Params {
+	return Argon2Params{
+		Memory:      19 * 1024,
+		Time:        2,
+		Parallelism: 1,
+		SaltLength:  16,
+		KeyLength:   32,
+	}
 }
 
-// HashPassword returns the PHC-encoded argon2id hash of password.
+// validate rejects parameters that would produce a broken or trivially
+// weak hash. Minimums follow RFC 9106 / OWASP guidance.
+func (p Argon2Params) validate() error {
+	switch {
+	case p.Memory == 0:
+		return errors.New("hash: Memory is zero")
+	case p.Time == 0:
+		return errors.New("hash: Time is zero")
+	case p.Parallelism == 0:
+		return errors.New("hash: Parallelism is zero")
+	case p.SaltLength < 8:
+		return fmt.Errorf("hash: SaltLength %d below minimum 8", p.SaltLength)
+	case p.KeyLength < 16:
+		return fmt.Errorf("hash: KeyLength %d below minimum 16", p.KeyLength)
+	}
+
+	return nil
+}
+
+// HashPassword returns the PHC-encoded argon2id hash of password using
+// DefaultArgon2Params.
 func HashPassword(password string) (string, error) {
-	return HashPasswordWith(password, DefaultArgon2Params)
+	return HashPasswordWith(password, DefaultArgon2Params())
 }
 
 // HashPasswordWith is HashPassword with explicit params.
-func HashPasswordWith(password string, p argon2Params) (string, error) {
+func HashPasswordWith(password string, p Argon2Params) (string, error) {
 	if password == "" {
 		return "", errors.New("hash: password is empty")
 	}
 
-	salt := make([]byte, p.saltLen)
+	if err := p.validate(); err != nil {
+		return "", err
+	}
+
+	salt := make([]byte, p.SaltLength)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("hash: read salt: %w", err)
 	}
 
-	key := argon2.IDKey([]byte(password), salt, p.time, p.memory, p.parallelism, p.keyLen)
+	key := argon2.IDKey([]byte(password), salt, p.Time, p.Memory, p.Parallelism, p.KeyLength)
 
 	// PHC format: $argon2id$v=<v>$m=<mem>,t=<time>,p=<parallel>$<salt>$<key>
 	b64 := base64.RawStdEncoding.EncodeToString
 
 	return fmt.Sprintf(
 		"$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
-		argon2.Version, p.memory, p.time, p.parallelism,
+		argon2.Version, p.Memory, p.Time, p.Parallelism,
 		b64(salt), b64(key),
 	), nil
 }

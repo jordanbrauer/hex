@@ -129,3 +129,57 @@ func TestVerifyHMAC_malformedMACReturnsFalse(t *testing.T) {
 		t.Errorf("verify accepted malformed hex MAC")
 	}
 }
+
+func TestHashPasswordWith_customParamsRoundTrip(t *testing.T) {
+	p := hash.DefaultArgon2Params()
+	p.Memory = 8 * 1024
+	p.Time = 1
+	p.SaltLength = 24
+	p.KeyLength = 64
+
+	encoded, err := hash.HashPasswordWith("s3cret", p)
+	if err != nil {
+		t.Fatalf("HashPasswordWith: %v", err)
+	}
+
+	// Custom params must be embedded in the PHC string so VerifyPassword
+	// (which reads them back out) round-trips without knowing p.
+	if !strings.Contains(encoded, "m=8192,t=1,p=1") {
+		t.Errorf("encoded = %q, want embedded m=8192,t=1,p=1", encoded)
+	}
+
+	if err := hash.VerifyPassword("s3cret", encoded); err != nil {
+		t.Errorf("VerifyPassword(custom params) = %v, want nil", err)
+	}
+}
+
+func TestHashPasswordWith_rejectsInvalidParams(t *testing.T) {
+	valid := hash.DefaultArgon2Params()
+
+	cases := map[string]hash.Argon2Params{
+		"zero memory":      func() hash.Argon2Params { p := valid; p.Memory = 0; return p }(),
+		"zero time":        func() hash.Argon2Params { p := valid; p.Time = 0; return p }(),
+		"zero parallelism": func() hash.Argon2Params { p := valid; p.Parallelism = 0; return p }(),
+		"short salt":       func() hash.Argon2Params { p := valid; p.SaltLength = 4; return p }(),
+		"short key":        func() hash.Argon2Params { p := valid; p.KeyLength = 8; return p }(),
+	}
+
+	for name, p := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := hash.HashPasswordWith("s3cret", p); err == nil {
+				t.Errorf("HashPasswordWith(%s) = nil error, want rejection", name)
+			}
+		})
+	}
+}
+
+func TestDefaultArgon2Params_returnsFreshValueEachCall(t *testing.T) {
+	// The defaults are a function, not a shared mutable var: dialling a
+	// copy must never leak into another caller's defaults.
+	p := hash.DefaultArgon2Params()
+	p.Memory = 1
+
+	if got := hash.DefaultArgon2Params(); got.Memory != 19*1024 {
+		t.Errorf("DefaultArgon2Params().Memory = %d after mutating a copy, want %d", got.Memory, 19*1024)
+	}
+}
