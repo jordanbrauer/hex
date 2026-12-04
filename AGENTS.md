@@ -93,6 +93,17 @@ fixtures as Go string literals. Put them in `testdata/`, embed the
 directory, and read via `fs.FS`. This keeps fixtures diff-friendly,
 syntax-highlighted, and independently editable.
 
+### Test packages and boundaries
+
+Tests are black-box: every test file uses the `package <pkg>_test`
+convention and exercises only the exported API. Never add test-only
+exported methods, unexported test seams, or mutable globals to
+production code to make something testable — if the public surface
+can't reach a behaviour, that's an API design gap to fix properly
+(e.g. an option, a constructor), not to hack around. Sole exception:
+`package main` entrypoints, which cannot be imported — their tests
+stay in `package main`.
+
 ### Test naming
 
 `TestX_behaviourItGuarantees` — the underscore-separated suffix

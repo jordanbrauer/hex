@@ -24,6 +24,15 @@ func WithOutput(height int) Option {
 	}
 }
 
+// WithProgramOptions passes options through to the underlying tea.Program —
+// e.g. tea.WithAltScreen, custom input/output streams, or headless operation
+// (tea.WithInput(nil)) when embedding the bar in tests or non-TTY contexts.
+func WithProgramOptions(opts ...tea.ProgramOption) Option {
+	return func(m *Model) {
+		m.progOpts = append(m.progOpts, opts...)
+	}
+}
+
 // Failure records a single item that failed during a progress run.
 type Failure struct {
 	Label string
@@ -126,7 +135,7 @@ func Run(title string, total int, action Action, opts ...Option) error {
 		opt(&m)
 	}
 
-	p := tea.NewProgram(m)
+	p := tea.NewProgram(m, m.progOpts...)
 
 	go func() {
 		err := action(&Sender{p: p, outputHeight: m.outputHeight})

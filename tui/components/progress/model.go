@@ -42,6 +42,8 @@ type errMsg struct{ err error }
 
 // Model is a bubbletea model that renders a spinner, progress bar, percentage,
 // and current item label. The spinner animates independently from the progress.
+// Construct it via Run; the fields are private to keep the rendering contract
+// in one place.
 type Model struct {
 	title        string
 	total        int
@@ -53,6 +55,7 @@ type Model struct {
 	err          error
 	outputLines  []string
 	outputHeight int
+	progOpts     []tea.ProgramOption
 }
 
 func (m Model) Init() tea.Cmd {

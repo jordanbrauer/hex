@@ -56,6 +56,10 @@ during Register (see `cache/lua` for the pattern).
 
 ## 6. Tests
 
+- Black-box only: `package <pkg>_test`, exported API exclusively. No
+  test-only methods, seams, or globals in production code — if a
+  behaviour is unreachable publicly, fix the API (option, constructor),
+  don't add a test hook.
 - Fixtures are real files under `testdata/`, embedded with `//go:embed`
   and read via `fs.FS`. Never inline schema/`.feature`/`.cue`/`.toml`
   fixtures as Go string literals.

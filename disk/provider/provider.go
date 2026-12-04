@@ -121,12 +121,6 @@ func (p *Provider) Register(app provider.Application) error {
 	return nil
 }
 
-// Disk returns the built disk with the given name. Primarily useful in
-// tests; consumers should resolve "disk.<name>" from the container.
-func (p *Provider) Disk(name string) disk.Disk {
-	return p.disks[name]
-}
-
 // defaultName resolves which disk the bare "disk" binding points at.
 // An explicit default wins; a single-disk namespace defaults to that
 // disk. Multiple disks with no default is a configuration error.
