@@ -1,0 +1,13 @@
+[site]
+title = "Test Docs"
+description = "Fixture docs"
+
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Guides"
+
+[[sections]]
+name = "entries"
+prefix = "/entries/"
+title = "Entries"

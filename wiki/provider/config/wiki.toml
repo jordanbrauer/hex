@@ -1,0 +1,16 @@
+# hex/wiki defaults: site identity is app-specific — supply it in your
+# app's config/<env>.toml or config/wiki.toml. Example:
+
+[site]
+title = "Docs"
+description = ""
+
+# Sections group entries by slug prefix:
+#
+# [[sections]]
+# name = "guides"
+# prefix = "/guides/"
+# title = "Guides"
+
+[theme]
+dev = false
