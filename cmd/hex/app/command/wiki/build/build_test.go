@@ -40,7 +40,7 @@ func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
 	content := writeContent(t)
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), content, out, "Test Docs"); err != nil {
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "Test Docs"}); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -128,7 +128,7 @@ func TestExport_replacesTheOutputDirectory(t *testing.T) {
 		t.Fatalf("write stale: %v", err)
 	}
 
-	if err := build.Export(context.Background(), content, out, "T"); err != nil {
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T"}); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -141,7 +141,7 @@ func TestExport_refusesDangerousOutputDirs(t *testing.T) {
 	content := writeContent(t)
 
 	for _, out := range []string{".", "..", "/"} {
-		if err := build.Export(context.Background(), content, out, "T"); err == nil ||
+		if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T"}); err == nil ||
 			!strings.Contains(err.Error(), "refusing") {
 			t.Errorf("Export(out=%q) = %v, want refusal", out, err)
 		}
@@ -149,8 +149,94 @@ func TestExport_refusesDangerousOutputDirs(t *testing.T) {
 }
 
 func TestExport_rejectsMissingContentDirectory(t *testing.T) {
-	err := build.Export(context.Background(), filepath.Join(os.TempDir(), "no-such-wiki-content"), filepath.Join(t.TempDir(), "dist"), "")
+	err := build.Export(context.Background(), build.Options{Dir: filepath.Join(os.TempDir(), "no-such-wiki-content"), Out: filepath.Join(t.TempDir(), "dist")})
 	if err == nil || !strings.Contains(err.Error(), "content directory") {
 		t.Fatalf("Export with missing dir = %v, want content-directory error", err)
+	}
+}
+
+func TestExport_readsTheContentWikiToml(t *testing.T) {
+	content := writeContent(t)
+
+	if err := os.WriteFile(filepath.Join(content, "wiki.toml"), []byte(`
+[site]
+title = "Configured Title"
+description = "From wiki.toml"
+
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Handbooks"
+`), 0o644); err != nil {
+		t.Fatalf("write wiki.toml: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	index, err := os.ReadFile(filepath.Join(out, "index.html"))
+	if err != nil {
+		t.Fatalf("index: %v", err)
+	}
+
+	if !strings.Contains(string(index), "<title>Configured Title</title>") {
+		t.Errorf("title not taken from wiki.toml: %.200q", index)
+	}
+
+	if !strings.Contains(string(index), "Handbooks") {
+		t.Errorf("section title from wiki.toml missing: %.300q", index)
+	}
+
+	if _, err := os.Stat(filepath.Join(out, "guides", "index.html")); err != nil {
+		t.Errorf("configured section page missing: %v", err)
+	}
+}
+
+func TestExport_appliesAThemeDirectoryOverlay(t *testing.T) {
+	content := writeContent(t)
+
+	themeDir := t.TempDir()
+
+	if err := os.MkdirAll(filepath.Join(themeDir, "templates"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(themeDir, "theme.toml"), []byte(`
+[theme]
+name = "brand"
+
+[tokens]
+color-accent = "#ff0066"
+`), 0o644); err != nil {
+		t.Fatalf("theme.toml: %v", err)
+	}
+
+	// Override the index template to prove template overlay works too.
+	if err := os.WriteFile(filepath.Join(themeDir, "templates", "index.html"), []byte(
+		`{{define "index"}}{{template "partials/header" .}}<p id="brand">BRAND INDEX</p>{{template "partials/footer" .}}{{end}}`,
+	), 0o644); err != nil {
+		t.Fatalf("index template: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	index, err := os.ReadFile(filepath.Join(out, "index.html"))
+	if err != nil {
+		t.Fatalf("index: %v", err)
+	}
+
+	if !strings.Contains(string(index), `id="brand"`) {
+		t.Errorf("brand template override not applied: %.200q", index)
+	}
+
+	if !strings.Contains(string(index), "--wiki-color-accent:#ff0066;") {
+		t.Errorf("brand tokens not applied: %.300q", index)
 	}
 }

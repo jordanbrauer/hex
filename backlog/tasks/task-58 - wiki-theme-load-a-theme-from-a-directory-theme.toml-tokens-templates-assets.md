@@ -3,10 +3,10 @@ id: TASK-58
 title: >-
   wiki/theme: load a theme from a directory (theme.toml tokens, templates/,
   assets/)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T16:58:00Z'
-updated_date: '2026-12-05T16:58:00Z'
+updated_date: '2026-12-05T16:59:00Z'
 labels:
   - feature
   - wiki

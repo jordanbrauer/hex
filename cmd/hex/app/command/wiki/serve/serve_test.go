@@ -89,7 +89,7 @@ func TestServe_rendersTheContentTree(t *testing.T) {
 
 	errCh := make(chan error, 1)
 
-	go func() { errCh <- serve.Serve(ctx, dir, addr, "Test Docs", false) }()
+	go func() { errCh <- serve.Serve(ctx, serve.Options{Dir: dir, Addr: addr, Title: "Test Docs"}) }()
 
 	waitFor(t, base+"/")
 
@@ -141,7 +141,7 @@ func TestServe_rendersTheContentTree(t *testing.T) {
 }
 
 func TestServe_rejectsMissingContentDirectory(t *testing.T) {
-	err := serve.Serve(context.Background(), filepath.Join(os.TempDir(), "definitely-not-here-wiki"), freePort(t), "", false)
+	err := serve.Serve(context.Background(), serve.Options{Dir: filepath.Join(os.TempDir(), "definitely-not-here-wiki"), Addr: freePort(t)})
 	if err == nil || !strings.Contains(err.Error(), "content directory") {
 		t.Fatalf("Serve with missing dir = %v, want content-directory error", err)
 	}

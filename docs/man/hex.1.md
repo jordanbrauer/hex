@@ -553,8 +553,11 @@ Options:
 `--out` *string*
 :   output directory (wiped before writing) (default "dist")
 
+`--theme` *string*
+:   theme directory to overlay on the default theme
+
 `--title` *string*
-:   site title (default: humanized directory name)
+:   site title (default: wiki.toml, else the humanized directory name)
 
 Examples:
 
@@ -598,8 +601,11 @@ Options:
 `--dev`
 :   disable asset hashing and caching
 
+`--theme` *string*
+:   theme directory to overlay on the default theme
+
 `--title` *string*
-:   site title (default: humanized directory name)
+:   site title (default: wiki.toml, else the humanized directory name)
 
 Examples:
 

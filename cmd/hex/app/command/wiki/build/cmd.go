@@ -46,12 +46,14 @@ func New(app *hex.App) *cobra.Command {
 	cmd.Args = cobra.MaximumNArgs(1)
 
 	var (
-		out   string
-		title string
+		out      string
+		title    string
+		themeDir string
 	)
 
 	cmd.Flags().StringVar(&out, "out", "dist", "output directory (wiped before writing)")
-	cmd.Flags().StringVar(&title, "title", "", "site title (default: humanized directory name)")
+	cmd.Flags().StringVar(&title, "title", "", "site title (default: wiki.toml, else the humanized directory name)")
+	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory to overlay on the default theme")
 
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		dir := "content"
@@ -59,28 +61,66 @@ func New(app *hex.App) *cobra.Command {
 			dir = args[0]
 		}
 
-		return Export(cmd.Context(), dir, out, title)
+		return Export(cmd.Context(), Options{Dir: dir, Out: out, Title: title, ThemeDir: themeDir})
 	}
 
 	return cmd
 }
 
-// Export renders dir's site into out. The same wiki.Build + render.Renderer
-// path as `hex wiki serve` runs, so static and served output cannot drift.
-func Export(ctx context.Context, dir, out, title string) error {
+// Options configures Export.
+type Options struct {
+	// Dir is the content tree.
+	Dir string
+
+	// Out is the output directory; it is wiped before writing.
+	Out string
+
+	// Title overrides the site title (wiki.toml's site.title is the
+	// fallback, then the humanized directory name).
+	Title string
+
+	// ThemeDir overlays a brand theme directory on the default theme.
+	ThemeDir string
+}
+
+// Export renders opts.Dir's site into opts.Out. The same wiki.Build +
+// render.Renderer path as `hex wiki serve` runs, so static and served output
+// cannot drift.
+func Export(ctx context.Context, opts Options) error {
+	dir, out := opts.Dir, opts.Out
+
 	source := os.DirFS(dir)
 
 	if _, err := os.Stat(dir); err != nil {
 		return fmt.Errorf("wiki build: content directory %q: %w", dir, err)
 	}
 
+	siteFile, err := sitecfg.LoadSiteFile(dir)
+	if err != nil {
+		return fmt.Errorf("wiki build: %w", err)
+	}
+
+	title := opts.Title
+	if title == "" && siteFile != nil {
+		title = siteFile.Site.Title
+	}
+
 	if title == "" {
 		title = sitecfg.Humanize(filepath.Base(filepath.Clean(dir)))
 	}
 
-	sections, err := sitecfg.DiscoverSections(source)
+	sections, err := sitecfg.ResolveSections(siteFile, source)
 	if err != nil {
 		return fmt.Errorf("wiki build: scan %q: %w", dir, err)
+	}
+
+	brand, err := sitecfg.LoadTheme(opts.ThemeDir)
+	if err != nil {
+		return fmt.Errorf("wiki build: %w", err)
+	}
+
+	if brand == nil {
+		brand = theme.Default()
 	}
 
 	if err := safeOutputDir(out); err != nil {
@@ -98,7 +138,7 @@ func Export(ctx context.Context, dir, out, title string) error {
 
 	defer site.Close()
 
-	r, err := render.New(site, render.Options{Theme: theme.Default()})
+	r, err := render.New(site, render.Options{Theme: brand})
 	if err != nil {
 		return fmt.Errorf("wiki build: %w", err)
 	}

@@ -53,13 +53,15 @@ func New(app *hex.App) *cobra.Command {
 	cmd.Args = cobra.MaximumNArgs(1)
 
 	var (
-		addr  string
-		title string
-		dev   bool
+		addr     string
+		title    string
+		themeDir string
+		dev      bool
 	)
 
 	cmd.Flags().StringVar(&addr, "addr", ":8080", "listen address")
-	cmd.Flags().StringVar(&title, "title", "", "site title (default: humanized directory name)")
+	cmd.Flags().StringVar(&title, "title", "", "site title (default: wiki.toml, else the humanized directory name)")
+	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory to overlay on the default theme")
 	cmd.Flags().BoolVar(&dev, "dev", false, "disable asset hashing and caching")
 
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -68,33 +70,75 @@ func New(app *hex.App) *cobra.Command {
 			dir = args[0]
 		}
 
-		return Serve(cmd.Context(), dir, addr, title, dev)
+		return Serve(cmd.Context(), Options{
+			Dir:      dir,
+			Addr:     addr,
+			Title:    title,
+			ThemeDir: themeDir,
+			Dev:      dev,
+		})
 	}
 
 	return cmd
 }
 
-// Serve boots the wiki application for dir and blocks until SIGINT or
-// SIGTERM, then shuts the kernel down.
-func Serve(ctx context.Context, dir, addr, title string, dev bool) error {
+// Options configures Serve.
+type Options struct {
+	// Dir is the content tree.
+	Dir string
+
+	// Addr is the listen address.
+	Addr string
+
+	// Title overrides the site title (wiki.toml's site.title is the
+	// fallback, then the humanized directory name).
+	Title string
+
+	// ThemeDir overlays a brand theme directory on the default theme.
+	ThemeDir string
+
+	// Dev disables asset hashing and caching.
+	Dev bool
+}
+
+// Serve boots the wiki application described by opts and blocks until
+// SIGINT or SIGTERM, then shuts the kernel down.
+func Serve(ctx context.Context, opts Options) error {
+	dir := opts.Dir
+
 	source := os.DirFS(dir)
 
 	if _, err := fs.Stat(source, "."); err != nil {
 		return fmt.Errorf("wiki serve: content directory %q: %w", dir, err)
 	}
 
+	siteFile, err := sitecfg.LoadSiteFile(dir)
+	if err != nil {
+		return fmt.Errorf("wiki serve: %w", err)
+	}
+
+	title := opts.Title
+	if title == "" && siteFile != nil {
+		title = siteFile.Site.Title
+	}
+
 	if title == "" {
 		title = sitecfg.Humanize(filepath.Base(filepath.Clean(dir)))
 	}
 
-	sections, err := sitecfg.DiscoverSections(source)
+	sections, err := sitecfg.ResolveSections(siteFile, source)
 	if err != nil {
 		return fmt.Errorf("wiki serve: scan %q: %w", dir, err)
 	}
 
+	brand, err := sitecfg.LoadTheme(opts.ThemeDir)
+	if err != nil {
+		return fmt.Errorf("wiki serve: %w", err)
+	}
+
 	cfg := memFS{
-		"wiki.toml":   []byte(sitecfg.SiteConfig(title, dev, sections)),
-		"server.toml": []byte(sitecfg.ServerConfig(addr)),
+		"wiki.toml":   []byte(sitecfg.SiteConfig(title, opts.Dev, sections)),
+		"server.toml": []byte(sitecfg.ServerConfig(opts.Addr)),
 	}
 
 	kernel := hex.New()
@@ -108,7 +152,7 @@ func Serve(ctx context.Context, dir, addr, title string, dev bool) error {
 		}},
 		&webprovider.Provider{},
 		&searchprovider.Provider{},
-		&wikiprovider.Provider{Source: source, Dev: dev},
+		&wikiprovider.Provider{Source: source, Dev: opts.Dev, Theme: brand},
 	)
 	if err != nil {
 		return fmt.Errorf("wiki serve: register providers: %w", err)
@@ -121,7 +165,7 @@ func Serve(ctx context.Context, dir, addr, title string, dev bool) error {
 	defer shutdown(kernel)
 
 	hexlog.Info("wiki: serving",
-		"dir", dir, "addr", addr, "title", title, "sections", len(sections))
+		"dir", dir, "addr", opts.Addr, "title", title, "sections", len(sections))
 
 	sig, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()

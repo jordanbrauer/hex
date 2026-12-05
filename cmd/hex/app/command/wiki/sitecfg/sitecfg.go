@@ -4,11 +4,17 @@
 package sitecfg
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"github.com/jordanbrauer/hex/wiki"
+	"github.com/jordanbrauer/hex/wiki/theme"
 )
 
 // DiscoverSections derives sections from a content tree's first-level
@@ -99,4 +105,72 @@ func Humanize(s string) string {
 	r[0] = []rune(strings.ToUpper(string(r[0])))[0]
 
 	return string(r)
+}
+
+// SiteFile is a content directory's optional wiki.toml: site identity and
+// explicit sections. Flags and auto-discovery cover the zero-config case;
+// this file is how a content tree carries its own structure.
+type SiteFile struct {
+	Site struct {
+		Title       string `toml:"title"`
+		Description string `toml:"description"`
+		GitHubURL   string `toml:"github_url"`
+	} `toml:"site"`
+
+	Sections []struct {
+		Name   string `toml:"name"`
+		Prefix string `toml:"prefix"`
+		Title  string `toml:"title"`
+	} `toml:"sections"`
+}
+
+// LoadSiteFile reads <dir>/wiki.toml when present. A missing file is not an
+// error: discovery defaults apply.
+func LoadSiteFile(dir string) (*SiteFile, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "wiki.toml"))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil //nolint:nilerr // optional file
+		}
+
+		return nil, fmt.Errorf("wiki: read %s: %w", filepath.Join(dir, "wiki.toml"), err)
+	}
+
+	var sf SiteFile
+	if err := toml.Unmarshal(data, &sf); err != nil {
+		return nil, fmt.Errorf("wiki: parse %s: %w", filepath.Join(dir, "wiki.toml"), err)
+	}
+
+	return &sf, nil
+}
+
+// ResolveSections returns the file's explicit sections when it has them,
+// else the discovered ones.
+func ResolveSections(sf *SiteFile, source fs.FS) ([]wiki.Section, error) {
+	if sf != nil && len(sf.Sections) > 0 {
+		out := make([]wiki.Section, 0, len(sf.Sections))
+		for _, s := range sf.Sections {
+			out = append(out, wiki.Section{Name: s.Name, Prefix: s.Prefix, Title: s.Title})
+		}
+
+		return out, nil
+	}
+
+	return DiscoverSections(source)
+}
+
+// LoadTheme resolves a --theme directory into a theme overlay: nil when no
+// directory is given (callers fall back to the default theme), otherwise the
+// brand theme composited over theme.Default().
+func LoadTheme(dir string) (theme.Theme, error) {
+	if dir == "" {
+		return nil, nil
+	}
+
+	brand, err := theme.FromDirectory(os.DirFS(dir))
+	if err != nil {
+		return nil, fmt.Errorf("wiki: theme %q: %w", dir, err)
+	}
+
+	return theme.Overlay(theme.Default(), brand), nil
 }
