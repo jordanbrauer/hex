@@ -130,6 +130,10 @@ func Export(ctx context.Context, dir, out, title string) error {
 
 	for _, sec := range site.Sections() {
 		section := sec
+		if section.Prefix == "/" || section.Prefix == "" {
+			continue // the root fallback is index.html itself
+		}
+
 		if err := write(path.Join(section.Prefix, "index.html"), func(w io.Writer) error {
 			return r.Section(w, section)
 		}); err != nil {

@@ -206,14 +206,26 @@ func titleFor(meta Frontmatter, slug string) string {
 	return humanize(tail)
 }
 
-// sectionFor picks the section whose prefix best matches the slug.
+// sectionFor picks the section whose prefix best matches the slug. A
+// section with Prefix "/" is the root fallback: it owns top-level pages
+// that no more specific prefix claims.
 func sectionFor(slug string, sections []Section) Section {
-	var best Section
+	var best, root Section
 
 	for _, s := range sections {
+		if s.Prefix == "/" {
+			root = s
+
+			continue
+		}
+
 		if s.Prefix != "" && strings.HasPrefix(slug, s.Prefix) && len(s.Prefix) > len(best.Prefix) {
 			best = s
 		}
+	}
+
+	if best.Prefix == "" {
+		return root
 	}
 
 	return best

@@ -365,9 +365,10 @@ func (p *Provider) mount(srv *web.Server) {
 	e.GET("/assets/*", echo.WrapHandler(r.AssetHandler()))
 	e.HEAD("/assets/*", echo.WrapHandler(r.AssetHandler()))
 
-	// Section index pages.
+	// Section index pages. The root fallback ("/") is the index route
+	// itself, so it gets no separate page.
 	for _, sec := range p.site.Sections() {
-		if sec.Prefix == "" {
+		if sec.Prefix == "" || sec.Prefix == "/" {
 			continue
 		}
 

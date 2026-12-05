@@ -310,3 +310,29 @@ func TestSite_closeIsIdempotent(t *testing.T) {
 		t.Errorf("second Close = %v, want nil", err)
 	}
 }
+
+func TestBuild_rootFallbackSectionOwnsTopLevelPages(t *testing.T) {
+	s, err := wiki.Build(context.Background(), wiki.Options{
+		Source: sub(t, "links"),
+		Sections: []wiki.Section{
+			{Name: "guides", Prefix: "/guides/", Title: "Guides"},
+			{Name: "reference", Prefix: "/", Title: "Reference"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	defer s.Close()
+
+	// Prefixed pages keep their specific section…
+	if e := s.Entry("/guides/linking"); e.Section.Name != "guides" {
+		t.Errorf("guides/linking section = %q, want guides", e.Section.Name)
+	}
+
+	// …while pages no prefix claims fall back to the root section.
+	fallback := s.EntriesInSection("reference")
+	if len(fallback) != 1 || fallback[0].Slug != "/entries/entry" {
+		t.Errorf("reference fallback = %v, want [/entries/entry]", fallback)
+	}
+}
