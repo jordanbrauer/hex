@@ -1,5 +1,6 @@
 {{define "entry"}}{{template "partials/header" .}}
 <article class="entry">
+  {{template "partials/breadcrumbs" .}}
   <h1 class="mb-2 text-4xl font-bold tracking-tight">{{.Entry.Title}}</h1>
   {{with .Entry.Summary}}<p class="mt-0 text-lg text-muted">{{.}}</p>{{end}}
   <div class="mb-6 flex flex-wrap items-center gap-2 text-sm">

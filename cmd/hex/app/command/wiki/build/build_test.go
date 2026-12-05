@@ -293,9 +293,71 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 		}
 	}
 
+	// Entry pages carry a Home › Section › Page breadcrumb trail built from
+	// the view data the renderer already passes (.Entry.Section + .Entry).
+	trail := breadcrumb(t, entry)
+	for _, want := range []string{
+		`href="/">Home</a>`,
+		`href="/guides/">Guides</a>`,
+		`<li aria-current="page" class="text-text">Getting Started</li>`,
+	} {
+		if !strings.Contains(trail, want) {
+			t.Errorf("example entry breadcrumb missing %q", want)
+		}
+	}
+
+	if got := strings.Count(trail, `aria-hidden="true">›</li>`); got != 2 {
+		t.Errorf("example entry breadcrumb separators = %d, want 2 (Home › Guides › page)", got)
+	}
+
+	// Section and tag pages render their own shorter trails from .Section and
+	// .Tag.
+	if section := breadcrumb(t, read("guides/index.html")); !strings.Contains(section, `<li aria-current="page" class="text-text">Guides</li>`) {
+		t.Error("example section page missing the Home › Guides breadcrumb trail")
+	}
+
+	tag := breadcrumb(t, read("tag/guides/index.html"))
+	for _, want := range []string{`href="/tags">Tags</a>`, `<li aria-current="page" class="text-text">guides</li>`} {
+		if !strings.Contains(tag, want) {
+			t.Errorf("example tag page breadcrumb missing %q", want)
+		}
+	}
+
+	// A page in the root fallback section has no section page of its own, so
+	// the trail still names the section but renders it as plain text.
+	topLevel := breadcrumb(t, read("welcome/index.html"))
+	for _, want := range []string{
+		`<li class="text-muted">Reference</li>`,
+		`<li aria-current="page" class="text-text">Welcome</li>`,
+	} {
+		if !strings.Contains(topLevel, want) {
+			t.Errorf("example root-level entry breadcrumb missing %q", want)
+		}
+	}
+
 	if expired := read("concepts/service-provider/index.html"); !strings.Contains(expired, "verify--expired") {
 		t.Error("expired verification pill missing on the service-provider entry")
 	}
+}
+
+// breadcrumb returns the built page's breadcrumb nav block, so assertions
+// target the trail itself rather than the same links in the site header.
+func breadcrumb(t *testing.T, page string) string {
+	t.Helper()
+
+	const open = `<nav aria-label="Breadcrumb"`
+
+	start := strings.Index(page, open)
+	if start < 0 {
+		t.Fatal("page has no breadcrumb trail")
+	}
+
+	end := strings.Index(page[start:], "</nav>")
+	if end < 0 {
+		t.Fatal("page breadcrumb trail is not closed")
+	}
+
+	return page[start : start+end+len("</nav>")]
 }
 
 // copyTree copies a directory tree (fixture themes into temp dirs).

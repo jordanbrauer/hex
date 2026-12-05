@@ -1,4 +1,5 @@
 {{define "section"}}{{template "partials/header" .}}
+{{template "partials/breadcrumbs-section" .}}
 <h1 class="mb-6 text-4xl font-bold tracking-tight">{{.Section.Title}}</h1>
 <ul class="m-0 list-disc pl-6">
   {{range .Entries}}<li class="my-1.5"><a class="text-accent underline underline-offset-2" href="{{.Slug}}">{{.Title}}</a>{{with .Summary}}<span class="text-muted"> — {{.}}</span>{{end}}</li>{{end}}

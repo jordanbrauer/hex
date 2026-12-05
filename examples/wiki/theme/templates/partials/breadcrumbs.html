@@ -1,0 +1,27 @@
+{{define "partials/breadcrumbs"}}<nav aria-label="Breadcrumb" class="mb-4 text-sm text-muted">
+  <ol class="m-0 flex flex-wrap items-center gap-2 p-0">
+    <li><a class="text-muted no-underline hover:text-accent" href="/">Home</a></li>
+    {{with .Entry.Section}}{{if .Name}}<li aria-hidden="true">›</li>
+    {{if and .Prefix (ne .Prefix "/")}}<li><a class="text-muted no-underline hover:text-accent" href="{{.Prefix}}">{{.Title}}</a></li>{{else}}<li class="text-muted">{{.Title}}</li>{{end}}{{end}}{{end}}
+    <li aria-hidden="true">›</li>
+    <li aria-current="page" class="text-text">{{.Entry.Title}}</li>
+  </ol>
+</nav>{{end}}
+
+{{define "partials/breadcrumbs-section"}}<nav aria-label="Breadcrumb" class="mb-4 text-sm text-muted">
+  <ol class="m-0 flex flex-wrap items-center gap-2 p-0">
+    <li><a class="text-muted no-underline hover:text-accent" href="/">Home</a></li>
+    <li aria-hidden="true">›</li>
+    <li aria-current="page" class="text-text">{{.Section.Title}}</li>
+  </ol>
+</nav>{{end}}
+
+{{define "partials/breadcrumbs-tag"}}<nav aria-label="Breadcrumb" class="mb-4 text-sm text-muted">
+  <ol class="m-0 flex flex-wrap items-center gap-2 p-0">
+    <li><a class="text-muted no-underline hover:text-accent" href="/">Home</a></li>
+    <li aria-hidden="true">›</li>
+    <li><a class="text-muted no-underline hover:text-accent" href="/tags">Tags</a></li>
+    <li aria-hidden="true">›</li>
+    <li aria-current="page" class="text-text">{{.Tag.Display}}</li>
+  </ol>
+</nav>{{end}}
