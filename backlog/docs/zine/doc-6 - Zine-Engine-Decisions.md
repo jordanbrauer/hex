@@ -7,6 +7,12 @@ created_date: '2026-12-04T22:46:00Z'
 
 # Decisions — log
 
+> **Superseded (2026-12-05):** the engine no longer lives in a separate
+> module. `hex/wiki` now ports the zine core into the framework
+> (ADR-0022, backlog decision-7); P0-8 and P0-9 below are historical.
+> Live work: milestone m-3 "hex/wiki engine". Track-3 (consumer app)
+> planning stays in `wiki/plan/`.
+>
 > All P0 decisions are resolved. **Locked** items are recorded in an ADR/plan
 > doc; **Resolved** items were open questions now settled. **Deferred** = out of
 > P0, tracked for later.
@@ -29,8 +35,8 @@ created_date: '2026-12-04T22:46:00Z'
 | P0-5 | `view/md` and `hex/content` stay separate packages | [ADR-0019](../../../docs/adr/0019-hex-content.md) |
 | P0-6 | `hex/mcp` upstream (transport + provider, mirrors `hex/web`) | [ADR-0021](../../../docs/adr/0021-hex-mcp.md) |
 | P0-7 | Engine keeps docs opinions (wikilinks, backlinks, sections, tags, lexicon, infobox, freshness, Site, Theme, Enricher) | engine.md (wiki repo) |
-| P0-8 | Engine is a **3-layer split**: hex-free `zine` core (own Source/markdown/NaiveSearcher/renderer/stdlib handler) + `provider/` hex adapter + consumer app; only `provider/` imports hex | engine.md (wiki repo) |
-| P0-9 | Engine module = `github.com/jordanbrauer/zine`; config namespace `zine.*`, bindings `zine.*` | engine.md (wiki repo) |
+| P0-8 | ~~Engine is a **3-layer split**: hex-free `zine` core (own Source/markdown/NaiveSearcher/renderer/stdlib handler) + `provider/` hex adapter + consumer app; only `provider/` imports hex~~ **SUPERSEDED by ADR-0022 / decision-7** — ported into the framework as `hex/wiki` | engine.md (wiki repo) |
+| P0-9 | ~~Engine module = `github.com/jordanbrauer/zine`; config namespace `zine.*`, bindings `zine.*`~~ **SUPERSEDED by ADR-0022 / decision-7** — package is `hex/wiki`; `zine` repo archived | engine.md (wiki repo) |
 
 **Resolved during design (don't reopen):**
 

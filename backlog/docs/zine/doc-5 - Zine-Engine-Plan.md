@@ -8,12 +8,14 @@ created_date: '2026-12-04T22:46:00Z'
 # Docs/Wiki Engine — Plan (P0)
 
 > Drafted in the `wiki` repo; Track-1 (hex) portions accepted and moved —
-> the ADRs now live in `hex/docs/adr/` (0018–0021) and Track-1 work is
-> tracked in milestone m-2 ("zine P0 upstream"). Track-2 (engine) and
-> Track-3 (consumer) sections below are **informational context only**:
-> the engine specs (`engine.md`, `provider-boot.md`, `theme.md`) stay in
-> `wiki/plan/` until the `zine` module repo exists, and are deliberately
-> not duplicated into this backlog.
+> the ADRs now live in `hex/docs/adr/` (0018–0021) and Track-1 work
+> landed in milestone m-2 ("zine P0 upstream").
+>
+> **Superseded (2026-12-05):** Track 2 no longer becomes a separate
+> module — the engine is ported into the framework as `hex/wiki`
+> (ADR-0022, decision-7), tracked in milestone m-3. The three-track/
+> three-layer framing below is historical context; only Track 3 (the
+> consumer app) remains live, planned in `wiki/plan/`.
 
 ## Why
 
