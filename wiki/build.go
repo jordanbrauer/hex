@@ -37,18 +37,29 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 	resolver := NewResolver()
 	recorder := &LinkRecorder{}
 
-	exts := make([]goldmark.Extender, 0, 2+len(opts.Extensions))
-	exts = append(exts, Wikilinks(resolver, recorder), Callouts())
-	exts = append(exts, opts.Extensions...)
+	wdExts := make([]goldmark.Extender, 0, 4)
+	wdExts = append(wdExts, Wikilinks(resolver, recorder), Callouts())
+
+	// Relative .md links resolve against the scanned corpus; the map is
+	// passed to the extension before Scan (which builds the pipeline) and
+	// populated after it (the transformer reads it at render time).
+	slugByPath := map[string]string{}
+
+	wdExts = append(wdExts, MDLinkRewrite(slugByPath))
+	wdExts = append(wdExts, opts.Extensions...)
 
 	loader := content.Loader{Source: opts.Source, Mark: opts.Mark}
-	loader.Mark.Extensions = append(loader.Mark.Extensions, exts...)
+	loader.Mark.Extensions = append(loader.Mark.Extensions, wdExts...)
 
 	// Phase 1: frontmatter only, so the resolver can be seeded before any
 	// body renders (the window content's two-phase API provides).
 	pages, err := loader.Scan(ctx)
 	if err != nil {
 		return nil, err
+	}
+
+	for _, p := range pages {
+		slugByPath[p.Path] = p.Slug
 	}
 
 	entries := make([]*Entry, len(pages))

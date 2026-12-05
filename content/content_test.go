@@ -316,3 +316,43 @@ func TestLoader_renderInlineUnwrapsParagraph(t *testing.T) {
 		}
 	}
 }
+
+// pathRecordingExtender records the page path content.PagePath returns
+// during each render.
+type pathRecordingExtender struct{ seen *[]string }
+
+func (e pathRecordingExtender) Extend(md goldmark.Markdown) {
+	md.Parser().AddOptions(parser.WithASTTransformers(util.Prioritized(
+		pathRecordingTransformer{seen: e.seen}, 100,
+	)))
+}
+
+type pathRecordingTransformer struct{ seen *[]string }
+
+func (t pathRecordingTransformer) Transform(_ *ast.Document, _ text.Reader, pc parser.Context) {
+	*t.seen = append(*t.seen, content.PagePath(pc))
+}
+
+func TestLoader_renderExposesThePagePathToExtensions(t *testing.T) {
+	var seen []string
+
+	pages := load(t, content.Loader{
+		Source: sub(t, "site"),
+		Mark: content.Markdown{
+			Extensions: []goldmark.Extender{pathRecordingExtender{seen: &seen}},
+		},
+	})
+
+	if len(seen) != len(pages) {
+		t.Fatalf("PagePath seen %d times for %d pages", len(seen), len(pages))
+	}
+
+	have := map[string]bool{}
+	for _, p := range seen {
+		have[p] = true
+	}
+
+	if !have["entries/getting-started.md"] || !have["no-frontmatter.md"] {
+		t.Errorf("PagePath values = %v, want the fixture paths", seen)
+	}
+}

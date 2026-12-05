@@ -175,10 +175,28 @@ func (l *Loader) RenderInline(source string) (template.HTML, error) {
 	return template.HTML(out), nil
 }
 
+// ContextPath is the parser.Context key under which Render stores the
+// current page's source path. Extensions that need per-page context (for
+// example rewriting relative links) read it with PagePath.
+var ContextPath = parser.NewContextKey()
+
+// PagePath returns the source path of the page currently being rendered
+// from a parser context, or "" outside a page render.
+func PagePath(pc parser.Context) string {
+	v, ok := pc.Get(ContextPath).(string)
+	if !ok {
+		return ""
+	}
+
+	return v
+}
+
 // renderPage parses the page body once and derives HTML, TOC, and
 // plaintext from the single AST.
 func renderPage(md goldmark.Markdown, p *Page) error {
 	pc := parser.NewContext()
+	pc.Set(ContextPath, p.Path)
+
 	doc := md.Parser().Parse(text.NewReader(p.body), parser.WithContext(pc))
 
 	var buf bytes.Buffer
