@@ -201,8 +201,8 @@ func Generate(ctx context.Context, svc renderer, opts Options, data TemplateData
 
 	gopts := generator.Options{Force: opts.Force}
 
-	for _, spec := range fileSpecs(opts) {
-		if _, err := svc.RenderFile(ctx, spec.template, spec.target, data, gopts); err != nil {
+	for _, spec := range FileSpecs(opts) {
+		if _, err := svc.RenderFile(ctx, spec.Template, spec.Target, data, gopts); err != nil {
 			return err
 		}
 	}
@@ -268,20 +268,20 @@ func appendGitignore(ctx context.Context, svc renderer, dir string, opts generat
 	return err
 }
 
-// fileSpec maps one template to one target path — the same set
-// `hex init --frontend` emits.
-type fileSpec struct {
-	template string
-	target   string
+// FileSpec maps one template to one target path.
+type FileSpec struct {
+	Template string
+	Target   string
 }
 
-// fileSpecs lists the frontend template→target jobs for the chosen flavour.
-func fileSpecs(opts Options) []fileSpec {
+// FileSpecs lists the frontend template→target jobs for the chosen flavour.
+// Shared with hex init --frontend so both generators emit the same set.
+func FileSpecs(opts Options) []FileSpec {
 	const base = "templates/init/frontend"
 
 	dir := opts.Dir
 
-	specs := []fileSpec{
+	specs := []FileSpec{
 		{base + "/package.json.tmpl", filepath.Join(dir, "package.json")},
 		{base + "/biome.json.tmpl", filepath.Join(dir, "biome.json")},
 		{base + "/vitest.config.js.tmpl", filepath.Join(dir, "vitest.config.js")},
@@ -296,13 +296,13 @@ func fileSpecs(opts Options) []fileSpec {
 
 	if opts.TS {
 		specs = append(specs,
-			fileSpec{base + "/tsconfig.json.tmpl", filepath.Join(dir, "tsconfig.json")},
-			fileSpec{base + "/vite.config.js.tmpl", filepath.Join(dir, "vite.config.js")},
-			fileSpec{base + "/resources_js_app.ts.tmpl", filepath.Join(dir, "resources", "js", "app.ts")},
+			FileSpec{base + "/tsconfig.json.tmpl", filepath.Join(dir, "tsconfig.json")},
+			FileSpec{base + "/vite.config.js.tmpl", filepath.Join(dir, "vite.config.js")},
+			FileSpec{base + "/resources_js_app.ts.tmpl", filepath.Join(dir, "resources", "js", "app.ts")},
 		)
 	} else {
 		specs = append(specs,
-			fileSpec{base + "/public_js_app.js.tmpl", filepath.Join(dir, "public", "js", "app.js")},
+			FileSpec{base + "/public_js_app.js.tmpl", filepath.Join(dir, "public", "js", "app.js")},
 		)
 	}
 

@@ -124,7 +124,7 @@ func TestServe_rendersTheContentTree(t *testing.T) {
 		t.Errorf("entry page missing callout or backlinks: %.300q", html)
 	}
 
-	if body := get("/search-index.json"); !strings.Contains(body, `"s":"/guides/getting-started"`) {
+	if body := get("/search-index.json"); !strings.Contains(body, `"id":"/guides/getting-started"`) {
 		t.Errorf("search index missing entry: %.200q", body)
 	}
 

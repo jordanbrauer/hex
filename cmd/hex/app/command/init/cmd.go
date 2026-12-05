@@ -24,6 +24,7 @@ import (
 
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/build"
+	makefrontend "github.com/jordanbrauer/hex/cmd/hex/app/command/make/frontend"
 	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
 )
 
@@ -69,6 +70,13 @@ type initConfig struct {
 	AI          string // "openai" | "anthropic" | "none"
 	Frontend    string // "js" | "ts" | "none"
 
+	// Frontend stack selections (ADR-0023), applied when Frontend is
+	// set. Defaults: tailwind, alpine-htmx, gohtml, vitest.
+	Styling       string
+	Interactivity string
+	Templating    string
+	Testing       string
+
 	// Developer tooling. On by default; pass the matching --no-x style
 	// flag (e.g. --editorconfig=false) to opt out.
 	Editorconfig  bool
@@ -106,6 +114,18 @@ func (c initConfig) HasFrontend() bool {
 // FrontendTS reports whether the TypeScript-with-build variant is
 // scaffolded (vs the no-build JS variant).
 func (c initConfig) FrontendTS() bool { return c.Frontend == "ts" }
+
+// frontendOptions maps the config onto the shared frontend generator options.
+func (c initConfig) frontendOptions() makefrontend.Options {
+	return makefrontend.Options{
+		Dir:           c.Directory,
+		Styling:       c.Styling,
+		Interactivity: c.Interactivity,
+		Templating:    c.Templating,
+		Testing:       c.Testing,
+		TS:            c.FrontendTS(),
+	}
+}
 
 // HasGithubActions reports whether the release workflow should be
 // scaffolded. GithubActions implies Goreleaser (see applyExtras).
@@ -165,6 +185,10 @@ func New(app *hex.App) *cobra.Command {
 		featureflag   bool
 		aiFlag        string
 		frontend      string
+		styling       string
+		interactivity string
+		templating    string
+		testing       string
 		editorconfig  bool
 		lint          bool
 		goreleaser    bool
@@ -193,6 +217,10 @@ func New(app *hex.App) *cobra.Command {
 				featureflag:   featureflag,
 				ai:            aiFlag,
 				frontend:      frontend,
+				styling:       styling,
+				interactivity: interactivity,
+				templating:    templating,
+				testing:       testing,
 				editorconfig:  editorconfig,
 				lint:          lint,
 				goreleaser:    goreleaser,
@@ -241,7 +269,11 @@ func New(app *hex.App) *cobra.Command {
 	cmd.Flags().BoolVar(&i18nFlag, "i18n", false, "scaffold an i18n (gotext) provider")
 	cmd.Flags().BoolVar(&featureflag, "featureflag", false, "scaffold a featureflag (GOFF) provider")
 	cmd.Flags().StringVar(&aiFlag, "ai", "none", "AI provider: openai, anthropic, none")
-	cmd.Flags().StringVar(&frontend, "frontend", "none", "frontend stack: js (no build), ts (Laravel Mix), none (default)")
+	cmd.Flags().StringVar(&frontend, "frontend", "none", "frontend stack: js (no build), ts (Vite), none (default)")
+	cmd.Flags().StringVar(&styling, "styling", "tailwind", "frontend styling: tailwind")
+	cmd.Flags().StringVar(&interactivity, "interactivity", "alpine-htmx", "frontend interactivity: alpine-htmx")
+	cmd.Flags().StringVar(&templating, "templating", "gohtml", "frontend templating: gohtml")
+	cmd.Flags().StringVar(&testing, "testing", "vitest", "frontend testing: vitest")
 	cmd.Flags().BoolVar(&editorconfig, "editorconfig", true, "scaffold an .editorconfig")
 	cmd.Flags().BoolVar(&lint, "lint", true, "scaffold a .golangci.yml lint config")
 	cmd.Flags().BoolVar(&goreleaser, "goreleaser", true, "scaffold a .goreleaser.yaml release config")
@@ -267,6 +299,10 @@ type resolveFlags struct {
 	featureflag   bool
 	ai            string
 	frontend      string
+	styling       string
+	interactivity string
+	templating    string
+	testing       string
 	editorconfig  bool
 	lint          bool
 	goreleaser    bool
@@ -290,6 +326,10 @@ func resolveInitConfig(args []string, f resolveFlags) (initConfig, error) {
 		Featureflag:   f.featureflag,
 		AI:            f.ai,
 		Frontend:      f.frontend,
+		Styling:       f.styling,
+		Interactivity: f.interactivity,
+		Templating:    f.templating,
+		Testing:       f.testing,
 		Editorconfig:  f.editorconfig,
 		Lint:          f.lint,
 		Goreleaser:    f.goreleaser,
@@ -449,9 +489,26 @@ func runInitPrompts(cfg *initConfig) error {
 					huh.NewOption("featureflag (GOFF)", "featureflag"),
 					huh.NewOption("ai         (charm/fantasy LLM agent)", "ai"),
 					huh.NewOption("frontend-js  (htmx + alpine + tailwind, no build)", "frontend-js"),
-					huh.NewOption("frontend-ts  (htmx + alpine + tailwind + laravel-mix TS build)", "frontend-ts"),
+					huh.NewOption("frontend-ts  (htmx + alpine + tailwind + Vite TS build)", "frontend-ts"),
 				).
 				Value(&extras),
+			huh.NewSelect[string]().
+				Title("Frontend: styling").
+				Description("applied when a frontend option is selected above").
+				Options(huh.NewOption("tailwind", "tailwind")).
+				Value(&cfg.Styling),
+			huh.NewSelect[string]().
+				Title("Frontend: interactivity").
+				Options(huh.NewOption("alpine + htmx", "alpine-htmx")).
+				Value(&cfg.Interactivity),
+			huh.NewSelect[string]().
+				Title("Frontend: templating").
+				Options(huh.NewOption("Go html/template", "gohtml")).
+				Value(&cfg.Templating),
+			huh.NewSelect[string]().
+				Title("Frontend: testing").
+				Options(huh.NewOption("vitest", "vitest")).
+				Value(&cfg.Testing),
 			huh.NewMultiSelect[string]().
 				Title("Developer tooling").
 				Description("space to toggle; enter to confirm").
@@ -528,6 +585,7 @@ func applyExtras(cfg *initConfig, extras []string) {
 	if cfg.Frontend != "" && cfg.Frontend != "none" {
 		cfg.Web = true
 	}
+
 }
 
 // applyTooling flips the cfg dev-tooling booleans based on the
@@ -839,33 +897,10 @@ func databaseFiles(cfg initConfig) []fileSpec {
 // scaffolding when --frontend is enabled. Shared between js and ts
 // modes; TS-only files are gated inside the template via .FrontendTS.
 func frontendFiles(cfg initConfig) []fileSpec {
-	base := "templates/init/frontend"
-	dir := cfg.Directory
+	specs := make([]fileSpec, 0, 13)
 
-	specs := []fileSpec{
-		{base + "/package.json.tmpl", filepath.Join(dir, "package.json")},
-		{base + "/biome.json.tmpl", filepath.Join(dir, "biome.json")},
-		{base + "/vitest.config.js.tmpl", filepath.Join(dir, "vitest.config.js")},
-
-		{base + "/resources_css_app.css.tmpl", filepath.Join(dir, "resources", "css", "app.css")},
-		{base + "/web_views_layouts_main.gotmpl.tmpl", filepath.Join(dir, "web", "views", "layouts", "main.gotmpl")},
-		{base + "/web_views_pages_home.gotmpl.tmpl", filepath.Join(dir, "web", "views", "pages", "home.gotmpl")},
-		{base + "/web_views_embed.go.tmpl", filepath.Join(dir, "web", "views", "views.go")},
-		{base + "/provider_view.go.tmpl", filepath.Join(dir, "app", "provider", "view.go")},
-		{base + "/controller_home.go.tmpl", filepath.Join(dir, "app", "controller", "home.go")},
-		{base + "/public_gitkeep.tmpl", filepath.Join(dir, "public", ".gitkeep")},
-	}
-
-	if cfg.FrontendTS() {
-		specs = append(specs,
-			fileSpec{base + "/tsconfig.json.tmpl", filepath.Join(dir, "tsconfig.json")},
-			fileSpec{base + "/vite.config.js.tmpl", filepath.Join(dir, "vite.config.js")},
-			fileSpec{base + "/resources_js_app.ts.tmpl", filepath.Join(dir, "resources", "js", "app.ts")},
-		)
-	} else {
-		specs = append(specs,
-			fileSpec{base + "/public_js_app.js.tmpl", filepath.Join(dir, "public", "js", "app.js")},
-		)
+	for _, spec := range makefrontend.FileSpecs(cfg.frontendOptions()) {
+		specs = append(specs, fileSpec{spec.Template, spec.Target})
 	}
 
 	return specs

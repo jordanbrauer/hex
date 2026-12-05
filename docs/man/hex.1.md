@@ -109,7 +109,7 @@ Options:
 :   output format: text or json (default "text")
 
 `--frontend` *string*
-:   frontend stack: js (no build), ts (Laravel Mix), none (default) (default "none")
+:   frontend stack: js (no build), ts (Vite), none (default) (default "none")
 
 `--github`
 :   scaffold a GitHub Actions release workflow (implies --goreleaser)
@@ -119,6 +119,9 @@ Options:
 
 `--i18n`
 :   scaffold an i18n (gotext) provider
+
+`--interactivity` *string*
+:   frontend interactivity: alpine-htmx (default "alpine-htmx")
 
 `--lint`
 :   scaffold a .golangci.yml lint config (default "true")
@@ -132,8 +135,17 @@ Options:
 `--queue` *string*
 :   queue backend: memory or none (default "none")
 
+`--styling` *string*
+:   frontend styling: tailwind (default "tailwind")
+
 `--telemetry` *string*
 :   telemetry exporter: stdout, otlp, none (default "none")
+
+`--templating` *string*
+:   frontend templating: gohtml (default "gohtml")
+
+`--testing` *string*
+:   frontend testing: vitest (default "vitest")
 
 `--web`
 :   scaffold a web (echo) server provider
