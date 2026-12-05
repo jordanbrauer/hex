@@ -2,7 +2,7 @@
 id: decision-13
 title: 'Rename the CLI group hex wiki to hex site'
 date: '2026-12-05T00:00:00Z'
-status: proposed
+status: accepted
 ---
 ## Context
 
@@ -17,26 +17,31 @@ how far the rename reaches.
 
 ## Decision
 
-Pending. Options:
+Accepted (2026-12-05, maintainer call): **full rename**, and the design
+tokens become framework-level `--hex-*` rather than site-prefixed.
 
-1. **CLI only (recommended).** `hex site serve` / `hex site build`.
-   Engine package stays `hex/wiki` (Site type, provider, theme contract),
-   config namespace stays `wiki` (wiki.toml), theme tokens stay
-   `--wiki-*`. Optionally keep `hex wiki` as a hidden deprecated alias
-   for one cycle. Blast radius: `cmd/hex/app/command/wiki` →
-   `cmd/hex/app/command/site`, command help/example files, manpages,
-   references in README/CONTRIBUTING/AGENTS/skills/justfile, docs/wiki and
-   example READMEs, CLI tests.
-2. **CLI + package.** Also rename `hex/wiki` → `hex/site`, provider
-   bindings, config namespace and file (`wiki.toml` → `site.toml`), theme
-   token prefix (`--wiki-*` → `--site-*`), decisions/docs. Large breaking
-   churn pre-1.0 for little user-visible gain; would also invalidate the
-   just-shipped m-5 theme work and ADR-0022/0023 wording.
-3. **CLI + package, but keep tokens/namespace.** Middle ground.
+1. **CLI**: `hex wiki serve|build` → **`hex site serve|build`** (command
+   package `cmd/hex/app/command/wiki` → `.../site`). No `hex wiki` alias —
+   pre-1.0, one clean name.
+2. **Package**: `hex/wiki` → **`hex/site`** (subpackages `site/theme`,
+   `site/render`, `site/provider`, `site/lua`, `site/lua/provider`,
+   `site/enrich`). The `Site` type keeps its name.
+3. **Config**: namespace `wiki` → **`site`**, file `wiki.toml` →
+   `site.toml`, and the `[site]` section is **flattened**: `title`,
+   `description`, `github_url` sit at the top level next to `[[sections]]`,
+   `[markdown]`, `[search]` (avoids `site.site.title`). Container bindings
+   `wiki`, `wiki.renderer`, `wiki.blocks` → `site`, `site.renderer`,
+   `site.blocks`.
+4. **Design tokens**: CSS custom properties `--wiki-*` → **`--hex-*`**
+   (framework-level tokens, not site-named): `Tokens.CSS()`,
+   `theme.toml` bridge, and both sites' `app.css` update together.
+5. Feature vocabulary is unaffected: "wikilink", "backlinks", `[[…]]`
+   syntax, and the `.hex/command` plugin naming keep their names.
 
-Leaning strongly to option 1: the CLI is the product surface users type;
-the engine name is internal and accurate.
+## Consequences
 
+- Executed as TASK-77, ordered before TASK-57/71/73 so manpages and help
+  text regenerate once.
 ## Consequences
 
 - Whichever is chosen, TASK-57 (`--mcp` flag), TASK-71 (graph endpoint)
