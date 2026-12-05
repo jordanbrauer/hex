@@ -270,7 +270,7 @@ func TestUnmarshal_noFrontmatterLeavesZeroValue(t *testing.T) {
 type countingExtender struct{ saw *int }
 
 func (e countingExtender) Extend(md goldmark.Markdown) {
-	md.Parser().AddOptions(parser.WithASTTransformers(util.Prioritized(countTransformer{saw: e.saw}, 1000)))
+	md.Parser().AddOptions(parser.WithASTTransformers(util.Prioritized(countTransformer(e), 1000)))
 }
 
 type countTransformer struct{ saw *int }
@@ -323,7 +323,7 @@ type pathRecordingExtender struct{ seen *[]string }
 
 func (e pathRecordingExtender) Extend(md goldmark.Markdown) {
 	md.Parser().AddOptions(parser.WithASTTransformers(util.Prioritized(
-		pathRecordingTransformer{seen: e.seen}, 100,
+		pathRecordingTransformer(e), 100,
 	)))
 }
 

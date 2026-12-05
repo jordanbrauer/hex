@@ -179,6 +179,10 @@ func TestDefaultArgon2Params_returnsFreshValueEachCall(t *testing.T) {
 	p := hash.DefaultArgon2Params()
 	p.Memory = 1
 
+	if p.Memory != 1 {
+		t.Fatalf("mutating the copy failed: Memory = %d", p.Memory)
+	}
+
 	if got := hash.DefaultArgon2Params(); got.Memory != 19*1024 {
 		t.Errorf("DefaultArgon2Params().Memory = %d after mutating a copy, want %d", got.Memory, 19*1024)
 	}
