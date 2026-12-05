@@ -1,10 +1,10 @@
 ---
 id: TASK-44
 title: 'hex/wiki: theme system'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-05T01:07:00Z'
-updated_date: '2026-12-05T01:10:00Z'
+updated_date: '2026-12-05T02:51:00Z'
 labels:
   - feature
   - wiki

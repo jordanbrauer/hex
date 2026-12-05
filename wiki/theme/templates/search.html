@@ -1,0 +1,16 @@
+{{define "search"}}{{template "partials/header" .}}
+<h1>Search</h1>
+<form class="search-form" action="/search" method="get">
+  <input type="search" name="q" value="{{.Query}}" placeholder="Search the docs…" autofocus>
+  <button type="submit">Search</button>
+</form>
+{{if .Query}}
+  {{if .Hits}}
+  <ul class="entry-list search-results">
+    {{range .Hits}}<li><a href="{{.Slug}}">{{.Title}}</a>{{with .Snippet}}<p class="snippet">{{.}}</p>{{end}}</li>{{end}}
+  </ul>
+  {{else}}
+  <p class="muted">No results for “{{.Query}}”.</p>
+  {{end}}
+{{end}}
+{{template "partials/footer" .}}{{end}}
