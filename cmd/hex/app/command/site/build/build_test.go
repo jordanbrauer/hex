@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/build"
+	"github.com/jordanbrauer/hex/site"
 )
 
 // fixtureTheme is the shared test theme (copied from the former default
@@ -117,6 +118,63 @@ func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
 	// Entry pages carry the TOC hook for the scroll-spy widget.
 	if entry := read("guides/getting-started/index.html"); !strings.Contains(entry, "data-toc") {
 		t.Error("entry page missing the TOC scroll-spy hook")
+	}
+}
+
+func TestExport_writesTheLinkGraph(t *testing.T) {
+	content := writeContent(t)
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	artifact, err := os.ReadFile(filepath.Join(out, "graph.json"))
+	if err != nil {
+		t.Fatalf("graph.json not exported: %v", err)
+	}
+
+	// The artifact is the site engine's own payload, not a render-layer
+	// reimplementation: the same encoder serves GET /api/graph.
+	built, err := site.Build(context.Background(), site.Options{
+		Source:   os.DirFS(content),
+		Sections: []site.Section{{Name: "guides", Prefix: "/guides/", Title: "Guides"}},
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	defer built.Close()
+
+	want, err := built.GraphJSON()
+	if err != nil {
+		t.Fatalf("GraphJSON: %v", err)
+	}
+
+	if !bytes.Equal(artifact, want) {
+		t.Errorf("graph.json = %s, want the site encoder's payload %s", artifact, want)
+	}
+
+	// The fixture corpus links Home and Getting Started both ways.
+	var payload struct {
+		Nodes []struct {
+			Slug string `json:"slug"`
+		} `json:"nodes"`
+		Links []struct {
+			Source string `json:"source"`
+			Target string `json:"target"`
+		} `json:"links"`
+	}
+
+	if err := json.Unmarshal(artifact, &payload); err != nil {
+		t.Fatalf("graph.json is not valid JSON: %v", err)
+	}
+
+	if len(payload.Nodes) != 2 {
+		t.Errorf("graph.json nodes = %d, want 2: %s", len(payload.Nodes), artifact)
+	}
+
+	if len(payload.Links) != 2 {
+		t.Errorf("graph.json links = %d, want 2: %s", len(payload.Links), artifact)
 	}
 }
 

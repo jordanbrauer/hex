@@ -527,13 +527,14 @@ func TestProvider_Reload_keepsServingInFlightRequests(t *testing.T) {
 
 	stub, p, _ := boot(t, false, false, func(p *provider.Provider) { p.Source = source })
 
-	// Render, fulltext search, and the search-index payload: all three
-	// read the snapshot, and the search paths would panic on a site whose
-	// index was closed under an in-flight request.
+	// Render, fulltext search, the search-index payload, and the link
+	// graph: all read the snapshot, and the search paths would panic on a
+	// site whose index was closed under an in-flight request.
 	paths := []string{
 		"/entries/connection-account",
 		"/search?q=connection",
 		"/search-index.json",
+		"/api/graph",
 	}
 
 	readers := len(paths)

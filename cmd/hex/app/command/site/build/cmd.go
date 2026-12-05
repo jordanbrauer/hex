@@ -225,6 +225,19 @@ func Export(ctx context.Context, opts Options) error {
 		return err
 	}
 
+	if err := write("graph.json", func(w io.Writer) error {
+		body, err := built.GraphJSON()
+		if err != nil {
+			return err
+		}
+
+		_, err = w.Write(body)
+
+		return err
+	}); err != nil {
+		return err
+	}
+
 	if err := write("search/index.html", func(w io.Writer) error {
 		return staticSearchPage(w, title)
 	}); err != nil {

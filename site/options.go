@@ -2,12 +2,12 @@
 // tree of markdown files (ADR-0022).
 //
 // It is the framework's docs engine: build once, then read entries, tags,
-// the lexicon, stats, and search from memory. Content loading and rendering
-// come from hex/content — wikilinks and callouts are extenders over its
-// pipeline — and indexing comes from hex/search. The package performs no I/O
-// beyond the supplied source and imports no web framework or provider: it
-// produces data, not routes. Serving lives in site/provider; standalone
-// usage lives in the hex CLI's `hex site` commands.
+// the lexicon, stats, the link graph, and search from memory. Content
+// loading and rendering come from hex/content — wikilinks and callouts are
+// extenders over its pipeline — and indexing comes from hex/search. The
+// package performs no I/O beyond the supplied source and imports no web
+// framework or provider: it produces data, not routes. Serving lives in
+// site/provider; standalone usage lives in the hex CLI's `hex site` commands.
 //
 // Example:
 //

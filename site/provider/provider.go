@@ -3,9 +3,10 @@
 // Register builds a site.Site from the consumer-supplied content FS and the
 // "site" config namespace, builds the theme renderer, and binds both into the
 // container ("site" for the *site.Site, "site.renderer" for the
-// *render.Renderer). Boot mounts the rendered routes, the search index, and
-// theme assets on the hex/web server ("http"). Shutdown closes the site's
-// search index.
+// *render.Renderer). Boot mounts the rendered routes, the search index, the
+// link graph (GET /api/graph, the same payload `hex site build` writes as
+// graph.json), and theme assets on the hex/web server ("http"). Shutdown
+// closes the site's search index.
 //
 // The site and renderer live in a swappable snapshot: Reload rebuilds them
 // from Source and atomically replaces the pair, and every mounted route and
@@ -504,6 +505,25 @@ func (p *Provider) mount(srv *web.Server) {
 		defer release()
 
 		body, err := snap.renderer.SearchIndexJSON()
+		if err != nil {
+			return err
+		}
+
+		c.Response().Header().Set("Cache-Control", "no-cache")
+
+		return c.Blob(http.StatusOK, "application/json", body)
+	})
+
+	// The link graph: the same payload `hex site build` writes as
+	// graph.json, from the same encoder (site.Site.GraphJSON).
+	e.GET("/api/graph", func(c echo.Context) error {
+		snap, release, err := p.acquire()
+		if err != nil {
+			return err
+		}
+		defer release()
+
+		body, err := snap.site.GraphJSON()
 		if err != nil {
 			return err
 		}
