@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -245,6 +246,53 @@ func TestRenderer_notFoundAndAuxiliaryPages(t *testing.T) {
 	}
 }
 
+func TestRenderer_serverErrorRendersThemedPageWithBaseView(t *testing.T) {
+	r, err := render.New(newSite(t), render.Options{Theme: theme.Overlay(mustTheme(t), mustErrorTheme(t))})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	if !r.HasPage("500") {
+		t.Fatal(`HasPage("500") = false, want true for a theme with a 500 template`)
+	}
+
+	html := renderString(t, func(w io.Writer) error { return r.ServerError(w, http.StatusInternalServerError) })
+
+	for _, want := range []string{
+		"<title>Internal server error · Docs</title>",
+		"Something went wrong",
+		"status 500",
+		`<a class="brand" href="/">Docs</a>`, // site identity
+		":root{",                             // design tokens
+		"<a href=\"/guides/\">Guides</a>",    // nav sections
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("themed 500 missing %q", want)
+		}
+	}
+}
+
+func TestRenderer_hasPageReportsThemesWithoutThePage(t *testing.T) {
+	r := newRenderer(t, render.Options{}) // the base fixture ships no 500 page
+
+	if r.HasPage("500") {
+		t.Error(`HasPage("500") = true for a theme without the page`)
+	}
+
+	if !r.HasPage("notfound") {
+		t.Error(`HasPage("notfound") = false for the fixture theme`)
+	}
+
+	var buf bytes.Buffer
+	if err := r.ServerError(&buf, http.StatusInternalServerError); err == nil {
+		t.Error("ServerError without a 500 template = nil error, want rejection")
+	}
+
+	if buf.Len() != 0 {
+		t.Errorf("ServerError wrote %d bytes without a 500 template, want 0", buf.Len())
+	}
+}
+
 func TestNew_requiresATheme(t *testing.T) {
 	if _, err := render.New(newSite(t), render.Options{}); err == nil {
 		t.Error("render.New without Theme = nil error, want rejection")
@@ -284,6 +332,19 @@ func mustTheme(t *testing.T) theme.Theme {
 	th, err := theme.FromDirectory(os.DirFS("testdata/theme"))
 	if err != nil {
 		t.Fatalf("fixture theme: %v", err)
+	}
+
+	return th
+}
+
+// mustErrorTheme loads the 500-page overlay used to opt a fixture theme into
+// themed server errors without changing testdata/theme's other tests.
+func mustErrorTheme(t *testing.T) theme.Theme {
+	t.Helper()
+
+	th, err := theme.FromDirectory(os.DirFS("testdata/theme500"))
+	if err != nil {
+		t.Fatalf("500 fixture theme: %v", err)
 	}
 
 	return th

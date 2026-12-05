@@ -5,8 +5,10 @@
 // container ("site" for the *site.Site, "site.renderer" for the
 // *render.Renderer). Boot mounts the rendered routes, the search index, the
 // link graph (GET /api/graph, the same payload `hex site build` writes as
-// graph.json), and theme assets on the hex/web server ("http"). Shutdown
-// closes the site's search index.
+// graph.json), and theme assets on the hex/web server ("http"). 5xx
+// responses render the theme's "500" page when the theme ships one, and fall
+// back to echo's default error response when it does not. Shutdown closes the
+// site's search index.
 //
 // The site and renderer live in a swappable snapshot: Reload rebuilds them
 // from Source and atomically replaces the pair, and every mounted route and
@@ -20,6 +22,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
@@ -308,7 +311,96 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 	}
 
 	p.mount(srv)
+
+	if err := p.installErrorHandler(srv); err != nil {
+		return err
+	}
+
 	p.registerMCPTools(app)
+
+	return nil
+}
+
+// serverErrorPage is the theme template name 5xx responses render.
+const serverErrorPage = "500"
+
+// installErrorHandler routes 5xx errors through the theme's "500" page.
+//
+// hex/web's Recover middleware hands a recovered panic to echo's error handler
+// as a plain error, so returned errors and panics land here alike. The status
+// comes from an *echo.HTTPError (500 otherwise), the page renders from the
+// current snapshot (so a Reload is honoured), and the response commits with
+// text/html; charset=utf-8 and Cache-Control: no-cache. Non-5xx errors, and
+// any failure to render, defer to the handler installed before this one.
+//
+// A theme without a "500" page leaves the server's error handling exactly as
+// it was: no themed page, and no boot error.
+func (p *Provider) installErrorHandler(srv *web.Server) error {
+	snap, release, err := p.acquire()
+	if err != nil {
+		return err
+	}
+
+	hasPage := snap.renderer.HasPage(serverErrorPage)
+	release()
+
+	if !hasPage {
+		return nil
+	}
+
+	e := srv.Echo()
+	fallback := e.HTTPErrorHandler
+
+	e.HTTPErrorHandler = func(reqErr error, c echo.Context) {
+		if c.Response().Committed {
+			return
+		}
+
+		status := http.StatusInternalServerError
+
+		var he *echo.HTTPError
+		if errors.As(reqErr, &he) {
+			status = he.Code
+		}
+
+		if status < http.StatusInternalServerError {
+			fallback(reqErr, c)
+
+			return
+		}
+
+		snap, release, acquireErr := p.acquire()
+		if acquireErr != nil {
+			fallback(reqErr, c)
+
+			return
+		}
+		defer release()
+
+		// Render before committing anything: a theme error still gets the
+		// server's own error handling instead of a half-written page.
+		var body bytes.Buffer
+
+		if renderErr := snap.renderer.ServerError(&body, status); renderErr != nil {
+			fallback(reqErr, c)
+
+			return
+		}
+
+		header := c.Response().Header()
+		header.Set(echo.HeaderContentType, echo.MIMETextHTMLCharsetUTF8)
+		header.Set(echo.HeaderCacheControl, "no-cache")
+
+		c.Response().WriteHeader(status)
+
+		if c.Request().Method == http.MethodHead {
+			return
+		}
+
+		if _, writeErr := c.Response().Write(body.Bytes()); writeErr != nil {
+			e.Logger.Error(writeErr)
+		}
+	}
 
 	return nil
 }

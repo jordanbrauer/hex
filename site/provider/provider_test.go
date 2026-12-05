@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+
+	"github.com/labstack/echo/v4"
 
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/asset"
@@ -239,6 +242,152 @@ func TestProvider_servesSearchIndexAndHashedAssets(t *testing.T) {
 
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/css") {
 		t.Errorf("asset Content-Type = %q, want text/css", ct)
+	}
+}
+
+// withErrorPage layers the 500 fixture theme at dir over the boot theme,
+// opting the provider into themed server errors without changing
+// testdata/theme (which the other tests boot as-is).
+func withErrorPage(t *testing.T, dir string) func(*provider.Provider) {
+	t.Helper()
+
+	errTheme, err := theme.FromDirectory(os.DirFS(dir))
+	if err != nil {
+		t.Fatalf("500 fixture theme %s: %v", dir, err)
+	}
+
+	return func(p *provider.Provider) {
+		p.Theme = theme.Overlay(p.Theme, errTheme)
+	}
+}
+
+func TestProvider_themed500RendersForErrorsAndPanics(t *testing.T) {
+	stub, _, _ := boot(t, false, false, withErrorPage(t, "testdata/theme500"))
+
+	e := stub.server.Echo()
+	e.GET("/boom", func(c echo.Context) error { return errors.New("kaboom") })
+	e.GET("/panic", func(c echo.Context) error { panic("kaboom") })
+	e.GET("/unavailable", func(c echo.Context) error {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "down")
+	})
+
+	cases := map[string]struct {
+		status int
+		marker string
+	}{
+		"/boom":        {http.StatusInternalServerError, "status 500"},
+		"/panic":       {http.StatusInternalServerError, "status 500"},
+		"/unavailable": {http.StatusServiceUnavailable, "status 503"},
+	}
+
+	for path, tc := range cases {
+		rec := get(t, stub, path)
+
+		if rec.Code != tc.status {
+			t.Errorf("GET %s = %d, want %d", path, rec.Code, tc.status)
+
+			continue
+		}
+
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+			t.Errorf("GET %s Content-Type = %q, want text/html", path, ct)
+		}
+
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("GET %s Cache-Control = %q, want no-cache", path, cc)
+		}
+
+		body := rec.Body.String()
+
+		// Themed markers: the 500 page itself plus the shared BaseView
+		// (site identity, design tokens, nav sections).
+		for _, want := range []string{"Something went wrong", tc.marker, "Test Docs", ":root{", ">Guides</a>"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("GET %s themed 500 missing %q", path, want)
+			}
+		}
+	}
+}
+
+func TestProvider_themed500Leaves404HandlingAlone(t *testing.T) {
+	stub, _, _ := boot(t, false, false, withErrorPage(t, "testdata/theme500"))
+
+	// The catch-all keeps writing its own themed 404 page.
+	rec := get(t, stub, "/nope")
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("GET /nope = %d, want 404", rec.Code)
+	}
+
+	body := rec.Body.String()
+	if !strings.Contains(body, "Not found") {
+		t.Errorf("GET /nope missing the themed not-found page: %.200q", body)
+	}
+
+	if strings.Contains(body, "Something went wrong") {
+		t.Error("GET /nope rendered the 500 page for a 404")
+	}
+
+	// A returned 4xx HTTPError still goes to echo's default handler.
+	stub.server.Echo().GET("/gone", func(c echo.Context) error {
+		return echo.NewHTTPError(http.StatusNotFound, "gone")
+	})
+
+	rec = get(t, stub, "/gone")
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("GET /gone = %d, want 404", rec.Code)
+	}
+
+	if strings.Contains(rec.Body.String(), "Something went wrong") {
+		t.Error("GET /gone rendered the 500 page for a 404")
+	}
+}
+
+func TestProvider_themed500FallsBackWhenThePageFailsToRender(t *testing.T) {
+	// A 500 page that errors at execution time (here: a missing partial) must
+	// not leave a half-written response. The handler renders to a buffer, so
+	// the failure falls back to echo's default error handling.
+	stub, _, _ := boot(t, false, false, withErrorPage(t, "testdata/theme500-broken"))
+
+	stub.server.Echo().GET("/boom", func(c echo.Context) error { return errors.New("kaboom") })
+
+	rec := get(t, stub, "/boom")
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("GET /boom = %d, want 500", rec.Code)
+	}
+
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("broken 500 page Content-Type = %q, want application/json (echo default)", ct)
+	}
+
+	if strings.Contains(rec.Body.String(), "{{template") || strings.Contains(rec.Body.String(), "no such template") {
+		t.Errorf("GET /boom leaked a template error body: %.200q", rec.Body.String())
+	}
+}
+
+func TestProvider_fallsBackToEchoErrorHandlingWithoutA500Page(t *testing.T) {
+	// The fixture theme ships no 500 template: boot still succeeds and the
+	// server keeps echo's default error handling.
+	stub, _, _ := boot(t, false, false)
+
+	e := stub.server.Echo()
+	e.GET("/boom", func(c echo.Context) error { return errors.New("kaboom") })
+	e.GET("/panic", func(c echo.Context) error { panic("kaboom") })
+
+	for _, path := range []string{"/boom", "/panic"} {
+		rec := get(t, stub, path)
+
+		if rec.Code != http.StatusInternalServerError {
+			t.Errorf("GET %s = %d, want 500", path, rec.Code)
+		}
+
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+			t.Errorf("GET %s Content-Type = %q, want application/json (echo default)", path, ct)
+		}
+
+		if strings.Contains(rec.Body.String(), "Something went wrong") {
+			t.Errorf("GET %s rendered a themed 500 without a 500 template", path)
+		}
 	}
 }
 

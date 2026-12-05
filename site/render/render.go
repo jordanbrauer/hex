@@ -210,6 +210,12 @@ type SearchPageView struct {
 	Hits  []site.Hit
 }
 
+// ServerErrorView renders the themed 5xx page.
+type ServerErrorView struct {
+	BaseView
+	Status int
+}
+
 // base assembles the common view state.
 func (r *Renderer) base(title string) BaseView {
 	return BaseView{
@@ -298,6 +304,24 @@ func (r *Renderer) SearchFragment(w io.Writer, query string, hits []site.Hit) er
 // NotFound renders the 404 page.
 func (r *Renderer) NotFound(w io.Writer) error {
 	return r.execute(w, "notfound", r.base("Not found"))
+}
+
+// ServerError renders the theme's "500" page for a server error, with the
+// response status in the view. It is only meaningful when HasPage("500") is
+// true; a theme without the page makes it return an error, and the serving
+// layer should keep its default error handling instead.
+func (r *Renderer) ServerError(w io.Writer, status int) error {
+	view := ServerErrorView{BaseView: r.base("Internal server error"), Status: status}
+
+	return r.execute(w, "500", view)
+}
+
+// HasPage reports whether the theme defines the named page template (index,
+// entry, section, tag, tags, lexicon, search, notfound, 500, …). Serving
+// layers use it to decide whether a themed page is available before routing
+// a response through it.
+func (r *Renderer) HasPage(name string) bool {
+	return r.engine != nil && r.engine.Lookup(name) != nil
 }
 
 // --- search index --------------------------------------------------------

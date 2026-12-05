@@ -1,0 +1,7 @@
+{{define "500"}}{{template "partials/header" .}}
+<section class="error-page">
+  <h1>Something went wrong</h1>
+  <p class="muted">The server hit an unexpected problem (status {{.Status}}). Try again in a moment.</p>
+  <p><a href="/">Back to the start</a> · <a href="/search">Search the docs</a></p>
+</section>
+{{template "partials/footer" .}}{{end}}
