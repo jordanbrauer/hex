@@ -1,10 +1,10 @@
 ---
 id: TASK-50
 title: 'Dogfood: hex''s own docs served by hex wiki'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T01:07:00Z'
-updated_date: '2026-12-05T01:10:00Z'
+updated_date: '2026-12-05T02:55:00Z'
 labels:
   - feature
   - wiki

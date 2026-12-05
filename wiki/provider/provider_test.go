@@ -13,6 +13,7 @@ import (
 	"github.com/jordanbrauer/hex"
 	configprovider "github.com/jordanbrauer/hex/config/provider"
 	"github.com/jordanbrauer/hex/container"
+	mcpprovider "github.com/jordanbrauer/hex/mcp/provider"
 	hexprovider "github.com/jordanbrauer/hex/provider"
 	"github.com/jordanbrauer/hex/search"
 	searchprovider "github.com/jordanbrauer/hex/search/provider"
@@ -20,6 +21,8 @@ import (
 	"github.com/jordanbrauer/hex/wiki"
 	"github.com/jordanbrauer/hex/wiki/provider"
 	"github.com/jordanbrauer/hex/wiki/render"
+	mcpclient "github.com/mark3labs/mcp-go/client"
+	mcplib "github.com/mark3labs/mcp-go/mcp"
 )
 
 //go:embed testdata
@@ -54,7 +57,7 @@ func contentFS(t *testing.T) fs.FS {
 	return s
 }
 
-func boot(t *testing.T, withSearch bool, opts ...func(*provider.Provider)) (*stubWeb, *provider.Provider, *hex.App) {
+func boot(t *testing.T, withSearch bool, withMCP bool, opts ...func(*provider.Provider)) (*stubWeb, *provider.Provider, *hex.App) {
 	t.Helper()
 
 	stub := &stubWeb{}
@@ -79,12 +82,20 @@ func boot(t *testing.T, withSearch bool, opts ...func(*provider.Provider)) (*stu
 		sources = append(sources, searchprovider.Configs())
 	}
 
+	if withMCP {
+		sources = append(sources, mcpprovider.Configs())
+	}
+
 	providers := []hexprovider.Service{
 		&configprovider.Provider{Sources: sources},
 	}
 
 	if withSearch {
 		providers = append(providers, &searchprovider.Provider{})
+	}
+
+	if withMCP {
+		providers = append(providers, &mcpprovider.Provider{})
 	}
 
 	providers = append(providers, stub, p)
@@ -114,7 +125,7 @@ func get(t *testing.T, stub *stubWeb, path string) *httptest.ResponseRecorder {
 }
 
 func TestProvider_bindsSiteAndRenderer(t *testing.T) {
-	_, _, kernel := boot(t, false)
+	_, _, kernel := boot(t, false, false)
 
 	if _, err := container.Make[*wiki.Site](kernel, "wiki"); err != nil {
 		t.Errorf("Make(wiki): %v", err)
@@ -126,7 +137,7 @@ func TestProvider_bindsSiteAndRenderer(t *testing.T) {
 }
 
 func TestProvider_mountsEveryRoute(t *testing.T) {
-	stub, _, _ := boot(t, false)
+	stub, _, _ := boot(t, false, false)
 
 	cases := map[string][]string{
 		"/":                       {"<title>", "Getting Started"},
@@ -160,7 +171,7 @@ func TestProvider_mountsEveryRoute(t *testing.T) {
 }
 
 func TestProvider_servesSearchIndexAndHashedAssets(t *testing.T) {
-	stub, _, _ := boot(t, false)
+	stub, _, _ := boot(t, false, false)
 
 	rec := get(t, stub, "/search-index.json")
 	if rec.Code != http.StatusOK {
@@ -209,7 +220,7 @@ func TestProvider_servesSearchIndexAndHashedAssets(t *testing.T) {
 }
 
 func TestProvider_usesBoundSearchOpener(t *testing.T) {
-	stub, _, kernel := boot(t, true)
+	stub, _, kernel := boot(t, true, false)
 
 	opener, err := container.Make[search.Opener](kernel, "search")
 	if err != nil {
@@ -242,5 +253,72 @@ func TestProvider_requiresSource(t *testing.T) {
 	if err := kernel.Bootstrap(context.Background()); err == nil ||
 		!strings.Contains(err.Error(), "Source is required") {
 		t.Fatalf("Bootstrap without Source = %v, want Source-required error", err)
+	}
+}
+
+func TestProvider_registersMCPToolsWhenServerPresent(t *testing.T) {
+	stub, _, _ := boot(t, false, true)
+
+	httpSrv := httptest.NewServer(stub.server.Echo())
+	t.Cleanup(httpSrv.Close)
+
+	c, err := mcpclient.NewStreamableHttpClient(httpSrv.URL + "/mcp")
+	if err != nil {
+		t.Fatalf("client: %v", err)
+	}
+
+	t.Cleanup(func() { c.Close() })
+
+	initReq := mcplib.InitializeRequest{}
+	initReq.Params.ProtocolVersion = mcplib.LATEST_PROTOCOL_VERSION
+	initReq.Params.ClientInfo = mcplib.Implementation{Name: "test", Version: "0"}
+
+	if _, err := c.Initialize(context.Background(), initReq); err != nil {
+		t.Fatalf("Initialize: %v", err)
+	}
+
+	tools, err := c.ListTools(context.Background(), mcplib.ListToolsRequest{})
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+
+	names := map[string]bool{}
+	for _, tool := range tools.Tools {
+		names[tool.Name] = true
+	}
+
+	for _, want := range []string{"search_wiki", "get_entry", "list_sections", "list_tags"} {
+		if !names[want] {
+			t.Errorf("MCP tool %q not registered (have %v)", want, names)
+		}
+	}
+
+	// search_wiki must find the fixture page.
+	call := mcplib.CallToolRequest{}
+	call.Params.Name = "search_wiki"
+	call.Params.Arguments = map[string]any{"query": "connection"}
+
+	res, err := c.CallTool(context.Background(), call)
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+
+	text, ok := res.Content[0].(mcplib.TextContent)
+	if !ok || !strings.Contains(text.Text, "Connection Account") {
+		t.Errorf("search_wiki result = %+v, want Connection Account", res.Content)
+	}
+
+	// get_entry for a missing slug is a tool error, not a transport error.
+	call = mcplib.CallToolRequest{}
+	call.Params.Name = "get_entry"
+	call.Params.Arguments = map[string]any{"slug": "/nope"}
+
+	res, err = c.CallTool(context.Background(), call)
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+
+	if !res.IsError {
+		t.Error("get_entry(/nope) = success, want a tool error")
 	}
 }

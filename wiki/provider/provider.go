@@ -16,6 +16,7 @@ package provider
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/jordanbrauer/hex/config"
 	"github.com/jordanbrauer/hex/container"
+	"github.com/jordanbrauer/hex/mcp"
 	"github.com/jordanbrauer/hex/provider"
 	"github.com/jordanbrauer/hex/search"
 	"github.com/jordanbrauer/hex/web"
@@ -186,8 +188,93 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 	}
 
 	p.mount(srv)
+	p.registerMCPTools(app)
 
 	return nil
+}
+
+// registerMCPTools registers read-only discovery tools on the "mcp"
+// binding when one is present (register mcp/provider first). Transport and
+// mounting stay with hex/mcp; this is tool definitions only.
+func (p *Provider) registerMCPTools(app provider.Application) {
+	srv, err := container.Make[*mcp.Server](app, "mcp")
+	if err != nil || srv == nil {
+		return
+	}
+
+	mcp.AddTool(srv, "search_wiki",
+		"Fulltext search across the documentation site. Returns matching pages with snippets.",
+		func(ctx context.Context, in struct {
+			Query string `json:"query" jsonschema:"required" jsonschema_description:"search terms"`
+			Limit int    `json:"limit" jsonschema_description:"max results (default 10)"`
+		}) (string, error) {
+			hits, err := p.site.Search(ctx, in.Query, in.Limit)
+			if err != nil {
+				return "", err
+			}
+
+			return encodeJSON(hits)
+		})
+
+	mcp.AddTool(srv, "get_entry",
+		"Fetch one documentation page by slug: title, summary, plaintext, tags, and outgoing links.",
+		func(ctx context.Context, in struct {
+			Slug string `json:"slug" jsonschema:"required" jsonschema_description:"page slug, e.g. /guides/getting-started"`
+		}) (string, error) {
+			e := p.site.Entry(in.Slug)
+			if e == nil {
+				return "", fmt.Errorf("no entry at %q", in.Slug)
+			}
+
+			return encodeJSON(map[string]any{
+				"slug":      e.Slug,
+				"title":     e.Title,
+				"summary":   e.Summary,
+				"text":      e.Text,
+				"tags":      e.Meta.Tags,
+				"outgoing":  e.Outgoing,
+				"backlinks": len(e.Backlinks),
+				"toc":       e.TOC,
+			})
+		})
+
+	mcp.AddTool(srv, "list_sections",
+		"List the site's sections with their entry counts.",
+		func(ctx context.Context, in struct{}) (string, error) {
+			type sectionInfo struct {
+				Name    string `json:"name"`
+				Prefix  string `json:"prefix"`
+				Title   string `json:"title"`
+				Entries int    `json:"entries"`
+			}
+
+			out := []sectionInfo{}
+
+			for _, sec := range p.site.Sections() {
+				out = append(out, sectionInfo{
+					Name: sec.Name, Prefix: sec.Prefix, Title: sec.Title,
+					Entries: len(p.site.EntriesInSection(sec.Name)),
+				})
+			}
+
+			return encodeJSON(out)
+		})
+
+	mcp.AddTool(srv, "list_tags",
+		"List every tag with how many pages carry it.",
+		func(ctx context.Context, in struct{}) (string, error) {
+			return encodeJSON(p.site.Tags())
+		})
+}
+
+// encodeJSON renders a tool result as compact JSON.
+func encodeJSON(v any) (string, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return "", fmt.Errorf("wiki/provider: encode tool result: %w", err)
+	}
+
+	return string(data), nil
 }
 
 // Shutdown closes the site's search index.
