@@ -1,10 +1,10 @@
 ---
 id: TASK-47
 title: 'hex/wiki/lua: scriptable :::block handlers'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-05T01:07:00Z'
-updated_date: '2026-12-05T01:10:00Z'
+updated_date: '2026-12-05T02:57:00Z'
 labels:
   - feature
   - wiki

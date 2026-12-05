@@ -32,6 +32,7 @@ import (
 	"github.com/jordanbrauer/hex/search"
 	"github.com/jordanbrauer/hex/web"
 	"github.com/jordanbrauer/hex/wiki"
+	wikilua "github.com/jordanbrauer/hex/wiki/lua"
 	"github.com/jordanbrauer/hex/wiki/render"
 	"github.com/jordanbrauer/hex/wiki/theme"
 )
@@ -131,6 +132,12 @@ func (p *Provider) Register(app provider.Application) error {
 
 	for _, s := range wc.Sections {
 		opts.Sections = append(opts.Sections, wiki.Section{Name: s.Name, Prefix: s.Prefix, Title: s.Title})
+	}
+
+	// Soft dependency: a bound Lua block registry (wiki/lua/provider)
+	// extends the markdown pipeline with :::block dispatch.
+	if blocks, err := container.Make[*wikilua.Blocks](app, "wiki.blocks"); err == nil {
+		opts.Extensions = append(opts.Extensions, blocks.Extension())
 	}
 
 	// Soft dependency: a bound search opener (driver chosen by its own
