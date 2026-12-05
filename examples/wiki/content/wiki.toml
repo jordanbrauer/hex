@@ -13,9 +13,9 @@ prefix = "/guides/"
 title = "Guides"
 
 [[sections]]
-name = "entries"
-prefix = "/entries/"
-title = "Entries"
+name = "concepts"
+prefix = "/concepts/"
+title = "Core Concepts"
 
 [[sections]]
 name = "reference"

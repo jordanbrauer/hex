@@ -9,7 +9,7 @@ examples/wiki/
 │   ├── wiki.toml       # site identity + explicit sections
 │   ├── welcome.md      # root "reference" section
 │   ├── guides/         # → /guides/
-│   └── entries/        # → /entries/
+│   └── concepts/       # → /concepts/
 └── theme/              # brand overlay on the default theme
     ├── theme.toml      # tokens (accent, radius, fonts, …)
     ├── templates/      # overridden header partial

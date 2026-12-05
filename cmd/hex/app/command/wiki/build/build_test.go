@@ -290,7 +290,7 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 		}
 	}
 
-	if expired := read("entries/connection-account/index.html"); !strings.Contains(expired, "verify--expired") {
-		t.Error("expired verification pill missing on the connection-account entry")
+	if expired := read("concepts/service-provider/index.html"); !strings.Contains(expired, "verify--expired") {
+		t.Error("expired verification pill missing on the service-provider entry")
 	}
 }

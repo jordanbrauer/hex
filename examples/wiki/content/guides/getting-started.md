@@ -8,7 +8,7 @@ verified_until: 2030-01-01
 infobox:
   status: Stable
   serves: "docs sites, wikis, knowledge bases"
-  related: "[[Theming]], [[Connection Account]]"
+  related: "[[Theming]], [[Service Provider]]"
 ---
 
 # Getting Started
@@ -24,7 +24,7 @@ it against every page's title, aliases, slug, and slug tail — across
 directories. Red links (unresolved targets) render muted and are counted in
 the site stats.
 
-See [[Theming]] and [[Connection Account]].
+See [[Theming]] and [[Service Provider]].
 
 ## Callouts
 
