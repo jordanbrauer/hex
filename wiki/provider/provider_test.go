@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"testing/fstest"
 
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/asset"
@@ -380,5 +382,199 @@ func TestProvider_themeServesChromaStylesheetForHighlighting(t *testing.T) {
 
 	if !strings.Contains(rec.Body.String(), ".chroma .k") {
 		t.Error("chroma stylesheet missing keyword class rules")
+	}
+}
+
+// mutableFS is an in-memory content tree the reload tests can edit between
+// builds.
+type mutableFS struct {
+	mu    sync.RWMutex
+	files fstest.MapFS
+}
+
+// newMutableFS copies source into a mutableFS.
+func newMutableFS(t *testing.T, source fs.FS) *mutableFS {
+	t.Helper()
+
+	m := &mutableFS{files: fstest.MapFS{}}
+
+	err := fs.WalkDir(source, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() {
+			return nil
+		}
+
+		data, err := fs.ReadFile(source, p)
+		if err != nil {
+			return err
+		}
+
+		m.files[p] = &fstest.MapFile{Data: data, Mode: 0o644}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("copy content into mutable fs: %v", err)
+	}
+
+	return m
+}
+
+func (m *mutableFS) Open(name string) (fs.File, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.files.Open(name)
+}
+
+// Set writes body at name, as an editor save would.
+func (m *mutableFS) Set(name, body string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.files[name] = &fstest.MapFile{Data: []byte(body), Mode: 0o644}
+}
+
+func TestProvider_Reload_swapsTheServedSite(t *testing.T) {
+	source := newMutableFS(t, contentFS(t))
+
+	stub, p, _ := boot(t, false, false, func(p *provider.Provider) { p.Source = source })
+
+	if page := get(t, stub, "/entries/connection-account").Body.String(); !strings.Contains(page, "How connection accounts work") {
+		t.Fatalf("entry before reload missing fixture summary: %.300q", page)
+	}
+
+	source.Set("entries/connection-account.md",
+		"---\ntitle: Renamed Account\nsummary: Rewritten while serving.\ntags: [rewrite]\n---\n\n# Renamed Account\n\nFresh body after reload.\n")
+
+	if err := p.Reload(context.Background()); err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
+
+	page := get(t, stub, "/entries/connection-account").Body.String()
+	if !strings.Contains(page, "Renamed Account") || !strings.Contains(page, "Fresh body after reload.") {
+		t.Errorf("entry page did not pick up the reload: %.300q", page)
+	}
+
+	if page := get(t, stub, "/").Body.String(); !strings.Contains(page, "Renamed Account") {
+		t.Errorf("index page did not pick up the reload: %.300q", page)
+	}
+
+	if body := get(t, stub, "/search-index.json").Body.String(); !strings.Contains(body, "Renamed Account") {
+		t.Errorf("search index did not pick up the reload: %.300q", body)
+	}
+
+	// The swapped site is the one the provider now reports.
+	if got := p.Site().Entry("/entries/connection-account"); got == nil || got.Title != "Renamed Account" {
+		t.Errorf("Site() after reload = %+v, want Renamed Account", got)
+	}
+}
+
+func TestProvider_Reload_keepsThePreviousSiteOnBuildFailure(t *testing.T) {
+	source := newMutableFS(t, contentFS(t))
+
+	stub, p, _ := boot(t, false, false, func(p *provider.Provider) { p.Source = source })
+
+	before := p.Site()
+
+	// Unterminated YAML flow sequence: the frontmatter decode fails the
+	// whole build.
+	source.Set("entries/connection-account.md", "---\ntitle: [unterminated\n---\n\nBody\n")
+
+	if err := p.Reload(context.Background()); err == nil {
+		t.Fatal("Reload with broken frontmatter = nil error, want a build error")
+	}
+
+	if p.Site() != before {
+		t.Error("failed Reload replaced the active site")
+	}
+
+	page := get(t, stub, "/entries/connection-account").Body.String()
+	if !strings.Contains(page, "Connection Account") {
+		t.Errorf("failed Reload changed the served page: %.300q", page)
+	}
+}
+
+func TestProvider_sectionLandingPagesFollowTheSnapshot(t *testing.T) {
+	source := newMutableFS(t, contentFS(t))
+
+	stub, p, _ := boot(t, false, false, func(p *provider.Provider) { p.Source = source })
+
+	source.Set("entries/connection-account.md",
+		"---\ntitle: Renamed Account\ntags: [rewrite]\n---\n\nBody.\n")
+
+	if err := p.Reload(context.Background()); err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
+
+	page := get(t, stub, "/entries/").Body.String()
+	if !strings.Contains(page, "Renamed Account") || strings.Contains(page, "Connection Account") {
+		t.Errorf("section landing did not follow the reload: %.300q", page)
+	}
+}
+
+func TestProvider_Reload_keepsServingInFlightRequests(t *testing.T) {
+	source := newMutableFS(t, contentFS(t))
+
+	stub, p, _ := boot(t, false, false, func(p *provider.Provider) { p.Source = source })
+
+	// Render, fulltext search, and the search-index payload: all three
+	// read the snapshot, and the search paths would panic on a site whose
+	// index was closed under an in-flight request.
+	paths := []string{
+		"/entries/connection-account",
+		"/search?q=connection",
+		"/search-index.json",
+	}
+
+	readers := len(paths)
+
+	var wg sync.WaitGroup
+
+	stop := make(chan struct{})
+	fail := make(chan string, readers)
+
+	for i := 0; i < readers; i++ {
+		path := paths[i]
+
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+
+				if rec := get(t, stub, path); rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+					fail <- "GET " + path + " = " + rec.Result().Status
+
+					return
+				}
+			}
+		}()
+	}
+
+	for i := 0; i < 5; i++ {
+		source.Set("entries/connection-account.md",
+			"---\ntitle: Connection Account\n---\n\n# Connection Account\n\nRevision "+string(rune('A'+i))+" while serving.\n")
+
+		if err := p.Reload(context.Background()); err != nil {
+			t.Fatalf("Reload %d: %v", i, err)
+		}
+	}
+
+	close(stop)
+	wg.Wait()
+	close(fail)
+
+	for msg := range fail {
+		t.Error(msg)
 	}
 }

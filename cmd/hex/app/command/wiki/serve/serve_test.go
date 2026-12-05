@@ -3,11 +3,13 @@ package serve_test
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -177,4 +179,280 @@ func copyTree(src, dst string) error {
 
 		return os.WriteFile(target, data, 0o644)
 	})
+}
+
+// waitForBody polls url until its body contains want or the deadline passes,
+// returning the last body seen.
+func waitForBody(t *testing.T, url, want string) string {
+	t.Helper()
+
+	deadline := time.Now().Add(10 * time.Second)
+
+	var last string
+
+	for time.Now().Before(deadline) {
+		resp, err := http.Get(url) //nolint:bodyclose // closed below
+		if err == nil {
+			body, _ := io.ReadAll(resp.Body) //nolint:errcheck
+			resp.Body.Close()
+
+			last = string(body)
+
+			if resp.StatusCode == http.StatusOK && strings.Contains(last, want) {
+				return last
+			}
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	t.Fatalf("%s never contained %q (last body: %.300q)", url, want, last)
+
+	return last
+}
+
+// getPage fetches path and returns the body, failing on a non-200.
+func getPage(t *testing.T, url string) string {
+	t.Helper()
+
+	resp, err := http.Get(url) //nolint:bodyclose // closed below
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read %s: %v", url, err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", url, resp.StatusCode)
+	}
+
+	return string(body)
+}
+
+// rewrite replaces a content file, as an editor save would.
+func rewrite(t *testing.T, dir, name, body string) {
+	t.Helper()
+
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+		t.Fatalf("rewrite %s: %v", name, err)
+	}
+}
+
+// logCapture records the messages slog.Default handles during a test.
+type logCapture struct {
+	mu       sync.Mutex
+	messages []string
+}
+
+// captureLogs installs a recording slog handler for the rest of the test.
+func captureLogs(t *testing.T) *logCapture {
+	t.Helper()
+
+	capture := &logCapture{}
+	previous := slog.Default()
+
+	slog.SetDefault(slog.New(capture))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	return capture
+}
+
+func (c *logCapture) Enabled(context.Context, slog.Level) bool { return true }
+
+func (c *logCapture) Handle(_ context.Context, r slog.Record) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.messages = append(c.messages, r.Message)
+
+	return nil
+}
+
+func (c *logCapture) WithAttrs([]slog.Attr) slog.Handler { return c }
+
+func (c *logCapture) WithGroup(string) slog.Handler { return c }
+
+// has reports whether message was logged.
+func (c *logCapture) has(message string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for _, m := range c.messages {
+		if m == message {
+			return true
+		}
+	}
+
+	return false
+}
+
+func TestServe_watchRebuildsOnContentChange(t *testing.T) {
+	dir := writeContent(t)
+	addr := freePort(t)
+	base := "http://" + addr
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+
+	go func() {
+		errCh <- serve.Serve(ctx, serve.Options{Dir: dir, Addr: addr, Title: "Test Docs", Watch: true})
+	}()
+
+	waitFor(t, base+"/guides/getting-started")
+
+	rewrite(t, dir, "guides/getting-started.md", "---\ntitle: Getting Started\ntags: [intro]\n---\n\n# Getting Started\n\nEdited while serving.\n")
+
+	page := waitForBody(t, base+"/guides/getting-started", "Edited while serving.")
+	if strings.Contains(page, "Notes work.") {
+		t.Errorf("edited entry kept the old body: %.300q", page)
+	}
+
+	cancel()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Errorf("Serve returned error: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not shut down after context cancel")
+	}
+}
+
+func TestServe_watchKeepsThePreviousSiteOnBrokenEdit(t *testing.T) {
+	dir := writeContent(t)
+	addr := freePort(t)
+	base := "http://" + addr
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+
+	go func() {
+		errCh <- serve.Serve(ctx, serve.Options{Dir: dir, Addr: addr, Title: "Test Docs", Watch: true})
+	}()
+
+	capture := captureLogs(t)
+
+	waitFor(t, base+"/guides/getting-started")
+
+	rewrite(t, dir, "guides/getting-started.md", "---\ntitle: [unterminated\n---\n\nBody\n")
+
+	// Long enough for a poll, the debounce, and a failed rebuild.
+	time.Sleep(3 * time.Second)
+
+	if !capture.has("wiki: rebuild failed; serving the previous site") {
+		t.Error("broken edit never reached a rebuild attempt (no failure logged)")
+	}
+
+	if capture.has("wiki: rebuilt") {
+		t.Error("broken edit rebuilt the site")
+	}
+
+	page := getPage(t, base+"/guides/getting-started")
+	if !strings.Contains(page, "Notes work.") {
+		t.Errorf("broken edit replaced the served page: %.300q", page)
+	}
+
+	// The watcher must survive the failure and rebuild on the next good edit.
+	rewrite(t, dir, "guides/getting-started.md", "---\ntitle: Getting Started\n---\n\n# Getting Started\n\nRecovered after the failure.\n")
+	waitForBody(t, base+"/guides/getting-started", "Recovered after the failure.")
+
+	if !capture.has("wiki: rebuilt") {
+		t.Error("recovery edit did not log a rebuild")
+	}
+
+	cancel()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Errorf("Serve returned error: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not shut down after context cancel")
+	}
+}
+
+func TestServe_devFlagTurnsWatchingOn(t *testing.T) {
+	dir := writeContent(t)
+	addr := freePort(t)
+	base := "http://" + addr
+
+	cmd := serve.New(nil)
+	cmd.SilenceUsage = true
+	cmd.SilenceErrors = true
+	cmd.SetArgs([]string{dir, "--addr", addr, "--dev", "--title", "Test Docs"})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+
+	go func() { errCh <- cmd.ExecuteContext(ctx) }()
+
+	waitFor(t, base+"/guides/getting-started")
+
+	// No --watch flag: --dev alone must enable the watcher.
+	rewrite(t, dir, "guides/getting-started.md", "---\ntitle: Getting Started\n---\n\n# Getting Started\n\nWatching because of the dev flag.\n")
+	waitForBody(t, base+"/guides/getting-started", "Watching because of the dev flag.")
+
+	cancel()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Errorf("ExecuteContext returned error: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve command did not shut down after context cancel")
+	}
+}
+
+func TestServe_watchFlagCanBeDisabledUnderDev(t *testing.T) {
+	dir := writeContent(t)
+	addr := freePort(t)
+	base := "http://" + addr
+
+	cmd := serve.New(nil)
+	cmd.SilenceUsage = true
+	cmd.SilenceErrors = true
+	cmd.SetArgs([]string{dir, "--addr", addr, "--dev", "--watch=false", "--title", "Test Docs"})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+
+	go func() { errCh <- cmd.ExecuteContext(ctx) }()
+
+	waitFor(t, base+"/guides/getting-started")
+
+	rewrite(t, dir, "guides/getting-started.md", "---\ntitle: Getting Started\n---\n\n# Getting Started\n\nShould not appear.\n")
+
+	// Long enough for a poll and a debounce, had watching been on.
+	time.Sleep(2 * time.Second)
+
+	if page := getPage(t, base+"/guides/getting-started"); strings.Contains(page, "Should not appear.") {
+		t.Error("--watch=false still rebuilt the site")
+	}
+
+	cancel()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Errorf("ExecuteContext returned error: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve command did not shut down after context cancel")
+	}
 }

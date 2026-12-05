@@ -1,6 +1,7 @@
 // Package serve implements `hex wiki serve`: boot a hex app in-process
 // pointed at a markdown tree and serve the rendered documentation site in
-// the foreground.
+// the foreground. With --watch (on by default under --dev) it polls the
+// content tree and rebuilds the site on change.
 package serve
 
 import (
@@ -12,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -58,6 +60,7 @@ func New(app *hex.App) *cobra.Command {
 		themeDir  string
 		assetsDir string
 		dev       bool
+		watch     bool
 	)
 
 	cmd.Flags().StringVar(&addr, "addr", ":8080", "listen address")
@@ -65,11 +68,17 @@ func New(app *hex.App) *cobra.Command {
 	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory (default: <dir>/theme)")
 	cmd.Flags().StringVar(&assetsDir, "assets", "", "built frontend directory to serve under /assets/")
 	cmd.Flags().BoolVar(&dev, "dev", false, "disable asset hashing and caching")
+	cmd.Flags().BoolVar(&watch, "watch", false, "rebuild on content changes (default: on with --dev)")
 
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		dir := "content"
 		if len(args) == 1 {
 			dir = args[0]
+		}
+
+		// --dev turns watching on unless the user chose explicitly.
+		if !cmd.Flags().Changed("watch") {
+			watch = dev
 		}
 
 		return Serve(cmd.Context(), Options{
@@ -79,6 +88,7 @@ func New(app *hex.App) *cobra.Command {
 			ThemeDir:  themeDir,
 			AssetsDir: assetsDir,
 			Dev:       dev,
+			Watch:     watch,
 		})
 	}
 
@@ -106,6 +116,10 @@ type Options struct {
 
 	// Dev disables asset hashing and caching.
 	Dev bool
+
+	// Watch rebuilds the site when content files change. The --watch flag
+	// sets it, defaulting to on when --dev is passed.
+	Watch bool
 }
 
 // Serve boots the wiki application described by opts and blocks until
@@ -157,6 +171,14 @@ func Serve(ctx context.Context, opts Options) error {
 
 	kernel := hex.New()
 
+	wikiProvider := &wikiprovider.Provider{Source: source, Theme: brand, Assets: assets}
+
+	// Boot order follows registration order: config, search, wiki, web.
+	// The wiki provider mounts its routes in Boot, so it must come before
+	// web/provider, whose Boot starts accepting requests — otherwise a
+	// client can hit the router while routes are still being inserted
+	// (search before wiki because wiki.Register resolves the "search"
+	// binding).
 	err = kernel.Register(
 		&configprovider.Provider{Sources: []fs.FS{
 			wikiprovider.Configs(),
@@ -164,9 +186,9 @@ func Serve(ctx context.Context, opts Options) error {
 			searchprovider.Configs(),
 			cfg, // generated overrides win (highest priority last)
 		}},
-		&webprovider.Provider{},
 		&searchprovider.Provider{},
-		&wikiprovider.Provider{Source: source, Theme: brand, Assets: assets},
+		wikiProvider,
+		&webprovider.Provider{},
 	)
 	if err != nil {
 		return fmt.Errorf("wiki serve: register providers: %w", err)
@@ -178,11 +200,34 @@ func Serve(ctx context.Context, opts Options) error {
 
 	defer shutdown(kernel)
 
+	sig, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	hexlog.Info("wiki: serving",
 		"dir", dir, "addr", opts.Addr, "title", title, "sections", len(sections))
 
-	sig, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	if opts.Watch {
+		var wg sync.WaitGroup
+
+		hexlog.Info("wiki: watching for content changes",
+			"dir", dir, "interval", watchInterval, "debounce", watchDebounce)
+
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			watch(sig, dir, func(ctx context.Context) (int, error) {
+				if err := wikiProvider.Reload(ctx); err != nil {
+					return 0, err
+				}
+
+				return len(wikiProvider.Site().Entries()), nil
+			})
+		}()
+
+		defer wg.Wait()
+	}
 
 	<-sig.Done()
 	hexlog.Info("wiki: shutdown signalled")

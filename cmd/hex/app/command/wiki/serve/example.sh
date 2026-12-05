@@ -6,3 +6,6 @@ hex wiki serve ./docs --addr :4000 --title "hex docs"
 
 # Develop a theme without asset hashing or caching
 hex wiki serve ./docs --dev
+
+# Rebuild while editing content (keeps asset hashing/caching on)
+hex wiki serve ./docs --watch

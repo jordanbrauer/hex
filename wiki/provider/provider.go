@@ -7,6 +7,11 @@
 // theme assets on the hex/web server ("http"). Shutdown closes the site's
 // search index.
 //
+// The site and renderer live in a swappable snapshot: Reload rebuilds them
+// from Source and atomically replaces the pair, and every mounted route and
+// MCP tool reads the current snapshot per request. That is how `hex wiki
+// serve --watch` picks up content edits without dropping in-flight responses.
+//
 // Search: when a hex/search Opener is bound as "search" (register
 // search/provider), the site indexes through it — driver selected by config
 // (sqlite FTS5 by default). Otherwise the dependency-free memory driver is
@@ -22,6 +27,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/labstack/echo/v4"
 
@@ -70,7 +76,9 @@ type Provider struct {
 	Assets *asset.Assets
 
 	// Binding is the container name for the *wiki.Site. Defaults to
-	// "wiki".
+	// "wiki". The binding resolves once; a Reload replaces the served
+	// snapshot, so consumers that must follow reloads should call Site
+	// per use instead of caching the resolved value.
 	Binding string
 
 	// HTTPBinding is the container name of the *web.Server to mount on.
@@ -81,6 +89,16 @@ type Provider struct {
 	// Defaults to "wiki".
 	Namespace string
 
+	mu         sync.RWMutex
+	current    *snapshot
+	siteOpts   wiki.Options
+	renderOpts render.Options
+}
+
+// snapshot is one immutable build of the site plus its renderer. A reload
+// replaces the whole snapshot, so requests that acquired the previous one
+// keep rendering it until they finish.
+type snapshot struct {
 	site     *wiki.Site
 	renderer *render.Renderer
 }
@@ -169,11 +187,6 @@ func (p *Provider) Register(app provider.Application) error {
 		opts.Search = opener
 	}
 
-	site, err := wiki.Build(context.Background(), opts)
-	if err != nil {
-		return fmt.Errorf("wiki/provider: build site: %w", err)
-	}
-
 	th := p.Theme
 	if th == nil {
 		return errors.New("wiki/provider: Theme is required (supply your theme directory)")
@@ -188,15 +201,17 @@ func (p *Provider) Register(app provider.Application) error {
 		renderOpts.Asset = p.Assets.URL
 	}
 
-	renderer, err := render.New(site, renderOpts)
-	if err != nil {
-		_ = site.Close()
+	p.siteOpts = opts
+	p.renderOpts = renderOpts
 
+	snap, err := p.newSnapshot(context.Background())
+	if err != nil {
 		return fmt.Errorf("wiki/provider: %w", err)
 	}
 
-	p.site = site
-	p.renderer = renderer
+	p.mu.Lock()
+	p.current = snap
+	p.mu.Unlock()
 
 	binding := p.Binding
 	if binding == "" {
@@ -204,14 +219,79 @@ func (p *Provider) Register(app provider.Application) error {
 	}
 
 	app.Singleton(binding, func(*container.Container) (any, error) {
-		return p.site, nil
+		return p.Site(), nil
 	})
 
 	app.Singleton(binding+".renderer", func(*container.Container) (any, error) {
-		return p.renderer, nil
+		snap, release, err := p.acquire()
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+
+		return snap.renderer, nil
 	})
 
 	return nil
+}
+
+// newSnapshot builds a site and renderer from the provider's registered
+// options. It takes no lock: the caller publishes the result.
+func (p *Provider) newSnapshot(ctx context.Context) (*snapshot, error) {
+	site, err := wiki.Build(ctx, p.siteOpts)
+	if err != nil {
+		return nil, fmt.Errorf("build site: %w", err)
+	}
+
+	renderer, err := render.New(site, p.renderOpts)
+	if err != nil {
+		_ = site.Close()
+
+		return nil, err
+	}
+
+	return &snapshot{site: site, renderer: renderer}, nil
+}
+
+// Reload rebuilds the site and renderer from the provider's source tree and
+// atomically swaps them in. On error the previous snapshot stays active and
+// keeps serving; callers (the CLI's content watcher) log the error and retry
+// on the next change.
+//
+// The retired site's search index is closed only after requests that
+// acquired the old snapshot have released it, so in-flight responses keep
+// working.
+func (p *Provider) Reload(ctx context.Context) error {
+	next, err := p.newSnapshot(ctx)
+	if err != nil {
+		return fmt.Errorf("wiki/provider: reload: %w", err)
+	}
+
+	p.mu.Lock()
+	prev := p.current
+	p.current = next
+	p.mu.Unlock()
+
+	if prev != nil {
+		_ = prev.site.Close()
+	}
+
+	return nil
+}
+
+// acquire returns the active snapshot. The caller must call release when
+// done; the read lock it holds defers a reload's swap (and the old site's
+// Close) until the response has finished.
+func (p *Provider) acquire() (*snapshot, func(), error) {
+	p.mu.RLock()
+
+	if p.current == nil {
+		p.mu.RUnlock()
+
+		return nil, nil, errors.New("wiki/provider: site is not built")
+	}
+
+	return p.current, p.mu.RUnlock, nil
 }
 
 // Boot mounts the site's routes, search index, and assets on hex/web.
@@ -247,7 +327,13 @@ func (p *Provider) registerMCPTools(app provider.Application) {
 			Query string `json:"query" jsonschema:"required" jsonschema_description:"search terms"`
 			Limit int    `json:"limit" jsonschema_description:"max results (default 10)"`
 		}) (string, error) {
-			hits, err := p.site.Search(ctx, in.Query, in.Limit)
+			snap, release, err := p.acquire()
+			if err != nil {
+				return "", err
+			}
+			defer release()
+
+			hits, err := snap.site.Search(ctx, in.Query, in.Limit)
 			if err != nil {
 				return "", err
 			}
@@ -260,7 +346,13 @@ func (p *Provider) registerMCPTools(app provider.Application) {
 		func(ctx context.Context, in struct {
 			Slug string `json:"slug" jsonschema:"required" jsonschema_description:"page slug, e.g. /guides/getting-started"`
 		}) (string, error) {
-			e := p.site.Entry(in.Slug)
+			snap, release, err := p.acquire()
+			if err != nil {
+				return "", err
+			}
+			defer release()
+
+			e := snap.site.Entry(in.Slug)
 			if e == nil {
 				return "", fmt.Errorf("no entry at %q", in.Slug)
 			}
@@ -289,10 +381,16 @@ func (p *Provider) registerMCPTools(app provider.Application) {
 
 			out := []sectionInfo{}
 
-			for _, sec := range p.site.Sections() {
+			snap, release, err := p.acquire()
+			if err != nil {
+				return "", err
+			}
+			defer release()
+
+			for _, sec := range snap.site.Sections() {
 				out = append(out, sectionInfo{
 					Name: sec.Name, Prefix: sec.Prefix, Title: sec.Title,
-					Entries: len(p.site.EntriesInSection(sec.Name)),
+					Entries: len(snap.site.EntriesInSection(sec.Name)),
 				})
 			}
 
@@ -302,7 +400,13 @@ func (p *Provider) registerMCPTools(app provider.Application) {
 	mcp.AddTool(srv, "list_tags",
 		"List every tag with how many pages carry it.",
 		func(ctx context.Context, in struct{}) (string, error) {
-			return encodeJSON(p.site.Tags())
+			snap, release, err := p.acquire()
+			if err != nil {
+				return "", err
+			}
+			defer release()
+
+			return encodeJSON(snap.site.Tags())
 		})
 }
 
@@ -316,59 +420,90 @@ func encodeJSON(v any) (string, error) {
 	return string(data), nil
 }
 
-// Shutdown closes the site's search index.
+// Shutdown closes the current site's search index.
 func (p *Provider) Shutdown(ctx context.Context, app provider.Application) error {
-	if p.site == nil {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.current == nil {
 		return nil
 	}
 
-	return p.site.Close()
+	site := p.current.site
+	p.current = nil
+
+	return site.Close()
 }
 
-// Site returns the built site (tests, advanced wiring).
-func (p *Provider) Site() *wiki.Site { return p.site }
+// Site returns the currently served site (tests, advanced wiring). It moves
+// with a Reload; a previously returned Site is retired (its search index
+// closed) once the requests holding it finish, so do not cache it across
+// reloads.
+func (p *Provider) Site() *wiki.Site {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 
-// mount registers all wiki routes on the server.
+	if p.current == nil {
+		return nil
+	}
+
+	return p.current.site
+}
+
+// mount registers all wiki routes on the server. Every handler resolves the
+// current snapshot per request (see acquire), so a Reload swaps what the
+// routes serve without re-mounting them.
 func (p *Provider) mount(srv *web.Server) {
 	e := srv.Echo()
-	r := p.renderer
 
-	html := func(fn func(c echo.Context) error) echo.HandlerFunc {
+	html := func(fn func(*snapshot, echo.Context) error) echo.HandlerFunc {
 		return func(c echo.Context) error {
+			snap, release, err := p.acquire()
+			if err != nil {
+				return err
+			}
+			defer release()
+
 			c.Response().Header().Set("Content-Type", "text/html; charset=utf-8")
 			c.Response().Header().Set("Cache-Control", "no-cache")
 
-			return fn(c)
+			return fn(snap, c)
 		}
 	}
 
-	e.GET("/", html(func(c echo.Context) error { return r.Index(c.Response()) }))
-	e.GET("/search", html(func(c echo.Context) error {
+	e.GET("/", html(func(s *snapshot, c echo.Context) error { return s.renderer.Index(c.Response()) }))
+	e.GET("/search", html(func(s *snapshot, c echo.Context) error {
 		query := c.QueryParam("q")
 
-		hits, err := p.site.Search(c.Request().Context(), query, 25)
+		hits, err := s.site.Search(c.Request().Context(), query, 25)
 		if err != nil {
 			return err
 		}
 
 		if c.Request().Header.Get("HX-Request") != "" {
-			return r.SearchFragment(c.Response(), query, hits)
+			return s.renderer.SearchFragment(c.Response(), query, hits)
 		}
 
-		return r.Search(c.Response(), query, hits)
+		return s.renderer.Search(c.Response(), query, hits)
 	}))
 
-	e.GET("/tags", html(func(c echo.Context) error { return r.Tags(c.Response()) }))
-	e.GET("/tag/:slug", html(func(c echo.Context) error {
+	e.GET("/tags", html(func(s *snapshot, c echo.Context) error { return s.renderer.Tags(c.Response()) }))
+	e.GET("/tag/:slug", html(func(s *snapshot, c echo.Context) error {
 		slug := c.Param("slug")
 
-		return r.Tag(c.Response(), wiki.Tag{Display: humanize(slug), Slug: slug})
+		return s.renderer.Tag(c.Response(), wiki.Tag{Display: humanize(slug), Slug: slug})
 	}))
 
-	e.GET("/lexicon", html(func(c echo.Context) error { return r.Lexicon(c.Response()) }))
+	e.GET("/lexicon", html(func(s *snapshot, c echo.Context) error { return s.renderer.Lexicon(c.Response()) }))
 
 	e.GET("/search-index.json", func(c echo.Context) error {
-		body, err := r.SearchIndexJSON()
+		snap, release, err := p.acquire()
+		if err != nil {
+			return err
+		}
+		defer release()
+
+		body, err := snap.renderer.SearchIndexJSON()
 		if err != nil {
 			return err
 		}
@@ -383,31 +518,40 @@ func (p *Provider) mount(srv *web.Server) {
 		e.HEAD(p.Assets.Prefix()+"*", echo.WrapHandler(p.Assets.Handler()))
 	}
 
-	// Section index pages. The root fallback ("/") is the index route
-	// itself, so it gets no separate page.
-	for _, sec := range p.site.Sections() {
-		if sec.Prefix == "" || sec.Prefix == "/" {
-			continue
-		}
-
-		prefix := sec.Prefix
-		e.GET(prefix, html(func(c echo.Context) error { return r.Section(c.Response(), sec) }))
-	}
-
-	// Entries: catch-all registered last so exact routes win.
-	e.GET("/*", html(func(c echo.Context) error {
+	// Entries and section landing pages share the catch-all: sections must
+	// resolve against the live snapshot, not the boot-time list, so an edit
+	// lands without a restart. Exact routes above win over the wildcard.
+	e.GET("/*", html(func(s *snapshot, c echo.Context) error {
 		slug := "/" + strings.TrimPrefix(c.Param("*"), "/")
 
-		if entry := p.site.Entry(slug); entry != nil {
+		if entry := s.site.Entry(slug); entry != nil {
 			c.Response().WriteHeader(http.StatusOK)
 
-			return r.Entry(c.Response(), entry)
+			return s.renderer.Entry(c.Response(), entry)
+		}
+
+		if sec, ok := sectionByPrefix(s.site.Sections(), slug); ok {
+			c.Response().WriteHeader(http.StatusOK)
+
+			return s.renderer.Section(c.Response(), sec)
 		}
 
 		c.Response().WriteHeader(http.StatusNotFound)
 
-		return r.NotFound(c.Response())
+		return s.renderer.NotFound(c.Response())
 	}))
+}
+
+// sectionByPrefix resolves a section landing path ("/guides/") against the
+// configured sections. The root fallback ("/") itself has no landing page.
+func sectionByPrefix(sections []wiki.Section, slug string) (wiki.Section, bool) {
+	for _, sec := range sections {
+		if sec.Prefix != "" && sec.Prefix != "/" && sec.Prefix == slug {
+			return sec, true
+		}
+	}
+
+	return wiki.Section{}, false
 }
 
 // humanize turns a slug into a display label.
