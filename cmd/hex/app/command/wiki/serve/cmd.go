@@ -53,15 +53,17 @@ func New(app *hex.App) *cobra.Command {
 	cmd.Args = cobra.MaximumNArgs(1)
 
 	var (
-		addr     string
-		title    string
-		themeDir string
-		dev      bool
+		addr      string
+		title     string
+		themeDir  string
+		assetsDir string
+		dev       bool
 	)
 
 	cmd.Flags().StringVar(&addr, "addr", ":8080", "listen address")
 	cmd.Flags().StringVar(&title, "title", "", "site title (default: wiki.toml, else the humanized directory name)")
-	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory to overlay on the default theme")
+	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory (default: <dir>/theme)")
+	cmd.Flags().StringVar(&assetsDir, "assets", "", "built frontend directory to serve under /assets/")
 	cmd.Flags().BoolVar(&dev, "dev", false, "disable asset hashing and caching")
 
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -71,11 +73,12 @@ func New(app *hex.App) *cobra.Command {
 		}
 
 		return Serve(cmd.Context(), Options{
-			Dir:      dir,
-			Addr:     addr,
-			Title:    title,
-			ThemeDir: themeDir,
-			Dev:      dev,
+			Dir:       dir,
+			Addr:      addr,
+			Title:     title,
+			ThemeDir:  themeDir,
+			AssetsDir: assetsDir,
+			Dev:       dev,
 		})
 	}
 
@@ -94,8 +97,12 @@ type Options struct {
 	// fallback, then the humanized directory name).
 	Title string
 
-	// ThemeDir overlays a brand theme directory on the default theme.
+	// ThemeDir is the theme directory. Defaults to <Dir>/theme.
 	ThemeDir string
+
+	// AssetsDir, when set, serves a built frontend directory under the
+	// asset prefix (overrides same-named theme assets).
+	AssetsDir string
 
 	// Dev disables asset hashing and caching.
 	Dev bool
@@ -138,7 +145,7 @@ func Serve(ctx context.Context, opts Options) error {
 
 	// Serve the theme's static assets (the project's built frontend is
 	// its own concern; dev mode is no-cache).
-	assets, err := sitecfg.LoadAssets(brand, opts.Dev)
+	assets, err := sitecfg.LoadAssets(brand, opts.Dev, opts.AssetsDir)
 	if err != nil {
 		return fmt.Errorf("wiki serve: %w", err)
 	}

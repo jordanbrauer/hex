@@ -37,3 +37,5 @@ examples/swapi/swapi
 /wiki/frontend/node_modules/
 /docs/wiki/public/
 /docs/wiki/node_modules/
+/examples/wiki/public/
+/examples/wiki/node_modules/

@@ -29,7 +29,7 @@ docs-site: frontend bin
 
 # Serve the documentation site locally (frontend build, then hex wiki serve).
 docs-serve: frontend bin
-    ./hex wiki serve docs/wiki/content --theme docs/wiki/theme --dev
+    ./hex wiki serve docs/wiki/content --theme docs/wiki/theme --assets docs/wiki/public --dev
 
 # Build the runnable hex CLI into ./hex (gitignored) and report its version.
 # Requires the frontend build: run `just frontend` first (CI does).

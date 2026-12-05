@@ -1,0 +1,24 @@
+{
+  "name": "hex-wiki-example",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Frontend for the wiki example site. Generated once with `hex make frontend` and owned by hand.",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "alpinejs": "^3.15.12",
+    "flexsearch": "^0.8.212",
+    "htmx.org": "^2.0.6"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.13",
+    "tailwindcss": "^4.1.13",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.11",
+    "vitest": "^2.1.9"
+  }
+}

@@ -169,9 +169,10 @@ Runnable example apps under [`examples/`](./examples):
 - [`examples/wiki`](./examples/wiki) — a complete documentation site
   (content + brand theme, no Go code) served by `hex wiki serve/build`:
   frontmatter structure, wikilinks, callouts, infoboxes, freshness,
-  tags, theming, and the built-in frontend (⌘K command palette powered by
-  a vendored FlexSearch, theme toggle, code copy, TOC scroll-spy). The
-  canonical demo of the wiki engine.
+  tags, theming, and its own frontend project (⌘K command palette over
+  FlexSearch, theme toggle, code copy, TOC scroll-spy) — generated once
+  with `hex make frontend`, then hand-owned. The canonical demo of the
+  wiki engine.
 - [`examples/ai-lua`](./examples/ai-lua) — a minimal app that boots
   `hex/ai` + `hex/lua` and executes Lua scripts that call an LLM through
   the `agent` module.
@@ -181,8 +182,9 @@ Runnable example apps under [`examples/`](./examples):
 - [`backlog/docs/doc-1 - Hex-Framework-Plan.md`](./backlog/docs/doc-1%20-%20Hex-Framework-Plan.md)
   — the framework's scope and package roster (tracked in the project
   backlog).
-- `hex wiki serve docs` — serve this repository's own documentation
-  site (the dogfood target for the wiki engine, ADR-0022).
+- `just docs-site` — build this repository's own documentation site
+  (docs/wiki: content + theme + frontend project) with the built binary;
+  the site is a release artifact, never embedded (ADR-0023).
 - [`docs/adr/`](./docs/adr) — architecture decisions, numbered and
   written in past tense. Read the ADR covering the area you're touching
   before changing it.

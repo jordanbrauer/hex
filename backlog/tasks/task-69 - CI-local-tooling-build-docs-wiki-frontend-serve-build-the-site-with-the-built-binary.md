@@ -3,10 +3,10 @@ id: TASK-69
 title: >-
   CI + local tooling: build docs/wiki frontend, serve/build the site with the
   built binary
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:09:00Z'
-updated_date: '2026-12-05T18:09:00Z'
+updated_date: '2026-12-05T18:19:00Z'
 labels:
   - ci
   - wiki

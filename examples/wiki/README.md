@@ -1,7 +1,8 @@
 # wiki example
 
-A complete documentation site — content tree plus brand theme, **no Go
-code** — served or built by the `hex wiki` commands.
+A complete documentation site — content tree, brand theme, and its own
+frontend project, **no Go code** — served or built by the `hex wiki`
+commands.
 
 ```
 examples/wiki/
@@ -21,12 +22,16 @@ examples/wiki/
 From the repository root:
 
 ```sh
-# Live-ish preview (restart after edits; assets unhashed, no cache)
-hex wiki serve examples/wiki/content --theme examples/wiki/theme --dev
-# → http://localhost:8080
+# Build the frontend once (needs Node)
+(cd examples/wiki && npm install && npm run build)
+
+# Live-ish preview
+hex wiki serve examples/wiki/content --theme examples/wiki/theme \
+  --assets examples/wiki/public --dev
 
 # Static site
-hex wiki build examples/wiki/content --theme examples/wiki/theme --out dist
+hex wiki build examples/wiki/content --theme examples/wiki/theme \
+  --assets examples/wiki/public --out dist
 ```
 
 `hex` here is a fresh build of this repository (`just bin`), not the

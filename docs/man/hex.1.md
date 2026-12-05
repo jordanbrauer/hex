@@ -676,11 +676,14 @@ Options:
 `--addr` *string*
 :   listen address (default ":8080")
 
+`--assets` *string*
+:   built frontend directory to serve under /assets/
+
 `--dev`
 :   disable asset hashing and caching
 
 `--theme` *string*
-:   theme directory to overlay on the default theme
+:   theme directory (default: <dir>/theme)
 
 `--title` *string*
 :   site title (default: wiki.toml, else the humanized directory name)

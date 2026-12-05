@@ -180,12 +180,54 @@ func LoadTheme(contentDir, dir string) (theme.Theme, error) {
 	return th, nil
 }
 
-// LoadAssets wraps the theme's static assets in a hex/asset set for
-// serving. Themes without assets yield nil (no handler mounted).
-func LoadAssets(th theme.Theme, dev bool) (*asset.Assets, error) {
-	if th == nil || th.Assets() == nil {
+// LoadAssets wraps the theme's static assets, plus an optional project
+// frontend build directory, in a hex/asset set for serving. Returns nil when
+// neither exists (no handler mounted).
+func LoadAssets(th theme.Theme, dev bool, frontendDir string) (*asset.Assets, error) {
+	var fsys []fs.FS
+
+	if th != nil && th.Assets() != nil {
+		fsys = append(fsys, th.Assets())
+	}
+
+	if frontendDir != "" {
+		if _, err := os.Stat(frontendDir); err != nil {
+			return nil, fmt.Errorf("wiki: frontend directory %q: %w", frontendDir, err)
+		}
+
+		fsys = append(fsys, os.DirFS(frontendDir))
+	}
+
+	if len(fsys) == 0 {
 		return nil, nil
 	}
 
-	return asset.New(asset.Options{FS: th.Assets(), Immutable: !dev})
+	return asset.New(asset.Options{FS: union(fsys), Immutable: !dev})
+}
+
+// union resolves files from the first filesystem that has them; earlier
+// entries win (a project build overrides a theme's bundled copy).
+type unionFS []fs.FS
+
+func union(fsys []fs.FS) fs.FS { return unionFS(fsys) }
+
+func (u unionFS) Open(name string) (fs.File, error) {
+	var firstErr error
+
+	for _, f := range u {
+		file, err := f.Open(name)
+		if err == nil {
+			return file, nil
+		}
+
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+
+	if firstErr == nil {
+		firstErr = fs.ErrNotExist
+	}
+
+	return nil, firstErr
 }
