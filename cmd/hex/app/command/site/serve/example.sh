@@ -9,3 +9,6 @@ hex site serve ./docs --dev
 
 # Rebuild while editing content (keeps asset hashing/caching on)
 hex site serve ./docs --watch
+
+# Expose the site's read-only MCP tools at /mcp
+hex site serve ./docs --mcp

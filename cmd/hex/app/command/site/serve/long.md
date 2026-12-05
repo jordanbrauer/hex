@@ -1,6 +1,6 @@
 Boot a complete hex application in-process — config, web, search, and
-site providers — pointed at a tree of markdown files, and serve it in
-the foreground until Ctrl+C.
+site providers (plus mcp/provider with --mcp) — pointed at a tree of
+markdown files, and serve it in the foreground until Ctrl+C.
 
 Content is read from DIR (default "content"). Sections are discovered
 from the first-level directories, and every page's title comes from its
@@ -14,6 +14,7 @@ Flags override the generated site config:
   --addr     listen address (default ":8080")
   --dev      disable asset hashing and cache, for theme work
   --watch    rebuild when content changes (default: on with --dev)
+  --mcp      expose the site's read-only MCP tools on /mcp
 
 Live rebuilds
 
@@ -33,3 +34,19 @@ keeps serving; fixing the file and saving again rebuilds normally.
 Watching covers markdown edits, additions, and deletions. Sections (the
 generated site config) and the theme are read at startup, so adding a
 new top-level section directory or editing a template needs a restart.
+
+MCP tools
+
+With --mcp, the command registers hex/mcp's provider in the site kernel
+and exposes a streamable-HTTP MCP endpoint at /mcp (the path comes from
+the mcp config namespace). The site provider mounts four read-only
+tools on it:
+
+  search_wiki     fulltext search, returning matching pages and snippets
+  get_entry       one page by slug: title, summary, text, tags, links
+  list_sections   the configured sections and their entry counts
+  list_tags       every tag with how many pages carry it
+
+Clients connect to http://<host>:<port>/mcp; the startup log prints
+the endpoint when it is enabled. Without --mcp the site serves no MCP
+endpoint and exposes no tools.

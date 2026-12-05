@@ -1,7 +1,8 @@
 // Package serve implements `hex site serve`: boot a hex app in-process
 // pointed at a markdown tree and serve the rendered documentation site in
 // the foreground. With --watch (on by default under --dev) it polls the
-// content tree and rebuilds the site on change.
+// content tree and rebuilds the site on change. With --mcp it exposes the
+// site's read-only MCP tools at the configured endpoint (default /mcp).
 package serve
 
 import (
@@ -21,7 +22,11 @@ import (
 
 	"github.com/jordanbrauer/hex"
 	configprovider "github.com/jordanbrauer/hex/config/provider"
+	"github.com/jordanbrauer/hex/container"
 	hexlog "github.com/jordanbrauer/hex/log"
+	"github.com/jordanbrauer/hex/mcp"
+	mcpprovider "github.com/jordanbrauer/hex/mcp/provider"
+	hexprovider "github.com/jordanbrauer/hex/provider"
 	searchprovider "github.com/jordanbrauer/hex/search/provider"
 	siteprovider "github.com/jordanbrauer/hex/site/provider"
 	webprovider "github.com/jordanbrauer/hex/web/provider"
@@ -61,6 +66,7 @@ func New(app *hex.App) *cobra.Command {
 		assetsDir string
 		dev       bool
 		watch     bool
+		withMCP   bool
 	)
 
 	cmd.Flags().StringVar(&addr, "addr", ":8080", "listen address")
@@ -69,6 +75,7 @@ func New(app *hex.App) *cobra.Command {
 	cmd.Flags().StringVar(&assetsDir, "assets", "", "built frontend directory to serve under /assets/")
 	cmd.Flags().BoolVar(&dev, "dev", false, "disable asset hashing and caching")
 	cmd.Flags().BoolVar(&watch, "watch", false, "rebuild on content changes (default: on with --dev)")
+	cmd.Flags().BoolVar(&withMCP, "mcp", false, "expose the site's read-only MCP tools at the configured path (default \"/mcp\")")
 
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		dir := "content"
@@ -89,6 +96,7 @@ func New(app *hex.App) *cobra.Command {
 			AssetsDir: assetsDir,
 			Dev:       dev,
 			Watch:     watch,
+			MCP:       withMCP,
 		})
 	}
 
@@ -120,6 +128,12 @@ type Options struct {
 	// Watch rebuilds the site when content files change. The --watch flag
 	// sets it, defaulting to on when --dev is passed.
 	Watch bool
+
+	// MCP exposes the site's read-only MCP tools (search_wiki, get_entry,
+	// list_sections, list_tags) by registering mcp/provider in the serve
+	// kernel. Off by default: serving a site opens no MCP endpoint unless
+	// asked.
+	MCP bool
 }
 
 // Serve boots the site application described by opts and blocks until
@@ -173,24 +187,40 @@ func Serve(ctx context.Context, opts Options) error {
 
 	siteProvider := &siteprovider.Provider{Source: source, Theme: brand, Assets: assets}
 
-	// Boot order follows registration order: config, search, site, web.
-	// The site provider mounts its routes in Boot, so it must come before
-	// web/provider, whose Boot starts accepting requests — otherwise a
-	// client can hit the router while routes are still being inserted
-	// (search before site because site.Register resolves the "search"
-	// binding).
-	err = kernel.Register(
-		&configprovider.Provider{Sources: []fs.FS{
-			siteprovider.Configs(),
-			webprovider.Configs(),
-			searchprovider.Configs(),
-			cfg, // generated overrides win (highest priority last)
-		}},
+	// Embedded provider defaults, lowest priority first.
+	sources := []fs.FS{
+		siteprovider.Configs(),
+		webprovider.Configs(),
+		searchprovider.Configs(),
+	}
+
+	// Boot order follows registration order: config, search, mcp, site, web.
+	// The site provider mounts its routes and registers its MCP tools in
+	// Boot, so it must come after search (its Register resolves the "search"
+	// binding) and after mcp (whose Register binds "mcp", the tools' target),
+	// and before web, whose Boot starts accepting requests — otherwise a
+	// client can hit the router while routes and tools are still being
+	// inserted.
+	providers := []hexprovider.Service{
 		&searchprovider.Provider{},
-		siteProvider,
-		&webprovider.Provider{},
-	)
-	if err != nil {
+	}
+
+	if opts.MCP {
+		sources = append(sources, mcpprovider.Configs())
+		providers = append(providers, &mcpprovider.Provider{})
+	}
+
+	providers = append(providers, siteProvider, &webprovider.Provider{})
+
+	// Generated overrides win (highest priority last).
+	sources = append(sources, cfg)
+
+	// Config first: every other provider resolves the store in Register.
+	providers = append([]hexprovider.Service{
+		&configprovider.Provider{Sources: sources},
+	}, providers...)
+
+	if err := kernel.Register(providers...); err != nil {
 		return fmt.Errorf("site serve: register providers: %w", err)
 	}
 
@@ -205,6 +235,16 @@ func Serve(ctx context.Context, opts Options) error {
 
 	hexlog.Info("site: serving",
 		"dir", dir, "addr", opts.Addr, "title", title, "sections", len(sections))
+
+	if opts.MCP {
+		server, err := container.Make[*mcp.Server](kernel, "mcp")
+		if err != nil {
+			return fmt.Errorf("site serve: resolve mcp server: %w", err)
+		}
+
+		hexlog.Info("site: MCP endpoint exposed",
+			"addr", opts.Addr, "path", server.Path())
+	}
 
 	if opts.Watch {
 		var wg sync.WaitGroup

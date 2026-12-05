@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	mcpclient "github.com/mark3labs/mcp-go/client"
+	mcplib "github.com/mark3labs/mcp-go/mcp"
+
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/serve"
 )
 
@@ -268,7 +271,14 @@ func (c *logCapture) Handle(_ context.Context, r slog.Record) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	c.messages = append(c.messages, r.Message)
+	line := r.Message
+
+	r.Attrs(func(a slog.Attr) bool {
+		line += " " + a.Key + "=" + a.Value.String()
+		return true
+	})
+
+	c.messages = append(c.messages, line)
 
 	return nil
 }
@@ -277,18 +287,26 @@ func (c *logCapture) WithAttrs([]slog.Attr) slog.Handler { return c }
 
 func (c *logCapture) WithGroup(string) slog.Handler { return c }
 
-// has reports whether message was logged.
+// has reports whether a logged line contains message (message plus attrs).
 func (c *logCapture) has(message string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	for _, m := range c.messages {
-		if m == message {
+		if strings.Contains(m, message) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// all returns the recorded lines, for failure messages.
+func (c *logCapture) all() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return append([]string(nil), c.messages...)
 }
 
 func TestServe_watchRebuildsOnContentChange(t *testing.T) {
@@ -454,5 +472,214 @@ func TestServe_watchFlagCanBeDisabledUnderDev(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("serve command did not shut down after context cancel")
+	}
+}
+
+// mcpInitializeBody is a minimal JSON-RPC initialize request, as a raw
+// streamable-HTTP client would POST it.
+const mcpInitializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"serve-test","version":"0"}}}`
+
+// startServe boots serve in the background, waits for the site to answer on
+// its address, and returns that base URL plus a stop function that cancels
+// the context and waits for the kernel to drain.
+func startServe(t *testing.T, opts serve.Options) (string, func() error) {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	errCh := make(chan error, 1)
+
+	go func() { errCh <- serve.Serve(ctx, opts) }()
+
+	base := "http://" + opts.Addr
+	deadline := time.Now().Add(5 * time.Second)
+
+	for {
+		// An early Serve failure (a misconfigured kernel, e.g. a missing mcp
+		// config source) must surface here, not as a readiness timeout.
+		select {
+		case err := <-errCh:
+			t.Fatalf("Serve exited before becoming ready: %v", err)
+		default:
+		}
+
+		resp, err := httpClient.Get(base + "/") //nolint:bodyclose // closed below
+		if err == nil {
+			io.Copy(io.Discard, resp.Body) //nolint:errcheck
+			resp.Body.Close()
+
+			if resp.StatusCode == http.StatusOK {
+				break
+			}
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("server at %s never became ready", base)
+		}
+
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	stop := func() error {
+		cancel()
+
+		select {
+		case err := <-errCh:
+			return err
+		case <-time.After(10 * time.Second):
+			t.Fatal("Serve did not shut down after context cancel")
+
+			return nil
+		}
+	}
+
+	return base, stop
+}
+
+// httpClient bounds the readiness and probe requests so a hung route can
+// never hang the test.
+var httpClient = &http.Client{Timeout: 10 * time.Second}
+
+// statusOf fetches url and returns only the status code.
+func statusOf(t *testing.T, url string) int {
+	t.Helper()
+
+	resp, err := httpClient.Get(url) //nolint:bodyclose // closed below
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+
+	defer resp.Body.Close()
+
+	io.Copy(io.Discard, resp.Body) //nolint:errcheck
+
+	return resp.StatusCode
+}
+
+// postJSON POSTs a JSON-RPC body the way a streamable-HTTP MCP client does
+// and returns the status code and response body.
+func postJSON(t *testing.T, url, body string) (int, string) {
+	t.Helper()
+
+	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("build POST %s: %v", url, err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST %s: %v", url, err)
+	}
+
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read POST %s: %v", url, err)
+	}
+
+	return resp.StatusCode, string(data)
+}
+
+func TestServe_mcpFlagOffLeavesNoMCPRoute(t *testing.T) {
+	capture := captureLogs(t)
+
+	base, stop := startServe(t, serve.Options{
+		Dir: writeContent(t), Addr: freePort(t), Title: "Test Docs",
+	})
+
+	// Without mcp/provider there is no /mcp route: GET falls through to the
+	// site's catch-all 404, and a JSON-RPC POST cannot reach a handler.
+	if status := statusOf(t, base+"/mcp"); status != http.StatusNotFound {
+		t.Errorf("GET /mcp = %d, want 404 with --mcp off", status)
+	}
+
+	status, body := postJSON(t, base+"/mcp", mcpInitializeBody)
+	if status < 400 || status >= 500 {
+		t.Errorf("POST /mcp = %d %.200q, want a 4xx with --mcp off", status, body)
+	}
+
+	if capture.has("MCP endpoint") {
+		t.Errorf("--mcp off logged an MCP endpoint: %v", capture.all())
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
+	}
+}
+
+func TestServe_mcpFlagExposesTheSiteTools(t *testing.T) {
+	addr := freePort(t)
+	capture := captureLogs(t)
+
+	base, stop := startServe(t, serve.Options{
+		Dir: writeContent(t), Addr: addr, Title: "Test Docs", MCP: true,
+	})
+
+	// The startup line names the endpoint. Its default path proves the
+	// embedded mcp config namespace decoded: a missing mcp/provider Configs
+	// source fails mcp/provider.Register (unknown namespace), not just this
+	// line.
+	if !capture.has("site: MCP endpoint exposed addr=" + addr) {
+		t.Errorf("startup log missing the MCP endpoint line: %v", capture.all())
+	}
+
+	if !capture.has("path=/mcp") {
+		t.Errorf("endpoint line does not carry the configured path: %v", capture.all())
+	}
+
+	c, err := mcpclient.NewStreamableHttpClient(base + "/mcp")
+	if err != nil {
+		t.Fatalf("MCP client: %v", err)
+	}
+
+	t.Cleanup(func() { c.Close() })
+
+	initReq := mcplib.InitializeRequest{}
+	initReq.Params.ProtocolVersion = mcplib.LATEST_PROTOCOL_VERSION
+	initReq.Params.ClientInfo = mcplib.Implementation{Name: "serve-test", Version: "0"}
+
+	if _, err := c.Initialize(context.Background(), initReq); err != nil {
+		t.Fatalf("Initialize: %v", err)
+	}
+
+	tools, err := c.ListTools(context.Background(), mcplib.ListToolsRequest{})
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+
+	names := map[string]bool{}
+
+	for _, tool := range tools.Tools {
+		names[tool.Name] = true
+	}
+
+	for _, want := range []string{"search_wiki", "get_entry", "list_sections", "list_tags"} {
+		if !names[want] {
+			t.Errorf("MCP tool %q not registered through serve (have %v)", want, names)
+		}
+	}
+
+	// The tools must read the site the command serves, not a fixture.
+	call := mcplib.CallToolRequest{}
+	call.Params.Name = "search_wiki"
+	call.Params.Arguments = map[string]any{"query": "getting started"}
+
+	res, err := c.CallTool(context.Background(), call)
+	if err != nil {
+		t.Fatalf("CallTool search_wiki: %v", err)
+	}
+
+	text, ok := res.Content[0].(mcplib.TextContent)
+	if !ok || !strings.Contains(text.Text, "/guides/getting-started") {
+		t.Errorf("search_wiki result = %+v, want the served getting-started entry", res.Content)
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
 	}
 }
