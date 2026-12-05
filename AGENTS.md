@@ -136,7 +136,9 @@ markers from templates or scaffolded apps. Full contract:
 ## Building and testing
 
 ```
-just build          # go build ./...
+just build          # go build ./... (compile check; writes no binaries)
+just bin            # go build -o hex ./cmd/hex — the runnable CLI
+just install        # go install ./cmd/hex (into your Go bin dir)
 just test           # go test ./...
 just race           # go test -race ./...
 just cover          # HTML coverage report

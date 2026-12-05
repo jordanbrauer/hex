@@ -8,9 +8,18 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Build all packages.
+# Build all packages (compile check — writes no binaries).
 build:
     go build ./...
+
+# Build the runnable hex CLI into ./hex (gitignored) and report its version.
+bin:
+    go build -o hex ./cmd/hex
+    @./hex --version
+
+# Install the hex CLI into your Go bin dir (go install ./cmd/hex).
+install:
+    go install ./cmd/hex
 
 # Run tests.
 test:
