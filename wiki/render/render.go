@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jordanbrauer/hex/view"
+	viewjade "github.com/jordanbrauer/hex/view/jade"
 	"github.com/jordanbrauer/hex/wiki"
 	"github.com/jordanbrauer/hex/wiki/theme"
 )
@@ -45,7 +47,7 @@ type Options struct {
 type Renderer struct {
 	site    *wiki.Site
 	theme   theme.Theme
-	tmpl    *template.Template
+	engine  *view.Engine
 	dev     bool
 	now     func() time.Time
 	assets  map[string]assetEntry // original path → entry
@@ -154,20 +156,25 @@ func (r *Renderer) funcsBuild() template.FuncMap {
 	return f
 }
 
-// parseTemplates parses every template file in the theme.
+// parseTemplates loads every template in the theme through hex/view, the
+// framework's template seam. Plain html/template files (.html/.gotmpl) and
+// Jade/Pug sources (.jade/.pug, transpiled by hex/view/jade) coexist; a
+// theme overrides a page by shipping the same base name in either syntax.
 func (r *Renderer) parseTemplates() error {
 	r.funcs = r.funcsBuild()
 
-	tmpl := template.New("wiki").Funcs(r.funcs)
-
-	patterns := []string{"partials/*.html", "*.html"}
-
-	parsed, err := tmpl.ParseFS(r.theme.Templates(), patterns...)
+	engine, err := view.New(r.theme.Templates(),
+		view.WithFuncs(r.funcs),
+		view.WithExtension(".html"),
+		view.WithExtension(".gotmpl"),
+		view.WithPreprocessor(".jade", viewjade.Preprocess),
+		view.WithPreprocessor(".pug", viewjade.Preprocess),
+	)
 	if err != nil {
 		return fmt.Errorf("render: parse templates: %w", err)
 	}
 
-	r.tmpl = parsed
+	r.engine = engine
 
 	return nil
 }
@@ -315,7 +322,7 @@ func (r *Renderer) base(title string) BaseView {
 // --- page rendering ------------------------------------------------------
 
 func (r *Renderer) execute(w io.Writer, name string, data any) error {
-	if err := r.tmpl.ExecuteTemplate(w, name, data); err != nil {
+	if err := r.engine.Render(w, name, data, nil); err != nil {
 		return fmt.Errorf("render: execute %s: %w", name, err)
 	}
 

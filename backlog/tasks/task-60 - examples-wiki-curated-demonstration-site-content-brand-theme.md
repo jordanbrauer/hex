@@ -1,7 +1,7 @@
 ---
 id: TASK-60
 title: 'examples/wiki: curated demonstration site (content + brand theme)'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T16:58:00Z'
 updated_date: '2026-12-05T17:00:00Z'

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/jordanbrauer/hex/wiki"
@@ -250,5 +251,31 @@ func TestRenderer_notFoundAndAuxiliaryPages(t *testing.T) {
 func TestNew_requiresATheme(t *testing.T) {
 	if _, err := render.New(newSite(t), render.Options{}); err == nil {
 		t.Error("render.New without Theme = nil error, want rejection")
+	}
+}
+
+func TestRenderer_loadsJadeTemplatesThroughTheViewEngine(t *testing.T) {
+	// A brand theme may ship Jade sources; hex/view transpiles them through
+	// its preprocessor seam. (Jade's upstream `each` is broken in v1.1.3,
+	// so loop-bearing templates stay html/template for now.)
+	brand := theme.FromFS(
+		fstest.MapFS{
+			"notfound.jade": {Data: []byte("h1 Not found in jade\np Try the search page.\n")},
+		},
+		nil,
+		theme.WithName("jade-brand"),
+	)
+
+	site := newSite(t)
+
+	r, err := render.New(site, render.Options{Theme: theme.Overlay(theme.Default(), brand)})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	html := renderString(t, r.NotFound)
+
+	if !strings.Contains(html, "Not found in jade") {
+		t.Errorf("jade override not rendered: %.300q", html)
 	}
 }
