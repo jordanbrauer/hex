@@ -1,0 +1,10 @@
+{
+  "src/app.js": {
+    "file": "assets/app-4f2c1a.js",
+    "css": ["assets/app-9b3e77.css"],
+    "isEntry": true
+  },
+  "src/theme.css": {
+    "file": "assets/theme-09ab12.css"
+  }
+}
