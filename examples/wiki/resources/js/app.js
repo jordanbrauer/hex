@@ -8,6 +8,7 @@
 import Alpine from 'alpinejs';
 import htmx from 'htmx.org';
 import { palette } from './palette.js';
+import { randomEntry } from './random.js';
 import { theme } from './theme.js';
 import { codeCopy, tocActive } from './widgets.js';
 
@@ -21,6 +22,7 @@ Alpine.start();
 function initWidgets() {
   codeCopy();
   tocActive();
+  randomEntry();
 }
 
 if (document.readyState === 'loading') {

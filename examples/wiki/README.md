@@ -11,6 +11,7 @@ examples/wiki/
 │   ├── welcome.md      # root "reference" section
 │   ├── guides/         # → /guides/
 │   └── concepts/       # → /concepts/
+├── resources/          # frontend sources: js (palette, random, widgets), tailwind css
 └── theme/              # brand overlay on the default theme
     ├── theme.toml      # tokens (accent, radius, fonts, …)
     ├── templates/      # overridden header partial
@@ -49,7 +50,8 @@ Homebrew release.
   server-rendered `/search` page as the no-JS fallback; **tags** and the
   **A–Z lexicon**.
 - **Widgets** (built in, no build step): light/dark/system theme toggle,
-  per-code-block copy buttons, and TOC scroll-spy.
+  per-code-block copy buttons, TOC scroll-spy, and a header **Random**
+  link that jumps to a random page from `/search-index.json`.
 - **Brand theming** via `--theme`: token overrides, a replaced header
   partial, and an extra stylesheet — everything else inherited.
 

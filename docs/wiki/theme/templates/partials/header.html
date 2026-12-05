@@ -25,6 +25,8 @@
     </button>
     <a class="text-text no-underline hover:text-accent" href="/tags">Tags</a>
     <a class="text-text no-underline hover:text-accent" href="/lexicon">A–Z</a>
+    <a class="text-text no-underline hover:text-accent" href="/lexicon" data-random-entry
+       title="Open a random page">Random</a>
     {{range .NavSections}}<a class="text-text no-underline hover:text-accent" href="{{.Prefix}}">{{.Title}}</a>{{end}}
     <button type="button" data-theme-toggle @click="cycle()" x-text="icon" aria-label="Toggle theme"
             class="cursor-pointer rounded-full border border-line px-2 py-0.5 text-text">◐</button>
