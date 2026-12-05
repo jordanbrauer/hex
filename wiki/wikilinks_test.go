@@ -2,7 +2,6 @@ package wiki_test
 
 import (
 	"context"
-	"embed"
 	"io/fs"
 	"strings"
 	"testing"
@@ -12,9 +11,6 @@ import (
 	"github.com/jordanbrauer/hex/content"
 	"github.com/jordanbrauer/hex/wiki"
 )
-
-//go:embed testdata
-var testdataFS embed.FS
 
 func sub(t *testing.T, dir string) fs.FS {
 	t.Helper()

@@ -1,10 +1,10 @@
 ---
 id: TASK-43
 title: 'hex/wiki: domain + Site build on hex/content and hex/search'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-05T01:07:00Z'
-updated_date: '2026-12-05T01:10:00Z'
+updated_date: '2026-12-05T02:49:00Z'
 labels:
   - feature
   - wiki

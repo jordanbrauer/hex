@@ -152,6 +152,29 @@ func (l *Loader) Load(ctx context.Context) ([]Page, error) {
 	return l.Render(ctx, pages)
 }
 
+// RenderInline renders a snippet of markdown (typically a frontmatter
+// value such as an infobox entry) through the loader's pipeline and
+// returns the HTML with the surrounding paragraph wrapper removed.
+// Call it after Scan, which builds the pipeline.
+func (l *Loader) RenderInline(source string) (template.HTML, error) {
+	if l.md == nil {
+		return "", fmt.Errorf("content: RenderInline called before Scan")
+	}
+
+	src := []byte(source)
+	doc := l.md.Parser().Parse(text.NewReader(src))
+
+	var buf bytes.Buffer
+	if err := l.md.Renderer().Render(&buf, src, doc); err != nil {
+		return "", fmt.Errorf("content: render inline: %w", err)
+	}
+
+	out := strings.TrimSpace(buf.String())
+	out = strings.TrimSuffix(strings.TrimPrefix(out, "<p>"), "</p>")
+
+	return template.HTML(out), nil
+}
+
 // renderPage parses the page body once and derives HTML, TOC, and
 // plaintext from the single AST.
 func renderPage(md goldmark.Markdown, p *Page) error {

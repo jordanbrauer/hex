@@ -1,7 +1,7 @@
 ---
 id: TASK-42
 title: 'hex/wiki: wikilinks + callouts goldmark extenders'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T01:07:00Z'
 updated_date: '2026-12-05T02:49:00Z'

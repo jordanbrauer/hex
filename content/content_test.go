@@ -293,3 +293,26 @@ func TestLoader_callerSuppliedExtensionsParticipate(t *testing.T) {
 		t.Errorf("extension transformer ran %d times for %d pages, want once per render", saw, len(pages))
 	}
 }
+
+func TestLoader_renderInlineUnwrapsParagraph(t *testing.T) {
+	ld := content.Loader{Source: sub(t, "site"), Mark: content.Markdown{Linkify: true}}
+
+	if _, err := ld.Scan(context.Background()); err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+
+	html, err := ld.RenderInline("see **bold** and https://example.com")
+	if err != nil {
+		t.Fatalf("RenderInline: %v", err)
+	}
+
+	if strings.HasPrefix(string(html), "<p>") || strings.HasSuffix(string(html), "</p>") {
+		t.Errorf("RenderInline kept the paragraph wrapper: %q", html)
+	}
+
+	for _, want := range []string{"<strong>bold</strong>", `<a href="https://example.com">`} {
+		if !strings.Contains(string(html), want) {
+			t.Errorf("RenderInline = %q, want it to contain %q", html, want)
+		}
+	}
+}
