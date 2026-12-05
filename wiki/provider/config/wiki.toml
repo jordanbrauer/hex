@@ -21,9 +21,6 @@ linkify = true
 highlight = true
 unsafe = false
 
-[theme]
-dev = false
-
 [search]
 # /search-index.json byte budget; 0 uses the 256 KiB default.
 index_budget = 0

@@ -625,11 +625,14 @@ hex wiki build [dir] [flags]
 
 Options:
 
+`--assets` *string*
+:   built frontend directory to copy into out/assets
+
 `--out` *string*
 :   output directory (wiped before writing) (default "dist")
 
 `--theme` *string*
-:   theme directory to overlay on the default theme
+:   theme directory (default: <dir>/theme)
 
 `--title` *string*
 :   site title (default: wiki.toml, else the humanized directory name)

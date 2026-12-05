@@ -131,7 +131,14 @@ func Serve(ctx context.Context, opts Options) error {
 		return fmt.Errorf("wiki serve: scan %q: %w", dir, err)
 	}
 
-	brand, err := sitecfg.LoadTheme(opts.ThemeDir)
+	brand, err := sitecfg.LoadTheme(dir, opts.ThemeDir)
+	if err != nil {
+		return fmt.Errorf("wiki serve: %w", err)
+	}
+
+	// Serve the theme's static assets (the project's built frontend is
+	// its own concern; dev mode is no-cache).
+	assets, err := sitecfg.LoadAssets(brand, opts.Dev)
 	if err != nil {
 		return fmt.Errorf("wiki serve: %w", err)
 	}
@@ -152,7 +159,7 @@ func Serve(ctx context.Context, opts Options) error {
 		}},
 		&webprovider.Provider{},
 		&searchprovider.Provider{},
-		&wikiprovider.Provider{Source: source, Dev: opts.Dev, Theme: brand},
+		&wikiprovider.Provider{Source: source, Theme: brand, Assets: assets},
 	)
 	if err != nil {
 		return fmt.Errorf("wiki serve: register providers: %w", err)

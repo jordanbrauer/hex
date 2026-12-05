@@ -30,11 +30,16 @@ func freePort(t *testing.T) string {
 	return addr
 }
 
-// writeContent builds a small content tree in a temp dir.
+// writeContent builds a small content tree in a temp dir, including the
+// project's theme directory (the engine ships no theme).
 func writeContent(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
+
+	if err := copyTree("../testdata/theme", filepath.Join(dir, "theme")); err != nil {
+		t.Fatalf("copy fixture theme: %v", err)
+	}
 
 	files := map[string]string{
 		"index.md":                  "---\ntitle: Home\n---\n\nWelcome. See [[Getting Started]].\n",
@@ -145,4 +150,31 @@ func TestServe_rejectsMissingContentDirectory(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "content directory") {
 		t.Fatalf("Serve with missing dir = %v, want content-directory error", err)
 	}
+}
+
+// copyTree copies a directory tree.
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+
+		target := filepath.Join(dst, rel)
+
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+
+		return os.WriteFile(target, data, 0o644)
+	})
 }

@@ -1,10 +1,10 @@
 ---
 id: TASK-67
 title: Strip engine-owned theme and frontend from hex/wiki
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:09:00Z'
-updated_date: '2026-12-05T18:09:00Z'
+updated_date: '2026-12-05T18:16:00Z'
 labels:
   - refactor
   - wiki

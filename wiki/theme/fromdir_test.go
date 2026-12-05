@@ -70,15 +70,20 @@ radius-lg = "16px"
 	}
 }
 
-func TestFromDirectory_overlaysOnDefault(t *testing.T) {
-	fsys := dirTheme(t, "")
+func TestFromDirectory_composesWithOverlay(t *testing.T) {
+	base := theme.FromFS(
+		fstest.MapFS{"index.html": {Data: []byte("base index")}, "entry.html": {Data: []byte("base entry")}},
+		nil,
+		theme.WithName("base"),
+		theme.WithTokens(theme.Tokens{ColorText: "#111"}),
+	)
 
-	brand, err := theme.FromDirectory(fsys)
+	brand, err := theme.FromDirectory(dirTheme(t, ""))
 	if err != nil {
 		t.Fatalf("FromDirectory: %v", err)
 	}
 
-	merged := theme.Overlay(theme.Default(), brand)
+	merged := theme.Overlay(base, brand)
 
 	// Brand templates win…
 	data, err := fs.ReadFile(merged.Templates(), "index.html")
@@ -90,14 +95,14 @@ func TestFromDirectory_overlaysOnDefault(t *testing.T) {
 		t.Errorf("index.html = %q, want the brand override", data)
 	}
 
-	// …while the default's pages remain available.
+	// …while the base's pages remain available.
 	if _, err := fs.Stat(merged.Templates(), "entry.html"); err != nil {
-		t.Errorf("default entry.html lost in overlay: %v", err)
+		t.Errorf("base entry.html lost in overlay: %v", err)
 	}
 
-	// Default tokens survive where the brand is silent.
+	// Base tokens survive where the brand is silent.
 	if merged.Tokens().ColorText == "" {
-		t.Error("default ColorText lost in overlay")
+		t.Error("base ColorText lost in overlay")
 	}
 }
 

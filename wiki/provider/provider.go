@@ -25,6 +25,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/config"
 	"github.com/jordanbrauer/hex/container"
 	"github.com/jordanbrauer/hex/content"
@@ -60,11 +61,13 @@ type Provider struct {
 	// Required.
 	Source fs.FS
 
-	// Theme is the presentation layer; nil uses theme.Default().
+	// Theme is the presentation layer: templates (and optionally static
+	// assets). Required — the engine ships no theme.
 	Theme theme.Theme
 
-	// Dev disables asset hashing and serves no-cache (OPEN-8).
-	Dev bool
+	// Assets, when set, mounts the application's built frontend under its
+	// prefix and feeds asset() resolution in templates.
+	Assets *asset.Assets
 
 	// Binding is the container name for the *wiki.Site. Defaults to
 	// "wiki".
@@ -105,10 +108,6 @@ type wikiConfig struct {
 		Highlight      bool `mapstructure:"highlight"`
 		Unsafe         bool `mapstructure:"unsafe"`
 	} `mapstructure:"markdown"`
-
-	Theme struct {
-		Dev bool `mapstructure:"dev"`
-	} `mapstructure:"theme"`
 
 	Search struct {
 		IndexBudget int `mapstructure:"index_budget"`
@@ -177,14 +176,19 @@ func (p *Provider) Register(app provider.Application) error {
 
 	th := p.Theme
 	if th == nil {
-		th = theme.Default()
+		return errors.New("wiki/provider: Theme is required (supply your theme directory)")
 	}
 
-	renderer, err := render.New(site, render.Options{
+	renderOpts := render.Options{
 		Theme:       th,
-		Dev:         p.Dev || wc.Theme.Dev,
 		IndexBudget: wc.Search.IndexBudget,
-	})
+	}
+
+	if p.Assets != nil {
+		renderOpts.Asset = p.Assets.URL
+	}
+
+	renderer, err := render.New(site, renderOpts)
 	if err != nil {
 		_ = site.Close()
 
@@ -374,8 +378,10 @@ func (p *Provider) mount(srv *web.Server) {
 		return c.Blob(http.StatusOK, "application/json", body)
 	})
 
-	e.GET("/assets/*", echo.WrapHandler(r.AssetHandler()))
-	e.HEAD("/assets/*", echo.WrapHandler(r.AssetHandler()))
+	if p.Assets != nil {
+		e.GET(p.Assets.Prefix()+"*", echo.WrapHandler(p.Assets.Handler()))
+		e.HEAD(p.Assets.Prefix()+"*", echo.WrapHandler(p.Assets.Handler()))
+	}
 
 	// Section index pages. The root fallback ("/") is the index route
 	// itself, so it gets no separate page.

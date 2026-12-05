@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -17,7 +18,6 @@ import (
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/wiki"
 	"github.com/jordanbrauer/hex/wiki/render"
-	"github.com/jordanbrauer/hex/wiki/theme"
 
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/wiki/sitecfg"
 )
@@ -46,14 +46,16 @@ func New(app *hex.App) *cobra.Command {
 	cmd.Args = cobra.MaximumNArgs(1)
 
 	var (
-		out      string
-		title    string
-		themeDir string
+		out       string
+		title     string
+		themeDir  string
+		assetsDir string
 	)
 
 	cmd.Flags().StringVar(&out, "out", "dist", "output directory (wiped before writing)")
 	cmd.Flags().StringVar(&title, "title", "", "site title (default: wiki.toml, else the humanized directory name)")
-	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory to overlay on the default theme")
+	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory (default: <dir>/theme)")
+	cmd.Flags().StringVar(&assetsDir, "assets", "", "built frontend directory to copy into out/assets")
 
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		dir := "content"
@@ -61,7 +63,9 @@ func New(app *hex.App) *cobra.Command {
 			dir = args[0]
 		}
 
-		return Export(cmd.Context(), Options{Dir: dir, Out: out, Title: title, ThemeDir: themeDir})
+		return Export(cmd.Context(), Options{
+			Dir: dir, Out: out, Title: title, ThemeDir: themeDir, AssetsDir: assetsDir,
+		})
 	}
 
 	return cmd
@@ -79,8 +83,12 @@ type Options struct {
 	// fallback, then the humanized directory name).
 	Title string
 
-	// ThemeDir overlays a brand theme directory on the default theme.
+	// ThemeDir is the theme directory. Defaults to <Dir>/theme.
 	ThemeDir string
+
+	// AssetsDir, when set, is copied into <out>/assets (the project's
+	// built frontend output).
+	AssetsDir string
 }
 
 // Export renders opts.Dir's site into opts.Out. The same wiki.Build +
@@ -114,13 +122,9 @@ func Export(ctx context.Context, opts Options) error {
 		return fmt.Errorf("wiki build: scan %q: %w", dir, err)
 	}
 
-	brand, err := sitecfg.LoadTheme(opts.ThemeDir)
+	brand, err := sitecfg.LoadTheme(dir, opts.ThemeDir)
 	if err != nil {
 		return fmt.Errorf("wiki build: %w", err)
-	}
-
-	if brand == nil {
-		brand = theme.Default()
 	}
 
 	var indexBudget int
@@ -226,17 +230,46 @@ func Export(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	for urlPath, data := range r.AssetFiles() {
-		if err := write(strings.TrimPrefix(urlPath, "/"), func(w io.Writer) error {
-			_, err := w.Write(data)
-
+	// Theme static assets (css/js the theme ships as source, e.g. code
+	// highlighting styles). A project's built frontend is copied via
+	// --assets (or by its own pipeline) — hex builds no frontend.
+	if themeAssets := brand.Assets(); themeAssets != nil {
+		if err := copyFS(themeAssets, filepath.Join(out, "assets")); err != nil {
 			return err
-		}); err != nil {
+		}
+	}
+
+	if opts.AssetsDir != "" {
+		if err := copyFS(os.DirFS(opts.AssetsDir), filepath.Join(out, "assets")); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// copyFS writes every file in fsys into dir, preserving relative paths.
+func copyFS(fsys fs.FS, dir string) error {
+	return fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() || strings.HasSuffix(p, ".md") {
+			return nil
+		}
+
+		data, err := fs.ReadFile(fsys, p)
+		if err != nil {
+			return fmt.Errorf("wiki build: read asset %s: %w", p, err)
+		}
+
+		return writeFile(dir, p, func(w io.Writer) error {
+			_, werr := w.Write(data)
+
+			return werr
+		})
+	})
 }
 
 // safeOutputDir refuses obviously destructive output paths.

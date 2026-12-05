@@ -7,16 +7,10 @@
 package render
 
 import (
-	"crypto/sha256"
-	"embed"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
-	"io/fs"
-	"net/http"
-	"path"
 	"sort"
 	"strings"
 	"time"
@@ -35,9 +29,11 @@ type Options struct {
 	// Theme supplies templates, assets, tokens, and funcs. Required.
 	Theme theme.Theme
 
-	// Dev disables asset hashing and serves no-cache (OPEN-8). Never use
-	// in production.
-	Dev bool
+	// Asset resolves a template asset reference (e.g. "wiki.css") to a
+	// URL. The application supplies it — typically hex/asset's URL
+	// method over its built frontend and theme files. Nil falls back to
+	// "/assets/<name>".
+	Asset func(string) string
 
 	// Now overrides the clock used for freshness pills; nil uses
 	// time.Now.
@@ -54,27 +50,17 @@ type Options struct {
 	IndexBudget int
 }
 
-//go:embed assets
-var builtinAssetsFS embed.FS
-
 // Renderer renders site pages through a theme.
 type Renderer struct {
 	site        *wiki.Site
 	theme       theme.Theme
 	engine      *view.Engine
-	dev         bool
 	staticURLs  bool
 	indexBudget int
 	now         func() time.Time
-	assets      map[string]assetEntry // original path → entry
-	served      map[string][]byte     // URL path → bytes
+	asset       func(string) string
 	funcs       template.FuncMap
 	section     map[string]wiki.Section
-}
-
-type assetEntry struct {
-	url       string
-	immutable bool
 }
 
 // New parses the theme and builds the asset manifest.
@@ -86,13 +72,15 @@ func New(s *wiki.Site, opts Options) (*Renderer, error) {
 	r := &Renderer{
 		site:        s,
 		theme:       opts.Theme,
-		dev:         opts.Dev,
 		staticURLs:  opts.StaticURLs,
 		indexBudget: opts.IndexBudget,
 		now:         opts.Now,
-		assets:      map[string]assetEntry{},
-		served:      map[string][]byte{},
+		asset:       opts.Asset,
 		section:     map[string]wiki.Section{},
+	}
+
+	if r.asset == nil {
+		r.asset = func(name string) string { return "/assets/" + strings.TrimPrefix(name, "/") }
 	}
 
 	if r.indexBudget <= 0 {
@@ -107,10 +95,6 @@ func New(s *wiki.Site, opts Options) (*Renderer, error) {
 		r.section[sec.Name] = sec
 	}
 
-	if err := r.indexAssets(); err != nil {
-		return nil, err
-	}
-
 	if err := r.parseTemplates(); err != nil {
 		return nil, err
 	}
@@ -118,71 +102,10 @@ func New(s *wiki.Site, opts Options) (*Renderer, error) {
 	return r, nil
 }
 
-// indexAssets registers the engine's built-in frontend assets (the command
-// palette, FlexSearch, widgets) and then the theme's, hashing each file into
-// its URL (production) or mapping it verbatim (dev). Theme files override a
-// built-in asset with the same path, so a brand theme can replace search.js
-// or the whole vendored engine without touching the default theme.
-func (r *Renderer) indexAssets() error {
-	builtin, err := fs.Sub(builtinAssetsFS, "assets")
-	if err != nil {
-		return fmt.Errorf("render: builtin assets: %w", err)
-	}
-
-	if err := r.addAssets(builtin); err != nil {
-		return err
-	}
-
-	if themeAssets := r.theme.Assets(); themeAssets != nil {
-		if err := r.addAssets(themeAssets); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// addAssets hashes and registers every file in fsys, replacing any prior
-// registration for the same logical path.
-func (r *Renderer) addAssets(fsys fs.FS) error {
-	return fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-
-		if d.IsDir() || strings.HasSuffix(p, ".md") {
-			return nil
-		}
-
-		data, err := fs.ReadFile(fsys, p)
-		if err != nil {
-			return fmt.Errorf("render: read asset %s: %w", p, err)
-		}
-
-		urlPath := assetPrefix + p
-
-		if !r.dev {
-			sum := sha256.Sum256(data)
-
-			ext := path.Ext(p)
-			urlPath = assetPrefix + strings.TrimSuffix(p, ext) + "." + hex.EncodeToString(sum[:])[:8] + ext
-		}
-
-		if prev, ok := r.assets[p]; ok {
-			delete(r.served, prev.url) // theme override replaces the built-in
-		}
-
-		r.assets[p] = assetEntry{url: urlPath, immutable: !r.dev}
-		r.served[urlPath] = data
-
-		return nil
-	})
-}
-
 // funcs builds the template function map (site- and theme-aware).
 func (r *Renderer) funcsBuild() template.FuncMap {
 	f := template.FuncMap{
-		"asset":             r.AssetURL,
+		"asset":             r.asset,
 		"slugify":           wiki.Slugify,
 		"verificationLabel": verificationLabel,
 		"sectionURL": func(name string) string {
@@ -222,73 +145,6 @@ func (r *Renderer) parseTemplates() error {
 	r.engine = engine
 
 	return nil
-}
-
-// AssetURL returns the served URL for a theme asset path (e.g.
-// "theme.css"). Unknown paths fall back to the unhashed form.
-func (r *Renderer) AssetURL(p string) string {
-	if a, ok := r.assets[p]; ok {
-		return a.url
-	}
-
-	return assetPrefix + p
-}
-
-// AssetFiles returns the served asset URL paths and their bytes, for static
-// export (hex wiki build).
-func (r *Renderer) AssetFiles() map[string][]byte {
-	out := make(map[string][]byte, len(r.served))
-
-	for p, data := range r.served {
-		out[p] = data
-	}
-
-	return out
-}
-
-// AssetHandler serves the theme's assets with cache headers: immutable for
-// hashed production names, no-cache in dev.
-func (r *Renderer) AssetHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		data, ok := r.served[req.URL.Path]
-		if !ok {
-			http.NotFound(w, req)
-
-			return
-		}
-
-		if !r.dev {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
-
-		if ct := contentType(path.Ext(req.URL.Path)); ct != "" {
-			w.Header().Set("Content-Type", ct)
-		}
-
-		w.WriteHeader(http.StatusOK)
-
-		if req.Method != http.MethodHead {
-			_, _ = w.Write(data)
-		}
-	})
-}
-
-// contentType maps common asset extensions to media types.
-func contentType(ext string) string {
-	switch ext {
-	case ".css":
-		return "text/css; charset=utf-8"
-	case ".js":
-		return "text/javascript; charset=utf-8"
-	case ".svg":
-		return "image/svg+xml"
-	case ".woff2":
-		return "font/woff2"
-	default:
-		return ""
-	}
 }
 
 // --- view models ---------------------------------------------------------

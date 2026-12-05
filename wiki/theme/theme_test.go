@@ -10,28 +10,6 @@ import (
 	"github.com/jordanbrauer/hex/wiki/theme"
 )
 
-func TestDefault_providesTemplatesAssetsAndTokens(t *testing.T) {
-	th := theme.Default()
-
-	if th.Name() != "default" {
-		t.Errorf("Name() = %q, want default", th.Name())
-	}
-
-	for _, name := range []string{"index.html", "entry.html", "partials/header.html"} {
-		if _, err := fs.Stat(th.Templates(), name); err != nil {
-			t.Errorf("template %s missing: %v", name, err)
-		}
-	}
-
-	if _, err := fs.Stat(th.Assets(), "chroma.css"); err != nil {
-		t.Errorf("asset chroma.css missing: %v", err)
-	}
-
-	if th.Tokens().ColorBackground == "" || th.Tokens().MaxWidth == "" {
-		t.Errorf("default tokens incomplete: %+v", th.Tokens())
-	}
-}
-
 func TestTokens_cssRendersVariablesAndCustomKeys(t *testing.T) {
 	tokens := theme.Tokens{
 		ColorAccent: "#abc",

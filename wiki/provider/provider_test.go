@@ -7,10 +7,12 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/jordanbrauer/hex"
+	"github.com/jordanbrauer/hex/asset"
 	configprovider "github.com/jordanbrauer/hex/config/provider"
 	"github.com/jordanbrauer/hex/container"
 	mcpprovider "github.com/jordanbrauer/hex/mcp/provider"
@@ -21,6 +23,7 @@ import (
 	"github.com/jordanbrauer/hex/wiki"
 	"github.com/jordanbrauer/hex/wiki/provider"
 	"github.com/jordanbrauer/hex/wiki/render"
+	"github.com/jordanbrauer/hex/wiki/theme"
 	mcpclient "github.com/mark3labs/mcp-go/client"
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 )
@@ -60,8 +63,18 @@ func contentFS(t *testing.T) fs.FS {
 func boot(t *testing.T, withSearch bool, withMCP bool, opts ...func(*provider.Provider)) (*stubWeb, *provider.Provider, *hex.App) {
 	t.Helper()
 
+	fixture, err := theme.FromDirectory(os.DirFS("testdata/theme"))
+	if err != nil {
+		t.Fatalf("fixture theme: %v", err)
+	}
+
+	assets, err := asset.New(asset.Options{FS: fixture.Assets(), Immutable: true})
+	if err != nil {
+		t.Fatalf("fixture assets: %v", err)
+	}
+
 	stub := &stubWeb{}
-	p := &provider.Provider{Source: contentFS(t)}
+	p := &provider.Provider{Source: contentFS(t), Theme: fixture, Assets: assets}
 
 	for _, fn := range opts {
 		fn(p)
@@ -197,7 +210,7 @@ func TestProvider_servesSearchIndexAndHashedAssets(t *testing.T) {
 	// built by npm and covered by the palette test).
 	page := get(t, stub, "/").Body.String()
 
-	start := strings.Index(page, `href="/assets/chroma.`)
+	start := strings.Index(page, `href="/assets/chroma.css"`)
 	if start < 0 {
 		t.Fatalf("no hashed asset URL in page: %.300q", page)
 	}
@@ -353,14 +366,12 @@ func TestProvider_themeServesChromaStylesheetForHighlighting(t *testing.T) {
 	// and contain class rules, or class-based highlighting renders plain.
 	page := get(t, stub, "/guides/markdown-features").Body.String()
 
-	start := strings.Index(page, `href="/assets/chroma.`)
+	start := strings.Index(page, `href="/assets/chroma.css"`)
 	if start < 0 {
 		t.Fatalf("page does not link the chroma stylesheet: %.300q", page)
 	}
 
-	start += len(`href="`)
-	end := strings.Index(page[start:], `"`)
-	assetURL := page[start : start+end]
+	assetURL := "/assets/chroma.css"
 
 	rec := get(t, stub, assetURL)
 	if rec.Code != http.StatusOK {
@@ -369,42 +380,5 @@ func TestProvider_themeServesChromaStylesheetForHighlighting(t *testing.T) {
 
 	if !strings.Contains(rec.Body.String(), ".chroma .k") {
 		t.Error("chroma stylesheet missing keyword class rules")
-	}
-}
-
-func TestProvider_servesThePaletteAndFrontendBundle(t *testing.T) {
-	stub, _, kernel := boot(t, false, false)
-
-	renderer, err := container.Make[*render.Renderer](kernel, "wiki.renderer")
-	if err != nil {
-		t.Fatalf("Make(wiki.renderer): %v", err)
-	}
-
-	if _, ok := renderer.AssetFiles()["/assets/wiki.js"]; !ok {
-		t.Skip("frontend not built: run `just frontend`")
-	}
-
-	page := get(t, stub, "/guides/getting-started").Body.String()
-
-	for _, want := range []string{"data-search-dialog", "data-search-input", "data-theme-toggle", "data-toc", "/assets/wiki."} {
-		if !strings.Contains(page, want) {
-			t.Errorf("served page missing %q", want)
-		}
-	}
-
-	script := renderer.AssetURL("wiki.js")
-
-	rec := get(t, stub, script)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Alpine") {
-		t.Fatalf("GET %s = %d, want the bundled frontend", script, rec.Code)
-	}
-
-	// The index the palette fetches is v2-shaped with serve URLs.
-	index := get(t, stub, "/search-index.json").Body.String()
-
-	for _, want := range []string{`"id":"/guides/getting-started"`, `"url":"/guides/getting-started"`, `"aliases":`, `"infobox":`} {
-		if !strings.Contains(index, want) {
-			t.Errorf("search index missing %q: %.400q", want, index)
-		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/wiki"
 	"github.com/jordanbrauer/hex/wiki/theme"
 )
@@ -163,18 +164,28 @@ func ResolveSections(sf *SiteFile, source fs.FS) ([]wiki.Section, error) {
 	return DiscoverSections(source)
 }
 
-// LoadTheme resolves a --theme directory into a theme overlay: nil when no
-// directory is given (callers fall back to the default theme), otherwise the
-// brand theme composited over theme.Default().
-func LoadTheme(dir string) (theme.Theme, error) {
+// LoadTheme resolves the site's theme directory. When dir is empty it looks
+// for <contentDir>/theme; the engine ships no theme, so the project must
+// supply one.
+func LoadTheme(contentDir, dir string) (theme.Theme, error) {
 	if dir == "" {
+		dir = filepath.Join(contentDir, "theme")
+	}
+
+	th, err := theme.FromDirectory(os.DirFS(dir))
+	if err != nil {
+		return nil, fmt.Errorf("wiki: theme %q (pass --theme or add a theme/ dir next to your content): %w", dir, err)
+	}
+
+	return th, nil
+}
+
+// LoadAssets wraps the theme's static assets in a hex/asset set for
+// serving. Themes without assets yield nil (no handler mounted).
+func LoadAssets(th theme.Theme, dev bool) (*asset.Assets, error) {
+	if th == nil || th.Assets() == nil {
 		return nil, nil
 	}
 
-	brand, err := theme.FromDirectory(os.DirFS(dir))
-	if err != nil {
-		return nil, fmt.Errorf("wiki: theme %q: %w", dir, err)
-	}
-
-	return theme.Overlay(theme.Default(), brand), nil
+	return asset.New(asset.Options{FS: th.Assets(), Immutable: !dev})
 }

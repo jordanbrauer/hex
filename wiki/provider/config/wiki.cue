@@ -22,10 +22,6 @@ markdown?: {
 	unsafe?:          bool
 }
 
-theme?: {
-	dev?: bool
-}
-
 search?: {
 	index_budget?: int
 }

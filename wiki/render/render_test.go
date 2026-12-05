@@ -7,8 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
-	"net/http"
-	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -55,7 +54,13 @@ func newRenderer(t *testing.T, opts render.Options) *render.Renderer {
 	t.Helper()
 
 	site := newSite(t)
-	opts.Theme = theme.Default()
+
+	fixture, err := theme.FromDirectory(os.DirFS("testdata/theme"))
+	if err != nil {
+		t.Fatalf("fixture theme: %v", err)
+	}
+
+	opts.Theme = fixture
 	opts.Now = func() time.Time { return time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC) }
 
 	r, err := render.New(site, opts)
@@ -97,7 +102,7 @@ func TestRenderer_indexListsSectionsAndStats(t *testing.T) {
 
 func TestRenderer_entryRendersBodyTOCAndBacklinks(t *testing.T) {
 	site := newSite(t)
-	r, err := render.New(site, render.Options{Theme: theme.Default()})
+	r, err := render.New(site, render.Options{Theme: mustTheme(t)})
 	if err != nil {
 		t.Fatalf("render.New: %v", err)
 	}
@@ -119,53 +124,9 @@ func TestRenderer_entryRendersBodyTOCAndBacklinks(t *testing.T) {
 	}
 }
 
-func TestRenderer_assetsAreHashedInProductionAndPlainInDev(t *testing.T) {
-	prod := newRenderer(t, render.Options{})
-	dev := newRenderer(t, render.Options{Dev: true})
-
-	prodURL := prod.AssetURL("chroma.css")
-	devURL := dev.AssetURL("chroma.css")
-
-	if !strings.HasPrefix(prodURL, "/assets/chroma.") || strings.HasSuffix(prodURL, "/chroma.css") {
-		t.Errorf("production asset URL = %q, want a hashed name", prodURL)
-	}
-
-	if devURL != "/assets/chroma.css" {
-		t.Errorf("dev asset URL = %q, want the plain name", devURL)
-	}
-
-	// The hashed URL serves the bytes with immutable caching.
-	rec := httptest.NewRecorder()
-	prod.AssetHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, prodURL, nil))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET %s = %d", prodURL, rec.Code)
-	}
-
-	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
-		t.Errorf("prod Cache-Control = %q, want immutable", cc)
-	}
-
-	// Dev serves no-cache.
-	rec = httptest.NewRecorder()
-	dev.AssetHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, devURL, nil))
-
-	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
-		t.Errorf("dev Cache-Control = %q, want no-cache", cc)
-	}
-
-	// Unknown assets 404.
-	rec = httptest.NewRecorder()
-	prod.AssetHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/nope.css", nil))
-
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("unknown asset = %d, want 404", rec.Code)
-	}
-}
-
 func TestRenderer_searchPageShowsHitsAndEmptyState(t *testing.T) {
 	site := newSite(t)
-	r, err := render.New(site, render.Options{Theme: theme.Default()})
+	r, err := render.New(site, render.Options{Theme: mustTheme(t)})
 	if err != nil {
 		t.Fatalf("render.New: %v", err)
 	}
@@ -255,39 +216,6 @@ func TestRenderer_searchIndexJSONStaticURLsAndBudget(t *testing.T) {
 
 // requireBuiltFrontend skips when the generated frontend bundle is absent —
 // it is built by npm (CI/release), never committed (see assets/README.md).
-func requireBuiltFrontend(t *testing.T, r *render.Renderer) {
-	t.Helper()
-
-	if _, ok := r.AssetFiles()["/assets/wiki.js"]; !ok {
-		t.Skip("frontend not built: run `just frontend`")
-	}
-}
-
-func TestRenderer_themeAssetsOverrideBuiltinFrontend(t *testing.T) {
-	custom := theme.FromFS(
-		fstest.MapFS{
-			"notfound.html": {Data: []byte(`{{define "notfound"}}x{{end}}`)},
-		},
-		fstest.MapFS{
-			"wiki.js": {Data: []byte("// custom palette")},
-		},
-	)
-
-	r, err := render.New(newSite(t), render.Options{Theme: theme.Overlay(theme.Default(), custom)})
-	if err != nil {
-		t.Fatalf("render.New: %v", err)
-	}
-
-	url := r.AssetURL("wiki.js")
-
-	rec := httptest.NewRecorder()
-	r.AssetHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
-
-	if !strings.Contains(rec.Body.String(), "custom palette") {
-		t.Errorf("theme wiki.js did not override the builtin: %.120q", rec.Body.String())
-	}
-}
-
 func TestRenderer_notFoundAndAuxiliaryPages(t *testing.T) {
 	r := newRenderer(t, render.Options{})
 
@@ -337,7 +265,7 @@ func TestRenderer_loadsJadeTemplatesThroughTheViewEngine(t *testing.T) {
 
 	site := newSite(t)
 
-	r, err := render.New(site, render.Options{Theme: theme.Overlay(theme.Default(), brand)})
+	r, err := render.New(site, render.Options{Theme: theme.Overlay(mustTheme(t), brand)})
 	if err != nil {
 		t.Fatalf("render.New: %v", err)
 	}
@@ -347,4 +275,16 @@ func TestRenderer_loadsJadeTemplatesThroughTheViewEngine(t *testing.T) {
 	if !strings.Contains(html, "Not found in jade") {
 		t.Errorf("jade override not rendered: %.300q", html)
 	}
+}
+
+// mustTheme loads the fixture theme used by renderer tests.
+func mustTheme(t *testing.T) theme.Theme {
+	t.Helper()
+
+	th, err := theme.FromDirectory(os.DirFS("testdata/theme"))
+	if err != nil {
+		t.Fatalf("fixture theme: %v", err)
+	}
+
+	return th
 }

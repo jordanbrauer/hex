@@ -1,10 +1,10 @@
 ---
 id: TASK-66
 title: 'cmd/hex: init asks frontend questions and generates the project'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T18:09:00Z'
-updated_date: '2026-12-05T18:12:00Z'
+updated_date: '2026-12-05T18:13:00Z'
 labels:
   - feature
   - scaffolder
