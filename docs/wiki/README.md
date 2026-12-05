@@ -9,7 +9,7 @@ the framework binary, and no build output is committed.
 ```
 docs/wiki/
 ├── content/        # markdown + frontmatter (welcome, repl, release)
-├── theme/          # Go templates, tokens (theme.toml), static CSS
+├── theme/          # Go templates, tokens (theme.toml), static CSS, favicons + web manifest
 ├── resources/      # frontend sources: js (palette, random, widgets), tailwind css
 ├── public/         # vite output — NOT committed
 ├── package.json    # tailwind + alpine + htmx + flexsearch

@@ -1,7 +1,12 @@
 package build_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -338,6 +343,184 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 	if expired := read("concepts/service-provider/index.html"); !strings.Contains(expired, "verify--expired") {
 		t.Error("expired verification pill missing on the service-provider entry")
 	}
+}
+
+// TestExport_docsSiteShipsFaviconSet builds docs/wiki — the release docs
+// site — and checks the head links resolve to the icon and manifest files the
+// build copies, so a renamed or missing asset cannot ship as a 404.
+func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	content := filepath.Join(root, "docs", "wiki", "content")
+	themeDir := filepath.Join(root, "docs", "wiki", "theme")
+
+	if _, err := os.Stat(content); err != nil {
+		t.Skipf("docs site not found: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+		t.Fatalf("Export(docs): %v", err)
+	}
+
+	index, err := os.ReadFile(filepath.Join(out, "index.html"))
+	if err != nil {
+		t.Fatalf("index.html: %v", err)
+	}
+
+	// Every link goes through the asset helper, so the hrefs are the
+	// /assets/ URLs the build copies the files to.
+	for _, want := range []string{
+		`<link rel="icon" href="/assets/favicon.ico"`,
+		`<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">`,
+		`<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png">`,
+		`<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">`,
+		`<link rel="manifest" href="/assets/manifest.webmanifest">`,
+	} {
+		if !strings.Contains(string(index), want) {
+			t.Errorf("docs index missing %q", want)
+		}
+	}
+
+	// PNG dimensions match the sizes the head advertises.
+	for name, size := range map[string]int{
+		"favicon-32x32.png":    32,
+		"favicon-192x192.png":  192,
+		"favicon-512x512.png":  512,
+		"apple-touch-icon.png": 180,
+	} {
+		width, height := pngSize(t, filepath.Join(out, "assets", name))
+		if width != size || height != size {
+			t.Errorf("%s is %dx%d, want %dx%d", name, width, height, size, size)
+		}
+	}
+
+	// The .ico is a three-image container of 16, 32 and 48 px PNG payloads.
+	ico, err := os.ReadFile(filepath.Join(out, "assets", "favicon.ico"))
+	if err != nil {
+		t.Fatalf("favicon.ico: %v", err)
+	}
+
+	if len(ico) < 6 || binary.LittleEndian.Uint16(ico) != 0 || binary.LittleEndian.Uint16(ico[2:]) != 1 {
+		t.Fatalf("favicon.ico is not an icon container: %.8x", ico)
+	}
+
+	if count := int(binary.LittleEndian.Uint16(ico[4:])); count != 3 {
+		t.Fatalf("favicon.ico holds %d images, want 3", count)
+	}
+
+	for i, want := range []byte{16, 32, 48} {
+		entry := ico[6+16*i:]
+		if len(entry) < 16 {
+			t.Fatalf("favicon.ico entry %d is truncated", i)
+		}
+
+		if entry[0] != want || entry[1] != want {
+			t.Errorf("favicon.ico image %d is %dx%d, want %dx%d", i, entry[0], entry[1], want, want)
+		}
+
+		length := binary.LittleEndian.Uint32(entry[8:])
+		offset := binary.LittleEndian.Uint32(entry[12:])
+
+		if int(offset)+int(length) > len(ico) {
+			t.Fatalf("favicon.ico entry %d points past the file", i)
+		}
+
+		if payload := ico[offset:]; !bytes.HasPrefix(payload, []byte("\x89PNG\r\n\x1a\n")) {
+			t.Errorf("favicon.ico image %d is not a PNG payload", i)
+		}
+	}
+
+	// The manifest must be valid JSON, carry the install metadata, and point
+	// at icons that exist beside it.
+	raw, err := os.ReadFile(filepath.Join(out, "assets", "manifest.webmanifest"))
+	if err != nil {
+		t.Fatalf("manifest.webmanifest: %v", err)
+	}
+
+	var manifest struct {
+		Name            string `json:"name"`
+		ShortName       string `json:"short_name"`
+		StartURL        string `json:"start_url"`
+		Display         string `json:"display"`
+		ThemeColor      string `json:"theme_color"`
+		BackgroundColor string `json:"background_color"`
+		Icons           []struct {
+			Src   string `json:"src"`
+			Sizes string `json:"sizes"`
+			Type  string `json:"type"`
+		} `json:"icons"`
+	}
+
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatalf("manifest.webmanifest is not valid JSON: %v", err)
+	}
+
+	for field, value := range map[string]string{
+		"name":             manifest.Name,
+		"short_name":       manifest.ShortName,
+		"start_url":        manifest.StartURL,
+		"display":          manifest.Display,
+		"theme_color":      manifest.ThemeColor,
+		"background_color": manifest.BackgroundColor,
+	} {
+		if value == "" {
+			t.Errorf("manifest.webmanifest missing %q", field)
+		}
+	}
+
+	if len(manifest.Icons) != 3 {
+		t.Fatalf("manifest lists %d icons, want 3 (192, 512, svg)", len(manifest.Icons))
+	}
+
+	for _, icon := range manifest.Icons {
+		// srcs resolve against the manifest's own /assets/ URL.
+		path := filepath.Join(out, "assets", filepath.FromSlash(icon.Src))
+
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("manifest icon %q missing from the build: %v", icon.Src, err)
+
+			continue
+		}
+
+		switch icon.Type {
+		case "image/png":
+			width, height := pngSize(t, path)
+
+			if got := fmt.Sprintf("%dx%d", width, height); got != icon.Sizes {
+				t.Errorf("manifest icon %q declares %s but the file is %s", icon.Src, icon.Sizes, got)
+			}
+		case "image/svg+xml":
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read %s: %v", path, err)
+			}
+
+			if !bytes.Contains(body, []byte("<svg")) {
+				t.Errorf("manifest icon %q is not an SVG", icon.Src)
+			}
+		default:
+			t.Errorf("manifest icon %q has unexpected type %q", icon.Src, icon.Type)
+		}
+	}
+}
+
+// pngSize reads a PNG's dimensions from its header.
+func pngSize(t *testing.T, path string) (int, int) {
+	t.Helper()
+
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer f.Close()
+
+	cfg, err := png.DecodeConfig(f)
+	if err != nil {
+		t.Fatalf("decode %s: %v", path, err)
+	}
+
+	return cfg.Width, cfg.Height
 }
 
 // breadcrumb returns the built page's breadcrumb nav block, so assertions

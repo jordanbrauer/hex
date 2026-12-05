@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="hex-title">
+  <title id="hex-title">hex</title>
+  <desc>A pointy-top hexagon nut drawn in hex's accent blue.</desc>
+  <path fill="#3056d3" fill-rule="evenodd" d="M256 16 463.85 136v240L256 496 48.15 376V136zM256 116.8 376.55 186.4v139.2L256 395.2 135.45 325.6V186.4z"/>
+</svg>
