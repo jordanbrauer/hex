@@ -14,8 +14,10 @@ created_date: '2026-12-04T22:46:00Z'
 > **Superseded, and now landed (2026-12-05):** Track 2 was ported into the
 > framework as `hex/wiki` (ADR-0022, decision-7, milestone m-3 complete) —
 > `hex wiki serve`/`build` ship, and hex's own docs are the dogfood site. The three-track/
-> three-layer framing below is historical context; only Track 3 (the
-> consumer app) remains live, planned in `wiki/plan/`.
+> three-layer framing below is fully historical context: Track 3 is also
+> retired (decision-8) — `hex wiki serve`/`build` is the consumer, and
+> app-mode sites are just hex apps. No plan material remains that hex does
+> not own.
 
 ## Why
 

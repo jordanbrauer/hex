@@ -10,8 +10,8 @@ created_date: '2026-12-04T22:46:00Z'
 > **Superseded (2026-12-05):** the engine no longer lives in a separate
 > module. `hex/wiki` now ports the zine core into the framework
 > (ADR-0022, backlog decision-7); P0-8 and P0-9 below are historical.
-> Live work: milestone m-3 "hex/wiki engine". Track-3 (consumer app)
-> planning stays in `wiki/plan/`.
+> Live work: milestone m-3 "hex/wiki engine". Track 3 is retired
+> (decision-8): the CLI is the consumer.
 >
 > All P0 decisions are resolved. **Locked** items are recorded in an ADR/plan
 > doc; **Resolved** items were open questions now settled. **Deferred** = out of
