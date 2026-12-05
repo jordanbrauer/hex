@@ -1,10 +1,10 @@
 ---
 id: TASK-45
 title: 'hex/wiki: provider (Site on hex/web, search-index, config)'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T01:07:00Z'
-updated_date: '2026-12-05T02:52:00Z'
+updated_date: '2026-12-05T02:53:00Z'
 labels:
   - feature
   - wiki

@@ -19,6 +19,7 @@ import (
 	initcmd "github.com/jordanbrauer/hex/cmd/hex/app/command/init"
 	makegroup "github.com/jordanbrauer/hex/cmd/hex/app/command/make"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/publish"
+	wikicmd "github.com/jordanbrauer/hex/cmd/hex/app/command/wiki"
 )
 
 // commandPluginDir is where hex looks for repo-local command plugins
@@ -59,6 +60,7 @@ func Root(app *hex.App) *cobra.Command {
 		initcmd.New(app),
 		publish.New(app),
 		makegroup.New(app),
+		wikicmd.New(app),
 		// hex:commands
 	)
 

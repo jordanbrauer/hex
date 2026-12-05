@@ -517,6 +517,64 @@ Options:
 `--lang` *string*
 :   force language for inline/stdin source: lua, teal, fennel
 
+## hex wiki
+
+Serve and build documentation sites from markdown
+
+Usage:
+
+```
+hex wiki
+```
+
+## hex wiki serve
+
+Boot a complete hex application in-process — config, web, search, and
+wiki providers — pointed at a tree of markdown files, and serve it in
+the foreground until Ctrl+C.
+
+Content is read from DIR (default "content"). Sections are discovered
+from the first-level directories, and every page's title comes from its
+frontmatter `title` (falling back to the filename). Wikilinks
+([[Page Name]]) resolve across the whole tree; backlinks, tags, the A-Z
+lexicon, and fulltext search come for free.
+
+Flags override the generated site config:
+
+  --title    site title (default: humanized directory name)
+  --addr     listen address (default ":8080")
+  --dev      disable asset hashing and cache, for theme work
+
+Usage:
+
+```
+hex wiki serve [dir] [flags]
+```
+
+Options:
+
+`--addr` *string*
+:   listen address (default ":8080")
+
+`--dev`
+:   disable asset hashing and caching
+
+`--title` *string*
+:   site title (default: humanized directory name)
+
+Examples:
+
+```sh
+# Serve ./content on :8080
+hex wiki serve
+
+# Serve a docs tree from another directory on a custom port
+hex wiki serve ./docs --addr :4000 --title "hex docs"
+
+# Develop a theme without asset hashing or caching
+hex wiki serve ./docs --dev
+```
+
 # SEE ALSO
 
 **hex**(3) for the embedded Lua API, **hex**(5) for the config
