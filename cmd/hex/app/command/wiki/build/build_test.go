@@ -1,0 +1,156 @@
+package build_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/wiki/build"
+)
+
+// writeContent builds a small content tree in a temp dir.
+func writeContent(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	files := map[string]string{
+		"index.md":                  "---\ntitle: Home\n---\n\nWelcome. See [[Getting Started]].\n",
+		"guides/getting-started.md": "---\ntitle: Getting Started\ntags: [intro]\n---\n\n# Getting Started\n\nBack to [[Home]].\n",
+	}
+
+	for name, body := range files {
+		p := filepath.Join(dir, name)
+
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	return dir
+}
+
+func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
+	content := writeContent(t)
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), content, out, "Test Docs"); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	read := func(rel string) string {
+		t.Helper()
+
+		data, err := os.ReadFile(filepath.Join(out, rel))
+		if err != nil {
+			t.Fatalf("missing %s: %v", rel, err)
+		}
+
+		return string(data)
+	}
+
+	// Pages, sections and the entry itself.
+	if html := read("index.html"); !strings.Contains(html, "Test Docs") || !strings.Contains(html, "Guides") {
+		t.Errorf("index.html missing title/section: %.200q", html)
+	}
+
+	if html := read("guides/getting-started/index.html"); !strings.Contains(html, "Getting Started") ||
+		!strings.Contains(html, "Linked from") {
+		t.Errorf("entry page missing content: %.200q", html)
+	}
+
+	if html := read("guides/index.html"); !strings.Contains(html, "Getting Started") {
+		t.Errorf("section page missing entry: %.200q", html)
+	}
+
+	// Auxiliary routes.
+	for _, rel := range []string{
+		"tags/index.html",
+		"tag/intro/index.html",
+		"lexicon/index.html",
+		"404.html",
+	} {
+		if body := read(rel); body == "" {
+			t.Errorf("%s is empty", rel)
+		}
+	}
+
+	// Search: index JSON + a client-side search page referencing it.
+	if body := read("search-index.json"); !strings.Contains(body, `"s":"/guides/getting-started"`) {
+		t.Errorf("search-index.json missing entry: %.200q", body)
+	}
+
+	if page := read("search/index.html"); !strings.Contains(page, "search-index.json") {
+		t.Error("static search page does not reference the search index")
+	}
+
+	// Assets are hashed and copied.
+	entries, err := os.ReadDir(filepath.Join(out, "assets"))
+	if err != nil {
+		t.Fatalf("assets: %v", err)
+	}
+
+	hashed := false
+
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "theme.") && strings.HasSuffix(e.Name(), ".css") && e.Name() != "theme.css" {
+			hashed = true
+		}
+	}
+
+	if !hashed {
+		t.Errorf("assets not hashed: %v", entries)
+	}
+
+	// Rendered pages reference the hashed asset name.
+	if html := read("index.html"); strings.Contains(html, `href="/assets/theme.css"`) {
+		t.Error("index.html references the unhashed asset name")
+	}
+}
+
+func TestExport_replacesTheOutputDirectory(t *testing.T) {
+	content := writeContent(t)
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	stale := filepath.Join(out, "stale.html")
+
+	if err := os.WriteFile(stale, []byte("old"), 0o644); err != nil {
+		t.Fatalf("write stale: %v", err)
+	}
+
+	if err := build.Export(context.Background(), content, out, "T"); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Error("stale output survived the rebuild, want the directory wiped")
+	}
+}
+
+func TestExport_refusesDangerousOutputDirs(t *testing.T) {
+	content := writeContent(t)
+
+	for _, out := range []string{".", "..", "/"} {
+		if err := build.Export(context.Background(), content, out, "T"); err == nil ||
+			!strings.Contains(err.Error(), "refusing") {
+			t.Errorf("Export(out=%q) = %v, want refusal", out, err)
+		}
+	}
+}
+
+func TestExport_rejectsMissingContentDirectory(t *testing.T) {
+	err := build.Export(context.Background(), filepath.Join(os.TempDir(), "no-such-wiki-content"), filepath.Join(t.TempDir(), "dist"), "")
+	if err == nil || !strings.Contains(err.Error(), "content directory") {
+		t.Fatalf("Export with missing dir = %v, want content-directory error", err)
+	}
+}

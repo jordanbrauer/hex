@@ -1,0 +1,299 @@
+// Package build implements `hex wiki build`: render a documentation site to
+// static files, reusing the same render path as `hex wiki serve`.
+package build
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/jordanbrauer/hex"
+	"github.com/jordanbrauer/hex/wiki"
+	"github.com/jordanbrauer/hex/wiki/render"
+	"github.com/jordanbrauer/hex/wiki/theme"
+
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/wiki/sitecfg"
+)
+
+//go:embed long.md
+var longFile string
+
+//go:embed example.sh
+var exampleFile string
+
+var (
+	long    = strings.TrimRight(longFile, "\n")
+	example = strings.TrimRight(exampleFile, "\n")
+)
+
+// New builds `hex wiki build`.
+func New(app *hex.App) *cobra.Command {
+	_ = app
+
+	cmd := new(cobra.Command)
+
+	cmd.Use = "build [dir]"
+	cmd.Short = "Render a documentation site to static files"
+	cmd.Long = long
+	cmd.Example = example
+	cmd.Args = cobra.MaximumNArgs(1)
+
+	var (
+		out   string
+		title string
+	)
+
+	cmd.Flags().StringVar(&out, "out", "dist", "output directory (wiped before writing)")
+	cmd.Flags().StringVar(&title, "title", "", "site title (default: humanized directory name)")
+
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		dir := "content"
+		if len(args) == 1 {
+			dir = args[0]
+		}
+
+		return Export(cmd.Context(), dir, out, title)
+	}
+
+	return cmd
+}
+
+// Export renders dir's site into out. The same wiki.Build + render.Renderer
+// path as `hex wiki serve` runs, so static and served output cannot drift.
+func Export(ctx context.Context, dir, out, title string) error {
+	source := os.DirFS(dir)
+
+	if _, err := os.Stat(dir); err != nil {
+		return fmt.Errorf("wiki build: content directory %q: %w", dir, err)
+	}
+
+	if title == "" {
+		title = sitecfg.Humanize(filepath.Base(filepath.Clean(dir)))
+	}
+
+	sections, err := sitecfg.DiscoverSections(source)
+	if err != nil {
+		return fmt.Errorf("wiki build: scan %q: %w", dir, err)
+	}
+
+	if err := safeOutputDir(out); err != nil {
+		return err
+	}
+
+	site, err := wiki.Build(ctx, wiki.Options{
+		Source:   source,
+		Sections: sections,
+		Info:     wiki.SiteInfo{Title: title},
+	})
+	if err != nil {
+		return fmt.Errorf("wiki build: %w", err)
+	}
+
+	defer site.Close()
+
+	r, err := render.New(site, render.Options{Theme: theme.Default()})
+	if err != nil {
+		return fmt.Errorf("wiki build: %w", err)
+	}
+
+	if err := os.RemoveAll(out); err != nil {
+		return fmt.Errorf("wiki build: clear %q: %w", out, err)
+	}
+
+	write := func(rel string, fn func(io.Writer) error) error {
+		return writeFile(out, rel, fn)
+	}
+
+	if err := write("index.html", r.Index); err != nil {
+		return err
+	}
+
+	if err := write("404.html", r.NotFound); err != nil {
+		return err
+	}
+
+	for _, e := range site.Entries() {
+		entry := e
+		if err := write(path.Join(entry.Slug, "index.html"), func(w io.Writer) error {
+			return r.Entry(w, entry)
+		}); err != nil {
+			return err
+		}
+	}
+
+	for _, sec := range site.Sections() {
+		section := sec
+		if err := write(path.Join(section.Prefix, "index.html"), func(w io.Writer) error {
+			return r.Section(w, section)
+		}); err != nil {
+			return err
+		}
+	}
+
+	if err := write("tags/index.html", r.Tags); err != nil {
+		return err
+	}
+
+	for _, tag := range site.Tags() {
+		t := wiki.Tag{Display: tag.Display, Slug: tag.Slug}
+		if err := write(path.Join("tag", t.Slug, "index.html"), func(w io.Writer) error {
+			return r.Tag(w, t)
+		}); err != nil {
+			return err
+		}
+	}
+
+	if err := write("lexicon/index.html", r.Lexicon); err != nil {
+		return err
+	}
+
+	if err := write("search-index.json", func(w io.Writer) error {
+		body, err := r.SearchIndexJSON()
+		if err != nil {
+			return err
+		}
+
+		_, err = w.Write(body)
+
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := write("search/index.html", func(w io.Writer) error {
+		return staticSearchPage(w, title)
+	}); err != nil {
+		return err
+	}
+
+	for urlPath, data := range r.AssetFiles() {
+		if err := write(strings.TrimPrefix(urlPath, "/"), func(w io.Writer) error {
+			_, err := w.Write(data)
+
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// safeOutputDir refuses obviously destructive output paths.
+func safeOutputDir(out string) error {
+	clean := filepath.Clean(out)
+
+	switch clean {
+	case ".", "..", "/", "":
+		return fmt.Errorf("wiki build: refusing to use %q as output directory", out)
+	}
+
+	if filepath.IsAbs(clean) && filepath.Dir(clean) == "/" && len(clean) <= 2 {
+		return fmt.Errorf("wiki build: refusing to use %q as output directory", out)
+	}
+
+	return nil
+}
+
+// writeFile creates dir/rel and renders into it.
+func writeFile(dir, rel string, fn func(io.Writer) error) error {
+	full := filepath.Join(dir, filepath.FromSlash(rel))
+
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return fmt.Errorf("wiki build: mkdir %s: %w", filepath.Dir(full), err)
+	}
+
+	f, err := os.Create(full)
+	if err != nil {
+		return fmt.Errorf("wiki build: create %s: %w", full, err)
+	}
+
+	defer f.Close()
+
+	if err := fn(f); err != nil {
+		return fmt.Errorf("wiki build: render %s: %w", full, err)
+	}
+
+	return nil
+}
+
+// staticSearchPage renders a self-contained client-side search page that
+// filters /search-index.json in the browser.
+func staticSearchPage(w io.Writer, siteTitle string) error {
+	page := `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search · ` + escapeHTML(siteTitle) + `</title>
+<style>body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1.25rem;line-height:1.6}input{width:100%;padding:.5rem;font-size:1rem}li{margin:.5rem 0}.muted{color:#6b7280}</style>
+</head>
+<body>
+<h1>Search</h1>
+<form onsubmit="event.preventDefault();run()"><input id="q" type="search" placeholder="Search the docs…" autofocus></form>
+<ul id="results"></ul>
+<script>
+const idx = fetch('/search-index.json').then(r => r.json()).catch(() => ({docs: []}));
+function el(tag, text, href) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (href) { const a = document.createElement('a'); a.href = href; a.textContent = text; e.appendChild(a); }
+  return e;
+}
+function render(docs, q) {
+  const out = document.getElementById('results');
+  out.innerHTML = '';
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = docs.filter(d => terms.every(t =>
+    ((d.t || '') + ' ' + (d.d || '') + ' ' + (d.x || '') + ' ' + (d.g || []).join(' ')).toLowerCase().includes(t)));
+  if (!hits.length) { out.appendChild(el('li', 'No results for “' + q + '”.')); return; }
+  for (const d of hits.slice(0, 25)) {
+    const li = el('li');
+    li.appendChild(el('strong', d.t, d.s + '/'));
+    if (d.d) { const p = el('p', d.d); p.className = 'muted'; li.appendChild(p); }
+    out.appendChild(li);
+  }
+}
+async function run() {
+  const q = document.getElementById('q').value.trim();
+  if (!q) return;
+  render((await idx).docs || [], q);
+}
+</script>
+</body>
+</html>
+`
+
+	_, err := io.WriteString(w, page)
+
+	return err
+}
+
+// escapeHTML escapes the site title for the static page.
+func escapeHTML(s string) string {
+	var b strings.Builder
+
+	for _, r := range s {
+		switch r {
+		case '&':
+			b.WriteString("&amp;")
+		case '<':
+			b.WriteString("&lt;")
+		case '>':
+			b.WriteString("&gt;")
+		case '"':
+			b.WriteString("&quot;")
+		default:
+			b.WriteRune(r)
+		}
+	}
+
+	return b.String()
+}

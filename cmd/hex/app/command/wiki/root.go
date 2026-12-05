@@ -7,6 +7,7 @@ import (
 
 	"github.com/jordanbrauer/hex"
 
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/wiki/build"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/wiki/serve"
 )
 
@@ -19,6 +20,7 @@ func New(app *hex.App) *cobra.Command {
 
 	cmd.AddCommand(
 		serve.New(app),
+		build.New(app),
 	)
 
 	return cmd

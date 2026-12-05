@@ -1,7 +1,7 @@
 ---
 id: TASK-46
 title: 'hex/wiki: MCP tools via hex/mcp'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T01:07:00Z'
 updated_date: '2026-12-05T02:55:00Z'

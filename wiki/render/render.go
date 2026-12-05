@@ -182,6 +182,18 @@ func (r *Renderer) AssetURL(p string) string {
 	return assetPrefix + p
 }
 
+// AssetFiles returns the served asset URL paths and their bytes, for static
+// export (hex wiki build).
+func (r *Renderer) AssetFiles() map[string][]byte {
+	out := make(map[string][]byte, len(r.served))
+
+	for p, data := range r.served {
+		out[p] = data
+	}
+
+	return out
+}
+
 // AssetHandler serves the theme's assets with cache headers: immutable for
 // hashed production names, no-cache in dev.
 func (r *Renderer) AssetHandler() http.Handler {
