@@ -27,6 +27,7 @@ import (
 
 	"github.com/jordanbrauer/hex/config"
 	"github.com/jordanbrauer/hex/container"
+	"github.com/jordanbrauer/hex/content"
 	"github.com/jordanbrauer/hex/mcp"
 	"github.com/jordanbrauer/hex/provider"
 	"github.com/jordanbrauer/hex/search"
@@ -95,6 +96,16 @@ type wikiConfig struct {
 		Title  string `mapstructure:"title"`
 	} `mapstructure:"sections"`
 
+	Markdown struct {
+		GFM            bool `mapstructure:"gfm"`
+		Footnotes      bool `mapstructure:"footnotes"`
+		DefinitionList bool `mapstructure:"definition_list"`
+		Typographer    bool `mapstructure:"typographer"`
+		Linkify        bool `mapstructure:"linkify"`
+		Highlight      bool `mapstructure:"highlight"`
+		Unsafe         bool `mapstructure:"unsafe"`
+	} `mapstructure:"markdown"`
+
 	Theme struct {
 		Dev bool `mapstructure:"dev"`
 	} `mapstructure:"theme"`
@@ -123,6 +134,15 @@ func (p *Provider) Register(app provider.Application) error {
 
 	opts := wiki.Options{
 		Source: p.Source,
+		Mark: content.Markdown{
+			GFM:            wc.Markdown.GFM,
+			Footnotes:      wc.Markdown.Footnotes,
+			DefinitionList: wc.Markdown.DefinitionList,
+			Typographer:    wc.Markdown.Typographer,
+			Linkify:        wc.Markdown.Linkify,
+			Highlight:      wc.Markdown.Highlight,
+			Unsafe:         wc.Markdown.Unsafe,
+		},
 		Info: wiki.SiteInfo{
 			Title:       wc.Site.Title,
 			Description: wc.Site.Description,

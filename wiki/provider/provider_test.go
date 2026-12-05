@@ -322,3 +322,24 @@ func TestProvider_registersMCPToolsWhenServerPresent(t *testing.T) {
 		t.Error("get_entry(/nope) = success, want a tool error")
 	}
 }
+
+func TestProvider_appliesTheDocsMarkdownPipeline(t *testing.T) {
+	stub, _, _ := boot(t, false, false)
+
+	rec := get(t, stub, "/guides/markdown-features")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET markdown-features = %d", rec.Code)
+	}
+
+	html := rec.Body.String()
+
+	// GFM table (embedded defaults enable it).
+	if !strings.Contains(html, "<table>") || !strings.Contains(html, "<th>Feature</th>") {
+		t.Errorf("GFM table did not render: %.300q", html)
+	}
+
+	// Class-based chroma highlighting on the go fence.
+	if !strings.Contains(html, `class="chroma"`) {
+		t.Errorf("code fence not highlighted: %.300q", html)
+	}
+}

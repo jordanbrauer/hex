@@ -12,5 +12,14 @@ description = ""
 # prefix = "/guides/"
 # title = "Guides"
 
+[markdown]
+gfm = true
+footnotes = true
+definition_list = false
+typographer = true
+linkify = true
+highlight = true
+unsafe = false
+
 [theme]
 dev = false

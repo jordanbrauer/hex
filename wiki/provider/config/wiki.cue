@@ -12,6 +12,16 @@ sections?: [...{
 	title:  string
 }]
 
+markdown?: {
+	gfm?:             bool
+	footnotes?:       bool
+	definition_list?: bool
+	typographer?:     bool
+	linkify?:         bool
+	highlight?:       bool
+	unsafe?:          bool
+}
+
 theme?: {
 	dev?: bool
 }
