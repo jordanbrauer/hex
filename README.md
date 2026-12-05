@@ -171,6 +171,8 @@ Runnable example apps under [`examples/`](./examples):
 - [`backlog/docs/doc-1 - Hex-Framework-Plan.md`](./backlog/docs/doc-1%20-%20Hex-Framework-Plan.md)
   — the framework's scope and package roster (tracked in the project
   backlog).
+- `hex wiki serve docs` — serve this repository's own documentation
+  site (the dogfood target for the wiki engine, ADR-0022).
 - [`docs/adr/`](./docs/adr) — architecture decisions, numbered and
   written in past tense. Read the ADR covering the area you're touching
   before changing it.

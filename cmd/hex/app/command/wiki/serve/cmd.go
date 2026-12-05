@@ -205,12 +205,24 @@ func tomlString(s string) string {
 	return `"` + s + `"`
 }
 
+// acronyms keep their casing when a directory name is humanized, so hex's
+// own docs tree reads "ADR", "MCP", and "CLI" rather than "Adr", "Mcp".
+var acronyms = map[string]string{
+	"adr": "ADR", "api": "API", "cli": "CLI", "http": "HTTP", "id": "ID",
+	"json": "JSON", "lua": "Lua", "mcp": "MCP", "sql": "SQL", "tui": "TUI",
+	"ui": "UI", "url": "URL", "yml": "YAML", "yaml": "YAML", "toml": "TOML",
+}
+
 // humanize turns a path segment into a display label.
 func humanize(s string) string {
 	s = strings.NewReplacer("-", " ", "_", " ").Replace(strings.TrimSpace(s))
 
 	if s == "" {
 		return s
+	}
+
+	if a, ok := acronyms[strings.ToLower(s)]; ok {
+		return a
 	}
 
 	r := []rune(s)

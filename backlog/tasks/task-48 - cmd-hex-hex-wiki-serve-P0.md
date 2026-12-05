@@ -1,10 +1,10 @@
 ---
 id: TASK-48
 title: 'cmd/hex: hex wiki serve (P0)'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T01:07:00Z'
-updated_date: '2026-12-05T01:10:00Z'
+updated_date: '2026-12-05T02:54:00Z'
 labels:
   - feature
   - wiki
