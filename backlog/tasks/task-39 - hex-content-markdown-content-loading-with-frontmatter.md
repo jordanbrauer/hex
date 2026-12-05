@@ -1,10 +1,10 @@
 ---
 id: TASK-39
 title: 'hex/content: markdown content loading with frontmatter'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-04T22:43:00Z'
-updated_date: '2026-12-04T22:47:00Z'
+updated_date: '2026-12-05T00:18:00Z'
 labels:
   - feature
 milestone: m-2

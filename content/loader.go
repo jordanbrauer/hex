@@ -1,0 +1,300 @@
+package content
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"path"
+	"sort"
+	"strings"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
+)
+
+// Loader reads markdown content files from an fs.FS. The zero value is
+// unusable; Source is required.
+type Loader struct {
+	// Source is the filesystem the content tree lives in — typically an
+	// embed.FS or os.DirFS supplied by the consumer. Required.
+	Source fs.FS
+
+	// Include filters which paths load. Nil means every .md file in
+	// Source. It is a plain path predicate — content has no section
+	// concept; grouping is the caller's opinion.
+	Include func(path string) bool
+
+	// Slug derives a page's slug from its path. Nil uses defaultSlug
+	// (path minus extension, lowercased, spaces to hyphens, "/"-rooted).
+	Slug func(path string) string
+
+	// Mark configures the markdown pipeline.
+	Mark Markdown
+
+	md goldmark.Markdown // built lazily by Scan, reused by Render
+}
+
+// Scan walks Source and returns one Page per included .md file with
+// frontmatter parsed but bodies unrendered (HTML, PlainText, and TOC are
+// empty; the post-frontmatter markdown is retained internally for
+// Render). Pages are sorted by slug, and duplicate slugs are an error.
+//
+// Use the Scan → build resolver → Render sequence when rendering needs a
+// cross-file index (e.g. wikilinks resolving against every title).
+func (l *Loader) Scan(ctx context.Context) ([]Page, error) {
+	if l.Source == nil {
+		return nil, fmt.Errorf("content: Loader.Source is required")
+	}
+
+	l.md = l.Mark.build()
+
+	var pages []Page
+
+	err := fs.WalkDir(l.Source, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() || !strings.HasSuffix(strings.ToLower(p), ".md") {
+			return nil
+		}
+
+		if l.Include != nil && !l.Include(p) {
+			return nil
+		}
+
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		raw, err := fs.ReadFile(l.Source, p)
+		if err != nil {
+			return fmt.Errorf("content: read %s: %w", p, err)
+		}
+
+		meta, fmRaw, body, err := splitFrontmatter(raw)
+		if err != nil {
+			return fmt.Errorf("content: %s: %w", p, err)
+		}
+
+		slug := defaultSlug(p)
+		if l.Slug != nil {
+			slug = l.Slug(p)
+		}
+
+		page := Page{
+			Path:        p,
+			Slug:        slug,
+			Meta:        meta,
+			Frontmatter: fmRaw,
+			body:        body,
+		}
+
+		if info, err := d.Info(); err == nil {
+			page.Modified = info.ModTime()
+		}
+
+		pages = append(pages, page)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	sort.Slice(pages, func(i, j int) bool { return pages[i].Slug < pages[j].Slug })
+
+	seen := make(map[string]string, len(pages))
+	for _, p := range pages {
+		if first, dup := seen[p.Slug]; dup {
+			return nil, fmt.Errorf("content: duplicate slug %q (%s and %s)", p.Slug, first, p.Path)
+		}
+
+		seen[p.Slug] = p.Path
+	}
+
+	return pages, nil
+}
+
+// Render fills HTML, PlainText, and TOC on pages previously returned by
+// Scan. Rendering between Scan and Render is the caller's window to seed
+// cross-file context into its goldmark extensions.
+func (l *Loader) Render(ctx context.Context, pages []Page) ([]Page, error) {
+	if l.md == nil {
+		return nil, fmt.Errorf("content: Render called before Scan")
+	}
+
+	for i := range pages {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		if err := renderPage(l.md, &pages[i]); err != nil {
+			return nil, err
+		}
+	}
+
+	return pages, nil
+}
+
+// Load is Scan followed by Render — the one-shot convenience for content
+// that needs no cross-file render context.
+func (l *Loader) Load(ctx context.Context) ([]Page, error) {
+	pages, err := l.Scan(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return l.Render(ctx, pages)
+}
+
+// renderPage parses the page body once and derives HTML, TOC, and
+// plaintext from the single AST.
+func renderPage(md goldmark.Markdown, p *Page) error {
+	pc := parser.NewContext()
+	doc := md.Parser().Parse(text.NewReader(p.body), parser.WithContext(pc))
+
+	var buf bytes.Buffer
+	if err := md.Renderer().Render(&buf, p.body, doc); err != nil {
+		return fmt.Errorf("content: render %s: %w", p.Path, err)
+	}
+
+	p.HTML = template.HTML(buf.String())
+	p.TOC = collectTOC(doc, p.body)
+	p.PlainText = collectText(doc, p.body)
+
+	return nil
+}
+
+// collectTOC walks the AST for headings. Auto-heading-IDs are assigned
+// at parse time, so the ids read here match the rendered HTML anchors.
+func collectTOC(doc ast.Node, src []byte) []Heading {
+	var out []Heading
+
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+
+		h, ok := n.(*ast.Heading)
+		if !ok {
+			return ast.WalkContinue, nil
+		}
+
+		var id string
+		if attr, ok := h.AttributeString("id"); ok {
+			if b, ok := attr.([]byte); ok {
+				id = string(b)
+			}
+		}
+
+		out = append(out, Heading{Level: h.Level, ID: id, Text: nodeText(h, src)})
+
+		return ast.WalkSkipChildren, nil
+	})
+
+	return out
+}
+
+// collectText extracts the body as plain text for search indexing and
+// content tools: text segments (with line breaks preserved), string
+// nodes, code spans, and code block lines. Block boundaries become
+// newlines so words from adjacent blocks don't fuse.
+func collectText(doc ast.Node, src []byte) string {
+	var b strings.Builder
+
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			switch n.(type) {
+			case *ast.Heading, *ast.Paragraph, *ast.ListItem:
+				b.WriteByte('\n')
+			}
+
+			return ast.WalkContinue, nil
+		}
+
+		switch t := n.(type) {
+		case *ast.Text:
+			b.Write(t.Segment.Value(src))
+
+			if t.SoftLineBreak() || t.HardLineBreak() {
+				b.WriteByte('\n')
+			}
+
+		case *ast.String:
+			b.Write(t.Value)
+
+		case *ast.CodeSpan:
+			b.WriteByte(' ')
+			b.WriteString(nodeText(n, src))
+			b.WriteByte(' ')
+
+			return ast.WalkSkipChildren, nil
+
+		case *ast.FencedCodeBlock:
+			writeBlockLines(&b, t, src)
+
+			return ast.WalkSkipChildren, nil
+
+		case *ast.CodeBlock:
+			writeBlockLines(&b, t, src)
+
+			return ast.WalkSkipChildren, nil
+		}
+
+		return ast.WalkContinue, nil
+	})
+
+	return strings.TrimSpace(b.String())
+}
+
+// writeBlockLines appends a code block's raw lines. Code blocks store
+// their content as line segments, not child text nodes.
+func writeBlockLines(b *strings.Builder, n ast.Node, src []byte) {
+	b.WriteByte('\n')
+
+	lines := n.Lines()
+	for i := 0; i < lines.Len(); i++ {
+		seg := lines.At(i)
+		b.Write(seg.Value(src))
+	}
+
+	b.WriteByte('\n')
+}
+
+// nodeText concatenates the text of a node's children (headings, code
+// spans).
+func nodeText(n ast.Node, src []byte) string {
+	var b strings.Builder
+
+	_ = ast.Walk(n, func(c ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+
+		switch t := c.(type) {
+		case *ast.Text:
+			b.Write(t.Segment.Value(src))
+		case *ast.String:
+			b.Write(t.Value)
+		}
+
+		return ast.WalkContinue, nil
+	})
+
+	return b.String()
+}
+
+// defaultSlug derives a slug from a content path: extension stripped,
+// lowercased, spaces to hyphens, rooted with "/".
+// "entries/Getting Started.md" → "/entries/getting-started".
+func defaultSlug(p string) string {
+	p = strings.TrimSuffix(p, path.Ext(p))
+	p = strings.ToLower(strings.ReplaceAll(p, " ", "-"))
+
+	return "/" + strings.Trim(p, "/")
+}

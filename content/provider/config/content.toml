@@ -1,0 +1,8 @@
+# hex/content defaults: the full docs-friendly markdown pipeline.
+gfm = true
+footnotes = true
+definition_list = false
+typographer = true
+linkify = true
+highlight = true
+unsafe = false
