@@ -1,10 +1,10 @@
 ---
 id: TASK-38
 title: 'hex/web: streaming-safe response compression'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-04T22:43:00Z'
-updated_date: '2026-12-04T22:47:00Z'
+updated_date: '2026-12-05T00:17:00Z'
 labels:
   - bug
   - web

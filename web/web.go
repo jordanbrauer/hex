@@ -70,6 +70,13 @@ type Options struct {
 	// in production.
 	DisableRecover bool
 
+	// Compression enables streaming-safe gzip response compression
+	// (ADR-0018): late header commitment (error responses are never
+	// corrupt), Flush/Hijack passthrough for SSE and streaming
+	// endpoints, and skips for small, excluded-type, or already-encoded
+	// responses. Opt-in.
+	Compression bool
+
 	// DisableLogger skips the hex-log request logger middleware.
 	DisableLogger bool
 }
@@ -109,6 +116,10 @@ func New(opts Options) *Server {
 		} else {
 			e.Use(echomw.CORS())
 		}
+	}
+
+	if opts.Compression {
+		e.Use(compress())
 	}
 
 	if !opts.DisableRecover {

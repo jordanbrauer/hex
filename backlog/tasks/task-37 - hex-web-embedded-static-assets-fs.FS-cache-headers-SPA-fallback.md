@@ -1,10 +1,10 @@
 ---
 id: TASK-37
 title: 'hex/web: embedded static assets (fs.FS, cache headers, SPA fallback)'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-04T22:43:00Z'
-updated_date: '2026-12-05T00:16:00Z'
+updated_date: '2026-12-05T00:17:00Z'
 labels:
   - feature
   - web
