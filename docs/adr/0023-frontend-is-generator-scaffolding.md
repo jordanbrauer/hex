@@ -1,6 +1,7 @@
 # ADR 0023 — Frontend is generator scaffolding; the framework embeds nothing
 
 - **Status:** Accepted
+- **Renamed:** `hex/wiki` → `hex/site` (TASK-77); this record keeps its original names.
 - **Packages:** `hex/asset` (new), `cmd/hex` generators, `hex/wiki` (scope narrowed)
 - **Supersedes:** decision-10 (vendored FlexSearch bundle, engine-embedded wiki assets)
 - **Tracker:** milestone m-4

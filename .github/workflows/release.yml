@@ -47,7 +47,7 @@ jobs:
       - name: Trigger pkg.go.dev indexing
         run: curl -fsSL "https://proxy.golang.org/github.com/jordanbrauer/hex/@v/${{ github.event.release.tag_name }}.info"
 
-  # docs-site: build the documentation frontend and produce the wiki site
+  # docs-site: build the documentation frontend and produce the site artifact
   # artifact with the freshly built CLI. Generated output is never committed.
   # Parked here (disabled) until the docs site needs automated publishing —
   # uncomment to run on every release. The same build is available locally
@@ -75,8 +75,8 @@ jobs:
   #       working-directory: docs/wiki
   #       run: npm ci && npm run build
   #
-  #     - name: site build (hex wiki build)
-  #       run: go run ./cmd/hex wiki build docs/wiki/content --theme docs/wiki/theme --assets docs/wiki/public --out dist/wiki
+  #     - name: site build (hex site build)
+  #       run: go run ./cmd/hex site build docs/wiki/content --theme docs/wiki/theme --assets docs/wiki/public --out dist/wiki
   #
   #     - name: verify the site artifact
   #       run: |

@@ -1,0 +1,8 @@
+title = "hex"
+description = "Public documentation for the hex Go framework, served by hex/site."
+github_url = "https://github.com/jordanbrauer/hex"
+
+[[sections]]
+name = "reference"
+prefix = "/"
+title = "Reference"

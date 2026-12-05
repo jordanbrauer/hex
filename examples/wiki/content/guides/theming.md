@@ -28,6 +28,6 @@ sets accent/spacing tokens — the accent colour you see around this site.
 Tokens use the same kebab-case names the CSS custom properties use:
 `color-bg`, `color-surface`, `color-text`, `color-muted`, `color-accent`,
 `color-accent-text`, `color-border`, `font-sans`, `font-mono`, `radius`,
-`gap`, `max-width`. Unknown keys become `--wiki-custom-<key>`.
+`gap`, `max-width`. Unknown keys become `--hex-custom-<key>`.
 
 Back to [[Getting Started]].

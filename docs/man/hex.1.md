@@ -592,22 +592,22 @@ Options:
 `--lang` *string*
 :   force language for inline/stdin source: lua, teal, fennel
 
-## hex wiki
+## hex site
 
 Serve and build documentation sites from markdown
 
 Usage:
 
 ```
-hex wiki
+hex site
 ```
 
-## hex wiki build
+## hex site build
 
 Render the documentation site to static files.
 
-The whole site is rendered through the same theme and render path `hex
-wiki serve` uses — index, every entry, section pages, tags, the A-Z
+The whole site is rendered through the same theme and render path
+`hex site serve` uses — index, every entry, section pages, tags, the A-Z
 lexicon, and a 404 — plus the hashed theme assets and
 /search-index.json. Output goes to OUT (default "dist"), which is wiped
 first. Serve the result with any static file host; pages use
@@ -620,7 +620,7 @@ titles, summaries, and text.
 Usage:
 
 ```
-hex wiki build [dir] [flags]
+hex site build [dir] [flags]
 ```
 
 Options:
@@ -635,22 +635,22 @@ Options:
 :   theme directory (default: <dir>/theme)
 
 `--title` *string*
-:   site title (default: wiki.toml, else the humanized directory name)
+:   site title (default: site.toml, else the humanized directory name)
 
 Examples:
 
 ```sh
 # Build ./content into ./dist
-hex wiki build
+hex site build
 
 # Build a docs tree to a custom output directory
-hex wiki build ./docs --out public --title "hex docs"
+hex site build ./docs --out public --title "hex docs"
 ```
 
-## hex wiki serve
+## hex site serve
 
 Boot a complete hex application in-process — config, web, search, and
-wiki providers — pointed at a tree of markdown files, and serve it in
+site providers — pointed at a tree of markdown files, and serve it in
 the foreground until Ctrl+C.
 
 Content is read from DIR (default "content"). Sections are discovered
@@ -682,13 +682,13 @@ frontmatter, for example — the error is logged and the previous site
 keeps serving; fixing the file and saving again rebuilds normally.
 
 Watching covers markdown edits, additions, and deletions. Sections (the
-generated wiki config) and the theme are read at startup, so adding a
+generated site config) and the theme are read at startup, so adding a
 new top-level section directory or editing a template needs a restart.
 
 Usage:
 
 ```
-hex wiki serve [dir] [flags]
+hex site serve [dir] [flags]
 ```
 
 Options:
@@ -706,7 +706,7 @@ Options:
 :   theme directory (default: <dir>/theme)
 
 `--title` *string*
-:   site title (default: wiki.toml, else the humanized directory name)
+:   site title (default: site.toml, else the humanized directory name)
 
 `--watch`
 :   rebuild on content changes (default: on with --dev)
@@ -715,16 +715,16 @@ Examples:
 
 ```sh
 # Serve ./content on :8080
-hex wiki serve
+hex site serve
 
 # Serve a docs tree from another directory on a custom port
-hex wiki serve ./docs --addr :4000 --title "hex docs"
+hex site serve ./docs --addr :4000 --title "hex docs"
 
 # Develop a theme without asset hashing or caching
-hex wiki serve ./docs --dev
+hex site serve ./docs --dev
 
 # Rebuild while editing content (keeps asset hashing/caching on)
-hex wiki serve ./docs --watch
+hex site serve ./docs --watch
 ```
 
 # SEE ALSO

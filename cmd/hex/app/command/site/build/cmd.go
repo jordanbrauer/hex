@@ -1,0 +1,386 @@
+// Package build implements `hex site build`: render a documentation site to
+// static files, reusing the same render path as `hex site serve`.
+package build
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/jordanbrauer/hex"
+	"github.com/jordanbrauer/hex/site"
+	"github.com/jordanbrauer/hex/site/render"
+
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/sitecfg"
+)
+
+//go:embed long.md
+var longFile string
+
+//go:embed example.sh
+var exampleFile string
+
+var (
+	long    = strings.TrimRight(longFile, "\n")
+	example = strings.TrimRight(exampleFile, "\n")
+)
+
+// New builds `hex site build`.
+func New(app *hex.App) *cobra.Command {
+	_ = app
+
+	cmd := new(cobra.Command)
+
+	cmd.Use = "build [dir]"
+	cmd.Short = "Render a documentation site to static files"
+	cmd.Long = long
+	cmd.Example = example
+	cmd.Args = cobra.MaximumNArgs(1)
+
+	var (
+		out       string
+		title     string
+		themeDir  string
+		assetsDir string
+	)
+
+	cmd.Flags().StringVar(&out, "out", "dist", "output directory (wiped before writing)")
+	cmd.Flags().StringVar(&title, "title", "", "site title (default: site.toml, else the humanized directory name)")
+	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory (default: <dir>/theme)")
+	cmd.Flags().StringVar(&assetsDir, "assets", "", "built frontend directory to copy into out/assets")
+
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		dir := "content"
+		if len(args) == 1 {
+			dir = args[0]
+		}
+
+		return Export(cmd.Context(), Options{
+			Dir: dir, Out: out, Title: title, ThemeDir: themeDir, AssetsDir: assetsDir,
+		})
+	}
+
+	return cmd
+}
+
+// Options configures Export.
+type Options struct {
+	// Dir is the content tree.
+	Dir string
+
+	// Out is the output directory; it is wiped before writing.
+	Out string
+
+	// Title overrides the site title (site.toml's title is the
+	// fallback, then the humanized directory name).
+	Title string
+
+	// ThemeDir is the theme directory. Defaults to <Dir>/theme.
+	ThemeDir string
+
+	// AssetsDir, when set, is copied into <out>/assets (the project's
+	// built frontend output).
+	AssetsDir string
+}
+
+// Export renders opts.Dir's site into opts.Out. The same site.Build +
+// render.Renderer path as `hex site serve` runs, so static and served output
+// cannot drift.
+func Export(ctx context.Context, opts Options) error {
+	dir, out := opts.Dir, opts.Out
+
+	source := os.DirFS(dir)
+
+	if _, err := os.Stat(dir); err != nil {
+		return fmt.Errorf("site build: content directory %q: %w", dir, err)
+	}
+
+	siteFile, err := sitecfg.LoadSiteFile(dir)
+	if err != nil {
+		return fmt.Errorf("site build: %w", err)
+	}
+
+	title := opts.Title
+	if title == "" && siteFile != nil {
+		title = siteFile.Title
+	}
+
+	if title == "" {
+		title = sitecfg.Humanize(filepath.Base(filepath.Clean(dir)))
+	}
+
+	sections, err := sitecfg.ResolveSections(siteFile, source)
+	if err != nil {
+		return fmt.Errorf("site build: scan %q: %w", dir, err)
+	}
+
+	brand, err := sitecfg.LoadTheme(dir, opts.ThemeDir)
+	if err != nil {
+		return fmt.Errorf("site build: %w", err)
+	}
+
+	var indexBudget int
+	if siteFile != nil {
+		indexBudget = siteFile.Search.IndexBudget
+	}
+
+	if err := safeOutputDir(out); err != nil {
+		return err
+	}
+
+	built, err := site.Build(ctx, site.Options{
+		Source:   source,
+		Sections: sections,
+		Info:     site.SiteInfo{Title: title},
+		Mark:     sitecfg.MarkdownPipeline(siteFile),
+	})
+	if err != nil {
+		return fmt.Errorf("site build: %w", err)
+	}
+
+	defer built.Close()
+
+	r, err := render.New(built, render.Options{
+		Theme:       brand,
+		StaticURLs:  true, // exported pages live at <slug>/index.html
+		IndexBudget: indexBudget,
+	})
+	if err != nil {
+		return fmt.Errorf("site build: %w", err)
+	}
+
+	if err := os.RemoveAll(out); err != nil {
+		return fmt.Errorf("site build: clear %q: %w", out, err)
+	}
+
+	write := func(rel string, fn func(io.Writer) error) error {
+		return writeFile(out, rel, fn)
+	}
+
+	if err := write("index.html", r.Index); err != nil {
+		return err
+	}
+
+	if err := write("404.html", r.NotFound); err != nil {
+		return err
+	}
+
+	for _, e := range built.Entries() {
+		entry := e
+		if err := write(path.Join(entry.Slug, "index.html"), func(w io.Writer) error {
+			return r.Entry(w, entry)
+		}); err != nil {
+			return err
+		}
+	}
+
+	for _, sec := range built.Sections() {
+		section := sec
+		if section.Prefix == "/" || section.Prefix == "" {
+			continue // the root fallback is index.html itself
+		}
+
+		if err := write(path.Join(section.Prefix, "index.html"), func(w io.Writer) error {
+			return r.Section(w, section)
+		}); err != nil {
+			return err
+		}
+	}
+
+	if err := write("tags/index.html", r.Tags); err != nil {
+		return err
+	}
+
+	for _, tag := range built.Tags() {
+		t := site.Tag{Display: tag.Display, Slug: tag.Slug}
+		if err := write(path.Join("tag", t.Slug, "index.html"), func(w io.Writer) error {
+			return r.Tag(w, t)
+		}); err != nil {
+			return err
+		}
+	}
+
+	if err := write("lexicon/index.html", r.Lexicon); err != nil {
+		return err
+	}
+
+	if err := write("search-index.json", func(w io.Writer) error {
+		body, err := r.SearchIndexJSON()
+		if err != nil {
+			return err
+		}
+
+		_, err = w.Write(body)
+
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := write("search/index.html", func(w io.Writer) error {
+		return staticSearchPage(w, title)
+	}); err != nil {
+		return err
+	}
+
+	// Theme static assets (css/js the theme ships as source, e.g. code
+	// highlighting styles). A project's built frontend is copied via
+	// --assets (or by its own pipeline) — hex builds no frontend.
+	if themeAssets := brand.Assets(); themeAssets != nil {
+		if err := copyFS(themeAssets, filepath.Join(out, "assets")); err != nil {
+			return err
+		}
+	}
+
+	if opts.AssetsDir != "" {
+		if err := copyFS(os.DirFS(opts.AssetsDir), filepath.Join(out, "assets")); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// copyFS writes every file in fsys into dir, preserving relative paths.
+func copyFS(fsys fs.FS, dir string) error {
+	return fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() || strings.HasSuffix(p, ".md") {
+			return nil
+		}
+
+		data, err := fs.ReadFile(fsys, p)
+		if err != nil {
+			return fmt.Errorf("site build: read asset %s: %w", p, err)
+		}
+
+		return writeFile(dir, p, func(w io.Writer) error {
+			_, werr := w.Write(data)
+
+			return werr
+		})
+	})
+}
+
+// safeOutputDir refuses obviously destructive output paths.
+func safeOutputDir(out string) error {
+	clean := filepath.Clean(out)
+
+	switch clean {
+	case ".", "..", "/", "":
+		return fmt.Errorf("site build: refusing to use %q as output directory", out)
+	}
+
+	if filepath.IsAbs(clean) && filepath.Dir(clean) == "/" && len(clean) <= 2 {
+		return fmt.Errorf("site build: refusing to use %q as output directory", out)
+	}
+
+	return nil
+}
+
+// writeFile creates dir/rel and renders into it.
+func writeFile(dir, rel string, fn func(io.Writer) error) error {
+	full := filepath.Join(dir, filepath.FromSlash(rel))
+
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return fmt.Errorf("site build: mkdir %s: %w", filepath.Dir(full), err)
+	}
+
+	f, err := os.Create(full)
+	if err != nil {
+		return fmt.Errorf("site build: create %s: %w", full, err)
+	}
+
+	defer f.Close()
+
+	if err := fn(f); err != nil {
+		return fmt.Errorf("site build: render %s: %w", full, err)
+	}
+
+	return nil
+}
+
+// staticSearchPage renders a self-contained client-side search page that
+// filters /search-index.json in the browser.
+func staticSearchPage(w io.Writer, siteTitle string) error {
+	page := `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search · ` + escapeHTML(siteTitle) + `</title>
+<style>body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1.25rem;line-height:1.6}input{width:100%;padding:.5rem;font-size:1rem}li{margin:.5rem 0}.muted{color:#6b7280}</style>
+</head>
+<body>
+<h1>Search</h1>
+<form onsubmit="event.preventDefault();run()"><input id="q" type="search" placeholder="Search the docs…" autofocus></form>
+<ul id="results"></ul>
+<script>
+const idx = fetch('/search-index.json').then(r => r.json()).catch(() => ({docs: []}));
+function el(tag, text, href) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (href) { const a = document.createElement('a'); a.href = href; a.textContent = text; e.appendChild(a); }
+  return e;
+}
+function render(docs, q) {
+  const out = document.getElementById('results');
+  out.innerHTML = '';
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = docs.filter(d => terms.every(t =>
+    ((d.t || '') + ' ' + (d.d || '') + ' ' + (d.x || '') + ' ' + (d.g || []).join(' ')).toLowerCase().includes(t)));
+  if (!hits.length) { out.appendChild(el('li', 'No results for “' + q + '”.')); return; }
+  for (const d of hits.slice(0, 25)) {
+    const li = el('li');
+    li.appendChild(el('strong', d.t, d.s + '/'));
+    if (d.d) { const p = el('p', d.d); p.className = 'muted'; li.appendChild(p); }
+    out.appendChild(li);
+  }
+}
+async function run() {
+  const q = document.getElementById('q').value.trim();
+  if (!q) return;
+  render((await idx).docs || [], q);
+}
+</script>
+</body>
+</html>
+`
+
+	_, err := io.WriteString(w, page)
+
+	return err
+}
+
+// escapeHTML escapes the site title for the static page.
+func escapeHTML(s string) string {
+	var b strings.Builder
+
+	for _, r := range s {
+		switch r {
+		case '&':
+			b.WriteString("&amp;")
+		case '<':
+			b.WriteString("&lt;")
+		case '>':
+			b.WriteString("&gt;")
+		case '"':
+			b.WriteString("&quot;")
+		default:
+			b.WriteRune(r)
+		}
+	}
+
+	return b.String()
+}

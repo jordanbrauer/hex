@@ -1,4 +1,4 @@
-// hex/wiki client entrypoint.
+// hex/site client entrypoint.
 //
 // Alpine components (palette, theme) + htmx (search fragments) + FlexSearch
 // (instant local search) bundled by esbuild; Tailwind owns the CSS build.

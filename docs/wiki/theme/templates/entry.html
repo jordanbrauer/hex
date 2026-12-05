@@ -11,12 +11,12 @@
     {{with .Verification}}<span class="verify verify--{{.State}} rounded-full px-2.5 py-0.5 text-xs {{if eq .State 1}}bg-emerald-100 text-emerald-800{{else if eq .State 2}}bg-red-100 text-red-800{{else}}bg-surface text-muted{{end}}">{{verificationLabel .}}</span>{{end}}
   </div>
   {{if .Entry.Infobox}}
-  <dl class="infobox mb-6 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 rounded-wiki bg-surface px-4 py-3 text-sm">
+  <dl class="infobox mb-6 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 rounded-hex bg-surface px-4 py-3 text-sm">
     {{range .Entry.Infobox}}<dt class="font-semibold text-muted">{{.Label}}</dt><dd class="m-0">{{.HTML}}</dd>{{end}}
   </dl>
   {{end}}
   {{if .Entry.TOC}}
-  <nav class="toc mb-6 rounded-wiki bg-surface px-4 py-3 text-sm" data-toc>
+  <nav class="toc mb-6 rounded-hex bg-surface px-4 py-3 text-sm" data-toc>
     <em class="text-muted">{{if eq $layout "guide"}}In this guide{{else}}On this page{{end}}</em>
     {{if eq $layout "guide"}}<ol class="mt-1 list-decimal pl-5">{{range .Entry.TOC}}<li class="{{if eq .Level 3}}ml-4{{end}}"><a class="no-underline hover:text-accent" href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ol>{{else}}<ul class="mt-1 list-disc pl-5">{{range .Entry.TOC}}<li class="{{if eq .Level 3}}ml-4{{end}}"><a class="no-underline hover:text-accent" href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
   </nav>

@@ -1,7 +1,7 @@
 {{define "partials/footer"}}</main>
-<footer class="mx-auto flex max-w-(--wiki-max-width) justify-between gap-4 border-t border-line px-5 pb-10 pt-6 text-sm text-muted">
+<footer class="mx-auto flex max-w-(--hex-max-width) justify-between gap-4 border-t border-line px-5 pb-10 pt-6 text-sm text-muted">
   {{with .Site.GitHubURL}}<a class="text-muted no-underline hover:text-accent" href="{{.}}">Source</a>{{end}}
-  <span>Built with hex/wiki</span>
+  <span>Built with hex/site</span>
 </footer>
 {{template "partials/search-palette" .}}
 <script type="module" defer src="{{asset "js/app.js"}}"></script>

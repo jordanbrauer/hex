@@ -10,7 +10,7 @@ work, delegate it, verify the result, and stop at the boundary.
 
 Default run shape unless the owner says otherwise: **one milestone per run**, stopping at the milestone
 boundary. Milestones in this repo (`backlog milestone list --plain`): `m-0` Pre-1.0 polish, `m-1`
-Post-1.0 subsystems (speculative — never start it unasked), `m-3` hex/wiki engine, `m-5` docs site polish.
+Post-1.0 subsystems (speculative — never start it unasked), `m-3` hex/site engine, `m-5` docs site polish.
 Completed milestones (`m-2`, `m-4`) are historical.
 
 ## Recursion guard — read this first
@@ -94,7 +94,7 @@ Do **not** run `just docs-site` as part of verification unless the ticket is abo
 itself (it needs Node + a built binary and writes gitignored output).
 
 Then read the non-test diff (`git show HEAD -- <source paths>`) and check it against the ACs, the ticket description, and the relevant
-ADR/decision (e.g. ADR-0022/0023 for wiki/frontend work, decision-11 for anything touching themes or
+ADR/decision (e.g. ADR-0022/0023 for site/frontend work, decision-11 for anything touching themes or
 builds). Re-run one claimed runtime check yourself — a `go test -run …`, a `curl` against a locally served
 page, or a built-site grep — instead of accepting the ticket's word for it.
 

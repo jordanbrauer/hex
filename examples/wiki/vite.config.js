@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 
 // Docs-site frontend build: inputs under resources/, output to public/,
-// which CI passes to `hex wiki build --assets docs/wiki/public`.
+// which CI passes to `hex site build --assets docs/wiki/public`.
 export default defineConfig({
   plugins: [tailwindcss()],
   publicDir: false,

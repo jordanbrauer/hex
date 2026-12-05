@@ -7,7 +7,7 @@
 {{with .Site.Description}}<meta name="description" content="{{.}}">{{end}}
 <script>
   try {
-    var t = localStorage.getItem('wiki-theme');
+    var t = localStorage.getItem('hex-theme');
     if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
   } catch (e) {}
 </script>
@@ -21,11 +21,11 @@
 <link rel="stylesheet" href="{{asset "chroma.css"}}">
 </head>
 <body class="m-0 bg-bg font-sans leading-relaxed text-text antialiased">
-<header class="mx-auto flex max-w-(--wiki-max-width) flex-wrap items-baseline justify-between gap-4 border-b border-line px-5 py-6">
+<header class="mx-auto flex max-w-(--hex-max-width) flex-wrap items-baseline justify-between gap-4 border-b border-line px-5 py-6">
   <a class="text-lg font-bold text-text no-underline" href="/">{{.Site.Title}}</a>
   <nav class="flex flex-wrap items-center gap-4 text-sm" x-data="theme">
     <button type="button" data-search-open aria-label="Search (Command-K)"
-            class="cursor-pointer rounded-wiki border border-line bg-surface px-2.5 py-1 text-sm text-text">
+            class="cursor-pointer rounded-hex border border-line bg-surface px-2.5 py-1 text-sm text-text">
       Search <kbd class="rounded border border-line bg-bg px-1.5 font-mono text-xs">⌘K</kbd>
     </button>
     <a class="text-text no-underline hover:text-accent" href="/tags">Tags</a>
@@ -37,5 +37,5 @@
             class="cursor-pointer rounded-full border border-line px-2 py-0.5 text-text">◐</button>
   </nav>
 </header>
-<main class="mx-auto max-w-(--wiki-max-width) px-5 pb-14 pt-8">
+<main class="mx-auto max-w-(--hex-max-width) px-5 pb-14 pt-8">
 {{end}}

@@ -107,9 +107,9 @@ go test -race ./...
 
 Add evidence whenever the AC talks about observable behaviour — never "the code exists":
 
-- **wiki/CLI**: build the binary (`just bin`) and exercise it, e.g.
-  `./hex wiki build <content> --theme <theme> --out /tmp/x` then grep/serve the output; or
-  `go run ./cmd/hex wiki serve ... --dev` and `curl` the route.
+- **site/CLI**: build the binary (`just bin`) and exercise it, e.g.
+  `./hex site build <content> --theme <theme> --out /tmp/x` then grep/serve the output; or
+  `go run ./cmd/hex site serve ... --dev` and `curl` the route.
 - **manpages**: `go run ./cmd/hex gen-man && git diff --exit-code -- docs/man`.
 - **docs/wiki frontend**: `cd docs/wiki && npm ci && npm run build`.
 - **scaffolder**: run the generator against a temp dir and inspect the emitted tree + marker wiring.

@@ -8,20 +8,19 @@ the framework binary, and no build output is committed.
 
 ```
 docs/wiki/
-├── content/        # markdown + frontmatter (welcome, repl, release)
+├── content/        # markdown + frontmatter (welcome, repl, release), site.toml
 ├── theme/          # Go templates, tokens (theme.toml), static CSS, favicons + web manifest
 ├── resources/      # frontend sources: js (palette, random, widgets), tailwind css
 ├── public/         # vite output — NOT committed
 ├── package.json    # tailwind + alpine + htmx + flexsearch
-├── vite.config.js
-└── wiki.toml       # site identity + sections
+└── vite.config.js
 ```
 
 ## Build the site
 
 ```sh
 npm ci && npm run build          # vite → public/
-go run ./cmd/hex wiki build docs/wiki/content \
+go run ./cmd/hex site build docs/wiki/content \
   --theme docs/wiki/theme --assets docs/wiki/public --out dist
 ```
 

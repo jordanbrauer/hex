@@ -31,10 +31,7 @@ examples/swapi/swapi
 /tmp/
 .golangci-lint-cache/
 
-# Generated wiki frontend build (CI/release builds before go build; like man/)
-/wiki/render/assets/*.js
-/wiki/render/assets/*.css
-/wiki/frontend/node_modules/
+# Generated site frontend build (CI/release builds before go build; like man/)
 /docs/wiki/public/
 /docs/wiki/node_modules/
 /examples/wiki/public/

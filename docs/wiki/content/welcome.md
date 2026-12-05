@@ -1,6 +1,6 @@
 ---
 title: hex documentation
-summary: The framework's public documentation — served or built by the hex wiki engine.
+summary: The framework's public documentation — served or built by the hex site engine.
 tags: [overview]
 ---
 

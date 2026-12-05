@@ -84,7 +84,7 @@ Point a browser at <http://localhost:8080>.
 | Markdown content loading (+ frontmatter) | [`content`](./content), [`content/provider`](./content/provider) |
 | Fulltext search (memory, sqlite FTS5) | [`search`](./search), [`search/memory`](./search/memory), [`search/sqlite`](./search/sqlite) |
 | MCP transport (streamable HTTP) | [`mcp`](./mcp), [`mcp/provider`](./mcp/provider) |
-| Documentation/wiki engine + `hex wiki` CLI | [`wiki`](./wiki), [`wiki/theme`](./wiki/theme), [`wiki/render`](./wiki/render), [`wiki/provider`](./wiki/provider), [`wiki/lua`](./wiki/lua) |
+| Documentation/site engine + `hex site` CLI | [`site`](./site), [`site/theme`](./site/theme), [`site/render`](./site/render), [`site/provider`](./site/provider), [`site/lua`](./site/lua) |
 | TUI primitives | [`tui`](./tui) |
 | Small utilities | [`clock`](./clock), [`id`](./id), [`errors`](./errors), [`hash`](./hash), [`retry`](./retry), [`ratelimit`](./ratelimit), [`httpx`](./httpx), [`validate`](./validate), [`env`](./env), [`build`](./build) |
 | Scaffolder CLI | [`cmd/hex`](./cmd/hex) |
@@ -167,12 +167,12 @@ Runnable example apps under [`examples/`](./examples):
 - [`examples/swapi`](./examples/swapi) — a Star Wars API demo, scaffolded
   via `hex init`, serving the classic SWAPI dataset out of a SQLite file.
 - [`examples/wiki`](./examples/wiki) — a complete documentation site
-  (content + brand theme, no Go code) served by `hex wiki serve/build`:
+  (content + brand theme, no Go code) served by `hex site serve/build`:
   frontmatter structure, wikilinks, callouts, infoboxes, freshness,
   tags, theming, and its own frontend project (⌘K command palette over
   FlexSearch, theme toggle, code copy, TOC scroll-spy, random-page link) —
   generated once with `hex make frontend`, then hand-owned. The canonical
-  demo of the wiki engine.
+  demo of the site engine.
 - [`examples/ai-lua`](./examples/ai-lua) — a minimal app that boots
   `hex/ai` + `hex/lua` and executes Lua scripts that call an LLM through
   the `agent` module.

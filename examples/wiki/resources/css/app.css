@@ -6,16 +6,16 @@
 
 /* Brand tokens: theme.toml values win by loading after this file. */
 @theme {
-  --color-bg: var(--wiki-color-bg);
-  --color-surface: var(--wiki-color-surface);
-  --color-text: var(--wiki-color-text);
-  --color-muted: var(--wiki-color-muted);
-  --color-accent: var(--wiki-color-accent);
-  --color-accent-text: var(--wiki-color-accent-text);
-  --color-line: var(--wiki-color-border);
-  --font-sans: var(--wiki-font-sans);
-  --font-mono: var(--wiki-font-mono);
-  --radius-wiki: var(--wiki-radius);
+  --color-bg: var(--hex-color-bg);
+  --color-surface: var(--hex-color-surface);
+  --color-text: var(--hex-color-text);
+  --color-muted: var(--hex-color-muted);
+  --color-accent: var(--hex-color-accent);
+  --color-accent-text: var(--hex-color-accent-text);
+  --color-line: var(--hex-color-border);
+  --font-sans: var(--hex-font-sans);
+  --font-mono: var(--hex-font-mono);
+  --radius-hex: var(--hex-radius);
 }
 
 @layer base {
@@ -23,49 +23,49 @@
     color-scheme: light dark;
 
     /* Defaults; a theme overrides any of these via theme.toml. */
-    --wiki-color-bg: #ffffff;
-    --wiki-color-surface: #f6f7f9;
-    --wiki-color-text: #1c1e21;
-    --wiki-color-muted: #6b7280;
-    --wiki-color-accent: #3056d3;
-    --wiki-color-accent-text: #ffffff;
-    --wiki-color-border: #e3e6ea;
-    --wiki-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    --wiki-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    --wiki-radius: 8px;
-    --wiki-max-width: 46rem;
+    --hex-color-bg: #ffffff;
+    --hex-color-surface: #f6f7f9;
+    --hex-color-text: #1c1e21;
+    --hex-color-muted: #6b7280;
+    --hex-color-accent: #3056d3;
+    --hex-color-accent-text: #ffffff;
+    --hex-color-border: #e3e6ea;
+    --hex-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --hex-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --hex-radius: 8px;
+    --hex-max-width: 46rem;
   }
 
   @media (prefers-color-scheme: dark) {
     :root {
-      --wiki-color-bg: #14161a;
-      --wiki-color-surface: #1c1f24;
-      --wiki-color-text: #e7e9ee;
-      --wiki-color-muted: #9aa3b2;
-      --wiki-color-border: #2a2f37;
-      --wiki-color-accent: #7fa2ff;
-      --wiki-color-accent-text: #10131a;
+      --hex-color-bg: #14161a;
+      --hex-color-surface: #1c1f24;
+      --hex-color-text: #e7e9ee;
+      --hex-color-muted: #9aa3b2;
+      --hex-color-border: #2a2f37;
+      --hex-color-accent: #7fa2ff;
+      --hex-color-accent-text: #10131a;
     }
   }
 
   :root[data-theme="dark"] {
-    --wiki-color-bg: #14161a;
-    --wiki-color-surface: #1c1f24;
-    --wiki-color-text: #e7e9ee;
-    --wiki-color-muted: #9aa3b2;
-    --wiki-color-border: #2a2f37;
-    --wiki-color-accent: #7fa2ff;
-    --wiki-color-accent-text: #10131a;
+    --hex-color-bg: #14161a;
+    --hex-color-surface: #1c1f24;
+    --hex-color-text: #e7e9ee;
+    --hex-color-muted: #9aa3b2;
+    --hex-color-border: #2a2f37;
+    --hex-color-accent: #7fa2ff;
+    --hex-color-accent-text: #10131a;
   }
 
   :root[data-theme="light"] {
-    --wiki-color-bg: #ffffff;
-    --wiki-color-surface: #f6f7f9;
-    --wiki-color-text: #1c1e21;
-    --wiki-color-muted: #6b7280;
-    --wiki-color-border: #e3e6ea;
-    --wiki-color-accent: #3056d3;
-    --wiki-color-accent-text: #ffffff;
+    --hex-color-bg: #ffffff;
+    --hex-color-surface: #f6f7f9;
+    --hex-color-text: #1c1e21;
+    --hex-color-muted: #6b7280;
+    --hex-color-border: #e3e6ea;
+    --hex-color-accent: #3056d3;
+    --hex-color-accent-text: #ffffff;
   }
 
   [x-cloak] { display: none !important; }
@@ -88,12 +88,12 @@
   .content th, .content td { @apply border border-line px-3 py-2 text-left align-top; }
   .content th { @apply bg-surface font-semibold; }
   .content blockquote { @apply my-6 border-l-4 border-line pl-4 text-muted; }
-  .content pre { @apply relative my-6 overflow-x-auto rounded-wiki bg-surface p-4 font-mono text-sm; }
+  .content pre { @apply relative my-6 overflow-x-auto rounded-hex bg-surface p-4 font-mono text-sm; }
   .content code { @apply font-mono text-[.9em]; }
   .content :not(pre) > code { @apply rounded bg-surface px-1.5 py-0.5; }
   .content hr { @apply my-10 border-line; }
 
-  .callout { @apply my-6 rounded-wiki border-l-4 border-accent bg-surface px-4 py-3; }
+  .callout { @apply my-6 rounded-hex border-l-4 border-accent bg-surface px-4 py-3; }
   .callout--warning { @apply border-l-amber-500; }
   .callout--tip { @apply border-l-emerald-500; }
 

@@ -1,7 +1,7 @@
 {
   "name": "hex",
   "short_name": "hex",
-  "description": "Public documentation for the hex Go framework, served by hex/wiki.",
+  "description": "Public documentation for the hex Go framework, served by hex/site.",
   "start_url": "/",
   "scope": "/",
   "display": "minimal-ui",

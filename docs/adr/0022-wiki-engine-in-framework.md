@@ -1,6 +1,7 @@
 # ADR 0022 — The wiki engine lives in the framework (hex/wiki)
 
 - **Status:** Accepted
+- **Renamed:** `hex/wiki` → `hex/site` (TASK-77); this record keeps its original names.
 - **Package:** `github.com/jordanbrauer/hex/wiki`
 - **Supersedes:** zine-plan decisions P0-8 and P0-9 (engine as a separate
   downstream module; see `backlog/docs/zine/doc-6 - Zine-Engine-Decisions.md`)

@@ -1,0 +1,10 @@
+{{define "partials/footer"}}</main>
+<footer class="site-footer">
+  {{with .Site.GitHubURL}}<a href="{{.}}">Source</a>{{end}}
+  <span>Built with hex/site</span>
+</footer>
+{{template "partials/search-palette" .}}
+<script defer src="{{asset "wiki.js"}}"></script>
+</body>
+</html>
+{{end}}

@@ -1,13 +1,13 @@
 # wiki example
 
 A complete documentation site — content tree, brand theme, and its own
-frontend project, **no Go code** — served or built by the `hex wiki`
+frontend project, **no Go code** — served or built by the `hex site`
 commands.
 
 ```
 examples/wiki/
 ├── content/
-│   ├── wiki.toml       # site identity + explicit sections
+│   ├── site.toml       # site identity + explicit sections
 │   ├── welcome.md      # root "reference" section
 │   ├── guides/         # → /guides/
 │   └── concepts/       # → /concepts/
@@ -27,11 +27,11 @@ From the repository root:
 (cd examples/wiki && npm install && npm run build)
 
 # Live-ish preview
-hex wiki serve examples/wiki/content --theme examples/wiki/theme \
+hex site serve examples/wiki/content --theme examples/wiki/theme \
   --assets examples/wiki/public --dev
 
 # Static site
-hex wiki build examples/wiki/content --theme examples/wiki/theme \
+hex site build examples/wiki/content --theme examples/wiki/theme \
   --assets examples/wiki/public --out dist
 ```
 
@@ -59,5 +59,5 @@ Homebrew release.
   numbered "In this guide" outline while other sections keep the
   reference layout — no engine change.
 
-Hex's own `docs/` tree is the *dogfood* site (`hex wiki serve docs`);
+Hex's own `docs/` tree is the *dogfood* site (`hex site serve docs`);
 this example is the *demo* site that shows the feature set on purpose.

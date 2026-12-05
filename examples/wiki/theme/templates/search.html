@@ -16,8 +16,8 @@
       hx-get="/search" hx-target="#search-results" hx-push-url="true"
       hx-trigger="input changed delay:250ms from:#q, submit">
   <input id="q" name="q" type="search" value="{{.Query}}" placeholder="Search the docs…" autofocus
-         class="flex-1 rounded-wiki border border-line bg-bg px-3 py-2 text-base text-text outline-none focus:border-accent">
-  <button type="submit" class="cursor-pointer rounded-wiki bg-accent px-4 py-2 text-accent-text">Search</button>
+         class="flex-1 rounded-hex border border-line bg-bg px-3 py-2 text-base text-text outline-none focus:border-accent">
+  <button type="submit" class="cursor-pointer rounded-hex bg-accent px-4 py-2 text-accent-text">Search</button>
 </form>
 <div id="search-results">{{template "partials/search-results" .}}</div>
 {{template "partials/footer" .}}{{end}}

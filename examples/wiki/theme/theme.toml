@@ -1,4 +1,4 @@
-# Brand theme: overlay on hex/wiki's default theme.
+# Brand theme: overlay on hex/site's default theme.
 [theme]
 name = "demo-brand"
 

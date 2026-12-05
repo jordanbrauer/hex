@@ -1,7 +1,7 @@
-// Light / dark / system theme toggle. Persisted under `wiki-theme`; the
+// Light / dark / system theme toggle. Persisted under `hex-theme`; the
 // inline head script in the theme's header applies it before first paint.
 
-const KEY = 'wiki-theme';
+const KEY = 'hex-theme';
 
 function apply(theme) {
   const root = document.documentElement;

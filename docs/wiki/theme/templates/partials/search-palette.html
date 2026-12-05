@@ -2,7 +2,7 @@
 <div x-data="palette" x-show="open" x-cloak data-search-dialog
      class="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-4 pt-[12vh]"
      role="dialog" aria-modal="true" aria-label="Search the docs" @click.self="hide()">
-  <div class="w-full max-w-xl overflow-hidden rounded-wiki border border-line bg-bg text-text shadow-2xl" @mousedown.stop>
+  <div class="w-full max-w-xl overflow-hidden rounded-hex border border-line bg-bg text-text shadow-2xl" @mousedown.stop>
     <div class="flex items-center gap-2 border-b border-line px-4 py-3">
       <span class="text-muted" aria-hidden="true">&gt;</span>
       <input type="search" data-search-input x-ref="input" x-model="query"

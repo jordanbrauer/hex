@@ -1,0 +1,670 @@
+package build_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/build"
+)
+
+// fixtureTheme is the shared test theme (copied from the former default
+// theme; the engine ships none).
+const fixtureTheme = "../testdata/theme"
+
+// writeContent builds a small content tree in a temp dir.
+func writeContent(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	files := map[string]string{
+		"index.md":                  "---\ntitle: Home\n---\n\nWelcome. See [[Getting Started]].\n",
+		"guides/getting-started.md": "---\ntitle: Getting Started\ntags: [intro]\n---\n\n# Getting Started\n\nBack to [[Home]].\n",
+	}
+
+	for name, body := range files {
+		p := filepath.Join(dir, name)
+
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	return dir
+}
+
+func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
+	content := writeContent(t)
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "Test Docs", ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	read := func(rel string) string {
+		t.Helper()
+
+		data, err := os.ReadFile(filepath.Join(out, rel))
+		if err != nil {
+			t.Fatalf("missing %s: %v", rel, err)
+		}
+
+		return string(data)
+	}
+
+	// Pages, sections and the entry itself.
+	if html := read("index.html"); !strings.Contains(html, "Test Docs") || !strings.Contains(html, "Guides") {
+		t.Errorf("index.html missing title/section: %.200q", html)
+	}
+
+	if html := read("guides/getting-started/index.html"); !strings.Contains(html, "Getting Started") ||
+		!strings.Contains(html, "Linked from") {
+		t.Errorf("entry page missing content: %.200q", html)
+	}
+
+	if html := read("guides/index.html"); !strings.Contains(html, "Getting Started") {
+		t.Errorf("section page missing entry: %.200q", html)
+	}
+
+	// Auxiliary routes.
+	for _, rel := range []string{
+		"tags/index.html",
+		"tag/intro/index.html",
+		"lexicon/index.html",
+		"404.html",
+	} {
+		if body := read(rel); body == "" {
+			t.Errorf("%s is empty", rel)
+		}
+	}
+
+	// Search: index JSON + a client-side search page referencing it.
+	if body := read("search-index.json"); !strings.Contains(body, `"url":"/guides/getting-started/"`) {
+		t.Errorf("search-index.json missing entry with a static URL: %.200q", body)
+	}
+
+	if page := read("search/index.html"); !strings.Contains(page, "search-index.json") {
+		t.Error("static search page does not reference the search index")
+	}
+
+	// The command palette markup ships regardless of the built bundle.
+	page := read("index.html")
+
+	for _, want := range []string{"data-search-dialog", "data-search-input", "data-theme-toggle"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("built page missing %q", want)
+		}
+	}
+
+	// Theme static assets are copied as-is (the project's own build owns
+	// hashing for its frontend bundle).
+	if _, err := os.Stat(filepath.Join(out, "assets", "chroma.css")); err != nil {
+		t.Errorf("theme asset chroma.css not exported: %v", err)
+	}
+
+	// Entry pages carry the TOC hook for the scroll-spy widget.
+	if entry := read("guides/getting-started/index.html"); !strings.Contains(entry, "data-toc") {
+		t.Error("entry page missing the TOC scroll-spy hook")
+	}
+}
+
+func TestExport_replacesTheOutputDirectory(t *testing.T) {
+	content := writeContent(t)
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	stale := filepath.Join(out, "stale.html")
+
+	if err := os.WriteFile(stale, []byte("old"), 0o644); err != nil {
+		t.Fatalf("write stale: %v", err)
+	}
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Error("stale output survived the rebuild, want the directory wiped")
+	}
+}
+
+func TestExport_refusesDangerousOutputDirs(t *testing.T) {
+	content := writeContent(t)
+
+	for _, out := range []string{".", "..", "/"} {
+		if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err == nil ||
+			!strings.Contains(err.Error(), "refusing") {
+			t.Errorf("Export(out=%q) = %v, want refusal", out, err)
+		}
+	}
+}
+
+func TestExport_rejectsMissingContentDirectory(t *testing.T) {
+	err := build.Export(context.Background(), build.Options{Dir: filepath.Join(os.TempDir(), "no-such-wiki-content"), Out: filepath.Join(t.TempDir(), "dist"), ThemeDir: fixtureTheme})
+	if err == nil || !strings.Contains(err.Error(), "content directory") {
+		t.Fatalf("Export with missing dir = %v, want content-directory error", err)
+	}
+}
+
+func TestExport_readsTheContentSiteToml(t *testing.T) {
+	content := writeContent(t)
+
+	if err := os.WriteFile(filepath.Join(content, "site.toml"), []byte(`
+title = "Configured Title"
+description = "From site.toml"
+
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Handbooks"
+`), 0o644); err != nil {
+		t.Fatalf("write site.toml: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	index, err := os.ReadFile(filepath.Join(out, "index.html"))
+	if err != nil {
+		t.Fatalf("index: %v", err)
+	}
+
+	if !strings.Contains(string(index), "<title>Configured Title</title>") {
+		t.Errorf("title not taken from site.toml: %.200q", index)
+	}
+
+	if !strings.Contains(string(index), "Handbooks") {
+		t.Errorf("section title from site.toml missing: %.300q", index)
+	}
+
+	if _, err := os.Stat(filepath.Join(out, "guides", "index.html")); err != nil {
+		t.Errorf("configured section page missing: %v", err)
+	}
+}
+
+func TestExport_appliesAThemeDirectoryOverlay(t *testing.T) {
+	content := writeContent(t)
+
+	themeDir := t.TempDir()
+
+	// The engine ships no theme, so start from the fixture theme and
+	// overlay brand changes on disk.
+	if err := copyTree(fixtureTheme, themeDir); err != nil {
+		t.Fatalf("copy fixture theme: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(themeDir, "theme.toml"), []byte(`
+[theme]
+name = "brand"
+
+[tokens]
+color-accent = "#ff0066"
+`), 0o644); err != nil {
+		t.Fatalf("theme.toml: %v", err)
+	}
+
+	// Override the index template to prove template overlay works too.
+	if err := os.WriteFile(filepath.Join(themeDir, "templates", "index.html"), []byte(
+		`{{define "index"}}{{template "partials/header" .}}<p id="brand">BRAND INDEX</p>{{template "partials/footer" .}}{{end}}`,
+	), 0o644); err != nil {
+		t.Fatalf("index template: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	index, err := os.ReadFile(filepath.Join(out, "index.html"))
+	if err != nil {
+		t.Fatalf("index: %v", err)
+	}
+
+	if !strings.Contains(string(index), `id="brand"`) {
+		t.Errorf("brand template override not applied: %.200q", index)
+	}
+
+	if !strings.Contains(string(index), "--hex-color-accent:#ff0066;") {
+		t.Errorf("brand tokens not applied: %.300q", index)
+	}
+}
+
+// TestExport_exampleSiteBuilds builds examples/wiki — the canonical demo —
+// so the example cannot silently drift from the engine.
+func TestExport_exampleSiteBuilds(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	content := filepath.Join(root, "examples", "wiki", "content")
+	themeDir := filepath.Join(root, "examples", "wiki", "theme")
+
+	if _, err := os.Stat(content); err != nil {
+		t.Skipf("example site not found: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+		t.Fatalf("Export(example): %v", err)
+	}
+
+	read := func(rel string) string {
+		t.Helper()
+
+		data, err := os.ReadFile(filepath.Join(out, rel))
+		if err != nil {
+			t.Fatalf("missing %s: %v", rel, err)
+		}
+
+		return string(data)
+	}
+
+	index := read("index.html")
+
+	for _, want := range []string{
+		"<title>hex wiki demo</title>", // site identity from site.toml
+		"◆ hex wiki demo",              // brand header override
+		"--hex-color-accent:#5b21b6;",  // brand token
+		"Guides",                       // configured section title
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("example index missing %q", want)
+		}
+	}
+
+	// Content features survive the pipeline.
+	entry := read("guides/getting-started/index.html")
+	for _, want := range []string{`class="infobox `, `class="callout callout--tip"`, `href="/guides/theming"`} {
+		if !strings.Contains(entry, want) {
+			t.Errorf("example entry missing %q", want)
+		}
+	}
+
+	// Per-section layouts: the theme branches on .Entry.Section.Name, so
+	// guides get the framed guide header and a numbered outline while other
+	// sections keep the reference header and the bullet outline.
+	if !strings.Contains(entry, `data-entry-layout="guide"`) {
+		t.Error("guides entry missing the guide layout marker")
+	}
+
+	guideHeader := element(t, entry, `<header class="entry-header entry-header--guide`, `</header>`)
+	for _, want := range []string{`>Guide</span>`, `Getting Started</h1>`, "Frontmatter, wikilinks"} {
+		if !strings.Contains(guideHeader, want) {
+			t.Errorf("guide header missing %q", want)
+		}
+	}
+
+	guideTOC := element(t, entry, `<nav class="toc`, `</nav>`)
+	for _, want := range []string{`data-toc`, "In this guide", "<ol", "list-decimal"} {
+		if !strings.Contains(guideTOC, want) {
+			t.Errorf("guide outline missing %q", want)
+		}
+	}
+
+	concept := read("concepts/service-provider/index.html")
+	if !strings.Contains(concept, `data-entry-layout="reference"`) {
+		t.Error("concepts entry missing the reference layout marker")
+	}
+
+	conceptTOC := element(t, concept, `<nav class="toc`, `</nav>`)
+	for _, want := range []string{`data-toc`, "On this page", "<ul", "list-disc"} {
+		if !strings.Contains(conceptTOC, want) {
+			t.Errorf("reference outline missing %q", want)
+		}
+	}
+
+	if strings.Contains(concept, "entry-header--guide") {
+		t.Error("concepts entry rendered the guides header")
+	}
+
+	for page, unwanted := range map[string]string{entry: "On this page", concept: "In this guide"} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("entry renders another section's layout: found %q", unwanted)
+		}
+	}
+
+	// Entry pages carry a Home › Section › Page breadcrumb trail built from
+	// the view data the renderer already passes (.Entry.Section + .Entry).
+	trail := breadcrumb(t, entry)
+	for _, want := range []string{
+		`href="/">Home</a>`,
+		`href="/guides/">Guides</a>`,
+		`<li aria-current="page" class="text-text">Getting Started</li>`,
+	} {
+		if !strings.Contains(trail, want) {
+			t.Errorf("example entry breadcrumb missing %q", want)
+		}
+	}
+
+	if got := strings.Count(trail, `aria-hidden="true">›</li>`); got != 2 {
+		t.Errorf("example entry breadcrumb separators = %d, want 2 (Home › Guides › page)", got)
+	}
+
+	// Section and tag pages render their own shorter trails from .Section and
+	// .Tag.
+	if section := breadcrumb(t, read("guides/index.html")); !strings.Contains(section, `<li aria-current="page" class="text-text">Guides</li>`) {
+		t.Error("example section page missing the Home › Guides breadcrumb trail")
+	}
+
+	tag := breadcrumb(t, read("tag/guides/index.html"))
+	for _, want := range []string{`href="/tags">Tags</a>`, `<li aria-current="page" class="text-text">guides</li>`} {
+		if !strings.Contains(tag, want) {
+			t.Errorf("example tag page breadcrumb missing %q", want)
+		}
+	}
+
+	// A page in the root fallback section has no section page of its own, so
+	// the trail still names the section but renders it as plain text.
+	topLevel := breadcrumb(t, read("welcome/index.html"))
+	for _, want := range []string{
+		`<li class="text-muted">Reference</li>`,
+		`<li aria-current="page" class="text-text">Welcome</li>`,
+	} {
+		if !strings.Contains(topLevel, want) {
+			t.Errorf("example root-level entry breadcrumb missing %q", want)
+		}
+	}
+
+	if !strings.Contains(concept, "verify--expired") {
+		t.Error("expired verification pill missing on the service-provider entry")
+	}
+}
+
+// TestExport_docsSiteShipsFaviconSet builds docs/wiki — the release docs
+// site — and checks the head links resolve to the icon and manifest files the
+// build copies, so a renamed or missing asset cannot ship as a 404.
+func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	content := filepath.Join(root, "docs", "wiki", "content")
+	themeDir := filepath.Join(root, "docs", "wiki", "theme")
+
+	if _, err := os.Stat(content); err != nil {
+		t.Skipf("docs site not found: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+		t.Fatalf("Export(docs): %v", err)
+	}
+
+	index, err := os.ReadFile(filepath.Join(out, "index.html"))
+	if err != nil {
+		t.Fatalf("index.html: %v", err)
+	}
+
+	// Every link goes through the asset helper, so the hrefs are the
+	// /assets/ URLs the build copies the files to.
+	for _, want := range []string{
+		`<link rel="icon" href="/assets/favicon.ico"`,
+		`<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">`,
+		`<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png">`,
+		`<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">`,
+		`<link rel="manifest" href="/assets/manifest.webmanifest">`,
+	} {
+		if !strings.Contains(string(index), want) {
+			t.Errorf("docs index missing %q", want)
+		}
+	}
+
+	// PNG dimensions match the sizes the head advertises.
+	for name, size := range map[string]int{
+		"favicon-32x32.png":    32,
+		"favicon-192x192.png":  192,
+		"favicon-512x512.png":  512,
+		"apple-touch-icon.png": 180,
+	} {
+		width, height := pngSize(t, filepath.Join(out, "assets", name))
+		if width != size || height != size {
+			t.Errorf("%s is %dx%d, want %dx%d", name, width, height, size, size)
+		}
+	}
+
+	// The .ico is a three-image container of 16, 32 and 48 px PNG payloads.
+	ico, err := os.ReadFile(filepath.Join(out, "assets", "favicon.ico"))
+	if err != nil {
+		t.Fatalf("favicon.ico: %v", err)
+	}
+
+	if len(ico) < 6 || binary.LittleEndian.Uint16(ico) != 0 || binary.LittleEndian.Uint16(ico[2:]) != 1 {
+		t.Fatalf("favicon.ico is not an icon container: %.8x", ico)
+	}
+
+	if count := int(binary.LittleEndian.Uint16(ico[4:])); count != 3 {
+		t.Fatalf("favicon.ico holds %d images, want 3", count)
+	}
+
+	for i, want := range []byte{16, 32, 48} {
+		entry := ico[6+16*i:]
+		if len(entry) < 16 {
+			t.Fatalf("favicon.ico entry %d is truncated", i)
+		}
+
+		if entry[0] != want || entry[1] != want {
+			t.Errorf("favicon.ico image %d is %dx%d, want %dx%d", i, entry[0], entry[1], want, want)
+		}
+
+		length := binary.LittleEndian.Uint32(entry[8:])
+		offset := binary.LittleEndian.Uint32(entry[12:])
+
+		if int(offset)+int(length) > len(ico) {
+			t.Fatalf("favicon.ico entry %d points past the file", i)
+		}
+
+		if payload := ico[offset:]; !bytes.HasPrefix(payload, []byte("\x89PNG\r\n\x1a\n")) {
+			t.Errorf("favicon.ico image %d is not a PNG payload", i)
+		}
+	}
+
+	// The manifest must be valid JSON, carry the install metadata, and point
+	// at icons that exist beside it.
+	raw, err := os.ReadFile(filepath.Join(out, "assets", "manifest.webmanifest"))
+	if err != nil {
+		t.Fatalf("manifest.webmanifest: %v", err)
+	}
+
+	var manifest struct {
+		Name            string `json:"name"`
+		ShortName       string `json:"short_name"`
+		StartURL        string `json:"start_url"`
+		Display         string `json:"display"`
+		ThemeColor      string `json:"theme_color"`
+		BackgroundColor string `json:"background_color"`
+		Icons           []struct {
+			Src   string `json:"src"`
+			Sizes string `json:"sizes"`
+			Type  string `json:"type"`
+		} `json:"icons"`
+	}
+
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatalf("manifest.webmanifest is not valid JSON: %v", err)
+	}
+
+	for field, value := range map[string]string{
+		"name":             manifest.Name,
+		"short_name":       manifest.ShortName,
+		"start_url":        manifest.StartURL,
+		"display":          manifest.Display,
+		"theme_color":      manifest.ThemeColor,
+		"background_color": manifest.BackgroundColor,
+	} {
+		if value == "" {
+			t.Errorf("manifest.webmanifest missing %q", field)
+		}
+	}
+
+	if len(manifest.Icons) != 3 {
+		t.Fatalf("manifest lists %d icons, want 3 (192, 512, svg)", len(manifest.Icons))
+	}
+
+	for _, icon := range manifest.Icons {
+		// srcs resolve against the manifest's own /assets/ URL.
+		path := filepath.Join(out, "assets", filepath.FromSlash(icon.Src))
+
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("manifest icon %q missing from the build: %v", icon.Src, err)
+
+			continue
+		}
+
+		switch icon.Type {
+		case "image/png":
+			width, height := pngSize(t, path)
+
+			if got := fmt.Sprintf("%dx%d", width, height); got != icon.Sizes {
+				t.Errorf("manifest icon %q declares %s but the file is %s", icon.Src, icon.Sizes, got)
+			}
+		case "image/svg+xml":
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read %s: %v", path, err)
+			}
+
+			if !bytes.Contains(body, []byte("<svg")) {
+				t.Errorf("manifest icon %q is not an SVG", icon.Src)
+			}
+		default:
+			t.Errorf("manifest icon %q has unexpected type %q", icon.Src, icon.Type)
+		}
+	}
+}
+
+// TestExport_docsSiteSelectsTheReferenceEntryLayout builds docs/wiki — the
+// dogfood site, whose only section is the root "reference" one — and checks
+// its entries render the reference branch of the shared per-section entry
+// template, so the docs theme cannot drift from the example that exercises
+// the guides branch.
+func TestExport_docsSiteSelectsTheReferenceEntryLayout(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	content := filepath.Join(root, "docs", "wiki", "content")
+	themeDir := filepath.Join(root, "docs", "wiki", "theme")
+
+	if _, err := os.Stat(content); err != nil {
+		t.Skipf("docs site not found: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+		t.Fatalf("Export(docs): %v", err)
+	}
+
+	entry, err := os.ReadFile(filepath.Join(out, "repl", "index.html"))
+	if err != nil {
+		t.Fatalf("repl/index.html: %v", err)
+	}
+
+	page := string(entry)
+
+	for _, want := range []string{`data-entry-layout="reference"`, `data-toc`, "On this page"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("docs entry missing %q", want)
+		}
+	}
+
+	if strings.Contains(page, "entry-header--guide") {
+		t.Error("docs reference entry rendered the guides layout")
+	}
+}
+
+// pngSize reads a PNG's dimensions from its header.
+func pngSize(t *testing.T, path string) (int, int) {
+	t.Helper()
+
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer f.Close()
+
+	cfg, err := png.DecodeConfig(f)
+	if err != nil {
+		t.Fatalf("decode %s: %v", path, err)
+	}
+
+	return cfg.Width, cfg.Height
+}
+
+// element returns the first block in page that opens with open and closes
+// with close, so assertions target that element rather than the same words
+// elsewhere on the page.
+func element(t *testing.T, page, open, close string) string {
+	t.Helper()
+
+	start := strings.Index(page, open)
+	if start < 0 {
+		t.Fatalf("page has no %q block", open)
+	}
+
+	end := strings.Index(page[start:], close)
+	if end < 0 {
+		t.Fatalf("%q block is not closed", open)
+	}
+
+	return page[start : start+end+len(close)]
+}
+
+// breadcrumb returns the built page's breadcrumb nav block, so assertions
+// target the trail itself rather than the same links in the site header.
+func breadcrumb(t *testing.T, page string) string {
+	t.Helper()
+
+	const open = `<nav aria-label="Breadcrumb"`
+
+	start := strings.Index(page, open)
+	if start < 0 {
+		t.Fatal("page has no breadcrumb trail")
+	}
+
+	end := strings.Index(page[start:], "</nav>")
+	if end < 0 {
+		t.Fatal("page breadcrumb trail is not closed")
+	}
+
+	return page[start : start+end+len("</nav>")]
+}
+
+// copyTree copies a directory tree (fixture themes into temp dirs).
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+
+		target := filepath.Join(dst, rel)
+
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+
+		return os.WriteFile(target, data, 0o644)
+	})
+}
