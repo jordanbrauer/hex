@@ -1,7 +1,7 @@
 ---
 id: TASK-64
 title: 'hex/asset: thin asset serving + template asset() resolution'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T18:09:00Z'
 updated_date: '2026-12-05T18:11:00Z'

@@ -11,6 +11,7 @@ import (
 	makecommand "github.com/jordanbrauer/hex/cmd/hex/app/command/make/command"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/controller"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/domain"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/frontend"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/migration"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/provider"
 )
@@ -28,6 +29,7 @@ func New(app *hex.App) *cobra.Command {
 		migration.New(app),
 		adapter.New(app),
 		controller.New(app),
+		frontend.New(app),
 		makecommand.New(app),
 	)
 

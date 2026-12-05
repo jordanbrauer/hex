@@ -347,6 +347,69 @@ hex make domain order
 hex make domain order --dry-run
 ```
 
+## hex make frontend
+
+Add a frontend toolchain to an existing hex project.
+
+Emits the normal frontend project files — package.json, Vite/esbuild
+build config, Tailwind input, JS entry, view templates, test config,
+and the provider wiring — the same scaffolding `hex init --frontend`
+writes, but into an existing project.
+
+Options mirror the usual project-generator questions:
+
+  --styling       tailwind (default)
+  --interactivity alpine-htmx (default)
+  --templating    gohtml (default)
+  --testing       vitest (default)
+  --ts            TypeScript + Vite build (otherwise plain JS, no build)
+
+Files are written under --dir (default "."); existing files are left in
+place unless --force is passed. The View provider is registered above
+the `// hex:providers` marker in app/boot.go when present.
+
+Usage:
+
+```
+hex make frontend [flags]
+```
+
+Options:
+
+`--dir` *string*
+:   project root to write into (default ".")
+
+`--force`
+:   overwrite existing files
+
+`--interactivity` *string*
+:   client stack: alpine-htmx (default "alpine-htmx")
+
+`--styling` *string*
+:   styling solution: tailwind (default "tailwind")
+
+`--templating` *string*
+:   view engine: gohtml (default "gohtml")
+
+`--testing` *string*
+:   test runner: vitest (default "vitest")
+
+`--ts`
+:   TypeScript + Vite build variant
+
+Examples:
+
+```sh
+# Add the default frontend (tailwind, alpine + htmx, go templates, vitest)
+hex make frontend
+
+# TypeScript + Vite build variant
+hex make frontend --ts
+
+# Into another directory
+hex make frontend --dir=./apps/docs
+```
+
 ## hex make migration
 
 Generate a timestamped migration pair at

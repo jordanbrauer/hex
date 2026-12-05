@@ -1,0 +1,177 @@
+package frontend_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/frontend"
+	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
+	"github.com/jordanbrauer/hex/cmd/hex/infrastructure/embedfs"
+)
+
+// newService builds a generator service over the embedded template tree.
+func newService(t *testing.T) *generator.Service {
+	t.Helper()
+
+	return generator.NewService(embedfs.New())
+}
+
+// project seeds a minimal hex project (go.mod + boot.go with the providers
+// marker) so generation has somewhere to wire into.
+func project(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	files := map[string]string{
+		"go.mod": "module example.com/demo\n\ngo 1.26\n",
+		"app/boot.go": `package app
+
+func Boot(kernel any) error {
+	return kernel.Register(
+		// hex:providers
+	)
+}
+`,
+		".gitignore": "dist/\n",
+	}
+
+	for name, body := range files {
+		p := filepath.Join(dir, name)
+
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	return dir
+}
+
+func TestGenerate_defaultFlavourWritesTheFrontendProject(t *testing.T) {
+	dir := project(t)
+
+	opts := frontend.DefaultOptions()
+	opts.Dir = dir
+	opts.Force = true
+
+	if err := frontend.Generate(context.Background(), newService(t), opts,
+		frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+
+	read := func(rel string) string {
+		t.Helper()
+
+		data, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			t.Fatalf("missing %s: %v", rel, err)
+		}
+
+		return string(data)
+	}
+
+	pkg := read("package.json")
+	for _, want := range []string{`"alpinejs"`, `"htmx.org"`, `"tailwindcss"`, `"vitest"`} {
+		if !strings.Contains(pkg, want) {
+			t.Errorf("package.json missing %q", want)
+		}
+	}
+
+	if views := read("web/views/layouts/main.gotmpl"); !strings.Contains(views, "htmx") {
+		t.Errorf("layout missing htmx wiring: %.200q", views)
+	}
+
+	if provider := read("app/provider/view.go"); !strings.Contains(provider, "viewprovider") {
+		t.Errorf("view provider missing: %.200q", provider)
+	}
+
+	// Wired above the providers marker.
+	boot := read("app/boot.go")
+	if !strings.Contains(boot, "provider.View(),") {
+		t.Errorf("View provider not wired into boot.go:\n%s", boot)
+	}
+
+	markerAt := strings.Index(boot, "// hex:providers")
+	wiredAt := strings.Index(boot, "provider.View(),")
+	if markerAt < 0 || wiredAt > markerAt {
+		t.Errorf("wiring not above the marker")
+	}
+
+	// gitignore got the build outputs appended without losing its entry.
+	gitignore := read(".gitignore")
+	for _, want := range []string{"dist/", "node_modules/", "public/js/"} {
+		if !strings.Contains(gitignore, want) {
+			t.Errorf(".gitignore missing %q:\n%s", want, gitignore)
+		}
+	}
+}
+
+func TestGenerate_tsVariantEmitsViteAndTypescript(t *testing.T) {
+	dir := project(t)
+
+	opts := frontend.DefaultOptions()
+	opts.Dir = dir
+	opts.TS = true
+	opts.Force = true
+
+	if err := frontend.Generate(context.Background(), newService(t), opts,
+		frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+
+	for _, rel := range []string{"vite.config.js", "tsconfig.json", "resources/js/app.ts"} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+			t.Errorf("TS variant missing %s: %v", rel, err)
+		}
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "public/js/app.js")); err == nil {
+		t.Error("TS variant must not emit the no-build plain-JS entry")
+	}
+}
+
+func TestGenerate_refusesUnsupportedOptions(t *testing.T) {
+	cases := map[string]func(*frontend.Options){
+		"styling":       func(o *frontend.Options) { o.Styling = "scss" },
+		"interactivity": func(o *frontend.Options) { o.Interactivity = "react" },
+		"templating":    func(o *frontend.Options) { o.Templating = "jade" },
+		"testing":       func(o *frontend.Options) { o.Testing = "jest" },
+	}
+
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			opts := frontend.DefaultOptions()
+			opts.Dir = t.TempDir()
+			mutate(&opts)
+
+			err := frontend.Generate(context.Background(), newService(t), opts, frontend.TemplateData{})
+			if err == nil || !strings.Contains(err.Error(), "unsupported") {
+				t.Fatalf("Generate(%s) = %v, want unsupported-option error", name, err)
+			}
+		})
+	}
+}
+
+func TestGenerate_skipsWiringWhenBootIsAbsent(t *testing.T) {
+	dir := t.TempDir()
+
+	opts := frontend.DefaultOptions()
+	opts.Dir = dir
+	opts.Force = true
+
+	if err := frontend.Generate(context.Background(), newService(t), opts,
+		frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "package.json")); err != nil {
+		t.Errorf("generation failed without boot.go: %v", err)
+	}
+}
