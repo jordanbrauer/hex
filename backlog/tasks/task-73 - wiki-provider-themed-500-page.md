@@ -4,9 +4,11 @@ title: 'wiki/provider: themed 500 page'
 status: To Do
 assignee: []
 created_date: '2026-12-05T19:19:00Z'
+updated_date: '2026-12-05T19:28:00Z'
 labels:
   - feature
   - wiki
+  - sitet
 milestone: m-3
 dependencies: []
 ordinal: 73000
@@ -15,5 +17,5 @@ ordinal: 73000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-The provider renders a themed 404 but panics/5xx fall through to echo's default. Add a 500 path: render a "500" template when present in the theme, wrapped in the same view model, registered as echo's HTTPErrorHandler for 5xx (and a recover→500 path that still names the request id). Theme without a 500 template falls back to the default handler. Tests: error route returns themed 500 with the template; missing template falls back.
+WIKI-PROVIDER (not hex/web, not a framework primitive): render a theme "500" template for 5xx responses on served wiki sites — HTTPErrorHandler for 5xx plus the recover→500 path, falling back to echo's default when the theme has no 500 template. Tests: themed 500 renders; missing template falls back.
 <!-- SECTION:DESCRIPTION:END -->

@@ -4,10 +4,11 @@ title: 'wiki/theme: breadcrumbs partial'
 status: To Do
 assignee: []
 created_date: '2026-12-05T19:19:00Z'
+updated_date: '2026-12-05T19:28:00Z'
 labels:
   - feature
   - wiki
-milestone: m-3
+milestone: m-5
 dependencies: []
 ordinal: 74000
 ---
@@ -15,5 +16,5 @@ ordinal: 74000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Port ../wiki's breadcrumb partial: a Home › Section › Page trail on entry/tag/section pages, derived from the entry's Section and slug (no new engine data needed). Add the partial to docs/wiki and examples/wiki themes, include it from the page templates, and cover it with a renderer/theme test.
+SITE-LEVEL ONLY (no Go, no engine change): a Home › Section › Page partial in docs/wiki/theme/templates/partials (mirrored in examples/wiki), derived from .Entry.Section and the slug, included from page templates. Renderer/theme tests cover the markup, not new engine data.
 <!-- SECTION:DESCRIPTION:END -->
