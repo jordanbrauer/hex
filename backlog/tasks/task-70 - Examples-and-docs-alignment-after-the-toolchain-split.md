@@ -1,10 +1,10 @@
 ---
 id: TASK-70
 title: Examples and docs alignment after the toolchain split
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T18:09:00Z'
-updated_date: '2026-12-05T18:09:00Z'
+updated_date: '2026-12-05T18:19:00Z'
 labels:
   - docs
   - wiki

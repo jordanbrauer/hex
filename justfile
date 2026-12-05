@@ -23,13 +23,23 @@ frontend-watch:
     cd docs/wiki && npm install --silent && npm run dev
 
 # Build the documentation site artifact (frontend + hex wiki build).
+# Writes dist/wiki/ — a release artifact, never committed.
 docs-site: frontend bin
     ./hex wiki build docs/wiki/content --theme docs/wiki/theme \
         --assets docs/wiki/public --out dist/wiki
+    @echo ""
+    @echo "→ dist/wiki built; entry: dist/wiki/index.html"
+    @echo "  view: just docs   (serves at http://localhost:8080)"
 
 # Serve the documentation site locally (frontend build, then hex wiki serve).
+# This is what you want while reading/writing docs: http://localhost:8080
 docs-serve: frontend bin
+    @echo "→ http://localhost:8080"
     ./hex wiki serve docs/wiki/content --theme docs/wiki/theme --assets docs/wiki/public --dev
+
+# Shorthand: `just docs` serves the site.
+alias docs := docs-serve
+
 
 # Build the runnable hex CLI into ./hex (gitignored) and report its version.
 # Requires the frontend build: run `just frontend` first (CI does).

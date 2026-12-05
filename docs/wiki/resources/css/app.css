@@ -26,7 +26,25 @@
 }
 
 @layer base {
-  :root { color-scheme: light dark; }
+  :root {
+    color-scheme: light dark;
+
+    /* Default tokens. A theme overrides any of these through
+     * theme.toml; the injected token block is loaded after this
+     * stylesheet, so its values win. */
+    --wiki-color-bg: #ffffff;
+    --wiki-color-surface: #f6f7f9;
+    --wiki-color-text: #1c1e21;
+    --wiki-color-muted: #6b7280;
+    --wiki-color-accent: #3056d3;
+    --wiki-color-accent-text: #ffffff;
+    --wiki-color-border: #e3e6ea;
+    --wiki-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --wiki-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --wiki-radius: 8px;
+    --wiki-gap: 1rem;
+    --wiki-max-width: 46rem;
+  }
 
   @media (prefers-color-scheme: dark) {
     :root {

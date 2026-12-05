@@ -14,6 +14,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/jordanbrauer/hex/asset"
+	"github.com/jordanbrauer/hex/content"
 	"github.com/jordanbrauer/hex/wiki"
 	"github.com/jordanbrauer/hex/wiki/theme"
 )
@@ -127,6 +128,16 @@ type SiteFile struct {
 	Search struct {
 		IndexBudget int `toml:"index_budget"`
 	} `toml:"search"`
+
+	Markdown struct {
+		GFM            *bool `toml:"gfm"`
+		Footnotes      *bool `toml:"footnotes"`
+		DefinitionList bool  `toml:"definition_list"`
+		Typographer    *bool `toml:"typographer"`
+		Linkify        *bool `toml:"linkify"`
+		Highlight      *bool `toml:"highlight"`
+		Unsafe         bool  `toml:"unsafe"`
+	} `toml:"markdown"`
 }
 
 // LoadSiteFile reads <dir>/wiki.toml when present. A missing file is not an
@@ -230,4 +241,32 @@ func (u unionFS) Open(name string) (fs.File, error) {
 	}
 
 	return nil, firstErr
+}
+
+// MarkdownPipeline resolves the docs markdown pipeline for a content tree:
+// the same defaults the provider applies (GFM, footnotes, typographer,
+// linkify, class-based highlighting on; unsafe and definition lists off),
+// overridden by [markdown] keys in wiki.toml.
+func MarkdownPipeline(sf *SiteFile) content.Markdown {
+	on := func(v *bool) bool { return v == nil || *v }
+
+	var md content.Markdown
+
+	if sf != nil {
+		md.GFM = on(sf.Markdown.GFM)
+		md.Footnotes = on(sf.Markdown.Footnotes)
+		md.Typographer = on(sf.Markdown.Typographer)
+		md.Linkify = on(sf.Markdown.Linkify)
+		md.Highlight = on(sf.Markdown.Highlight)
+		md.DefinitionList = sf.Markdown.DefinitionList
+		md.Unsafe = sf.Markdown.Unsafe
+	} else {
+		md.GFM = true
+		md.Footnotes = true
+		md.Typographer = true
+		md.Linkify = true
+		md.Highlight = true
+	}
+
+	return md
 }

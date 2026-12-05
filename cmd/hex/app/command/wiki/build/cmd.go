@@ -140,6 +140,7 @@ func Export(ctx context.Context, opts Options) error {
 		Source:   source,
 		Sections: sections,
 		Info:     wiki.SiteInfo{Title: title},
+		Mark:     sitecfg.MarkdownPipeline(siteFile),
 	})
 	if err != nil {
 		return fmt.Errorf("wiki build: %w", err)
