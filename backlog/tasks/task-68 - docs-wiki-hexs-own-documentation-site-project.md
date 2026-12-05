@@ -1,10 +1,10 @@
 ---
 id: TASK-68
 title: 'docs/wiki: hex''s own documentation site project'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T18:09:00Z'
-updated_date: '2026-12-05T18:16:00Z'
+updated_date: '2026-12-05T18:18:00Z'
 labels:
   - feature
   - wiki

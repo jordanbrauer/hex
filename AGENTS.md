@@ -45,7 +45,7 @@ not the app template.
 │                       #   featureflag, clock, id, errors, hash, retry,
 │                       #   ratelimit, httpx, validate, telemetry, bdd,
 │                       #   view, webtest, env, build, hextest, wiki,
-│                       #   content, search, mcp, ai
+│                       #   content, search, mcp, asset, ai
 ├── <package>/provider/ # optional — service provider that wires the
 │                       #   package into hex.App. Consumers register this
 │                       #   in their app/boot.go.
@@ -136,7 +136,8 @@ markers from templates or scaffolded apps. Full contract:
 ## Building and testing
 
 ```
-just frontend       # npm ci + build wiki JS/CSS (NOT committed; CI does this before go build)
+just frontend       # npm ci + build the docs/wiki frontend (NOT committed; CI does this)
+just docs-site      # frontend + hex wiki build → dist/wiki (the release artifact)
 just build          # go build ./... (compile check; writes no binaries)
 just bin            # go build -o hex ./cmd/hex — the runnable CLI
 just install        # go install ./cmd/hex (into your Go bin dir)

@@ -94,6 +94,41 @@ jobs:
       - name: build
         run: go build ./...
 
+  # docs-site: build the documentation frontend and produce the wiki site
+  # artifact with the freshly built CLI. Generated output is never committed;
+  # this job is the release-artifact proof (mirrors rendered manpages).
+  docs-site:
+    name: docs-site
+    needs: [qa, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/wiki/package-lock.json
+
+      - name: frontend build
+        working-directory: docs/wiki
+        run: npm ci && npm run build
+
+      - name: site build (hex wiki build)
+        run: go run ./cmd/hex wiki build docs/wiki/content --theme docs/wiki/theme --assets docs/wiki/public --out dist/wiki
+
+      - name: verify the site artifact
+        run: |
+          test -s dist/wiki/index.html
+          test -s dist/wiki/search-index.json
+          test -s dist/wiki/assets/css/app.css
+          grep -q 'hex wiki' dist/wiki/index.html || grep -q '<title>hex' dist/wiki/index.html
+
   # test: only runs after both qa and build succeed. If either
   # upstream job fails the code is considered unrunnable and we
   # skip the (much slower) test suite entirely.

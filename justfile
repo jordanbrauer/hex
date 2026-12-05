@@ -12,14 +12,24 @@ default:
 build:
     go build ./...
 
-# Build the wiki frontend (npm ci + esbuild + Tailwind). Not committed; the
-# CLI/release builds it before go build, like rendered manpages.
+# Build the documentation frontend (docs/wiki: Vite + Tailwind). Its output is
+# not committed — CI builds it, then the hex binary serves/builds the site,
+# exactly like rendered manpages.
 frontend:
-    cd wiki/frontend && npm ci --silent && npm run build
+    cd docs/wiki && npm ci --silent && npm run build
 
-# Iterate on the wiki frontend with esbuild + Tailwind watchers.
+# Iterate on the documentation frontend with Vite's watcher.
 frontend-watch:
-    cd wiki/frontend && npm install --silent && npm run watch
+    cd docs/wiki && npm install --silent && npm run dev
+
+# Build the documentation site artifact (frontend + hex wiki build).
+docs-site: frontend bin
+    ./hex wiki build docs/wiki/content --theme docs/wiki/theme \
+        --assets docs/wiki/public --out dist/wiki
+
+# Serve the documentation site locally (frontend build, then hex wiki serve).
+docs-serve: frontend bin
+    ./hex wiki serve docs/wiki/content --theme docs/wiki/theme --dev
 
 # Build the runnable hex CLI into ./hex (gitignored) and report its version.
 # Requires the frontend build: run `just frontend` first (CI does).
