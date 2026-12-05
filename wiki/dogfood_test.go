@@ -47,8 +47,8 @@ func TestHexDocs_builds(t *testing.T) {
 
 	mustHave := []string{
 		"/adr/0022-wiki-engine-in-framework",
-		"/repl",
-		"/release",
+		"/wiki/content/repl",
+		"/wiki/content/release",
 	}
 
 	bySlug := map[string]*wiki.Entry{}

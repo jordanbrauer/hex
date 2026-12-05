@@ -1,0 +1,6 @@
+[theme]
+name = "hex-docs"
+
+[tokens]
+color-accent = "#3056d3"
+max-width = "46rem"

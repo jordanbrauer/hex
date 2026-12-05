@@ -35,3 +35,5 @@ examples/swapi/swapi
 /wiki/render/assets/*.js
 /wiki/render/assets/*.css
 /wiki/frontend/node_modules/
+/docs/wiki/public/
+/docs/wiki/node_modules/

@@ -1,0 +1,7 @@
+{{define "tag"}}{{template "partials/header" .}}
+<h1>Tag: {{.Tag.Display}}</h1>
+<ul class="entry-list">
+  {{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a>{{with .Summary}} — {{.}}{{end}}</li>{{end}}
+</ul>
+<p><a href="/tags">All tags</a></p>
+{{template "partials/footer" .}}{{end}}

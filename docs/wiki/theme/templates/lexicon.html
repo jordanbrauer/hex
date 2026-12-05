@@ -1,0 +1,12 @@
+{{define "lexicon"}}{{template "partials/header" .}}
+<h1>All pages</h1>
+<nav class="lexicon-nav">
+  {{range .Lexicon.Nav}}<a href="#letter-{{.Letter}}" {{if not .Present}}class="dim"{{end}}>{{.Letter}}</a>{{end}}
+</nav>
+{{range .Lexicon.Groups}}
+<section id="letter-{{.Letter}}" class="lexicon-group">
+  <h2>{{.Letter}}</h2>
+  <ul class="entry-list">{{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a></li>{{end}}</ul>
+</section>
+{{end}}
+{{template "partials/footer" .}}{{end}}

@@ -117,7 +117,7 @@ scanning `git log`.
   Go string literals.
 - **Update documentation** in the same PR. If you add or change public
   API, update the package doc comment. If you touch REPL behaviour,
-  update `docs/repl.md`. If you make a load-bearing decision, add an
+  update `docs/wiki/content/repl.md`. If you make a load-bearing decision, add an
   ADR under `docs/adr/`.
 
 ## Code conventions

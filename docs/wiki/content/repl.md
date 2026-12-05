@@ -1,3 +1,9 @@
+---
+title: REPL
+summary: "The interactive Lua/Teal/Fennel console — modes, commands, and embedding."
+tags: [reference]
+---
+
 # REPL
 
 Every scaffolded hex app ships a `<app> repl` command — the

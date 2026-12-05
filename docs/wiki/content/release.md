@@ -1,3 +1,9 @@
+---
+title: Releasing hex
+summary: How hex releases are cut and published.
+tags: [reference]
+---
+
 # Releasing hex
 
 The release pipeline ships **the `hex` CLI scaffolder only**. The rest
