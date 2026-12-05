@@ -1,0 +1,11 @@
+# Brand theme: overlay on hex/wiki's default theme.
+[theme]
+name = "demo-brand"
+
+[tokens]
+color-accent = "#5b21b6"
+color-accent-text = "#ffffff"
+color-surface = "#f5f3ff"
+radius = "10px"
+max-width = "48rem"
+font-sans = "\"Source Sans 3\", -apple-system, BlinkMacSystemFont, sans-serif"

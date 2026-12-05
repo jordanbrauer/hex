@@ -1,0 +1,48 @@
+# wiki example
+
+A complete documentation site — content tree plus brand theme, **no Go
+code** — served or built by the `hex wiki` commands.
+
+```
+examples/wiki/
+├── content/
+│   ├── wiki.toml       # site identity + explicit sections
+│   ├── welcome.md      # root "reference" section
+│   ├── guides/         # → /guides/
+│   └── entries/        # → /entries/
+└── theme/              # brand overlay on the default theme
+    ├── theme.toml      # tokens (accent, radius, fonts, …)
+    ├── templates/      # overridden header partial
+    └── assets/         # brand.css
+```
+
+## Run it
+
+From the repository root:
+
+```sh
+# Live-ish preview (restart after edits; assets unhashed, no cache)
+hex wiki serve examples/wiki/content --theme examples/wiki/theme --dev
+# → http://localhost:8080
+
+# Static site
+hex wiki build examples/wiki/content --theme examples/wiki/theme --out dist
+```
+
+`hex` here is a fresh build of this repository (`just bin`), not the
+Homebrew release.
+
+## What it demonstrates
+
+- **Frontmatter structure**: title, summary, aliases, tags, owner,
+  `verified_until` freshness, and an ordered infobox with wikilinks.
+- **Wikilinks** resolving across directories, by title, alias, slug, and
+  slug tail — plus red-link reporting.
+- **Callouts** (`> [!NOTE]`), GFM tables, and syntax-highlighted code.
+- **Search** (`/search` served, client-side in static builds),
+  **tags**, and the **A–Z lexicon**.
+- **Brand theming** via `--theme`: token overrides, a replaced header
+  partial, and an extra stylesheet — everything else inherited.
+
+Hex's own `docs/` tree is the *dogfood* site (`hex wiki serve docs`);
+this example is the *demo* site that shows the feature set on purpose.

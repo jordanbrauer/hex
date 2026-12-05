@@ -166,6 +166,10 @@ Runnable example apps under [`examples/`](./examples):
   app gets for free.
 - [`examples/swapi`](./examples/swapi) — a Star Wars API demo, scaffolded
   via `hex init`, serving the classic SWAPI dataset out of a SQLite file.
+- [`examples/wiki`](./examples/wiki) — a complete documentation site
+  (content + brand theme, no Go code) served by `hex wiki serve/build`:
+  frontmatter structure, wikilinks, callouts, infoboxes, freshness,
+  search, tags, and theming. The canonical demo of the wiki engine.
 - [`examples/ai-lua`](./examples/ai-lua) — a minimal app that boots
   `hex/ai` + `hex/lua` and executes Lua scripts that call an LLM through
   the `agent` module.

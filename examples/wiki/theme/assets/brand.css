@@ -1,0 +1,4 @@
+/* Brand additions layered on the default theme. */
+.site-header { border-bottom-width: 2px; }
+.brand { letter-spacing: .02em; }
+.lede { font-size: 1.15rem; }

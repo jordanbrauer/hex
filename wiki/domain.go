@@ -222,6 +222,19 @@ const (
 	VerificationStateExpired
 )
 
+// String renders the state as its CSS class suffix ("verified",
+// "expired", "unverified").
+func (s VerificationState) String() string {
+	switch s {
+	case VerificationStateVerified:
+		return "verified"
+	case VerificationStateExpired:
+		return "expired"
+	default:
+		return "unverified"
+	}
+}
+
 // Verification is the per-request verification view.
 type Verification struct {
 	State VerificationState

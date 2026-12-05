@@ -1,10 +1,10 @@
 ---
 id: TASK-59
 title: 'hex wiki: --theme flag and content-dir wiki.toml config'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T16:58:00Z'
-updated_date: '2026-12-05T16:59:00Z'
+updated_date: '2026-12-05T17:00:00Z'
 labels:
   - feature
   - wiki

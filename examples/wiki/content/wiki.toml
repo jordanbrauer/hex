@@ -1,0 +1,23 @@
+# Site identity and structure for the wiki example.
+# hex wiki discovers sections from top-level dirs by default; this file
+# makes them explicit and adds a root section for top-level pages.
+
+[site]
+title = "hex wiki demo"
+description = "A documentation site built with hex/wiki — frontmatter, wikilinks, callouts, search, and a brand theme."
+github_url = "https://github.com/jordanbrauer/hex"
+
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Guides"
+
+[[sections]]
+name = "entries"
+prefix = "/entries/"
+title = "Entries"
+
+[[sections]]
+name = "reference"
+prefix = "/"
+title = "Reference"
