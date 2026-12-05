@@ -68,6 +68,9 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/webtest` | supertest-style HTTP test client with DOM assertions, cookies, and BDD steps |
 | `hex/hextest` | Boot a full `hex.App` in tests with automatic shutdown |
 | `hex/ai` | LLM agent wrapper (charm.land/fantasy) with per-provider factories (`anthropic`, `openai`) + Lua bindings |
+| `hex/content` | Markdown content loading with YAML frontmatter from fs.FS; two-phase Scan/Render (ADR-0019) |
+| `hex/search` | Driver-agnostic fulltext search; `memory` + `sqlite` FTS5 drivers, BM25 weights (ADR-0020) |
+| `hex/mcp` | MCP transport (wraps mcp-go) + provider mounting streamable HTTP on hex/web (ADR-0021) |
 | **`cmd/hex`** | **Scaffolding CLI (`hex init`, `hex make`)** |
 
 ### Out of scope

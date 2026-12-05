@@ -1,10 +1,10 @@
 ---
 id: TASK-40
 title: 'hex/mcp: MCP transport + provider (wraps mcp-go)'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-04T22:43:00Z'
-updated_date: '2026-12-05T00:25:00Z'
+updated_date: '2026-12-05T00:28:00Z'
 labels:
   - feature
 milestone: m-2

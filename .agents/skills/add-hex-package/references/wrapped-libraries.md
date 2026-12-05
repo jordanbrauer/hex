@@ -17,6 +17,9 @@ documented in an ADR:
 | `hex/telemetry` | OpenTelemetry SDK | 0014 |
 | `hex/bdd` | `go-bdd/gobdd` | 0015 |
 | `hex/ai` | `charm.land/fantasy` | — |
+| `hex/content` | `yuin/goldmark` (+ highlighting/chroma, `yaml.v3`) | 0019 |
+| `hex/search` | `modernc.org/sqlite` FTS5 (sqlite driver; memory driver is bespoke) | 0020 |
+| `hex/mcp` | `mark3labs/mcp-go` | 0021 |
 | `hex/view/md` | `yuin/goldmark` | — |
 | `hex/view/jade` | `Joker/jade` | — |
 | `hex/lua/fennel` | vendored `fennel-1.6.1.lua` | — |
