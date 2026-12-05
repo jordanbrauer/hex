@@ -1,6 +1,6 @@
 {{define "tags"}}{{template "partials/header" .}}
-<h1>Tags</h1>
-<ul class="tag-cloud">
-  {{range .Tags}}<li><a class="pill" href="/tag/{{.Slug}}">{{.Display}}</a> <span class="muted">{{.Count}}</span></li>{{end}}
+<h1 class="mb-6 text-4xl font-bold tracking-tight">Tags</h1>
+<ul class="m-0 flex list-none flex-wrap gap-3 p-0">
+  {{range .Tags}}<li><a class="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 text-sm no-underline" href="/tag/{{.Slug}}">{{.Display}} <span class="text-muted">{{.Count}}</span></a></li>{{end}}
 </ul>
 {{template "partials/footer" .}}{{end}}

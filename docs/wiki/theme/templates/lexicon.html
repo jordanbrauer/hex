@@ -1,12 +1,12 @@
 {{define "lexicon"}}{{template "partials/header" .}}
-<h1>All pages</h1>
-<nav class="lexicon-nav">
-  {{range .Lexicon.Nav}}<a href="#letter-{{.Letter}}" {{if not .Present}}class="dim"{{end}}>{{.Letter}}</a>{{end}}
+<h1 class="mb-6 text-4xl font-bold tracking-tight">All pages</h1>
+<nav class="mb-6 flex flex-wrap gap-2 font-semibold">
+  {{range .Lexicon.Nav}}<a class="no-underline {{if .Present}}text-text hover:text-accent{{else}}text-muted opacity-40{{end}}" href="#letter-{{.Letter}}">{{.Letter}}</a>{{end}}
 </nav>
 {{range .Lexicon.Groups}}
-<section id="letter-{{.Letter}}" class="lexicon-group">
-  <h2>{{.Letter}}</h2>
-  <ul class="entry-list">{{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a></li>{{end}}</ul>
+<section class="mt-8" id="letter-{{.Letter}}">
+  <h2 class="mb-2 text-2xl font-bold">{{.Letter}}</h2>
+  <ul class="m-0 list-disc pl-6">{{range .Entries}}<li class="my-1"><a class="text-accent underline underline-offset-2" href="{{.Slug}}">{{.Title}}</a></li>{{end}}</ul>
 </section>
 {{end}}
 {{template "partials/footer" .}}{{end}}

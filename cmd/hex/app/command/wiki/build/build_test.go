@@ -287,7 +287,7 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 
 	// Content features survive the pipeline.
 	entry := read("guides/getting-started/index.html")
-	for _, want := range []string{`class="infobox"`, `class="callout callout--tip"`, `href="/guides/theming"`} {
+	for _, want := range []string{`class="infobox `, `class="callout callout--tip"`, `href="/guides/theming"`} {
 		if !strings.Contains(entry, want) {
 			t.Errorf("example entry missing %q", want)
 		}

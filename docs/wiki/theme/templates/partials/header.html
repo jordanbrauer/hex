@@ -6,7 +6,6 @@
 <title>{{if .Title}}{{.Title}} · {{end}}{{.Site.Title}}</title>
 {{with .Site.Description}}<meta name="description" content="{{.}}">{{end}}
 <script>
-  // Apply a stored theme before first paint (no flash of the wrong theme).
   try {
     var t = localStorage.getItem('wiki-theme');
     if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
@@ -16,19 +15,20 @@
 <style>{{.Tokens}}</style>
 <link rel="stylesheet" href="{{asset "chroma.css"}}">
 </head>
-<body>
-<header class="site-header">
-  <a class="brand" href="/">{{.Site.Title}}</a>
-  <nav class="site-nav" x-data="theme">
-    <button type="button" class="search-open" data-search-open aria-label="Search (Command-K)">
-      Search <kbd>⌘K</kbd>
+<body class="m-0 bg-bg font-sans leading-relaxed text-text antialiased">
+<header class="mx-auto flex max-w-(--wiki-max-width) flex-wrap items-baseline justify-between gap-4 border-b border-line px-5 py-6">
+  <a class="text-lg font-bold text-text no-underline" href="/">{{.Site.Title}}</a>
+  <nav class="flex flex-wrap items-center gap-4 text-sm" x-data="theme">
+    <button type="button" data-search-open aria-label="Search (Command-K)"
+            class="cursor-pointer rounded-wiki border border-line bg-surface px-2.5 py-1 text-sm text-text">
+      Search <kbd class="rounded border border-line bg-bg px-1.5 font-mono text-xs">⌘K</kbd>
     </button>
-    <a href="/tags">Tags</a>
-    <a href="/lexicon">A–Z</a>
-    {{range .NavSections}}<a href="{{.Prefix}}">{{.Title}}</a>{{end}}
-    <button type="button" class="theme-toggle" data-theme-toggle @click="cycle()"
-            x-text="icon" aria-label="Toggle theme">◐</button>
+    <a class="text-text no-underline hover:text-accent" href="/tags">Tags</a>
+    <a class="text-text no-underline hover:text-accent" href="/lexicon">A–Z</a>
+    {{range .NavSections}}<a class="text-text no-underline hover:text-accent" href="{{.Prefix}}">{{.Title}}</a>{{end}}
+    <button type="button" data-theme-toggle @click="cycle()" x-text="icon" aria-label="Toggle theme"
+            class="cursor-pointer rounded-full border border-line px-2 py-0.5 text-text">◐</button>
   </nav>
 </header>
-<main class="site-main">
+<main class="mx-auto max-w-(--wiki-max-width) px-5 pb-14 pt-8">
 {{end}}

@@ -1,30 +1,31 @@
 {{define "entry"}}{{template "partials/header" .}}
 <article class="entry">
-  <h1>{{.Entry.Title}}</h1>
-  {{with .Entry.Summary}}<p class="lede">{{.}}</p>{{end}}
-  <div class="meta">
-    {{with .Entry.Section.Name}}<a class="pill" href="{{. | sectionURL}}">{{.}}</a>{{end}}
-    {{range .Entry.Meta.Tags}}<a class="pill" href="/tag/{{. | slugify}}">{{.}}</a>{{end}}
-    <span class="muted">{{.Entry.WordCount}} words · {{.Entry.ReadMinutes}} min</span>
-    {{with .Verification}}<span class="verify verify--{{.State}}">{{verificationLabel .}}</span>{{end}}
+  <h1 class="mb-2 text-4xl font-bold tracking-tight">{{.Entry.Title}}</h1>
+  {{with .Entry.Summary}}<p class="mt-0 text-lg text-muted">{{.}}</p>{{end}}
+  <div class="mb-6 flex flex-wrap items-center gap-2 text-sm">
+    {{with .Entry.Section.Name}}<a class="inline-flex rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs no-underline" href="{{. | sectionURL}}">{{.}}</a>{{end}}
+    {{range .Entry.Meta.Tags}}<a class="inline-flex rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs no-underline" href="/tag/{{. | slugify}}">{{.}}</a>{{end}}
+    <span class="text-muted">{{.Entry.WordCount}} words · {{.Entry.ReadMinutes}} min</span>
+    {{with .Verification}}<span class="verify verify--{{.State}} rounded-full px-2.5 py-0.5 text-xs {{if eq .State 1}}bg-emerald-100 text-emerald-800{{else if eq .State 2}}bg-red-100 text-red-800{{else}}bg-surface text-muted{{end}}">{{verificationLabel .}}</span>{{end}}
   </div>
   {{if .Entry.Infobox}}
-  <dl class="infobox">
-    {{range .Entry.Infobox}}<dt>{{.Label}}</dt><dd>{{.HTML}}</dd>{{end}}
+  <dl class="infobox mb-6 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 rounded-wiki bg-surface px-4 py-3 text-sm">
+    {{range .Entry.Infobox}}<dt class="font-semibold text-muted">{{.Label}}</dt><dd class="m-0">{{.HTML}}</dd>{{end}}
   </dl>
   {{end}}
   {{if .Entry.TOC}}
-  <nav class="toc" data-toc><em>On this page</em>
-    <ul>{{range .Entry.TOC}}<li class="toc--h{{.Level}}"><a href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>
+  <nav class="toc mb-6 rounded-wiki bg-surface px-4 py-3 text-sm" data-toc>
+    <em class="text-muted">On this page</em>
+    <ul class="mt-1 list-disc pl-5">{{range .Entry.TOC}}<li class="{{if eq .Level 3}}ml-4{{end}}"><a class="no-underline hover:text-accent" href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>
   </nav>
   {{end}}
   <div class="content">{{.Entry.HTML}}</div>
   {{if .Entry.Missing}}
-  <aside class="missing"><strong>Missing pages:</strong> {{range .Entry.Missing}}<span class="wikilink wikilink--missing">{{.}}</span> {{end}}</aside>
+  <aside class="mt-8 border-t border-line pt-4 text-sm"><strong>Missing pages:</strong> {{range .Entry.Missing}}<span class="wikilink wikilink--missing">{{.}}</span> {{end}}</aside>
   {{end}}
   {{if .Entry.Backlinks}}
-  <aside class="backlinks"><strong>Linked from</strong>
-    <ul>{{range .Entry.Backlinks}}<li><a href="{{.Slug}}">{{.Title}}</a></li>{{end}}</ul>
+  <aside class="mt-8 border-t border-line pt-4 text-sm"><strong>Linked from</strong>
+    <ul class="mt-1 list-disc pl-5">{{range .Entry.Backlinks}}<li><a class="text-accent underline underline-offset-2" href="{{.Slug}}">{{.Title}}</a></li>{{end}}</ul>
   </aside>
   {{end}}
 </article>

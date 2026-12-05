@@ -1,6 +1,6 @@
 {{define "section"}}{{template "partials/header" .}}
-<h1>{{.Section.Title}}</h1>
-<ul class="entry-list">
-  {{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a>{{with .Summary}} — {{.}}{{end}}</li>{{end}}
+<h1 class="mb-6 text-4xl font-bold tracking-tight">{{.Section.Title}}</h1>
+<ul class="m-0 list-disc pl-6">
+  {{range .Entries}}<li class="my-1.5"><a class="text-accent underline underline-offset-2" href="{{.Slug}}">{{.Title}}</a>{{with .Summary}}<span class="text-muted"> — {{.}}</span>{{end}}</li>{{end}}
 </ul>
 {{template "partials/footer" .}}{{end}}

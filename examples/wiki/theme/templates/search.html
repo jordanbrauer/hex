@@ -1,22 +1,23 @@
 {{define "partials/search-results"}}
 {{if .Query}}
   {{if .Hits}}
-  <ul class="entry-list search-results">
-    {{range .Hits}}<li><a href="{{.Slug}}">{{.Title}}</a>{{with .Snippet}}<p class="snippet">{{.}}</p>{{end}}</li>{{end}}
+  <ul class="m-0 list-disc pl-6 search-results">
+    {{range .Hits}}<li class="my-2"><a class="text-accent underline underline-offset-2" href="{{.Slug}}">{{.Title}}</a>{{with .Snippet}}<p class="snippet m-0 mt-1 text-sm text-muted">{{.}}</p>{{end}}</li>{{end}}
   </ul>
   {{else}}
-  <p class="muted">No results for “{{.Query}}”.</p>
+  <p class="text-muted">No results for “{{.Query}}”.</p>
   {{end}}
 {{end}}
 {{end}}
 
 {{define "search"}}{{template "partials/header" .}}
-<h1>Search</h1>
-<form class="search-form" action="/search" method="get"
+<h1 class="mb-4 text-4xl font-bold tracking-tight">Search</h1>
+<form class="mb-8 flex gap-2" action="/search" method="get"
       hx-get="/search" hx-target="#search-results" hx-push-url="true"
       hx-trigger="input changed delay:250ms from:#q, submit">
-  <input id="q" name="q" type="search" value="{{.Query}}" placeholder="Search the docs…" autofocus>
-  <button type="submit">Search</button>
+  <input id="q" name="q" type="search" value="{{.Query}}" placeholder="Search the docs…" autofocus
+         class="flex-1 rounded-wiki border border-line bg-bg px-3 py-2 text-base text-text outline-none focus:border-accent">
+  <button type="submit" class="cursor-pointer rounded-wiki bg-accent px-4 py-2 text-accent-text">Search</button>
 </form>
 <div id="search-results">{{template "partials/search-results" .}}</div>
 {{template "partials/footer" .}}{{end}}

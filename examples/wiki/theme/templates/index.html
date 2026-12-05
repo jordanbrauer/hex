@@ -1,17 +1,17 @@
 {{define "index"}}{{template "partials/header" .}}
-<h1>{{.Site.Title}}</h1>
-{{with .Site.Description}}<p class="lede">{{.}}</p>{{end}}
-<section class="stats">
+<h1 class="mb-2 text-4xl font-bold tracking-tight">{{.Site.Title}}</h1>
+{{with .Site.Description}}<p class="mt-0 text-lg text-muted">{{.}}</p>{{end}}
+<div class="my-6 flex flex-wrap gap-4 text-sm text-muted">
   <span>{{.Stats.Entries}} entries</span>
   <span>{{.Stats.Tags}} tags</span>
   <span>{{.Stats.CrossLinks}} links</span>
-  {{if .Stats.DeadLinks}}<span class="warn">{{.Stats.DeadLinks}} red links</span>{{end}}
-</section>
+  {{if .Stats.DeadLinks}}<span class="text-amber-600">{{.Stats.DeadLinks}} red links</span>{{end}}
+</div>
 {{range .Sections}}
-<section class="section-block">
-  <h2><a href="{{.Section.Prefix}}">{{.Section.Title}}</a></h2>
-  <ul class="entry-list">
-    {{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a>{{with .Summary}} — {{.}}{{end}}</li>{{end}}
+<section class="mt-10">
+  <h2 class="mb-3 text-2xl font-bold"><a class="text-text no-underline hover:text-accent" href="{{.Section.Prefix}}">{{.Section.Title}}</a></h2>
+  <ul class="m-0 list-disc pl-6">
+    {{range .Entries}}<li class="my-1"><a class="text-accent underline underline-offset-2" href="{{.Slug}}">{{.Title}}</a>{{with .Summary}}<span class="text-muted"> — {{.}}</span>{{end}}</li>{{end}}
   </ul>
 </section>
 {{end}}

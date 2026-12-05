@@ -1,41 +1,39 @@
 {{define "partials/search-palette"}}
-{{/* Command palette (Alpine + FlexSearch). Hidden until opened with ⌘K, "/",
-     or a [data-search-open] button; Esc / backdrop click closes. */}}
 <div x-data="palette" x-show="open" x-cloak data-search-dialog
-     class="search-dialog" role="dialog" aria-modal="true" aria-label="Search the docs"
-     @click.self="hide()">
-  <div class="search-dialog__panel" @mousedown.stop>
-    <div class="search-dialog__input-row">
-      <span class="search-dialog__prompt" aria-hidden="true">&gt;</span>
+     class="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-4 pt-[12vh]"
+     role="dialog" aria-modal="true" aria-label="Search the docs" @click.self="hide()">
+  <div class="w-full max-w-xl overflow-hidden rounded-wiki border border-line bg-bg text-text shadow-2xl" @mousedown.stop>
+    <div class="flex items-center gap-2 border-b border-line px-4 py-3">
+      <span class="text-muted" aria-hidden="true">&gt;</span>
       <input type="search" data-search-input x-ref="input" x-model="query"
              @input.debounce.100ms="search()"
              @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
              @keydown.enter.prevent="commit()"
-             class="search-dialog__input" placeholder="Search the docs… try tag:concepts"
-             autocomplete="off" spellcheck="false" aria-label="Search query">
-      <kbd class="search-dialog__esc">esc</kbd>
+             class="flex-1 border-0 bg-transparent text-base text-text outline-none"
+             placeholder="Search the docs… try tag:concepts" autocomplete="off" spellcheck="false" aria-label="Search query">
+      <kbd class="rounded border border-line bg-bg px-1.5 font-mono text-xs">esc</kbd>
     </div>
-    <ul data-search-results x-ref="list" class="search-dialog__results">
+    <ul data-search-results x-ref="list" class="m-0 max-h-[50vh] list-none overflow-y-auto p-0 py-1">
       <template x-for="(hit, i) in hits" :key="hit.doc.id">
         <li>
-          <a :href="hit.doc.url" class="search-result"
-             :class="{ 'search-result--selected': i === selected }">
-            <div class="search-result__title" x-html="titleHTML(hit.doc)"></div>
-            <div class="search-result__snippet" x-html="snippetHTML(hit)"></div>
-            <div class="search-result__tags" x-show="tags(hit.doc).length">
+          <a :href="hit.doc.url" class="block px-4 py-2.5 text-text no-underline"
+             :class="i === selected ? 'bg-surface' : 'hover:bg-surface'">
+            <div class="font-semibold" x-html="titleHTML(hit.doc)"></div>
+            <div class="text-sm text-muted" x-html="snippetHTML(hit)"></div>
+            <div class="mt-1 flex gap-1" x-show="tags(hit.doc).length">
               <template x-for="t in tags(hit.doc)" :key="t">
-                <span class="search-result__tag" x-text="t"></span>
+                <span class="rounded-full border border-line px-2 py-0 text-xs text-muted" x-text="t"></span>
               </template>
             </div>
           </a>
         </li>
       </template>
     </ul>
-    <p data-search-empty class="search-dialog__empty" x-text="empty" x-show="hits.length === 0"></p>
-    <div class="search-dialog__footer">
-      <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-      <span><kbd>enter</kbd> open</span>
-      <span><kbd>esc</kbd> close</span>
+    <p data-search-empty class="m-0 px-4 py-3 text-sm text-muted" x-text="empty" x-show="hits.length === 0"></p>
+    <div class="flex gap-4 border-t border-line px-4 py-2 text-xs text-muted">
+      <span><kbd class="rounded border border-line bg-bg px-1 font-mono">↑</kbd><kbd class="rounded border border-line bg-bg px-1 font-mono">↓</kbd> navigate</span>
+      <span><kbd class="rounded border border-line bg-bg px-1 font-mono">enter</kbd> open</span>
+      <span><kbd class="rounded border border-line bg-bg px-1 font-mono">esc</kbd> close</span>
     </div>
   </div>
 </div>
