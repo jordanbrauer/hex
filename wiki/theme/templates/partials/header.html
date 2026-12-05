@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{if .Title}}{{.Title}} · {{end}}{{.Site.Title}}</title>
 {{with .Site.Description}}<meta name="description" content="{{.}}">{{end}}
+<script>
+  // Apply a stored theme before first paint (no flash of the wrong theme).
+  try {
+    var t = localStorage.getItem('wiki-theme');
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+  } catch (e) {}
+</script>
 <style>{{.Tokens}}</style>
 <link rel="stylesheet" href="{{asset "theme.css"}}">
 <link rel="stylesheet" href="{{asset "chroma.css"}}">
@@ -13,10 +20,13 @@
 <header class="site-header">
   <a class="brand" href="/">{{.Site.Title}}</a>
   <nav class="site-nav">
-    <a href="/search">Search</a>
+    <button type="button" class="search-open" data-search-open aria-label="Search (Command-K)">
+      Search <kbd>⌘K</kbd>
+    </button>
     <a href="/tags">Tags</a>
     <a href="/lexicon">A–Z</a>
     {{range .NavSections}}<a href="{{.Prefix}}">{{.Title}}</a>{{end}}
+    <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle theme">◐</button>
   </nav>
 </header>
 <main class="site-main">

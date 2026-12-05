@@ -369,3 +369,39 @@ func TestProvider_themeServesChromaStylesheetForHighlighting(t *testing.T) {
 		t.Error("chroma stylesheet missing keyword class rules")
 	}
 }
+
+func TestProvider_servesThePaletteAndVendoredSearchEngine(t *testing.T) {
+	stub, _, _ := boot(t, false, false)
+
+	page := get(t, stub, "/guides/getting-started").Body.String()
+
+	for _, want := range []string{"data-search-dialog", "data-search-input", "data-theme-toggle", "vendor/flexsearch.bundle."} {
+		if !strings.Contains(page, want) {
+			t.Errorf("served page missing %q", want)
+		}
+	}
+
+	// The vendored engine is fetchable and intact.
+	start := strings.Index(page, `src="/assets/vendor/flexsearch.bundle.`)
+	if start < 0 {
+		t.Fatalf("no vendored engine script tag: %.300q", page)
+	}
+
+	start += len(`src="`)
+	end := strings.Index(page[start:], `"`)
+	assetURL := page[start : start+end]
+
+	rec := get(t, stub, assetURL)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "FlexSearch") {
+		t.Fatalf("GET %s = %d, want the FlexSearch bundle", assetURL, rec.Code)
+	}
+
+	// The index the palette fetches is v2-shaped with serve URLs.
+	index := get(t, stub, "/search-index.json").Body.String()
+
+	for _, want := range []string{`"id":"/guides/getting-started"`, `"url":"/guides/getting-started"`, `"aliases":`, `"infobox":`} {
+		if !strings.Contains(index, want) {
+			t.Errorf("search index missing %q: %.400q", want, index)
+		}
+	}
+}

@@ -14,7 +14,7 @@
   </dl>
   {{end}}
   {{if .Entry.TOC}}
-  <nav class="toc"><em>On this page</em>
+  <nav class="toc" data-toc><em>On this page</em>
     <ul>{{range .Entry.TOC}}<li class="toc--h{{.Level}}"><a href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>
   </nav>
   {{end}}

@@ -109,6 +109,10 @@ type wikiConfig struct {
 	Theme struct {
 		Dev bool `mapstructure:"dev"`
 	} `mapstructure:"theme"`
+
+	Search struct {
+		IndexBudget int `mapstructure:"index_budget"`
+	} `mapstructure:"search"`
 }
 
 // Register builds the site and renderer, then binds them.
@@ -176,7 +180,11 @@ func (p *Provider) Register(app provider.Application) error {
 		th = theme.Default()
 	}
 
-	renderer, err := render.New(site, render.Options{Theme: th, Dev: p.Dev || wc.Theme.Dev})
+	renderer, err := render.New(site, render.Options{
+		Theme:       th,
+		Dev:         p.Dev || wc.Theme.Dev,
+		IndexBudget: wc.Search.IndexBudget,
+	})
 	if err != nil {
 		_ = site.Close()
 

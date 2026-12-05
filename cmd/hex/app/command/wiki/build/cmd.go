@@ -123,6 +123,11 @@ func Export(ctx context.Context, opts Options) error {
 		brand = theme.Default()
 	}
 
+	var indexBudget int
+	if siteFile != nil {
+		indexBudget = siteFile.Search.IndexBudget
+	}
+
 	if err := safeOutputDir(out); err != nil {
 		return err
 	}
@@ -138,7 +143,11 @@ func Export(ctx context.Context, opts Options) error {
 
 	defer site.Close()
 
-	r, err := render.New(site, render.Options{Theme: brand})
+	r, err := render.New(site, render.Options{
+		Theme:       brand,
+		StaticURLs:  true, // exported pages live at <slug>/index.html
+		IndexBudget: indexBudget,
+	})
 	if err != nil {
 		return fmt.Errorf("wiki build: %w", err)
 	}

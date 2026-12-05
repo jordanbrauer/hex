@@ -39,8 +39,12 @@ Homebrew release.
 - **Wikilinks** resolving across directories, by title, alias, slug, and
   slug tail — plus red-link reporting.
 - **Callouts** (`> [!NOTE]`), GFM tables, and syntax-highlighted code.
-- **Search** (`/search` served, client-side in static builds),
-  **tags**, and the **A–Z lexicon**.
+- **Search**: the ⌘K command palette (FlexSearch over
+  `/search-index.json`, `tag:` filters, keyboard navigation) plus the
+  server-rendered `/search` page as the no-JS fallback; **tags** and the
+  **A–Z lexicon**.
+- **Widgets** (built in, no build step): light/dark/system theme toggle,
+  per-code-block copy buttons, and TOC scroll-spy.
 - **Brand theming** via `--theme`: token overrides, a replaced header
   partial, and an extra stylesheet — everything else inherited.
 

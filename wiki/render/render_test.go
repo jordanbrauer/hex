@@ -187,7 +187,20 @@ func TestRenderer_searchPageShowsHitsAndEmptyState(t *testing.T) {
 	}
 }
 
-func TestRenderer_searchIndexJSONRespectsBudget(t *testing.T) {
+type indexPayload struct {
+	Docs []struct {
+		ID      string `json:"id"`
+		URL     string `json:"url"`
+		Title   string `json:"title"`
+		Summary string `json:"summary"`
+		Aliases string `json:"aliases"`
+		Tags    string `json:"tags"`
+		Infobox string `json:"infobox"`
+		Body    string `json:"body"`
+	} `json:"docs"`
+}
+
+func TestRenderer_searchIndexJSONCarriesThePaletteFields(t *testing.T) {
 	r := newRenderer(t, render.Options{})
 
 	body, err := r.SearchIndexJSON()
@@ -195,17 +208,7 @@ func TestRenderer_searchIndexJSONRespectsBudget(t *testing.T) {
 		t.Fatalf("SearchIndexJSON: %v", err)
 	}
 
-	if len(body) > 4000 {
-		t.Errorf("search index = %d bytes, want <= 4000", len(body))
-	}
-
-	var payload struct {
-		Docs []struct {
-			S string `json:"s"`
-			T string `json:"t"`
-		} `json:"docs"`
-	}
-
+	var payload indexPayload
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatalf("SearchIndexJSON is not valid JSON: %v", err)
 	}
@@ -214,8 +217,72 @@ func TestRenderer_searchIndexJSONRespectsBudget(t *testing.T) {
 		t.Fatal("search index has no docs")
 	}
 
-	if payload.Docs[0].S == "" || payload.Docs[0].T == "" {
-		t.Errorf("doc missing slug/title: %+v", payload.Docs[0])
+	doc := payload.Docs[0]
+	if doc.ID == "" || doc.Title == "" || doc.URL == "" {
+		t.Errorf("doc missing id/title/url: %+v", doc)
+	}
+
+	// Serve mode emits bare slugs.
+	if strings.HasSuffix(doc.URL, "/") && doc.URL != "/" {
+		t.Errorf("serve URL = %q, want a bare slug", doc.URL)
+	}
+
+}
+
+func TestRenderer_searchIndexJSONStaticURLsAndBudget(t *testing.T) {
+	r := newRenderer(t, render.Options{StaticURLs: true, IndexBudget: 1024})
+
+	body, err := r.SearchIndexJSON()
+	if err != nil {
+		t.Fatalf("SearchIndexJSON: %v", err)
+	}
+
+	if len(body) > 1024 {
+		t.Errorf("search index = %d bytes, want <= the 1024 budget", len(body))
+	}
+
+	var payload indexPayload
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+
+	for _, doc := range payload.Docs {
+		if doc.URL != "/" && !strings.HasSuffix(doc.URL, "/") {
+			t.Errorf("static URL = %q, want directory style", doc.URL)
+		}
+	}
+}
+
+func TestRenderer_themeAssetsOverrideBuiltinFrontend(t *testing.T) {
+	custom := theme.FromFS(
+		fstest.MapFS{
+			"notfound.html": {Data: []byte(`{{define "notfound"}}x{{end}}`)},
+		},
+		fstest.MapFS{
+			"search.js": {Data: []byte("// custom palette")},
+		},
+	)
+
+	r, err := render.New(newSite(t), render.Options{Theme: theme.Overlay(theme.Default(), custom)})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	url := r.AssetURL("search.js")
+
+	rec := httptest.NewRecorder()
+	r.AssetHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+
+	if !strings.Contains(rec.Body.String(), "custom palette") {
+		t.Errorf("theme search.js did not override the builtin: %.120q", rec.Body.String())
+	}
+
+	// The vendored engine asset is still present from the builtins.
+	rec = httptest.NewRecorder()
+	r.AssetHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, r.AssetURL("vendor/flexsearch.bundle.min.js"), nil))
+
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "FlexSearch") {
+		t.Errorf("vendored flexsearch asset missing or wrong: %d", rec.Code)
 	}
 }
 

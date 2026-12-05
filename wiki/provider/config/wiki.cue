@@ -25,3 +25,7 @@ markdown?: {
 theme?: {
 	dev?: bool
 }
+
+search?: {
+	index_budget?: int
+}

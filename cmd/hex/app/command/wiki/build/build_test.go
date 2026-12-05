@@ -82,12 +82,22 @@ func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
 	}
 
 	// Search: index JSON + a client-side search page referencing it.
-	if body := read("search-index.json"); !strings.Contains(body, `"s":"/guides/getting-started"`) {
-		t.Errorf("search-index.json missing entry: %.200q", body)
+	if body := read("search-index.json"); !strings.Contains(body, `"url":"/guides/getting-started/"`) {
+		t.Errorf("search-index.json missing entry with a static URL: %.200q", body)
 	}
 
 	if page := read("search/index.html"); !strings.Contains(page, "search-index.json") {
 		t.Error("static search page does not reference the search index")
+	}
+
+	// The command palette ships in the output: dialog markup, the script
+	// tags, and the vendored search engine.
+	page := read("index.html")
+
+	for _, want := range []string{"data-search-dialog", "vendor/flexsearch.bundle.", "/assets/search.", "/assets/widgets.", "data-theme-toggle"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("built page missing %q", want)
+		}
 	}
 
 	// Assets are hashed and copied.

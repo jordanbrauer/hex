@@ -169,7 +169,9 @@ Runnable example apps under [`examples/`](./examples):
 - [`examples/wiki`](./examples/wiki) — a complete documentation site
   (content + brand theme, no Go code) served by `hex wiki serve/build`:
   frontmatter structure, wikilinks, callouts, infoboxes, freshness,
-  search, tags, and theming. The canonical demo of the wiki engine.
+  tags, theming, and the built-in frontend (⌘K command palette powered by
+  a vendored FlexSearch, theme toggle, code copy, TOC scroll-spy). The
+  canonical demo of the wiki engine.
 - [`examples/ai-lua`](./examples/ai-lua) — a minimal app that boots
   `hex/ai` + `hex/lua` and executes Lua scripts that call an LLM through
   the `agent` module.

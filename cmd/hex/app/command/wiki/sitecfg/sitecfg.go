@@ -122,6 +122,10 @@ type SiteFile struct {
 		Prefix string `toml:"prefix"`
 		Title  string `toml:"title"`
 	} `toml:"sections"`
+
+	Search struct {
+		IndexBudget int `toml:"index_budget"`
+	} `toml:"search"`
 }
 
 // LoadSiteFile reads <dir>/wiki.toml when present. A missing file is not an

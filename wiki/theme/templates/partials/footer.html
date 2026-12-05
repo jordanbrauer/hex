@@ -3,6 +3,10 @@
   {{with .Site.GitHubURL}}<a href="{{.}}">Source</a>{{end}}
   <span>Built with hex/wiki</span>
 </footer>
+{{template "partials/search-palette" .}}
+<script defer src="{{asset "vendor/flexsearch.bundle.min.js"}}"></script>
+<script defer src="{{asset "search.js"}}"></script>
+<script defer src="{{asset "widgets.js"}}"></script>
 </body>
 </html>
 {{end}}

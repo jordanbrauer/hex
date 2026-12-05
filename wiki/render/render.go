@@ -8,6 +8,7 @@ package render
 
 import (
 	"crypto/sha256"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -41,19 +42,34 @@ type Options struct {
 	// Now overrides the clock used for freshness pills; nil uses
 	// time.Now.
 	Now func() time.Time
+
+	// StaticURLs makes the search index emit directory-style URLs
+	// ("/guides/x/") matching hex wiki build's output. Serve leaves it
+	// false ("/guides/x").
+	StaticURLs bool
+
+	// IndexBudget caps the /search-index.json payload in bytes; 0 uses
+	// the 256 KiB default. Docs are added in title order until the
+	// budget is reached.
+	IndexBudget int
 }
+
+//go:embed assets
+var builtinAssetsFS embed.FS
 
 // Renderer renders site pages through a theme.
 type Renderer struct {
-	site    *wiki.Site
-	theme   theme.Theme
-	engine  *view.Engine
-	dev     bool
-	now     func() time.Time
-	assets  map[string]assetEntry // original path → entry
-	served  map[string][]byte     // URL path → bytes
-	funcs   template.FuncMap
-	section map[string]wiki.Section
+	site        *wiki.Site
+	theme       theme.Theme
+	engine      *view.Engine
+	dev         bool
+	staticURLs  bool
+	indexBudget int
+	now         func() time.Time
+	assets      map[string]assetEntry // original path → entry
+	served      map[string][]byte     // URL path → bytes
+	funcs       template.FuncMap
+	section     map[string]wiki.Section
 }
 
 type assetEntry struct {
@@ -68,13 +84,19 @@ func New(s *wiki.Site, opts Options) (*Renderer, error) {
 	}
 
 	r := &Renderer{
-		site:    s,
-		theme:   opts.Theme,
-		dev:     opts.Dev,
-		now:     opts.Now,
-		assets:  map[string]assetEntry{},
-		served:  map[string][]byte{},
-		section: map[string]wiki.Section{},
+		site:        s,
+		theme:       opts.Theme,
+		dev:         opts.Dev,
+		staticURLs:  opts.StaticURLs,
+		indexBudget: opts.IndexBudget,
+		now:         opts.Now,
+		assets:      map[string]assetEntry{},
+		served:      map[string][]byte{},
+		section:     map[string]wiki.Section{},
+	}
+
+	if r.indexBudget <= 0 {
+		r.indexBudget = defaultIndexBudget
 	}
 
 	if r.now == nil {
@@ -96,24 +118,43 @@ func New(s *wiki.Site, opts Options) (*Renderer, error) {
 	return r, nil
 }
 
-// indexAssets walks the theme assets, hashing each file into its URL
-// (production) or mapping it verbatim (dev).
+// indexAssets registers the engine's built-in frontend assets (the command
+// palette, FlexSearch, widgets) and then the theme's, hashing each file into
+// its URL (production) or mapping it verbatim (dev). Theme files override a
+// built-in asset with the same path, so a brand theme can replace search.js
+// or the whole vendored engine without touching the default theme.
 func (r *Renderer) indexAssets() error {
-	assets := r.theme.Assets()
-	if assets == nil {
-		return nil
+	builtin, err := fs.Sub(builtinAssetsFS, "assets")
+	if err != nil {
+		return fmt.Errorf("render: builtin assets: %w", err)
 	}
 
-	return fs.WalkDir(assets, ".", func(p string, d fs.DirEntry, err error) error {
+	if err := r.addAssets(builtin); err != nil {
+		return err
+	}
+
+	if themeAssets := r.theme.Assets(); themeAssets != nil {
+		if err := r.addAssets(themeAssets); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// addAssets hashes and registers every file in fsys, replacing any prior
+// registration for the same logical path.
+func (r *Renderer) addAssets(fsys fs.FS) error {
+	return fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 
-		if d.IsDir() {
+		if d.IsDir() || strings.HasSuffix(p, ".md") {
 			return nil
 		}
 
-		data, err := fs.ReadFile(assets, p)
+		data, err := fs.ReadFile(fsys, p)
 		if err != nil {
 			return fmt.Errorf("render: read asset %s: %w", p, err)
 		}
@@ -125,6 +166,10 @@ func (r *Renderer) indexAssets() error {
 
 			ext := path.Ext(p)
 			urlPath = assetPrefix + strings.TrimSuffix(p, ext) + "." + hex.EncodeToString(sum[:])[:8] + ext
+		}
+
+		if prev, ok := r.assets[p]; ok {
+			delete(r.served, prev.url) // theme override replaces the built-in
 		}
 
 		r.assets[p] = assetEntry{url: urlPath, immutable: !r.dev}
@@ -393,23 +438,32 @@ func (r *Renderer) NotFound(w io.Writer) error {
 
 // --- search index --------------------------------------------------------
 
-// searchIndexBudget is the /search-index.json body budget (OPEN-9).
-const searchIndexBudget = 4000
+// defaultIndexBudget is the /search-index.json payload budget when
+// Options.IndexBudget is unset. Supersedes the plan's 4 KB OPEN-9 cap: the
+// client-side palette needs the full corpus (body text included) to match
+// ../wiki-quality search.
+const defaultIndexBudget = 256 * 1024
+
+// indexBodyCap bounds one document's body text in the index payload.
+const indexBodyCap = 1200
 
 type searchIndexDoc struct {
-	Slug    string   `json:"s"`
-	Title   string   `json:"t"`
-	Summary string   `json:"d,omitempty"`
-	Tags    []string `json:"g,omitempty"`
-	Text    string   `json:"x,omitempty"`
+	ID      string `json:"id"`
+	URL     string `json:"url"`
+	Title   string `json:"title"`
+	Summary string `json:"summary,omitempty"`
+	Aliases string `json:"aliases,omitempty"`
+	Tags    string `json:"tags,omitempty"`
+	Infobox string `json:"infobox,omitempty"`
+	Body    string `json:"body,omitempty"`
 }
 
-// SearchIndexJSON builds the client-side search payload, truncated to the
-// 4000-byte budget: body text is capped per entry, and entries are added in
-// title order until the budget is reached.
+// SearchIndexJSON builds the client-side search payload: one document per
+// page with the fields the palette indexes (title, aliases, summary, tags,
+// infobox, body), URLs in the style the site serves or exports, and body
+// text capped per document. Documents are added in title order until the
+// byte budget is reached.
 func (r *Renderer) SearchIndexJSON() ([]byte, error) {
-	const maxText = 400
-
 	docs := make([]searchIndexDoc, 0, len(r.site.Entries()))
 
 	encode := func() ([]byte, error) {
@@ -419,37 +473,84 @@ func (r *Renderer) SearchIndexJSON() ([]byte, error) {
 	}
 
 	for _, e := range r.site.Entries() {
-		text := e.Text
-		if len(text) > maxText {
-			text = strings.TrimSpace(text[:maxText])
+		body := e.Text
+		if len(body) > indexBodyCap {
+			body = strings.TrimSpace(body[:indexBodyCap])
 		}
 
 		docs = append(docs, searchIndexDoc{
-			Slug:    e.Slug,
+			ID:      e.Slug,
+			URL:     r.indexURL(e.Slug),
 			Title:   e.Title,
 			Summary: e.Summary,
-			Tags:    e.Meta.Tags,
-			Text:    text,
+			Aliases: strings.Join(e.Meta.Aliases, "|"),
+			Tags:    strings.Join(e.Meta.Tags, "|"),
+			Infobox: infoboxText(e),
+			Body:    body,
 		})
 
-		body, err := encode()
+		payload, err := encode()
 		if err != nil {
 			return nil, fmt.Errorf("render: search index: %w", err)
 		}
 
-		if len(body) > searchIndexBudget {
+		if len(payload) > r.indexBudget {
 			docs = docs[:len(docs)-1]
 
 			break
 		}
 	}
 
-	body, err := encode()
+	payload, err := encode()
 	if err != nil {
 		return nil, fmt.Errorf("render: search index: %w", err)
 	}
 
-	return body, nil
+	return payload, nil
+}
+
+// indexURL renders a page URL for the search index: directory-style in
+// static builds, bare slugs when served.
+func (r *Renderer) indexURL(slug string) string {
+	if !r.staticURLs || slug == "/" {
+		return slug
+	}
+
+	return strings.TrimSuffix(slug, "/") + "/"
+}
+
+// infoboxText flattens an entry's infobox into searchable text.
+func infoboxText(e *wiki.Entry) string {
+	if len(e.Meta.Infobox) == 0 {
+		return ""
+	}
+
+	parts := make([]string, 0, len(e.Meta.Infobox))
+
+	for _, kv := range e.Meta.Infobox {
+		parts = append(parts, kv.Key+": "+valueText(kv.Value))
+	}
+
+	return strings.Join(parts, " · ")
+}
+
+// valueText flattens a frontmatter value for indexing.
+func valueText(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	case []any:
+		parts := make([]string, 0, len(t))
+		for _, item := range t {
+			parts = append(parts, valueText(item))
+		}
+
+		return strings.Join(parts, ", ")
+	default:
+		return fmt.Sprint(t)
+	}
 }
 
 // EntriesSortedByTitle exposes the render order (useful for static builds).
