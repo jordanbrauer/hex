@@ -1,10 +1,10 @@
 ---
 id: TASK-18
 title: hex/search (sqlite FTS first)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-04T20:41:00Z'
-updated_date: '2026-12-05T00:22:00Z'
+updated_date: '2026-12-05T00:25:00Z'
 labels:
   - feature
   - search

@@ -1,0 +1,5 @@
+# hex/mcp defaults: stateless streamable HTTP on /mcp.
+name = "hex"
+path = "/mcp"
+stateless = true
+sniff_client = false
