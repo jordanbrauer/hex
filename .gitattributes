@@ -1,4 +1,3 @@
 # Vendored third-party sources are kept byte-for-byte (no EOL or diff normalization).
-wiki/render/assets/vendor/** -text -diff
 lua/fennel/*.lua -text -diff
 lua/teal/*.lua -text -diff

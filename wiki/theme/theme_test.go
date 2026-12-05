@@ -23,8 +23,8 @@ func TestDefault_providesTemplatesAssetsAndTokens(t *testing.T) {
 		}
 	}
 
-	if _, err := fs.Stat(th.Assets(), "theme.css"); err != nil {
-		t.Errorf("asset theme.css missing: %v", err)
+	if _, err := fs.Stat(th.Assets(), "chroma.css"); err != nil {
+		t.Errorf("asset chroma.css missing: %v", err)
 	}
 
 	if th.Tokens().ColorBackground == "" || th.Tokens().MaxWidth == "" {

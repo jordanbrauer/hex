@@ -347,6 +347,10 @@ func (p *Provider) mount(srv *web.Server) {
 			return err
 		}
 
+		if c.Request().Header.Get("HX-Request") != "" {
+			return r.SearchFragment(c.Response(), query, hits)
+		}
+
 		return r.Search(c.Response(), query, hits)
 	}))
 

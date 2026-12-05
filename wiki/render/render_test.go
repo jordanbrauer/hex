@@ -123,14 +123,14 @@ func TestRenderer_assetsAreHashedInProductionAndPlainInDev(t *testing.T) {
 	prod := newRenderer(t, render.Options{})
 	dev := newRenderer(t, render.Options{Dev: true})
 
-	prodURL := prod.AssetURL("theme.css")
-	devURL := dev.AssetURL("theme.css")
+	prodURL := prod.AssetURL("chroma.css")
+	devURL := dev.AssetURL("chroma.css")
 
-	if !strings.HasPrefix(prodURL, "/assets/theme.") || strings.HasSuffix(prodURL, "/theme.css") {
+	if !strings.HasPrefix(prodURL, "/assets/chroma.") || strings.HasSuffix(prodURL, "/chroma.css") {
 		t.Errorf("production asset URL = %q, want a hashed name", prodURL)
 	}
 
-	if devURL != "/assets/theme.css" {
+	if devURL != "/assets/chroma.css" {
 		t.Errorf("dev asset URL = %q, want the plain name", devURL)
 	}
 
@@ -253,13 +253,23 @@ func TestRenderer_searchIndexJSONStaticURLsAndBudget(t *testing.T) {
 	}
 }
 
+// requireBuiltFrontend skips when the generated frontend bundle is absent —
+// it is built by npm (CI/release), never committed (see assets/README.md).
+func requireBuiltFrontend(t *testing.T, r *render.Renderer) {
+	t.Helper()
+
+	if _, ok := r.AssetFiles()["/assets/wiki.js"]; !ok {
+		t.Skip("frontend not built: run `just frontend`")
+	}
+}
+
 func TestRenderer_themeAssetsOverrideBuiltinFrontend(t *testing.T) {
 	custom := theme.FromFS(
 		fstest.MapFS{
 			"notfound.html": {Data: []byte(`{{define "notfound"}}x{{end}}`)},
 		},
 		fstest.MapFS{
-			"search.js": {Data: []byte("// custom palette")},
+			"wiki.js": {Data: []byte("// custom palette")},
 		},
 	)
 
@@ -268,21 +278,13 @@ func TestRenderer_themeAssetsOverrideBuiltinFrontend(t *testing.T) {
 		t.Fatalf("render.New: %v", err)
 	}
 
-	url := r.AssetURL("search.js")
+	url := r.AssetURL("wiki.js")
 
 	rec := httptest.NewRecorder()
 	r.AssetHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
 
 	if !strings.Contains(rec.Body.String(), "custom palette") {
-		t.Errorf("theme search.js did not override the builtin: %.120q", rec.Body.String())
-	}
-
-	// The vendored engine asset is still present from the builtins.
-	rec = httptest.NewRecorder()
-	r.AssetHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, r.AssetURL("vendor/flexsearch.bundle.min.js"), nil))
-
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "FlexSearch") {
-		t.Errorf("vendored flexsearch asset missing or wrong: %d", rec.Code)
+		t.Errorf("theme wiki.js did not override the builtin: %.120q", rec.Body.String())
 	}
 }
 

@@ -12,7 +12,17 @@ default:
 build:
     go build ./...
 
+# Build the wiki frontend (npm ci + esbuild + Tailwind). Not committed; the
+# CLI/release builds it before go build, like rendered manpages.
+frontend:
+    cd wiki/frontend && npm ci --silent && npm run build
+
+# Iterate on the wiki frontend with esbuild + Tailwind watchers.
+frontend-watch:
+    cd wiki/frontend && npm install --silent && npm run watch
+
 # Build the runnable hex CLI into ./hex (gitignored) and report its version.
+# Requires the frontend build: run `just frontend` first (CI does).
 bin:
     go build -o hex ./cmd/hex
     @./hex --version

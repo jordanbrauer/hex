@@ -136,6 +136,7 @@ markers from templates or scaffolded apps. Full contract:
 ## Building and testing
 
 ```
+just frontend       # npm ci + build wiki JS/CSS (NOT committed; CI does this before go build)
 just build          # go build ./... (compile check; writes no binaries)
 just bin            # go build -o hex ./cmd/hex — the runnable CLI
 just install        # go install ./cmd/hex (into your Go bin dir)

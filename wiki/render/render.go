@@ -431,6 +431,14 @@ func (r *Renderer) Search(w io.Writer, query string, hits []wiki.Hit) error {
 	return r.execute(w, "search", view)
 }
 
+// SearchFragment renders only the results list for an htmx request (the
+// /search page's hx-get target).
+func (r *Renderer) SearchFragment(w io.Writer, query string, hits []wiki.Hit) error {
+	view := SearchPageView{BaseView: r.base("Search"), Query: query, Hits: hits}
+
+	return r.execute(w, "partials/search-results", view)
+}
+
 // NotFound renders the 404 page.
 func (r *Renderer) NotFound(w io.Writer) error {
 	return r.execute(w, "notfound", r.base("Not found"))

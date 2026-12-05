@@ -18,7 +18,6 @@ image), you must reproduce these notices and licenses too.
 | [`lua/teal/compat52.lua`](./lua/teal/compat52.lua) | [algernon](https://github.com/xyproto/algernon) (patched for gopher-lua) | BSD-3-Clause — [`lua/teal/LICENSE-algernon`](./lua/teal/LICENSE-algernon) |
 | [`lua/teal/bit.lua`](./lua/teal/bit.lua) | [algernon](https://github.com/xyproto/algernon) (patched for gopher-lua) | BSD-3-Clause — [`lua/teal/LICENSE-algernon`](./lua/teal/LICENSE-algernon) |
 | [`lua/teal/bit32.lua`](./lua/teal/bit32.lua) | [algernon](https://github.com/xyproto/algernon) (patched for gopher-lua) | BSD-3-Clause — [`lua/teal/LICENSE-algernon`](./lua/teal/LICENSE-algernon) |
-| [`wiki/render/assets/vendor/flexsearch.bundle.min.js`](./wiki/render/assets/vendor/flexsearch.bundle.min.js) | [FlexSearch](https://github.com/nextapps-de/flexsearch), v0.8.212 | Apache-2.0 — [`wiki/render/assets/vendor/LICENSE-flexsearch`](./wiki/render/assets/vendor/LICENSE-flexsearch) |
 
 ## Go module dependencies
 

@@ -1,9 +1,4 @@
-{{define "search"}}{{template "partials/header" .}}
-<h1>Search</h1>
-<form class="search-form" action="/search" method="get">
-  <input type="search" name="q" value="{{.Query}}" placeholder="Search the docs…" autofocus>
-  <button type="submit">Search</button>
-</form>
+{{define "partials/search-results"}}
 {{if .Query}}
   {{if .Hits}}
   <ul class="entry-list search-results">
@@ -13,4 +8,15 @@
   <p class="muted">No results for “{{.Query}}”.</p>
   {{end}}
 {{end}}
+{{end}}
+
+{{define "search"}}{{template "partials/header" .}}
+<h1>Search</h1>
+<form class="search-form" action="/search" method="get"
+      hx-get="/search" hx-target="#search-results" hx-push-url="true"
+      hx-trigger="input changed delay:250ms from:#q, submit">
+  <input id="q" name="q" type="search" value="{{.Query}}" placeholder="Search the docs…" autofocus>
+  <button type="submit">Search</button>
+</form>
+<div id="search-results">{{template "partials/search-results" .}}</div>
 {{template "partials/footer" .}}{{end}}
