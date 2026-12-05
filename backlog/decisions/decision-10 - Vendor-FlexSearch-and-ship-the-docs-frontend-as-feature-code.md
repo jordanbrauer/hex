@@ -2,8 +2,14 @@
 id: decision-10
 title: 'Vendor FlexSearch and ship the docs frontend as feature code'
 date: '2026-12-05T00:00:00Z'
-status: accepted
+status: superseded
 ---
+> **Superseded by decision-11 / ADR-0023.** Vendoring and engine-embedded
+> assets were the wrong shape: the frontend is generator scaffolding, hex
+> embeds nothing, and hex's own site lives in docs/wiki as a release
+> artifact. The index v2 payload and widget behavior survive; the bundles
+> and embedding do not.
+
 ## Context
 
 ../wiki's docs experience depends on a client-side command palette: a
