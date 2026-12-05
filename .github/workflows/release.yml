@@ -46,3 +46,40 @@ jobs:
       # release instead of whenever. See docs/wiki/content/release.md.
       - name: Trigger pkg.go.dev indexing
         run: curl -fsSL "https://proxy.golang.org/github.com/jordanbrauer/hex/@v/${{ github.event.release.tag_name }}.info"
+
+  # docs-site: build the documentation frontend and produce the wiki site
+  # artifact with the freshly built CLI. Generated output is never committed.
+  # Parked here (disabled) until the docs site needs automated publishing —
+  # uncomment to run on every release. The same build is available locally
+  # via `just docs-site`.
+  #
+  # docs-site:
+  #   name: docs-site
+  #   needs: [release]
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v5
+  #
+  #     - uses: actions/setup-go@v6
+  #       with:
+  #         go-version-file: go.mod
+  #         cache: true
+  #
+  #     - uses: actions/setup-node@v4
+  #       with:
+  #         node-version: 22
+  #         cache: npm
+  #         cache-dependency-path: docs/wiki/package-lock.json
+  #
+  #     - name: frontend build
+  #       working-directory: docs/wiki
+  #       run: npm ci && npm run build
+  #
+  #     - name: site build (hex wiki build)
+  #       run: go run ./cmd/hex wiki build docs/wiki/content --theme docs/wiki/theme --assets docs/wiki/public --out dist/wiki
+  #
+  #     - name: verify the site artifact
+  #       run: |
+  #         test -s dist/wiki/index.html
+  #         test -s dist/wiki/search-index.json
+  #         test -s dist/wiki/assets/css/app.css
