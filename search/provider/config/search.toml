@@ -1,0 +1,4 @@
+# hex/search defaults: SQLite FTS5, ephemeral in-memory index.
+# Point path at a file to persist the index across boots.
+driver = "sqlite"
+path = ":memory:"
