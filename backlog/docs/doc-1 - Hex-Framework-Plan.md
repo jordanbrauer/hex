@@ -71,7 +71,7 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/content` | Markdown content loading with YAML frontmatter from fs.FS; two-phase Scan/Render (ADR-0019) |
 | `hex/search` | Driver-agnostic fulltext search; `memory` + `sqlite` FTS5 drivers, BM25 weights (ADR-0020) |
 | `hex/mcp` | MCP transport (wraps mcp-go) + provider mounting streamable HTTP on hex/web (ADR-0021) |
-| `hex/wiki` | **(planned, m-3)** Documentation/wiki engine ported from zine: Site build on hex/content, indexing on hex/search, theme, backlinks/tags/lexicon; CLI gains `hex wiki serve`/`build` (ADR-0022) |
+| `hex/wiki` | Documentation/wiki engine: Site build on hex/content, indexing on hex/search, themes + rendering, Lua `:::block` handlers, provider, MCP tools; CLI ships `hex wiki serve`/`build` (ADR-0022). Ported from zine, which is archived |
 | **`cmd/hex`** | **Scaffolding CLI (`hex init`, `hex make`)** |
 
 ### Out of scope

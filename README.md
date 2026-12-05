@@ -81,6 +81,10 @@ Point a browser at <http://localhost:8080>.
 | OpenTelemetry | [`telemetry`](./telemetry) |
 | BDD / Gherkin testing | [`bdd`](./bdd) |
 | Web-app testing (HTTP + DOM) | [`webtest`](./webtest), [`webtest/bdd`](./webtest/bdd) |
+| Markdown content loading (+ frontmatter) | [`content`](./content), [`content/provider`](./content/provider) |
+| Fulltext search (memory, sqlite FTS5) | [`search`](./search), [`search/memory`](./search/memory), [`search/sqlite`](./search/sqlite) |
+| MCP transport (streamable HTTP) | [`mcp`](./mcp), [`mcp/provider`](./mcp/provider) |
+| Documentation/wiki engine + `hex wiki` CLI | [`wiki`](./wiki), [`wiki/theme`](./wiki/theme), [`wiki/render`](./wiki/render), [`wiki/provider`](./wiki/provider), [`wiki/lua`](./wiki/lua) |
 | TUI primitives | [`tui`](./tui) |
 | Small utilities | [`clock`](./clock), [`id`](./id), [`errors`](./errors), [`hash`](./hash), [`retry`](./retry), [`ratelimit`](./ratelimit), [`httpx`](./httpx), [`validate`](./validate), [`env`](./env), [`build`](./build) |
 | Scaffolder CLI | [`cmd/hex`](./cmd/hex) |

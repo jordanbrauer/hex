@@ -11,9 +11,9 @@ created_date: '2026-12-04T22:46:00Z'
 > the ADRs now live in `hex/docs/adr/` (0018–0021) and Track-1 work
 > landed in milestone m-2 ("zine P0 upstream").
 >
-> **Superseded (2026-12-05):** Track 2 no longer becomes a separate
-> module — the engine is ported into the framework as `hex/wiki`
-> (ADR-0022, decision-7), tracked in milestone m-3. The three-track/
+> **Superseded, and now landed (2026-12-05):** Track 2 was ported into the
+> framework as `hex/wiki` (ADR-0022, decision-7, milestone m-3 complete) —
+> `hex wiki serve`/`build` ship, and hex's own docs are the dogfood site. The three-track/
 > three-layer framing below is historical context; only Track 3 (the
 > consumer app) remains live, planned in `wiki/plan/`.
 

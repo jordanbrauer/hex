@@ -44,7 +44,8 @@ not the app template.
 │                       #   web, lua, queue, pool, policy, i18n,
 │                       #   featureflag, clock, id, errors, hash, retry,
 │                       #   ratelimit, httpx, validate, telemetry, bdd,
-│                       #   view, webtest, env, build, hextest
+│                       #   view, webtest, env, build, hextest, wiki,
+│                       #   content, search, mcp, ai
 ├── <package>/provider/ # optional — service provider that wires the
 │                       #   package into hex.App. Consumers register this
 │                       #   in their app/boot.go.
