@@ -1,7 +1,7 @@
 # ADR 0019 — hex/content: markdown content loading with frontmatter
 
 - **Status:** Accepted
-- **Provenance:** drafted in the `wiki` repo plan (`wiki/plan/adr/0001`); moved here on acceptance. Implementation spec: `backlog/docs/zine/doc-8 - hex-content-Loader-Spec.md`.
+- **Provenance:** drafted in the `wiki` repo's engine plan; moved here on acceptance (Track-1 plan material now lives only in this repo). Implementation spec: `backlog/docs/zine/doc-8 - hex-content-Loader-Spec.md`.
 - **Package:** `github.com/jordanbrauer/hex/content`
 - **Supersedes:** —
 

@@ -1,7 +1,7 @@
 # ADR 0021 — hex/mcp: MCP transport + provider
 
 - **Status:** Accepted
-- **Provenance:** drafted in the `wiki` repo plan (`wiki/plan/adr/0002`); moved here on acceptance. Plan docs live in `backlog/docs/zine/`.
+- **Provenance:** drafted in the `wiki` repo's engine plan; moved here on acceptance (Track-1 plan material now lives only in this repo). Plan docs live in `backlog/docs/zine/`.
 - **Package:** `github.com/jordanbrauer/hex/mcp`
 - **Related:** `hex/ai` (LLM wrapper), `hex/web` (HTTP transport)
 
