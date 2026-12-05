@@ -343,3 +343,29 @@ func TestProvider_appliesTheDocsMarkdownPipeline(t *testing.T) {
 		t.Errorf("code fence not highlighted: %.300q", html)
 	}
 }
+
+func TestProvider_themeServesChromaStylesheetForHighlighting(t *testing.T) {
+	stub, _, _ := boot(t, false, false)
+
+	// The page must link the chroma stylesheet and the asset must exist
+	// and contain class rules, or class-based highlighting renders plain.
+	page := get(t, stub, "/guides/markdown-features").Body.String()
+
+	start := strings.Index(page, `href="/assets/chroma.`)
+	if start < 0 {
+		t.Fatalf("page does not link the chroma stylesheet: %.300q", page)
+	}
+
+	start += len(`href="`)
+	end := strings.Index(page[start:], `"`)
+	assetURL := page[start : start+end]
+
+	rec := get(t, stub, assetURL)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d", assetURL, rec.Code)
+	}
+
+	if !strings.Contains(rec.Body.String(), ".chroma .k") {
+		t.Error("chroma stylesheet missing keyword class rules")
+	}
+}

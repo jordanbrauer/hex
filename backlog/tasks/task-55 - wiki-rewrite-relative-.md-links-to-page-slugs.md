@@ -1,10 +1,10 @@
 ---
 id: TASK-55
 title: 'wiki: rewrite relative .md links to page slugs'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T16:42:00Z'
-updated_date: '2026-12-05T16:44:00Z'
+updated_date: '2026-12-05T16:45:00Z'
 labels:
   - bug
   - wiki

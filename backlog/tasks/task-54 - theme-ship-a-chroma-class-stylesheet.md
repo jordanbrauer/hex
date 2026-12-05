@@ -1,10 +1,10 @@
 ---
 id: TASK-54
 title: 'theme: ship a chroma class stylesheet'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-05T16:42:00Z'
-updated_date: '2026-12-05T16:42:00Z'
+updated_date: '2026-12-05T16:45:00Z'
 labels:
   - bug
   - wiki
