@@ -298,6 +298,49 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 		}
 	}
 
+	// Per-section layouts: the theme branches on .Entry.Section.Name, so
+	// guides get the framed guide header and a numbered outline while other
+	// sections keep the reference header and the bullet outline.
+	if !strings.Contains(entry, `data-entry-layout="guide"`) {
+		t.Error("guides entry missing the guide layout marker")
+	}
+
+	guideHeader := element(t, entry, `<header class="entry-header entry-header--guide`, `</header>`)
+	for _, want := range []string{`>Guide</span>`, `Getting Started</h1>`, "Frontmatter, wikilinks"} {
+		if !strings.Contains(guideHeader, want) {
+			t.Errorf("guide header missing %q", want)
+		}
+	}
+
+	guideTOC := element(t, entry, `<nav class="toc`, `</nav>`)
+	for _, want := range []string{`data-toc`, "In this guide", "<ol", "list-decimal"} {
+		if !strings.Contains(guideTOC, want) {
+			t.Errorf("guide outline missing %q", want)
+		}
+	}
+
+	concept := read("concepts/service-provider/index.html")
+	if !strings.Contains(concept, `data-entry-layout="reference"`) {
+		t.Error("concepts entry missing the reference layout marker")
+	}
+
+	conceptTOC := element(t, concept, `<nav class="toc`, `</nav>`)
+	for _, want := range []string{`data-toc`, "On this page", "<ul", "list-disc"} {
+		if !strings.Contains(conceptTOC, want) {
+			t.Errorf("reference outline missing %q", want)
+		}
+	}
+
+	if strings.Contains(concept, "entry-header--guide") {
+		t.Error("concepts entry rendered the guides header")
+	}
+
+	for page, unwanted := range map[string]string{entry: "On this page", concept: "In this guide"} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("entry renders another section's layout: found %q", unwanted)
+		}
+	}
+
 	// Entry pages carry a Home › Section › Page breadcrumb trail built from
 	// the view data the renderer already passes (.Entry.Section + .Entry).
 	trail := breadcrumb(t, entry)
@@ -340,7 +383,7 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 		}
 	}
 
-	if expired := read("concepts/service-provider/index.html"); !strings.Contains(expired, "verify--expired") {
+	if !strings.Contains(concept, "verify--expired") {
 		t.Error("expired verification pill missing on the service-provider entry")
 	}
 }
@@ -505,6 +548,44 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 	}
 }
 
+// TestExport_docsSiteSelectsTheReferenceEntryLayout builds docs/wiki — the
+// dogfood site, whose only section is the root "reference" one — and checks
+// its entries render the reference branch of the shared per-section entry
+// template, so the docs theme cannot drift from the example that exercises
+// the guides branch.
+func TestExport_docsSiteSelectsTheReferenceEntryLayout(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	content := filepath.Join(root, "docs", "wiki", "content")
+	themeDir := filepath.Join(root, "docs", "wiki", "theme")
+
+	if _, err := os.Stat(content); err != nil {
+		t.Skipf("docs site not found: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+		t.Fatalf("Export(docs): %v", err)
+	}
+
+	entry, err := os.ReadFile(filepath.Join(out, "repl", "index.html"))
+	if err != nil {
+		t.Fatalf("repl/index.html: %v", err)
+	}
+
+	page := string(entry)
+
+	for _, want := range []string{`data-entry-layout="reference"`, `data-toc`, "On this page"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("docs entry missing %q", want)
+		}
+	}
+
+	if strings.Contains(page, "entry-header--guide") {
+		t.Error("docs reference entry rendered the guides layout")
+	}
+}
+
 // pngSize reads a PNG's dimensions from its header.
 func pngSize(t *testing.T, path string) (int, int) {
 	t.Helper()
@@ -521,6 +602,25 @@ func pngSize(t *testing.T, path string) (int, int) {
 	}
 
 	return cfg.Width, cfg.Height
+}
+
+// element returns the first block in page that opens with open and closes
+// with close, so assertions target that element rather than the same words
+// elsewhere on the page.
+func element(t *testing.T, page, open, close string) string {
+	t.Helper()
+
+	start := strings.Index(page, open)
+	if start < 0 {
+		t.Fatalf("page has no %q block", open)
+	}
+
+	end := strings.Index(page[start:], close)
+	if end < 0 {
+		t.Fatalf("%q block is not closed", open)
+	}
+
+	return page[start : start+end+len(close)]
 }
 
 // breadcrumb returns the built page's breadcrumb nav block, so assertions

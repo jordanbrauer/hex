@@ -1,8 +1,9 @@
 {{define "entry"}}{{template "partials/header" .}}
-<article class="entry">
+{{/* Per-section layout, theme-only: guides get the guide header and a numbered outline; every other section keeps the reference layout. data-entry-layout is the stable hook. */}}
+{{$layout := "reference"}}{{if eq .Entry.Section.Name "guides"}}{{$layout = "guide"}}{{end}}
+<article class="entry" data-entry-layout="{{$layout}}">
   {{template "partials/breadcrumbs" .}}
-  <h1 class="mb-2 text-4xl font-bold tracking-tight">{{.Entry.Title}}</h1>
-  {{with .Entry.Summary}}<p class="mt-0 text-lg text-muted">{{.}}</p>{{end}}
+  {{if eq $layout "guide"}}{{template "partials/entry-header-guide" .}}{{else}}{{template "partials/entry-header" .}}{{end}}
   <div class="mb-6 flex flex-wrap items-center gap-2 text-sm">
     {{with .Entry.Section.Name}}<a class="inline-flex rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs no-underline" href="{{. | sectionURL}}">{{.}}</a>{{end}}
     {{range .Entry.Meta.Tags}}<a class="inline-flex rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs no-underline" href="/tag/{{. | slugify}}">{{.}}</a>{{end}}
@@ -16,8 +17,8 @@
   {{end}}
   {{if .Entry.TOC}}
   <nav class="toc mb-6 rounded-wiki bg-surface px-4 py-3 text-sm" data-toc>
-    <em class="text-muted">On this page</em>
-    <ul class="mt-1 list-disc pl-5">{{range .Entry.TOC}}<li class="{{if eq .Level 3}}ml-4{{end}}"><a class="no-underline hover:text-accent" href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>
+    <em class="text-muted">{{if eq $layout "guide"}}In this guide{{else}}On this page{{end}}</em>
+    {{if eq $layout "guide"}}<ol class="mt-1 list-decimal pl-5">{{range .Entry.TOC}}<li class="{{if eq .Level 3}}ml-4{{end}}"><a class="no-underline hover:text-accent" href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ol>{{else}}<ul class="mt-1 list-disc pl-5">{{range .Entry.TOC}}<li class="{{if eq .Level 3}}ml-4{{end}}"><a class="no-underline hover:text-accent" href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
   </nav>
   {{end}}
   <div class="content">{{.Entry.HTML}}</div>

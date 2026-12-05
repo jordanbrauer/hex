@@ -14,7 +14,7 @@ examples/wiki/
 ├── resources/          # frontend sources: js (palette, random, widgets), tailwind css
 └── theme/              # brand overlay on the default theme
     ├── theme.toml      # tokens (accent, radius, fonts, …)
-    ├── templates/      # overridden header partial
+    ├── templates/      # overridden header + per-section entry layouts
     └── assets/         # brand.css
 ```
 
@@ -54,6 +54,10 @@ Homebrew release.
   link that jumps to a random page from `/search-index.json`.
 - **Brand theming** via `--theme`: token overrides, a replaced header
   partial, and an extra stylesheet — everything else inherited.
+- **Per-section layouts** from the theme alone: `entry.html` branches on
+  `.Entry.Section.Name`, so `guides` entries get a **Guide** header and a
+  numbered "In this guide" outline while other sections keep the
+  reference layout — no engine change.
 
 Hex's own `docs/` tree is the *dogfood* site (`hex wiki serve docs`);
 this example is the *demo* site that shows the feature set on purpose.

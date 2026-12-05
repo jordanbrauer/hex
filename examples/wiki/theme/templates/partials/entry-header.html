@@ -1,0 +1,8 @@
+{{define "partials/entry-header"}}<h1 class="mb-2 text-4xl font-bold tracking-tight">{{.Entry.Title}}</h1>
+{{with .Entry.Summary}}<p class="mt-0 text-lg text-muted">{{.}}</p>{{end}}{{end}}
+
+{{define "partials/entry-header-guide"}}<header class="entry-header entry-header--guide mb-6 rounded-wiki border border-line bg-surface px-5 py-4">
+  <span class="inline-flex rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-accent-text">Guide</span>
+  <h1 class="mt-2 mb-2 text-4xl font-bold tracking-tight">{{.Entry.Title}}</h1>
+  {{with .Entry.Summary}}<p class="m-0 text-lg text-muted">{{.}}</p>{{end}}
+</header>{{end}}
