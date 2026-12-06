@@ -484,6 +484,50 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 	if !strings.Contains(concept, "verify--expired") {
 		t.Error("expired verification pill missing on the service-provider entry")
 	}
+
+	// The index surfaces the reader-facing maintenance signals (freshness at a
+	// glance) and links to the provider-owned detail page; empty signal rows
+	// stay hidden. The demo corpus has owners and verification but no red links.
+	for _, want := range []string{
+		`data-stats-freshness`,
+		"1 verified · 1 expired · 2 unverified",
+		"25% verified",
+		`href="/stats"`,
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("example index missing stats signal %q", want)
+		}
+	}
+
+	if strings.Contains(index, "data-stats-wanted") {
+		t.Error("example index rendered a wanted-pages row for a corpus without red links")
+	}
+
+	// /stats renders the full detail: freshness, expired pages with staleness,
+	// owners, and counts; the empty wanted/empty-state sections stay out.
+	stats := read("stats/index.html")
+	for _, want := range []string{
+		"Stats",
+		"red links",
+		`data-stats-freshness`,
+		"25% verified",
+		`data-stats-expired`,
+		"Stale pages",
+		"days stale",
+		`data-stats-owners`,
+		"Page owners",
+		"@jorb",
+	} {
+		if !strings.Contains(stats, want) {
+			t.Errorf("example stats page missing %q", want)
+		}
+	}
+
+	for _, unwanted := range []string{`data-stats-wanted`, `data-stats-empty`} {
+		if strings.Contains(stats, unwanted) {
+			t.Errorf("example stats page rendered %q without data", unwanted)
+		}
+	}
 }
 
 // TestExport_docsSiteShipsFaviconSet builds docs/wiki — the release docs

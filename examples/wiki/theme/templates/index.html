@@ -1,12 +1,32 @@
 {{define "index"}}{{template "partials/header" .}}
 <h1 class="mb-2 text-4xl font-bold tracking-tight">{{.Site.Title}}</h1>
 {{with .Site.Description}}<p class="mt-0 text-lg text-muted">{{.}}</p>{{end}}
-<div class="my-6 flex flex-wrap gap-4 text-sm text-muted">
+<div class="my-6 flex flex-wrap items-baseline gap-4 text-sm text-muted">
   <span>{{.Stats.Entries}} entries</span>
   <span>{{.Stats.Tags}} tags</span>
   <span>{{.Stats.CrossLinks}} links</span>
-  {{if .Stats.DeadLinks}}<span class="text-amber-600">{{.Stats.DeadLinks}} red links</span>{{end}}
+  {{if .Stats.DeadLinks}}<span class="text-amber-600">{{.Stats.DeadLinks}} red link{{if ne .Stats.DeadLinks 1}}s{{end}}</span>{{end}}
+  <a class="text-accent underline underline-offset-2" href="/stats">Stats</a>
 </div>
+{{/* Maintenance signals for readers: the freshness meter and the red-link targets worth writing. Both hide when the corpus has no such data. */}}
+{{if or .Stats.Verified .Stats.Expired}}
+<div class="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-2 text-sm" data-stats-freshness>
+  {{$bar := .Stats.MakeFreshnessBar 24}}
+  <span class="flex items-baseline font-mono text-xs tracking-tighter" aria-hidden="true">
+    {{with $bar.Verified}}<span class="text-emerald-600">{{.}}</span>{{end}}
+    {{with $bar.Expired}}<span class="text-red-600">{{.}}</span>{{end}}
+    {{with $bar.Unverified}}<span class="text-muted">{{.}}</span>{{end}}
+  </span>
+  <span class="text-muted">{{.Stats.Verified}} verified · {{.Stats.Expired}} expired · {{.Stats.Unverified}} unverified</span>
+  <span class="text-muted">{{printf "%.0f" .Stats.FreshnessPct}}% verified</span>
+</div>
+{{end}}
+{{if .Stats.WantedTargets}}
+<div class="mb-6 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm" data-stats-wanted>
+  <span class="text-muted">Missing pages</span>
+  {{range .Stats.WantedTargets}}<span class="wikilink wikilink--missing">{{.}}</span>{{end}}
+</div>
+{{end}}
 {{range .Sections}}
 <section class="mt-10">
   <h2 class="mb-3 text-2xl font-bold"><a class="text-text no-underline hover:text-accent" href="{{.Section.Prefix}}">{{.Section.Title}}</a></h2>

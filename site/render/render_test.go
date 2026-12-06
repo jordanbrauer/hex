@@ -120,6 +120,80 @@ func TestRenderer_indexListsSectionsAndStats(t *testing.T) {
 	}
 }
 
+func TestRenderer_indexSurfacesFreshnessAndWantedTargets(t *testing.T) {
+	r := newRenderer(t, render.Options{})
+
+	html := renderString(t, r.Index)
+
+	for _, want := range []string{
+		`class="stats-freshness"`, // the fixture corpus has verified and expired pages
+		"1 verified \u00b7 1 expired \u00b7 2 unverified",
+		"25% fresh", // 1 verified of 4 entries
+		`class="stats-wanted"`,
+		"Nowhere Land",
+		`href="/stats"`, // the detail page is always one click away
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index page missing %q: %.600q", want, html)
+		}
+	}
+}
+
+func TestRenderer_indexHidesEmptyStatsSignals(t *testing.T) {
+	for name, source := range map[string]fs.FS{
+		"empty corpus": fstest.MapFS{},
+		"corpus without signals": fstest.MapFS{
+			"page.md": {Data: []byte("---\ntitle: Plain Page\n---\n\nNo verification, owner, or red links here.\n")},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, err := render.New(buildSite(t, source), render.Options{Theme: mustTheme(t)})
+			if err != nil {
+				t.Fatalf("render.New: %v", err)
+			}
+
+			html := renderString(t, r.Index)
+
+			for _, unwanted := range []string{`class="stats-freshness"`, `class="stats-wanted"`, "Wanted pages", "% fresh"} {
+				if strings.Contains(html, unwanted) {
+					t.Errorf("index page rendered %q without data: %.600q", unwanted, html)
+				}
+			}
+
+			if !strings.Contains(html, `href="/stats"`) {
+				t.Errorf("index page missing the stats link: %.600q", html)
+			}
+		})
+	}
+}
+
+func TestRenderer_statsPagePluralizesSingleCounts(t *testing.T) {
+	// One page, one owner, one expired day, and one red-link target: every
+	// count line must use its singular form.
+	source := fstest.MapFS{
+		"only.md": {Data: []byte("---\ntitle: Only Page\nowner: \"@solo\"\nverified_until: 2026-05-31\n---\n\nSee [[Missing Target]].\n")},
+	}
+
+	r, err := render.New(buildSite(t, source), render.Options{Theme: mustTheme(t)})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	html := renderString(t, r.Stats)
+
+	for _, want := range []string{"1 entry", "1 red link", "1 author", "1 day stale", "1 red-link target"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("singular stats page missing %q: %.600q", want, html)
+		}
+	}
+
+	for _, unwanted := range []string{"1 entries", "1 red links", "1 authors", "1 days stale", "1 red-link targets"} {
+		if strings.Contains(html, unwanted) {
+			t.Errorf("singular stats page rendered %q: %.600q", unwanted, html)
+		}
+	}
+}
+
 func TestRenderer_entryRendersBodyTOCAndBacklinks(t *testing.T) {
 	site := newSite(t)
 	r, err := render.New(site, render.Options{Theme: mustTheme(t)})
@@ -281,9 +355,42 @@ func TestRenderer_statsPageRendersAnEmptyCorpus(t *testing.T) {
 
 	html := renderString(t, r.Stats)
 
-	for _, want := range []string{"0 entries", "0 verified", "0 expired", "0 authors"} {
+	for _, want := range []string{"0 entries", "0 tags", "0 links", "0 red links", "No maintenance signals yet."} {
 		if !strings.Contains(html, want) {
 			t.Errorf("empty stats page missing %q: %.600q", want, html)
+		}
+	}
+
+	// Empty buckets hide their whole section instead of rendering an empty
+	// list or a zeroed meter.
+	for _, unwanted := range []string{`class="stats-freshness"`, `class="stats-expired"`, `class="stats-owners"`, `class="stats-wanted"`} {
+		if strings.Contains(html, unwanted) {
+			t.Errorf("empty stats page rendered %q: %.600q", unwanted, html)
+		}
+	}
+}
+
+func TestRenderer_statsPageHidesOnlyTheEmptySections(t *testing.T) {
+	source := fstest.MapFS{
+		"page.md": {Data: []byte("---\ntitle: Fresh Page\nverified_until: 2030-01-01\n---\n\nCurrent.\n")},
+	}
+
+	r, err := render.New(buildSite(t, source), render.Options{Theme: mustTheme(t)})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	html := renderString(t, r.Stats)
+
+	for _, want := range []string{`class="stats-freshness"`, "1 verified", "100% fresh"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("stats page missing %q: %.600q", want, html)
+		}
+	}
+
+	for _, unwanted := range []string{`class="stats-expired"`, `class="stats-owners"`, `class="stats-wanted"`, "No maintenance signals yet."} {
+		if strings.Contains(html, unwanted) {
+			t.Errorf("stats page rendered %q without data: %.600q", unwanted, html)
 		}
 	}
 }

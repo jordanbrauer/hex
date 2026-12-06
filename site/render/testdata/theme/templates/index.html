@@ -5,8 +5,23 @@
   <span>{{.Stats.Entries}} entries</span>
   <span>{{.Stats.Tags}} tags</span>
   <span>{{.Stats.CrossLinks}} links</span>
-  {{if .Stats.DeadLinks}}<span class="warn">{{.Stats.DeadLinks}} red links</span>{{end}}
+  {{if .Stats.DeadLinks}}<span class="warn">{{.Stats.DeadLinks}} red link{{if ne .Stats.DeadLinks 1}}s{{end}}</span>{{end}}
+  <a href="/stats">Stats</a>
 </section>
+{{if or .Stats.Verified .Stats.Expired}}
+<section class="stats-freshness">
+  {{$bar := .Stats.MakeFreshnessBar 12}}
+  <span class="meter">{{with $bar.Verified}}<span class="verified">{{.}}</span>{{end}}{{with $bar.Expired}}<span class="expired">{{.}}</span>{{end}}{{with $bar.Unverified}}<span class="unverified">{{.}}</span>{{end}}</span>
+  <span>{{.Stats.Verified}} verified · {{.Stats.Expired}} expired · {{.Stats.Unverified}} unverified</span>
+  <span>{{printf "%.0f" .Stats.FreshnessPct}}% fresh</span>
+</section>
+{{end}}
+{{if .Stats.WantedTargets}}
+<section class="stats-wanted">
+  <h2>Wanted pages</h2>
+  <ul>{{range .Stats.WantedTargets}}<li>{{.}}</li>{{end}}</ul>
+</section>
+{{end}}
 {{range .Sections}}
 <section class="section-block">
   <h2><a href="{{.Section.Prefix}}">{{.Section.Title}}</a></h2>

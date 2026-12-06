@@ -1,0 +1,65 @@
+{{define "stats"}}{{template "partials/header" .}}
+<h1 class="mb-2 text-4xl font-bold tracking-tight">Stats</h1>
+<p class="mt-0 text-muted">The maintenance report for this demo corpus: how fresh it is, who owns it, and what is missing.</p>
+
+<section class="mt-6 flex flex-wrap items-baseline gap-x-5 gap-y-2 text-sm text-muted" aria-label="Corpus counts">
+  <span><strong class="font-semibold text-text">{{.Stats.Entries}}</strong> entr{{if ne .Stats.Entries 1}}ies{{else}}y{{end}}</span>
+  <span><strong class="font-semibold text-text">{{.Stats.Tags}}</strong> tag{{if ne .Stats.Tags 1}}s{{end}}</span>
+  <span><strong class="font-semibold text-text">{{.Stats.CrossLinks}}</strong> link{{if ne .Stats.CrossLinks 1}}s{{end}}</span>
+  <span><strong class="font-semibold {{if .Stats.DeadLinks}}text-amber-600{{else}}text-text{{end}}">{{.Stats.DeadLinks}}</strong> red link{{if ne .Stats.DeadLinks 1}}s{{end}}</span>
+</section>
+
+{{if or .Stats.Verified .Stats.Expired}}
+<section class="mt-10" data-stats-freshness>
+  <h2 class="mb-3 text-2xl font-bold">Freshness</h2>
+  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+    <span class="font-mono text-sm tracking-tighter" aria-hidden="true">
+      {{with .Freshness.Verified}}<span class="text-emerald-600">{{.}}</span>{{end}}
+      {{with .Freshness.Expired}}<span class="text-red-600">{{.}}</span>{{end}}
+      {{with .Freshness.Unverified}}<span class="text-muted">{{.}}</span>{{end}}
+    </span>
+    <span class="text-sm text-muted">{{printf "%.0f" .Stats.FreshnessPct}}% verified</span>
+  </div>
+  <ul class="mt-3 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-sm">
+    <li class="flex items-center gap-1.5"><span class="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500" aria-hidden="true"></span>{{.Stats.Verified}} verified</li>
+    <li class="flex items-center gap-1.5"><span class="inline-block h-2.5 w-2.5 rounded-full bg-red-500" aria-hidden="true"></span>{{.Stats.Expired}} expired</li>
+    <li class="flex items-center gap-1.5"><span class="inline-block h-2.5 w-2.5 rounded-full bg-muted" aria-hidden="true"></span>{{.Stats.Unverified}} unverified</li>
+  </ul>
+</section>
+{{end}}
+
+{{if .Stats.ExpiredEntries}}
+<section class="mt-10" data-stats-expired>
+  <h2 class="mb-3 text-2xl font-bold">Stale pages</h2>
+  <ul class="m-0 list-none p-0 text-sm">
+    {{range .Stats.ExpiredEntries}}<li class="flex flex-wrap items-baseline gap-x-2 border-b border-line py-2">
+      <a class="text-accent underline underline-offset-2" href="{{.Slug}}">{{.Title}}</a>
+      <span class="text-amber-600">{{.DaysStale}} day{{if ne .DaysStale 1}}s{{end}} stale</span>
+      <span class="text-muted">expired {{.ExpiredOn.Format "Jan 2006"}}</span>
+    </li>{{end}}
+  </ul>
+</section>
+{{end}}
+
+{{if .Stats.TopOwners}}
+<section class="mt-10" data-stats-owners>
+  <h2 class="mb-3 text-2xl font-bold">Page owners</h2>
+  <p class="m-0 text-sm text-muted">{{.Stats.AuthorCount}} author{{if ne .Stats.AuthorCount 1}}s{{end}} {{if eq .Stats.AuthorCount 1}}maintains{{else}}maintain{{end}} these pages.</p>
+  <ul class="mt-2 flex list-none flex-wrap gap-2 p-0 text-sm">
+    {{range .Stats.TopOwners}}<li class="inline-flex items-baseline gap-1.5 rounded-full border border-line bg-surface px-3 py-1"><span class="font-mono">{{.Handle}}</span><span class="text-muted">{{.Count}}</span></li>{{end}}
+  </ul>
+</section>
+{{end}}
+
+{{if .Stats.WantedTargets}}
+<section class="mt-10" data-stats-wanted>
+  <h2 class="mb-3 text-2xl font-bold">Missing pages</h2>
+  <p class="m-0 text-sm text-muted">No page exists for {{len .Stats.WantedTargets}} red-link target{{if ne (len .Stats.WantedTargets) 1}}s{{end}}.</p>
+  <ul class="mt-2 list-disc pl-5 text-sm">{{range .Stats.WantedTargets}}<li class="my-1"><span class="wikilink wikilink--missing">{{.}}</span></li>{{end}}</ul>
+</section>
+{{end}}
+
+{{if and (not (or .Stats.Verified .Stats.Expired)) (not .Stats.ExpiredEntries) (not .Stats.TopOwners) (not .Stats.WantedTargets)}}
+<p class="mt-10 rounded-hex border border-line bg-surface px-4 py-3 text-sm text-muted" data-stats-empty>This corpus has no verification, owner, or red-link data yet.</p>
+{{end}}
+{{template "partials/footer" .}}{{end}}
