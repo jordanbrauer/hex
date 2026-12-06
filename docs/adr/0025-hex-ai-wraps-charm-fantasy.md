@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Packages:** `hex/ai` (aliases, default agent, tools, registry, conversation store), `hex/ai/anthropic` + `hex/ai/openai` (provider factories), `hex/ai/provider` (service provider + embedded config), `hex/ai/lua` + `hex/ai/lua/provider` (the Lua `agent` module)
 - **Related:** ADR-0002 (single module), ADR-0007 (`hex/lua` runtime), ADR-0021 (`hex/mcp` names `hex/ai` as related)
-- **Tracker:** milestone m-0, TASK-82 (consequences tracked as TASK-91)
+- **Tracker:** milestone m-0, TASK-82 (TASK-91 wired `ai.settings` into the provider; TASK-95 tracks persistent `ConversationStore` drivers)
 
 ## Decision
 
@@ -41,7 +41,8 @@ embedded config, and an escape hatch to the underlying library.
 - A `ConversationStore` (Load / Save / Delete, keyed by an opaque
   caller-chosen ID) with an in-memory implementation. Multi-turn history
   is caller-managed: nothing in the framework trims, summarises, or
-  durably persists it for you.
+  durably persists it for you. Persistent drivers are tracked as
+  TASK-95.
 - Provider factories, config, and Lua bindings (below).
 
 fantasy owns everything protocol-shaped: the agent loop, multi-step tool
@@ -110,16 +111,19 @@ the provider selection in their own `app/provider/ai.go`:
 }
 ```
 
-`Register` reads `ai.provider`, `ai.model`, and `ai.system_prompt` from
-`hex/config`, dispatches to the matching factory, resolves the
-`LanguageModel`, builds the tool registry (the supplied `Registry` or a
-memory registry over `Tools`), and constructs the agent with the system
-prompt, the full registry contents, and any `AgentOptions` passed through
-verbatim. An optional `Configure(ai.Agent) error` hook runs after
-construction. The provider then installs the agent as `hex/ai`'s default
-and binds three container keys: `ai` (the agent), `ai.provider` (the
-`fantasy.Provider`, for consumers that need more models from the same
-vendor), and `ai.tools` (the `ToolRegistry`). `Shutdown` clears the
+`Register` reads `ai.provider`, `ai.model`, `ai.system_prompt`, and the
+`ai.settings` block from `hex/config`, dispatches to the matching
+factory, resolves the `LanguageModel`, builds the tool registry (the
+supplied `Registry` or a memory registry over `Tools`), and constructs
+the agent with the system prompt, the full registry contents, the
+config-derived settings options, and any `AgentOptions` passed through
+verbatim. Config-derived options are applied first and `AgentOptions`
+last, so a consumer option for the same setting wins; per-call `Call`
+fields win over both. An optional `Configure(ai.Agent) error` hook runs
+after construction. The provider then installs the agent as `hex/ai`'s
+default and binds three container keys: `ai` (the agent), `ai.provider`
+(the `fantasy.Provider`, for consumers that need more models from the
+same vendor), and `ai.tools` (the `ToolRegistry`). `Shutdown` clears the
 package default if it is still this provider's agent.
 
 Config defaults and the CUE schema ship in the provider via `Configs()`
@@ -233,14 +237,21 @@ with the vendor-churn burden on us).
   `openrouter`, and `vercel`; any of them can be wired through a
   consumer-written `Factory`, but there is no hex subpackage, no embedded
   config block, and no `hex init --ai` value for them.
-- The embedded config declares `ai.settings` with CUE bounds
-  (`temperature`, `max_output_tokens`, `top_p`, `top_k`; the TOML seeds
-  the first two), but `hex/ai/provider` does not read that block: the
-  built agent receives only the configured system prompt and tools.
-  Per-call settings reach the model via `Call` fields (the Lua module
-  forwards `temperature`, `top_p`, `max_tokens`) or via `AgentOptions` in
-  the consumer factory. The declared keys are inert until something wires
-  them; relying on `ai.settings` today silently does nothing.
+- The embedded config's `ai.settings` block is applied to the default
+  agent as fantasy agent-level defaults: `hex/ai/provider` maps each key
+  the merged config actually carries onto `fantasy.WithTemperature`,
+  `fantasy.WithMaxOutputTokens`, `fantasy.WithTopP`, and
+  `fantasy.WithTopK` at construction (CUE bounds: `temperature` 0–2,
+  `max_output_tokens` ≥1, `top_p` 0–1, `top_k` ≥0). The TOML seeds
+  `temperature=0.7` and `max_output_tokens=4096`; `top_p` and `top_k`
+  stay unset unless a consumer sets them, and only present keys become
+  options, so an unset key is not forced to zero. Per-call values (the
+  Lua module forwards `temperature`, `top_p`, `max_tokens`; Go callers
+  set `Call` fields) override the agent defaults, and `AgentOptions`
+  passed to the provider are applied after the config-derived options,
+  so they override `ai.settings` as well. Existing apps that never set
+  `[settings]` therefore inherit these two seeded values instead of the
+  vendor's unset defaults.
 - Construction happens inside `Register`: config resolution, the factory
   call, model resolution, and agent build all run there, so a missing API
   key or model ID fails `app.Bootstrap` (which runs every provider's
@@ -250,21 +261,25 @@ with the vendor-churn burden on us).
   `Register` — the Lua provider must resolve the shared environment
   before it can preload the module — which is a known deviation from the
   lazy-binding guidance in `AGENTS.md` that this record does not change.
-- Multi-turn history is only as good as the installed store. The shipped
-  store is in-process memory, so history is lost on restart and not
-  shared across instances; there is no trimming or token-budget
-  management. A persistent store (a `hex/ai/sqlite` subpackage or a
-  `hex/db`-backed implementation) is not part of this decision.
-- The two gaps above — inert `ai.settings` keys and a memory-only
-  conversation store — are tracked as TASK-91, not left as silent
-  consequences of this record.
+- Multi-turn history is only as good as the installed store. The only
+  shipped implementation is in-process memory
+  (`ai.NewMemoryConversationStore`), so history is lost on restart and
+  not shared across instances; there is no trimming or token-budget
+  management. Persistence is deliberately not part of this decision:
+  per-backend drivers (`ai/sqlite`, `ai/postgres`, later `ai/redis` and
+  `ai/bbolt`) are tracked as TASK-95 and keep the `ConversationStore`
+  interface unchanged.
+- Of the two follow-ups recorded when this ADR landed, `ai.settings`
+  wiring was resolved by TASK-91; the memory-only conversation store
+  remains a deliberate limitation tracked as TASK-95.
 - The Lua module surfaces a flattened result (`text`, `usage`, `steps`),
   not the full `Result` trace, and it has no streaming path: `ai.Stream`
   has fantasy's signature — it returns the final `*Result` — and
   incremental parts are delivered through callbacks on `StreamCall` that
   a Lua table cannot express. Lua callers see a blocking call.
 - `hex/ai` does not re-export fantasy's option helpers beyond
-  `WithSystemPrompt`/`WithTools`; temperature, tool choice, stop
-  conditions, and retries are configured through `AgentOptions` (raw
-  fantasy types) in the consumer's provider factory, not through hex
-  config.
+  `WithSystemPrompt`/`WithTools`; temperature, max output tokens, top_p,
+  and top_k are configured through `ai.settings` or `AgentOptions` (raw
+  fantasy types) in the consumer's provider factory. Other knobs (tool
+  choice, stop conditions, retries, penalties) stay on `AgentOptions`
+  and per-call `Call` fields, not hex config.

@@ -12,3 +12,13 @@ model = "claude-3-5-sonnet-20241022"
 # [{{.AI}}]
 # api_key = "sk-..."
 # base_url = ""
+
+# Agent-level defaults come from the framework (temperature = 0.7,
+# max_output_tokens = 4096). Override them here; values passed to a
+# single call (e.g. the options table of Lua agent.ask) still win.
+#
+# [settings]
+# temperature = 0.7
+# max_output_tokens = 4096
+# top_p = 0.9
+# top_k = 40

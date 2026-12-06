@@ -30,17 +30,21 @@ type ConversationStore interface {
 }
 
 // NewMemoryConversationStore returns a ConversationStore backed by an
-// in-process map. Suitable for tests, single-instance apps, and any
-// case where losing history on restart is acceptable. For persistent
-// storage a future hex/ai/sqlite subpackage (or a custom impl backed
-// by hex/db, redis, etc.) plugs in transparently.
+// in-process map. History lives only as long as the process: it is lost
+// on restart and not shared between instances, and nothing trims it or
+// enforces a token budget. Use it for tests and single-instance apps
+// that can afford to lose history. Persistence is deliberately not in
+// the core package — drivers that keep the ConversationStore interface
+// (sqlite, postgres, redis, bbolt) are tracked as TASK-95.
 func NewMemoryConversationStore() *MemoryConversationStore {
 	return &MemoryConversationStore{
 		conversations: make(map[string][]Message),
 	}
 }
 
-// MemoryConversationStore is the default in-memory implementation.
+// MemoryConversationStore is the default in-process implementation.
+// It does not persist anything: conversation history disappears with
+// the process and is never shared across instances.
 type MemoryConversationStore struct {
 	mu            sync.RWMutex
 	conversations map[string][]Message

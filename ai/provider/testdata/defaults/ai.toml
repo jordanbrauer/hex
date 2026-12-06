@@ -1,0 +1,4 @@
+# Only the required provider/model keys: the framework ai.toml supplies
+# the settings that are seeded by default, and leaves top_p/top_k unset.
+provider = "fake"
+model = "fake-model"

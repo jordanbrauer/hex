@@ -90,3 +90,8 @@ and `hex/ai/provider` must both register before `hex/ai/lua/provider`.
 Any third-party provider that adds Lua modules or globals does the
 same thing — resolve `"lua"`, call `env.PreloadModule` /
 `env.SetGlobal` in its own Register.
+
+The `Store` above is in-process memory: history is lost when the
+process exits and is not shared between instances. Any
+`ai.ConversationStore` implementation can take its place; persistent
+drivers (sqlite, postgres, redis, bbolt) are tracked as TASK-95.

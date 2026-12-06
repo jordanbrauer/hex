@@ -17,8 +17,8 @@ import (
 // Consumer additions:
 //
 //   - Tools:        set Provider.Tools with ai.NewTool[...] values
-//   - Extra options: Provider.AgentOptions for temperature, stop
-//                    conditions, etc.
+//   - Extra options: Provider.AgentOptions to override the agent-level
+//                    ai.settings values and add stop conditions, etc.
 //   - Configure:    a hook that runs after the agent is built
 func AI() *aiprovider.Provider {
 	return &aiprovider.Provider{

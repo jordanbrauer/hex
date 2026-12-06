@@ -3,6 +3,13 @@
 # selects one of the Factory keys registered in
 # app/provider/ai.go; `model` is the LanguageModel ID passed to that
 # provider (e.g. "gpt-4o-mini", "claude-3-5-sonnet-20241022").
+#
+# [settings] is applied to the agent hex/ai/provider builds: the keys
+# become agent-level fantasy defaults, while per-call values (the
+# optional table passed to Lua agent.ask, or ai.Call fields from Go)
+# override them. Only keys present in the merged config are applied, so
+# top_p and top_k are left out here and stay unset unless a consumer
+# opts in. A consumer AgentOptions entry overrides these defaults too.
 
 provider = ""
 model = ""

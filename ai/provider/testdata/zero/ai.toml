@@ -1,0 +1,8 @@
+# Explicit zero values are presence, not absence: temperature 0 and
+# top_k 0 must reach the agent as non-nil pointers.
+provider = "fake"
+model = "fake-model"
+
+[settings]
+temperature = 0.0
+top_k = 0

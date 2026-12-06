@@ -4,6 +4,9 @@
 // consumer-supplied Factory for that provider name, constructs a
 // fantasy.Agent, binds Provider under "ai.provider" and Agent under
 // "ai" in the container, and installs the agent as hex/ai's default.
+// The agent's defaults come from ai.system_prompt, the tool registry,
+// and the ai.settings block (temperature, max_output_tokens, top_p,
+// top_k); Provider.AgentOptions are applied last and win.
 //
 // Consumer factories in app/provider/ai.go supply the map of provider
 // names to factories:
@@ -75,8 +78,8 @@ type Provider struct {
 	// bridges) resolve this to look tools up by name.
 	RegistryBinding string
 
-	// Namespace is the config namespace read for ai settings. Defaults
-	// to "ai".
+	// Namespace is the config namespace read for ai settings
+	// (provider, model, system_prompt, settings). Defaults to "ai".
 	Namespace string
 
 	// Factories maps a config value (from ai.provider) to a factory
@@ -95,10 +98,13 @@ type Provider struct {
 	// provider builds an empty registry (populated from Tools if any).
 	Registry ai.ToolRegistry
 
-	// AgentOptions are appended to the fantasy.NewAgent call verbatim.
-	// System prompt + tools from Registry are already threaded through;
-	// use this for advanced settings (temperature, top_p, custom stop
-	// conditions, etc.).
+	// AgentOptions are appended to the fantasy.NewAgent call verbatim,
+	// after the options derived from config (system prompt, tools, and
+	// ai.settings). fantasy applies options in order, so a later option
+	// for the same setting wins: these override ai.settings. Per-call
+	// values (e.g. ai.Call.Temperature) still take precedence over
+	// both. Use this for setting overrides and advanced knobs (stop
+	// conditions, retries, custom tool choice, etc.).
 	AgentOptions []fantasy.AgentOption
 
 	// Configure, if non-nil, runs after the agent is built but before
@@ -175,7 +181,7 @@ func (p *Provider) Register(app provider.Application) error {
 
 	p.registry = registry
 
-	opts := make([]fantasy.AgentOption, 0, 2+len(p.AgentOptions))
+	opts := make([]fantasy.AgentOption, 0, 6+len(p.AgentOptions))
 
 	if sp := store.String(ns + ".system_prompt"); sp != "" {
 		opts = append(opts, ai.WithSystemPrompt(sp))
@@ -186,6 +192,9 @@ func (p *Provider) Register(app provider.Application) error {
 		opts = append(opts, ai.WithTools(tools...))
 	}
 
+	opts = append(opts, settingsOptions(store, ns)...)
+
+	// Applied last so consumer options override config-derived ones.
 	opts = append(opts, p.AgentOptions...)
 
 	agent := ai.NewAgent(model, opts...)
@@ -235,6 +244,31 @@ func (p *Provider) Shutdown(ctx context.Context, app provider.Application) error
 	}
 
 	return nil
+}
+
+// settingsOptions maps the ai.settings block onto fantasy agent
+// options. Only keys the merged config actually carries are applied, so
+// an unset top_p/top_k stays unset rather than being forced to zero.
+func settingsOptions(store *config.Store, ns string) []fantasy.AgentOption {
+	var opts []fantasy.AgentOption
+
+	if store.Has(ns + ".settings.temperature") {
+		opts = append(opts, fantasy.WithTemperature(store.Float64(ns+".settings.temperature")))
+	}
+
+	if store.Has(ns + ".settings.max_output_tokens") {
+		opts = append(opts, fantasy.WithMaxOutputTokens(int64(store.Int(ns+".settings.max_output_tokens"))))
+	}
+
+	if store.Has(ns + ".settings.top_p") {
+		opts = append(opts, fantasy.WithTopP(store.Float64(ns+".settings.top_p")))
+	}
+
+	if store.Has(ns + ".settings.top_k") {
+		opts = append(opts, fantasy.WithTopK(int64(store.Int(ns+".settings.top_k"))))
+	}
+
+	return opts
 }
 
 // factoryNames returns the sorted list of registered factory keys for

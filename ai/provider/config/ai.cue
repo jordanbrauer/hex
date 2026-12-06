@@ -12,6 +12,9 @@ model!: string & !=""
 // system_prompt is prepended to every call the default agent makes.
 system_prompt?: string
 
+// settings are agent-level defaults for every call the default agent
+// makes. temperature and max_output_tokens are seeded in ai.toml;
+// top_p and top_k are optional and stay unset unless configured.
 settings?: {
 	temperature?:       float & >=0.0 & <=2.0
 	max_output_tokens?: int & >=1

@@ -76,6 +76,10 @@ type Bindings struct {
 	// Store persists multi-turn conversation history keyed by the
 	// first argument to agent.ask. Optional; when nil each call is a
 	// fresh single-turn interaction (Prompt only, no Messages).
+	// hex/ai ships only the in-process ai.NewMemoryConversationStore,
+	// so with it history is lost on restart and not shared across
+	// instances; any ai.ConversationStore implementation can be
+	// supplied instead (persistent drivers are tracked as TASK-95).
 	Store ai.ConversationStore
 
 	// Mutex, when non-nil, is locked around every Generate call. Use

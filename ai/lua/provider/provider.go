@@ -58,6 +58,10 @@ type Provider struct {
 
 	// Store persists conversation history keyed by the first argument
 	// to agent.ask. Optional; when nil each call is single-turn.
+	// hex/ai ships only ai.NewMemoryConversationStore, whose history is
+	// process-local (lost on restart, not shared across instances);
+	// supply any ai.ConversationStore to change that. Persistent
+	// drivers are tracked as TASK-95.
 	Store ai.ConversationStore
 
 	// Mutex is locked around every Generate call so concurrent
