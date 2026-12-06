@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/build"
-	"github.com/jordanbrauer/hex/site"
 )
 
 // fixtureTheme is the shared test theme (copied from the former default
@@ -27,7 +26,7 @@ func writeContent(t *testing.T) string {
 	dir := t.TempDir()
 
 	files := map[string]string{
-		"index.md":                  "---\ntitle: Home\n---\n\nWelcome. See [[Getting Started]].\n",
+		"index.md":                  "---\ntitle: Home\n---\n\nWelcome. See [[Getting Started]] or [the stats page](/stats).\n",
 		"guides/getting-started.md": "---\ntitle: Getting Started\ntags: [intro]\n---\n\n# Getting Started\n\nBack to [[Home]].\n",
 	}
 
@@ -70,6 +69,12 @@ func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
 		t.Errorf("index.html missing title/section: %.200q", html)
 	}
 
+	// Root-relative route links pass through the markdown pipeline untouched
+	// and resolve against the exported directory-style pages.
+	if html := read("index/index.html"); !strings.Contains(html, `href="/stats"`) {
+		t.Errorf("Home entry lost the /stats link: %.300q", html)
+	}
+
 	if html := read("guides/getting-started/index.html"); !strings.Contains(html, "Getting Started") ||
 		!strings.Contains(html, "Linked from") {
 		t.Errorf("entry page missing content: %.200q", html)
@@ -84,10 +89,20 @@ func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
 		"tags/index.html",
 		"tag/intro/index.html",
 		"lexicon/index.html",
+		"stats/index.html",
 		"404.html",
 	} {
 		if body := read(rel); body == "" {
 			t.Errorf("%s is empty", rel)
+		}
+	}
+
+	// The stats page is the complete corpus report, through the same
+	// render path as the served route.
+	stats := read("stats/index.html")
+	for _, want := range []string{"<h1>Stats</h1>", "2 entries", "0 authors", "Freshness"} {
+		if !strings.Contains(stats, want) {
+			t.Errorf("stats/index.html missing %q: %.400q", want, stats)
 		}
 	}
 
@@ -134,30 +149,10 @@ func TestExport_writesTheLinkGraph(t *testing.T) {
 		t.Fatalf("graph.json not exported: %v", err)
 	}
 
-	// The artifact is the site engine's own payload, not a render-layer
-	// reimplementation: the same encoder serves GET /api/graph.
-	built, err := site.Build(context.Background(), site.Options{
-		Source:   os.DirFS(content),
-		Sections: []site.Section{{Name: "guides", Prefix: "/guides/", Title: "Guides"}},
-	})
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	defer built.Close()
-
-	want, err := built.GraphJSON()
-	if err != nil {
-		t.Fatalf("GraphJSON: %v", err)
-	}
-
-	if !bytes.Equal(artifact, want) {
-		t.Errorf("graph.json = %s, want the site encoder's payload %s", artifact, want)
-	}
-
-	// The fixture corpus links Home and Getting Started both ways.
 	var payload struct {
 		Nodes []struct {
-			Slug string `json:"slug"`
+			Slug  string `json:"slug"`
+			Title string `json:"title"`
 		} `json:"nodes"`
 		Links []struct {
 			Source string `json:"source"`
@@ -169,12 +164,57 @@ func TestExport_writesTheLinkGraph(t *testing.T) {
 		t.Fatalf("graph.json is not valid JSON: %v", err)
 	}
 
-	if len(payload.Nodes) != 2 {
-		t.Errorf("graph.json nodes = %d, want 2: %s", len(payload.Nodes), artifact)
+	// Two content pages plus the provider-owned stats route the theme
+	// renders; the fixture corpus links Home and Getting Started both ways.
+	slugs := make([]string, 0, len(payload.Nodes))
+	for _, node := range payload.Nodes {
+		slugs = append(slugs, node.Slug)
+
+		if node.Slug == "/stats" && node.Title != "Stats" {
+			t.Errorf("stats graph node title = %q, want Stats", node.Title)
+		}
+	}
+
+	wantNodes := []string{"/guides/getting-started", "/index", "/stats"} // sorted by title
+	if fmt.Sprint(slugs) != fmt.Sprint(wantNodes) {
+		t.Errorf("graph.json nodes = %v, want %v: %s", slugs, wantNodes, artifact)
 	}
 
 	if len(payload.Links) != 2 {
 		t.Errorf("graph.json links = %d, want 2: %s", len(payload.Links), artifact)
+	}
+}
+
+func TestExport_skipsTheStatsPageWithoutAThemeTemplate(t *testing.T) {
+	// A theme that ships no stats page builds without the page (the served
+	// route answers 404 the same way) and names no stats graph node.
+	content := writeContent(t)
+
+	themeDir := t.TempDir()
+	if err := copyTree(fixtureTheme, themeDir); err != nil {
+		t.Fatalf("copy fixture theme: %v", err)
+	}
+
+	if err := os.Remove(filepath.Join(themeDir, "templates", "stats.html")); err != nil {
+		t.Fatalf("remove stats template: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(out, "stats", "index.html")); !os.IsNotExist(err) {
+		t.Errorf("stats/index.html written for a theme without the template: %v", err)
+	}
+
+	artifact, err := os.ReadFile(filepath.Join(out, "graph.json"))
+	if err != nil {
+		t.Fatalf("graph.json not exported: %v", err)
+	}
+
+	if strings.Contains(string(artifact), `"slug":"/stats"`) {
+		t.Errorf("graph.json lists /stats for a theme that cannot render it: %s", artifact)
 	}
 }
 

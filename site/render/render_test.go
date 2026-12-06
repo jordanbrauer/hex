@@ -72,6 +72,25 @@ func newRenderer(t *testing.T, opts render.Options) *render.Renderer {
 	return r
 }
 
+// buildSite builds a site from source with the fixture clock, for corpora
+// that differ from the shared fixture tree (e.g. the empty state).
+func buildSite(t *testing.T, source fs.FS) *site.Site {
+	t.Helper()
+
+	s, err := site.Build(context.Background(), site.Options{
+		Source: source,
+		Info:   site.SiteInfo{Title: "Docs", Description: "Everything"},
+		Now:    func() time.Time { return time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC) },
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	t.Cleanup(func() { _ = s.Close() })
+
+	return s
+}
+
 func renderString(t *testing.T, fn func(io.Writer) error) string {
 	t.Helper()
 
@@ -211,6 +230,153 @@ func TestRenderer_searchIndexJSONStaticURLsAndBudget(t *testing.T) {
 	for _, doc := range payload.Docs {
 		if doc.URL != "/" && !strings.HasSuffix(doc.URL, "/") {
 			t.Errorf("static URL = %q, want directory style", doc.URL)
+		}
+	}
+}
+
+func TestRenderer_statsPageRendersTheCompleteStats(t *testing.T) {
+	r := newRenderer(t, render.Options{})
+
+	if !r.HasPage(render.StatsPage) {
+		t.Fatalf("HasPage(%q) = false, want true for the fixture theme", render.StatsPage)
+	}
+
+	html := renderString(t, r.Stats)
+
+	for _, want := range []string{
+		"<title>Stats · Docs</title>",
+		"<h1>Stats</h1>",
+		"4 entries", // the fixture corpus
+		"1 verified · 1 expired · 2 unverified",
+		"2 authors",     // @jorb and @org/platform
+		"@org/platform", // owner leaderboard
+		"@jorb",
+		"Stale Notes",      // expired page
+		"days stale",       // expired pages carry staleness
+		"Nowhere Land",     // wanted/red-link target
+		`class="verified"`, // freshness bar segments
+		`class="expired"`,
+		`class="unverified"`,
+		"Built with hex/site", // BaseView still applied
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("stats page missing %q: %.600q", want, html)
+		}
+	}
+
+	// The pre-rendered bar fills the renderer's default width (24 cells); a
+	// silent width regression would otherwise pass unnoticed.
+	if cells := strings.Count(html, "━") + strings.Count(html, "╺"); cells != 24 {
+		t.Errorf("freshness bar cells = %d, want 24", cells)
+	}
+}
+
+func TestRenderer_statsPageRendersAnEmptyCorpus(t *testing.T) {
+	site := buildSite(t, fstest.MapFS{})
+
+	r, err := render.New(site, render.Options{Theme: mustTheme(t)})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	html := renderString(t, r.Stats)
+
+	for _, want := range []string{"0 entries", "0 verified", "0 expired", "0 authors"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("empty stats page missing %q: %.600q", want, html)
+		}
+	}
+}
+
+func TestRenderer_statsPageHonoursAThemeOverride(t *testing.T) {
+	brand, err := theme.FromDirectory(os.DirFS("testdata/theme-brand-stats"))
+	if err != nil {
+		t.Fatalf("brand stats theme: %v", err)
+	}
+
+	r, err := render.New(newSite(t), render.Options{Theme: theme.Overlay(mustTheme(t), brand)})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	html := renderString(t, r.Stats)
+
+	if !strings.Contains(html, `id="brand-stats"`) || !strings.Contains(html, "4 entries by hand") {
+		t.Errorf("theme stats override not rendered: %.300q", html)
+	}
+}
+
+func TestRenderer_statsPageNeedsAThemeTemplate(t *testing.T) {
+	// A theme without stats.html: HasPage is honest, Stats refuses instead of
+	// rendering a half page, and the graph names no stats node.
+	bare := theme.FromFS(fstest.MapFS{}, nil, theme.WithName("bare"))
+
+	r, err := render.New(newSite(t), render.Options{Theme: bare})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	if r.HasPage(render.StatsPage) {
+		t.Errorf("HasPage(%q) = true for a theme without the template", render.StatsPage)
+	}
+
+	var buf bytes.Buffer
+	if err := r.Stats(&buf); err == nil {
+		t.Error("Stats without a stats template = nil error, want rejection")
+	}
+
+	if buf.Len() != 0 {
+		t.Errorf("Stats wrote %d bytes without a stats template, want 0", buf.Len())
+	}
+
+	for _, node := range r.Graph().Nodes {
+		if node.Slug == render.StatsSlug {
+			t.Errorf("graph names %q for a theme that cannot render it", render.StatsSlug)
+		}
+	}
+}
+
+func TestRenderer_statsPageIsAGraphNodeButNotASearchDocument(t *testing.T) {
+	r := newRenderer(t, render.Options{})
+
+	graph := r.Graph()
+
+	found := false
+	for _, node := range graph.Nodes {
+		if node.Slug != render.StatsSlug {
+			continue
+		}
+
+		found = true
+
+		if node.Title != "Stats" {
+			t.Errorf("stats graph node title = %q, want Stats", node.Title)
+		}
+	}
+
+	if !found {
+		t.Errorf("graph nodes missing %q: %+v", render.StatsSlug, graph.Nodes)
+	}
+
+	for _, link := range graph.Links {
+		if link.Source == render.StatsSlug || link.Target == render.StatsSlug {
+			t.Errorf("stats route gained a link edge: %+v", link)
+		}
+	}
+
+	body, err := r.SearchIndexJSON()
+	if err != nil {
+		t.Fatalf("SearchIndexJSON: %v", err)
+	}
+
+	var payload indexPayload
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+
+	for _, doc := range payload.Docs {
+		if doc.ID == render.StatsSlug || doc.URL == render.StatsSlug || doc.Title == "Stats" {
+			t.Errorf("search index carries the stats page as a document: %+v", doc)
 		}
 	}
 }

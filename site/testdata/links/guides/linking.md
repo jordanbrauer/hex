@@ -9,3 +9,4 @@ Encoded: [spaced](space%20name.md).
 Unknown: [gone](nope.md).
 Absolute: [site](https://example.com/x.md).
 Root-relative: [root](/guides/markdown-target.md).
+Route: [stats](/stats).

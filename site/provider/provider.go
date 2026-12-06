@@ -3,12 +3,20 @@
 // Register builds a site.Site from the consumer-supplied content FS and the
 // "site" config namespace, builds the theme renderer, and binds both into the
 // container ("site" for the *site.Site, "site.renderer" for the
-// *render.Renderer). Boot mounts the rendered routes, the search index, the
-// link graph (GET /api/graph, the same payload `hex site build` writes as
-// graph.json), and theme assets on the hex/web server ("http"). 5xx
-// responses render the theme's "500" page when the theme ships one, and fall
-// back to echo's default error response when it does not. Shutdown closes the
-// site's search index.
+// *render.Renderer). Boot mounts the rendered routes — including the
+// provider-owned GET /stats page, which themes render through their "stats"
+// template — the search index, the link graph (GET /api/graph, the same
+// payload `hex site build` writes as graph.json), and theme assets on the
+// hex/web server ("http"). 5xx responses render the theme's "500" page when
+// the theme ships one, and fall back to echo's default error response when it
+// does not. Shutdown closes the site's search index.
+//
+// A theme without a "stats" template leaves the /stats route answering 404
+// with the themed not-found page (never a 500), and names no stats node in the
+// link graph: the page is the theme's to supply, the route is not optional
+// per-theme plumbing. The search index stays content-only either way — the
+// stats page is a report, not a page in the corpus, so it never gets a search
+// document.
 //
 // The site and renderer live in a swappable snapshot: Reload rebuilds them
 // from Source and atomically replaces the pair, and every mounted route and
@@ -589,6 +597,18 @@ func (p *Provider) mount(srv *web.Server) {
 
 	e.GET("/lexicon", html(func(s *snapshot, c echo.Context) error { return s.renderer.Lexicon(c.Response()) }))
 
+	// The provider-owned stats page. A theme without the template gets the
+	// themed not-found page (the route still exists), never a render error.
+	e.GET(render.StatsSlug, html(func(s *snapshot, c echo.Context) error {
+		if !s.renderer.HasPage(render.StatsPage) {
+			c.Response().WriteHeader(http.StatusNotFound)
+
+			return s.renderer.NotFound(c.Response())
+		}
+
+		return s.renderer.Stats(c.Response())
+	}))
+
 	e.GET("/search-index.json", func(c echo.Context) error {
 		snap, release, err := p.acquire()
 		if err != nil {
@@ -607,7 +627,8 @@ func (p *Provider) mount(srv *web.Server) {
 	})
 
 	// The link graph: the same payload `hex site build` writes as
-	// graph.json, from the same encoder (site.Site.GraphJSON).
+	// graph.json, from the same encoder (render.Renderer.GraphJSON, which
+	// adds the provider-owned stats route when the theme renders it).
 	e.GET("/api/graph", func(c echo.Context) error {
 		snap, release, err := p.acquire()
 		if err != nil {
@@ -615,7 +636,7 @@ func (p *Provider) mount(srv *web.Server) {
 		}
 		defer release()
 
-		body, err := snap.site.GraphJSON()
+		body, err := snap.renderer.GraphJSON()
 		if err != nil {
 			return err
 		}

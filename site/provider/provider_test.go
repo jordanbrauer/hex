@@ -169,6 +169,7 @@ func TestProvider_mountsEveryRoute(t *testing.T) {
 		"/guides/":                {"Guides", "Getting Started"},
 		"/tags":                   {"Tags", "setup"},
 		"/lexicon":                {"All pages", "Getting Started"},
+		"/stats":                  {"Stats", "@org/platform", "Stale Notes", "Nowhere Land"},
 		"/search?q=connection":    {"Search", "Connection Account"},
 		"/nope":                   {"Not found"},
 	}
@@ -191,6 +192,129 @@ func TestProvider_mountsEveryRoute(t *testing.T) {
 				t.Errorf("GET %s missing %q", path, want)
 			}
 		}
+	}
+}
+
+func TestProvider_statsRouteRendersTheCompleteStats(t *testing.T) {
+	stub, _, _ := boot(t, false, false)
+
+	rec := get(t, stub, render.StatsSlug)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", render.StatsSlug, rec.Code)
+	}
+
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("GET %s Content-Type = %q, want text/html", render.StatsSlug, ct)
+	}
+
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("GET %s Cache-Control = %q, want no-cache", render.StatsSlug, cc)
+	}
+
+	body := rec.Body.String()
+
+	// Every Stats field group the provider-owned page must surface: counts,
+	// freshness distribution, owners/authors, expired entries with staleness,
+	// and wanted targets.
+	for _, want := range []string{
+		"5 entries",
+		"1 verified · 1 expired · 3 unverified",
+		"2 authors",
+		"@org/platform",
+		"@jorb",
+		"Stale Notes",
+		"days stale",
+		"Nowhere Land",
+		`class="verified"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET %s missing %q: %.600q", render.StatsSlug, want, body)
+		}
+	}
+}
+
+func TestProvider_statsRouteRendersAnEmptyCorpus(t *testing.T) {
+	// No content at all: the stats page is still a page, with zeroed data.
+	stub, _, _ := boot(t, false, false, func(p *provider.Provider) { p.Source = fstest.MapFS{} })
+
+	rec := get(t, stub, render.StatsSlug)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200 for an empty corpus", render.StatsSlug, rec.Code)
+	}
+
+	body := rec.Body.String()
+
+	for _, want := range []string{"0 entries", "0 verified", "0 expired", "0 authors"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("empty-corpus stats page missing %q: %.400q", want, body)
+		}
+	}
+}
+
+func TestProvider_statsRouteWithoutTheThemePageIs404(t *testing.T) {
+	// A theme that ships no stats page: the route still exists (it is the
+	// provider's, not per-theme plumbing) but answers with the themed
+	// not-found page rather than a render error.
+	bare, err := theme.FromDirectory(os.DirFS("testdata/theme-bare"))
+	if err != nil {
+		t.Fatalf("bare theme: %v", err)
+	}
+
+	stub, _, _ := boot(t, false, false, func(p *provider.Provider) { p.Theme = bare })
+
+	rec := get(t, stub, render.StatsSlug)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET %s without a stats template = %d, want 404", render.StatsSlug, rec.Code)
+	}
+
+	if body := rec.Body.String(); !strings.Contains(body, "Nothing here") {
+		t.Errorf("GET %s = %.300q, want the themed not-found page", render.StatsSlug, body)
+	}
+}
+
+func TestProvider_statsPageIsAGraphNodeButNotASearchDocument(t *testing.T) {
+	stub, _, _ := boot(t, false, false)
+
+	// The search index carries content only: the stats route is a
+	// maintenance report, not a searchable page.
+	index := get(t, stub, "/search-index.json").Body.String()
+
+	for _, unwanted := range []string{`"id":"/stats"`, `"url":"/stats"`, `"title":"Stats"`} {
+		if strings.Contains(index, unwanted) {
+			t.Errorf("search index carries the stats page (%s): %.300q", unwanted, index)
+		}
+	}
+
+	// The link graph does list it, so graph consumers see every route.
+	var payload struct {
+		Nodes []struct {
+			Slug  string `json:"slug"`
+			Title string `json:"title"`
+		} `json:"nodes"`
+	}
+
+	rec := get(t, stub, "/api/graph")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/graph = %d, want 200", rec.Code)
+	}
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("graph payload is not valid JSON: %v", err)
+	}
+
+	found := false
+	for _, node := range payload.Nodes {
+		if node.Slug == render.StatsSlug {
+			found = true
+
+			if node.Title != "Stats" {
+				t.Errorf("stats graph node title = %q, want Stats", node.Title)
+			}
+		}
+	}
+
+	if !found {
+		t.Errorf("GET /api/graph nodes missing %q: %+v", render.StatsSlug, payload.Nodes)
 	}
 }
 
@@ -684,6 +808,7 @@ func TestProvider_Reload_keepsServingInFlightRequests(t *testing.T) {
 		"/search?q=connection",
 		"/search-index.json",
 		"/api/graph",
+		render.StatsSlug,
 	}
 
 	readers := len(paths)

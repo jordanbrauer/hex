@@ -6,7 +6,7 @@ Content is read from DIR (default "content"). Sections are discovered
 from the first-level directories, and every page's title comes from its
 frontmatter `title` (falling back to the filename). Wikilinks
 ([[Page Name]]) resolve across the whole tree; backlinks, tags, the A-Z
-lexicon, and fulltext search come for free.
+lexicon, a /stats report, and fulltext search come for free.
 
 Flags override the generated site config:
 

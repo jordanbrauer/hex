@@ -222,3 +222,54 @@ func TestGraph_isDeterministic(t *testing.T) {
 		t.Errorf("rebuild changed the payload:\n%s\n%s", first, again)
 	}
 }
+
+func TestGraph_withNodesMergesNonEntryPages(t *testing.T) {
+	s := graphSite(t)
+	base := s.Graph()
+
+	// Serving layers own routes the corpus does not. They become nodes in
+	// title order, never edges; duplicate and empty slugs are ignored so the
+	// merge is idempotent.
+	extended := base.WithNodes(
+		site.GraphNode{Slug: "/stats", Title: "Stats"},
+		site.GraphNode{Slug: "/alpha", Title: "Duplicate"},
+		site.GraphNode{Slug: "", Title: "Empty"},
+	)
+
+	want := []string{"/alpha", "/guides/beta", "/home", "/dupes/one", "/dupes/two", "/stats"}
+	if len(extended.Nodes) != len(want) {
+		t.Fatalf("nodes = %+v, want %d", extended.Nodes, len(want))
+	}
+
+	for i, slug := range want {
+		if extended.Nodes[i].Slug != slug {
+			t.Errorf("node[%d] = %s, want %s", i, extended.Nodes[i].Slug, slug)
+		}
+	}
+
+	if len(extended.Links) != len(base.Links) {
+		t.Errorf("WithNodes changed the links: %d, want %d", len(extended.Links), len(base.Links))
+	}
+
+	if len(base.Nodes) != len(want)-1 {
+		t.Errorf("WithNodes mutated the receiver: %d base nodes, want %d", len(base.Nodes), len(want)-1)
+	}
+
+	twice := extended.WithNodes(site.GraphNode{Slug: "/stats", Title: "Stats"})
+	if len(twice.Nodes) != len(extended.Nodes) {
+		t.Errorf("re-adding a node changed the graph: %d nodes, want %d", len(twice.Nodes), len(extended.Nodes))
+	}
+}
+
+func TestGraph_JSONMatchesGraphJSON(t *testing.T) {
+	s := graphSite(t)
+
+	body, err := s.Graph().JSON()
+	if err != nil {
+		t.Fatalf("Graph.JSON: %v", err)
+	}
+
+	if want := graphJSON(t, s); !bytes.Equal(body, want) {
+		t.Errorf("Graph.JSON = %s, want GraphJSON's payload %s", body, want)
+	}
+}

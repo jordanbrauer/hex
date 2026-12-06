@@ -217,6 +217,14 @@ func Export(ctx context.Context, opts Options) error {
 		return err
 	}
 
+	// The provider-owned stats page is exported only when the theme renders
+	// it, matching the served route's HasPage guard.
+	if r.HasPage(render.StatsPage) {
+		if err := write(path.Join(strings.TrimPrefix(render.StatsSlug, "/"), "index.html"), r.Stats); err != nil {
+			return err
+		}
+	}
+
 	if err := write("search-index.json", func(w io.Writer) error {
 		body, err := r.SearchIndexJSON()
 		if err != nil {
@@ -231,7 +239,7 @@ func Export(ctx context.Context, opts Options) error {
 	}
 
 	if err := write("graph.json", func(w io.Writer) error {
-		body, err := built.GraphJSON()
+		body, err := r.GraphJSON()
 		if err != nil {
 			return err
 		}

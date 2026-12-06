@@ -26,6 +26,7 @@ func TestMDLinkRewrite_resolvesRelativeMarkdownLinksToSlugs(t *testing.T) {
 		"unknown stays":  `href="nope.md"`,
 		"absolute stays": `href="https://example.com/x.md"`,
 		"root stays":     `href="/guides/markdown-target.md"`,
+		"route stays":    `href="/stats"`,
 	}
 
 	for name, want := range cases {

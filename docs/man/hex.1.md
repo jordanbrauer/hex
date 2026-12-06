@@ -608,10 +608,11 @@ Render the documentation site to static files.
 
 The whole site is rendered through the same theme and render path
 `hex site serve` uses — index, every entry, section pages, tags, the A-Z
-lexicon, and a 404 — plus the theme's static assets,
-/search-index.json, and /graph.json. Output goes to OUT (default "dist"),
-which is wiped first. Serve the result with any static file host; pages use
-root-relative links, so host it at the domain root.
+lexicon, stats (when the theme ships a stats template), and a 404 — plus
+the theme's static assets, /search-index.json, and /graph.json. Output
+goes to OUT (default "dist"), which is wiped first. Serve the result with
+any static file host; pages use root-relative links, so host it at the
+domain root.
 
 Flags:
 
@@ -685,7 +686,7 @@ Content is read from DIR (default "content"). Sections are discovered
 from the first-level directories, and every page's title comes from its
 frontmatter `title` (falling back to the filename). Wikilinks
 ([[Page Name]]) resolve across the whole tree; backlinks, tags, the A-Z
-lexicon, and fulltext search come for free.
+lexicon, a /stats report, and fulltext search come for free.
 
 Flags override the generated site config:
 

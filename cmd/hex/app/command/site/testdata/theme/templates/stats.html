@@ -1,0 +1,31 @@
+{{define "stats"}}{{template "partials/header" .}}
+<h1>Stats</h1>
+<section class="stats-overview">
+  <span>{{.Stats.Entries}} entries</span>
+  <span>{{.Stats.Tags}} tags</span>
+  <span>{{.Stats.CrossLinks}} links</span>
+  <span>{{.Stats.DeadLinks}} red links</span>
+</section>
+<section class="stats-freshness">
+  <h2>Freshness</h2>
+  <p>{{.Stats.Verified}} verified · {{.Stats.Expired}} expired · {{.Stats.Unverified}} unverified ({{printf "%.0f" .Stats.FreshnessPct}}% fresh)</p>
+  <div class="meter">
+    <span class="verified">{{.Freshness.Verified}}</span>
+    <span class="expired">{{.Freshness.Expired}}</span>
+    <span class="unverified">{{.Freshness.Unverified}}</span>
+  </div>
+</section>
+<section class="stats-owners">
+  <h2>Top owners</h2>
+  <p>{{.Stats.AuthorCount}} authors</p>
+  <ul>{{range .Stats.TopOwners}}<li>{{.Handle}} <span class="count">{{.Count}}</span></li>{{end}}</ul>
+</section>
+<section class="stats-expired">
+  <h2>Expired pages</h2>
+  <ul>{{range .Stats.ExpiredEntries}}<li><a href="{{.Slug}}">{{.Title}}</a> <span class="staleness">{{.DaysStale}} days stale</span></li>{{end}}</ul>
+</section>
+<section class="stats-wanted">
+  <h2>Wanted targets</h2>
+  <ul>{{range .Stats.WantedTargets}}<li>{{.}}</li>{{end}}</ul>
+</section>
+{{template "partials/footer" .}}{{end}}

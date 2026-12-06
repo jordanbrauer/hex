@@ -2,8 +2,12 @@
 //
 // It owns the view models, the parsed template set, and the
 // /search-index.json payload — the seam between the handler-free engine core
-// and any serving layer (site/provider, the CLI's `hex site` commands). A
-// Renderer is immutable after New and safe for concurrent use.
+// and any serving layer (site/provider, the CLI's `hex site` commands). It also
+// owns the theme-visible page contract: which pages a theme supplies
+// (HasPage), the provider-owned stats page (Stats, StatsPage, StatsSlug), and
+// the link-graph payload extended with the non-content routes the theme can
+// render (Graph, GraphJSON). A Renderer is immutable after New and safe for
+// concurrent use.
 package render
 
 import (
@@ -23,6 +27,20 @@ import (
 
 // assetPrefix is the URL prefix theme assets are served under.
 const assetPrefix = "/assets/"
+
+// StatsPage is the theme template that renders the provider-owned stats page.
+const StatsPage = "stats"
+
+// StatsSlug is the route the site provider mounts for the stats page and the
+// path `hex site build` exports it under (StatsSlug without its leading slash,
+// then /index.html).
+const StatsSlug = "/stats"
+
+// statsTitle is the stats page's display title (browser title and graph node).
+const statsTitle = "Stats"
+
+// freshnessBarWidth is the default freshness meter width, in cells.
+const freshnessBarWidth = 24
 
 // Options configures a Renderer.
 type Options struct {
@@ -197,6 +215,16 @@ type TagsPageView struct {
 	Tags []site.TagSummary
 }
 
+// StatsPageView renders the provider-owned stats page. Stats is the complete
+// site.Stats — freshness counts, expired entries with staleness, top owners,
+// and wanted targets — and Freshness is its distribution bar, pre-rendered at
+// the renderer's default width so themes need no width argument.
+type StatsPageView struct {
+	BaseView
+	Stats     site.Stats
+	Freshness site.FreshnessBar
+}
+
 // LexiconPageView renders the A-Z index.
 type LexiconPageView struct {
 	BaseView
@@ -286,6 +314,22 @@ func (r *Renderer) Lexicon(w io.Writer) error {
 	return r.execute(w, "lexicon", LexiconPageView{BaseView: r.base("All pages"), Lexicon: r.site.Lexicon()})
 }
 
+// Stats renders the provider-owned stats page: the complete site.Stats with
+// its freshness distribution. The theme supplies the "stats" template (the
+// provider guards the route with HasPage); a theme without one makes this
+// return an error and write nothing.
+func (r *Renderer) Stats(w io.Writer) error {
+	stats := r.site.Stats()
+
+	view := StatsPageView{
+		BaseView:  r.base(statsTitle),
+		Stats:     stats,
+		Freshness: stats.MakeFreshnessBar(freshnessBarWidth),
+	}
+
+	return r.execute(w, StatsPage, view)
+}
+
 // Search renders search results for query.
 func (r *Renderer) Search(w io.Writer, query string, hits []site.Hit) error {
 	view := SearchPageView{BaseView: r.base("Search"), Query: query, Hits: hits}
@@ -317,9 +361,9 @@ func (r *Renderer) ServerError(w io.Writer, status int) error {
 }
 
 // HasPage reports whether the theme defines the named page template (index,
-// entry, section, tag, tags, lexicon, search, notfound, 500, …). Serving
-// layers use it to decide whether a themed page is available before routing
-// a response through it.
+// entry, section, tag, tags, lexicon, stats, search, notfound, 500, …).
+// Serving layers use it to decide whether a themed page is available before
+// routing a response through it.
 func (r *Renderer) HasPage(name string) bool {
 	return r.engine != nil && r.engine.Lookup(name) != nil
 }
@@ -351,6 +395,11 @@ type searchIndexDoc struct {
 // infobox, body), URLs in the style the site serves or exports, and body
 // text capped per document. Documents are added in title order until the
 // byte budget is reached.
+//
+// Only content entries are indexed. Provider-owned routes such as /stats are
+// not pages in the corpus and never get a document (they have no title,
+// summary, or body to search, and surfacing them would send readers to a
+// maintenance report from a content search).
 func (r *Renderer) SearchIndexJSON() ([]byte, error) {
 	docs := make([]searchIndexDoc, 0, len(r.site.Entries()))
 
@@ -450,6 +499,32 @@ func (r *Renderer) EntriesSortedByTitle() []*site.Entry {
 	})
 
 	return entries
+}
+
+// Graph returns the site's link graph extended with the non-content routes
+// this renderer can render. The provider-owned stats page is a node when the
+// theme supplies the stats template — the same guard that decides whether
+// `hex site build` writes stats/index.html — so the graph never lists a page
+// the site does not serve. The route adds no edges: nothing in the corpus
+// links to it through a wikilink, and red links stay entry-only. A route slug
+// that collides with an entry keeps the entry's node (WithNodes ignores the
+// duplicate), the same shadowing /tags and /lexicon already have: the route
+// owns the URL, the entry still owns its node and search document.
+func (r *Renderer) Graph() site.Graph {
+	graph := r.site.Graph()
+
+	if !r.HasPage(StatsPage) {
+		return graph
+	}
+
+	return graph.WithNodes(site.GraphNode{Slug: StatsSlug, Title: statsTitle})
+}
+
+// GraphJSON encodes Graph as graph.json in a static build and GET /api/graph
+// on a served site. Both paths call this one method, so the artifact and the
+// route cannot drift.
+func (r *Renderer) GraphJSON() ([]byte, error) {
+	return r.Graph().JSON()
 }
 
 // verificationLabel renders a verification pill label.

@@ -99,14 +99,64 @@ func (s *Site) Graph() Graph {
 	return Graph{Nodes: nodes, Links: links}
 }
 
-// GraphJSON encodes the link graph as the one payload both `hex site build`
-// (graph.json) and site/provider (GET /api/graph) serve, so the two cannot
-// drift.
-func (s *Site) GraphJSON() ([]byte, error) {
-	body, err := json.Marshal(s.Graph())
+// WithNodes returns the graph with extra non-entry nodes merged in. Serving
+// layers own pages the corpus does not — site/render adds the provider-owned
+// /stats route when the theme renders it — and the graph payload must list
+// every page a visitor can reach. Extra nodes never gain edges, and a node
+// whose slug already exists (an entry or an earlier extra node) is ignored.
+// The node order is restored: title, then slug.
+func (g Graph) WithNodes(nodes ...GraphNode) Graph {
+	out := Graph{
+		Nodes: append([]GraphNode(nil), g.Nodes...),
+		Links: g.Links,
+	}
+
+	seen := make(map[string]struct{}, len(out.Nodes))
+	for _, n := range out.Nodes {
+		seen[n.Slug] = struct{}{}
+	}
+
+	for _, n := range nodes {
+		if n.Slug == "" {
+			continue
+		}
+
+		if _, ok := seen[n.Slug]; ok {
+			continue
+		}
+
+		seen[n.Slug] = struct{}{}
+		out.Nodes = append(out.Nodes, n)
+	}
+
+	sort.SliceStable(out.Nodes, func(i, j int) bool {
+		left, right := strings.ToLower(out.Nodes[i].Title), strings.ToLower(out.Nodes[j].Title)
+		if left != right {
+			return left < right
+		}
+
+		return out.Nodes[i].Slug < out.Nodes[j].Slug
+	})
+
+	return out
+}
+
+// JSON encodes the graph as the payload `hex site build` writes to graph.json
+// and serving layers return from GET /api/graph. Every path that ships a graph
+// payload calls this one encoder, so the artifact and the route cannot drift.
+func (g Graph) JSON() ([]byte, error) {
+	body, err := json.Marshal(g)
 	if err != nil {
 		return nil, fmt.Errorf("site: encode graph: %w", err)
 	}
 
 	return body, nil
+}
+
+// GraphJSON encodes the site's corpus link graph. It is the engine-level
+// payload; serving layers encode through render.Renderer.GraphJSON, which
+// extends it with the non-content routes a theme renders (the provider's
+// /stats page) and calls Graph.JSON for the actual bytes.
+func (s *Site) GraphJSON() ([]byte, error) {
+	return s.Graph().JSON()
 }
