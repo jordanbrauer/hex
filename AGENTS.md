@@ -31,9 +31,11 @@ not the app template.
   `lua/repl/` changes.
 - `.agents/skills/` — Agent Skills (spec-compliant `SKILL.md`) for the
   repo's multi-step workflows: `add-hex-package`, `add-generator`,
-  `cut-release`, `regen-manpages`. Load the matching skill before
-  starting one of those workflows; their `references/` files carry the
-  detailed conventions that used to live inline here.
+  `cut-release`, `regen-manpages`, plus the backlog workflow:
+  `ship-backlog-task` (implement one TASK-N end-to-end, one commit).
+  `drive-backlog-run` and `groom-backlog` are **owner-invoked only** —
+  never load or run them from a subagent. Their `references/` files carry
+  the detailed conventions that used to live inline here.
 
 ## Repo layout
 

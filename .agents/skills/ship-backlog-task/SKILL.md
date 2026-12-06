@@ -60,6 +60,10 @@ touch (black-box `_test` packages, `testdata/` fixtures).
 
 Look for a reason **not** to start:
 
+- **staleness**: a path/package/flag the ticket names no longer exists (`test -e`, `grep`), a
+  `git log --all --grep="TASK-N"` commit already implements it, or a dependency/decision it needs is
+  still open. Stale tickets are not implemented — record the blocker, report it, and let the owner groom
+  the backlog (`groom-backlog` is owner-invoked; never load it yourself);
 - an AC that contradicts the repo, an ADR/decision, or another AC;
 - a decision the owner has not made (product behaviour, API shape, dependency choice);
 - a missing capability held by an unfinished task, or a scope boundary the ticket states (e.g. "theme-only,

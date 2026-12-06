@@ -45,6 +45,22 @@ Selection order inside the milestone:
 
 Name the ticket explicitly in the delegation prompt; the implementer must not choose for itself.
 
+## Milestone consistency gate (before every delegation)
+
+Before handing a ticket over, spend sixty seconds proving it is still real. For the chosen ticket:
+
+```bash
+backlog task view TASK-N --plain                 # deps all Done? ACs present?
+git log --all --oneline --grep="TASK-N"          # already-implemented check (empty = not yet)
+test -e <each path the ticket names>             # refs still exist post-rename
+grep -rn '<each flag/command the ticket names>' --include='*.go'   # symbol still real
+backlog decision list --plain                    # any gating decision still 'proposed'?
+```
+
+If any of those fails — broken dependency, dead path/flag, a `Closes TASK-N` commit that exists while the
+ticket is To Do, or a gating decision still proposed — **do not delegate**. Stop the run and report the
+staleness with its evidence; the owner runs `groom-backlog` (never do that from here).
+
 ## Delegation prompt
 
 Every delegation is self-contained — the subagent has no conversation context. Include:
