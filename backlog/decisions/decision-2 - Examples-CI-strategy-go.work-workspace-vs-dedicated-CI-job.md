@@ -42,6 +42,3 @@ Option 3 — the drift `ef27a1a` repaired is exactly what this prevents.
   `go.mod` files; no hand-maintained list).
 - The gate gets slower by one example build per example module; acceptable
   for two modules and a cheap warm cache.
-## Consequences
-
-Until decided, examples can silently rot; TASK-9 is blocked.

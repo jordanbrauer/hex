@@ -48,7 +48,3 @@ a stack capture per resolution); option 3 (prod cycles degrade to hangs).
   capture, no global cycle lock. Benchmarks before/after recorded in the
   task.
 - No API break, so this can land in m-0 without a deprecation path.
-## Consequences
-
-Until decided, TASK-6 stays open. If option 2 is chosen it should land
-before 1.0 while breaking changes are still acceptable.

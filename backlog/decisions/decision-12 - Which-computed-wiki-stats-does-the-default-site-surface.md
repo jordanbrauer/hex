@@ -57,11 +57,3 @@ readers) and theme-only stats (every project re-invents the route).
 - Empty-state rules are theme-level: no `verified_until` pages → meter
   hidden; no red links → list hidden; no owners → leaderboard hidden.
 - Engine tests unchanged; theme/render tests assert presence + hiding.
-## Consequences
-
-- Whatever is chosen lands in the docs/wiki theme (and mirrored in
-  examples/wiki), with renderer/theme tests.
-- Unchosen signals stay available to consumers via `Site.Stats()` and
-  `Site.FreshnessBar()` — no engine change either way.
-- If a `/stats` page is chosen, it becomes a provider route plus a theme
-  template, and `hex site build` emits it like any other page.

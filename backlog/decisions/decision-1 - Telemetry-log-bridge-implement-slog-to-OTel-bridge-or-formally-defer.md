@@ -46,8 +46,3 @@ ADR-0024 supersedes ADR-0014's deferred-logger clause. The `hex/ai` ADR
   real log records instead of attributes (new decision, not silent scope
   creep).
 - ADR-0014 gets a short "see ADR-0024" supersession pointer.
-## Consequences
-
-Until decided, TASK-8 is blocked. (Superseded premise: doc-1 no longer
-claims a log bridge — it records the ADR-0014 deferral — so the only open
-question is implement vs formally defer.)

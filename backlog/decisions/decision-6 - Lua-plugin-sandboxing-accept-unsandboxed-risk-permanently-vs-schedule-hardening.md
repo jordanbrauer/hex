@@ -46,7 +46,3 @@ partial by construction, and the doc gap was the real defect.
   Lua beforehand.
 - Future plugin discovery features must cite this record when asking for
   untrusted code paths.
-## Consequences
-
-Until decided, TASK-28 stays open and the security posture of
-`.hex/command/` is implicit rather than documented.

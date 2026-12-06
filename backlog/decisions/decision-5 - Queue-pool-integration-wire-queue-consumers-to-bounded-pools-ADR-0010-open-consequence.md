@@ -44,7 +44,3 @@ it, which is not a plan.
   pool-full backpressure instead of message drops.
 - `Runner` owns the pool lifecycle (create at Start, release at Stop); no
   new package-level state or coupling beyond the import.
-## Consequences
-
-Until decided, TASK-27 stays open and the ADR-0010 consequence remains
-unresolved.

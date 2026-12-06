@@ -45,7 +45,3 @@ Option 3 — permanently leaves postgres untested locally.
 - Module graph stays free of docker/testcontainer dependencies.
 - Pinned image version is the single source of drift control; bump it in
   both compose and CI together (a note in the recipe).
-## Consequences
-
-Until decided, TASK-2 is blocked and postgres support ships untested in a
-framework whose ADR-0004 promises driver-agnosticism.
