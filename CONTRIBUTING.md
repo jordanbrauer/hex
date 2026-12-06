@@ -36,8 +36,11 @@ Common recipes:
 ```sh
 just build          # go build ./...
 just examples       # build + vet + test every example module under examples/
-just test           # go test ./...
+just test           # go test ./... (no server requirements)
 just race           # go test -race ./...
+just test-integration # db/postgres suite against HEX_TEST_POSTGRES_DSN
+just postgres-up    # start the pinned Postgres fixture on port 5433
+just postgres-down  # stop the fixture and delete its volume
 just cover          # HTML coverage report at coverage.html
 just fmt            # gofmt -s -w .
 just fmt-check      # fail if anything would change
@@ -47,13 +50,28 @@ just check          # lint (fmt-check + man-check + golangci-lint) + vet + race 
 just tidy           # go mod tidy
 ```
 
-Every PR must pass `just check`. CI runs the same gate across five
-jobs: `qa` (gofmt + vet + golangci-lint) and `docs` (manpage markdown
-must match the command tree — see `just man-check`) run in parallel
-with `build`; `examples` runs `just examples` over every nested
-example module (`examples/*/go.mod`, which the root `go build ./...`
-cannot see); `test` (race-enabled) runs only after `qa` and `build`
-both succeed.
+Every PR must pass `just check`. CI runs that gate plus
+`go vet -tags=integration ./...`, across six jobs: `qa` (gofmt + vet +
+golangci-lint, and the tagged vet) and `docs` (manpage markdown must
+match the command tree — see `just man-check`) run in parallel with
+`build`; `examples` runs `just examples` over every nested example module
+(`examples/*/go.mod`, which the root `go build ./...` cannot see);
+`integration` is ubuntu-only and runs `just test-integration` against a
+Postgres service pinned to the same image as `compose.yaml`; `test`
+(race-enabled) runs only after `qa` and `build` both succeed.
+
+Postgres-backed tests are out-of-band. `db/postgres` tests carry a
+`//go:build integration` tag and a `HEX_TEST_POSTGRES_DSN` gate, so unit
+runs need no server. Start the pinned fixture with `just postgres-up` and
+run `just test-integration`, or export the DSN to point at your own server
+(the role needs `CREATE DATABASE`). Each test creates and drops its own
+database, so the suite is parallel-safe. CI runs the same recipe in the
+ubuntu-only `integration` job.
+
+The integration test imports `github.com/lib/pq` directly — to open
+connections and quote identifiers — which makes it a direct dependency;
+it was already in the module graph as the driver golang-migrate's Postgres
+package uses.
 
 Examples keep their own modules so they build exactly as a consumer's
 app would. `just examples` discovers them by globbing for `go.mod`, so
@@ -67,6 +85,8 @@ network-dependent example tests; if you must, gate them on
 - [`just`](https://github.com/casey/just) if you want the recipe
   convenience; the underlying commands are plain `go`.
 - [`golangci-lint`](https://golangci-lint.run) for `just lint`.
+- A Docker-compatible runtime with Compose v2 for the optional
+  `db/postgres` integration suite (`just postgres-up`).
 
 ## What to work on
 

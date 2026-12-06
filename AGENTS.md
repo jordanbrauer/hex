@@ -144,8 +144,11 @@ just build          # go build ./... (compile check; writes no binaries)
 just examples       # build + vet + test every example module under examples/
 just bin            # go build -o hex ./cmd/hex — the runnable CLI
 just install        # go install ./cmd/hex (into your Go bin dir)
-just test           # go test ./...
+just test           # go test ./... (unit; no server requirements)
 just race           # go test -race ./...
+just test-integration  # integration-tagged suite (currently db/postgres)
+just postgres-up    # start the pinned compose Postgres fixture (port 5433)
+just postgres-down  # stop the fixture and delete its volume
 just cover          # HTML coverage report
 just fmt            # gofmt -s -w .
 just vet            # go vet ./...
@@ -159,12 +162,29 @@ just clean          # remove coverage + testcache
 into `lint`, not meant to be run standalone in normal workflow (though
 `just fmt-check` / `just man-check` still work directly).
 
-Every PR must pass `just check` before merging. CI mirrors this gate
-across five jobs: `qa` (gofmt + vet + golangci-lint) and `docs`
-(manpage markdown must match the command tree) run in parallel with
-`build`; `examples` runs `just examples` over every nested example
-module (`examples/*/go.mod` — invisible to the root `go build ./...`);
-`test` (race-enabled) only runs if `qa` and `build` both pass.
+`db/postgres` is covered by an integration suite, not the unit run. The
+tests live in `//go:build integration` files, so `just test`, `just race`,
+`just check` and the CI unit matrix neither compile nor run them; the `qa`
+job additionally runs `go vet -tags=integration ./...` so the tagged tree
+stays compilable. Start the pinned fixture with `just postgres-up` and run
+`just test-integration` (the recipe defaults `HEX_TEST_POSTGRES_DSN` to the
+fixture unless you export your own; the role needs `CREATE DATABASE`).
+Every test creates a uniquely named database and drops it in `t.Cleanup`,
+so the suite is `t.Parallel`-safe. `github.com/lib/pq` is a direct
+dependency only because the integration test opens connections and quotes
+identifiers with it — it was already in the module graph as the driver
+golang-migrate's Postgres package uses.
+
+Every PR must pass `just check` before merging. CI runs that gate plus
+the tagged vet, across six jobs: `qa` (gofmt + vet + golangci-lint, and
+`go vet -tags=integration` for the tagged tree) and `docs` (manpage
+markdown must match the command tree) run in parallel with `build`;
+`examples` runs `just examples` over every nested example module
+(`examples/*/go.mod` — invisible to the root `go build ./...`);
+`integration` is ubuntu-only, runs a Postgres service pinned to the same
+image as `compose.yaml`, and executes the same `just test-integration`
+recipe contributors run; `test` (race-enabled) only runs if `qa` and
+`build` both pass.
 
 ## Known flaky tests
 

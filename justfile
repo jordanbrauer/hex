@@ -93,6 +93,28 @@ race:
 test-all:
     go test -race -v -cover ./...
 
+# Start the pinned Postgres fixture used by the db/postgres integration
+# suite. Requires a Docker-compatible runtime with Compose v2. The image tag
+# lives in compose.yaml and .github/workflows/ci.yml — bump both together.
+postgres-up:
+    docker compose up -d --wait postgres
+
+# Stop the Postgres fixture and delete its volume.
+postgres-down:
+    docker compose down --volumes
+
+# Run the integration-tagged suite (currently only db/postgres) with the
+# race detector. HEX_TEST_POSTGRES_DSN is honoured when already set; otherwise it points at
+# the fixture `just postgres-up` starts. Every test creates and drops its own
+# database, so the suite needs a role allowed to CREATE DATABASE.
+test-integration:
+    HEX_TEST_POSTGRES_DSN="${HEX_TEST_POSTGRES_DSN:-postgres://postgres:postgres@127.0.0.1:5433/postgres?sslmode=disable}" \
+        go test -race -tags=integration ./...
+
+# decision-4 named this entry point `postgres-test`; keep that spelling
+# working while the ticket uses `test-integration`.
+alias postgres-test := test-integration
+
 # Emit an HTML coverage report to coverage.html.
 cover:
     go test -race -coverprofile=coverage.out ./...

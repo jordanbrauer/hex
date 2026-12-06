@@ -38,6 +38,12 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # Integration tests live behind //go:build integration, which the plain
+      # vet above cannot see. Vet the tagged tree too so that code cannot rot
+      # between integration runs.
+      - name: go vet (integration tag)
+        run: go vet -tags=integration ./...
+
       # golangci-lint-action@v8 defaults to v2 binaries. The explicit
       # `version` pin keeps CI on the exact release contributors run
       # locally via `just lint` (Homebrew currently ships v2.12.2);
@@ -125,6 +131,46 @@ jobs:
 
       - name: examples
         run: just examples
+
+  # integration: real-server coverage for db/postgres. Ubuntu-only because
+  # GitHub's macOS runners do not support service containers, and it stays
+  # outside the unit matrix so `go test ./...` remains dependency-free. The
+  # service image is pinned to the same tag as compose.yaml; bump both
+  # together. It runs the exact recipe contributors run locally
+  # (`just test-integration`), which defaults HEX_TEST_POSTGRES_DSN to the
+  # compose host port.
+  integration:
+    name: integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: setup just
+        uses: extractions/setup-just@v4
+        with:
+          just-version: '1.59.0'
+
+      - name: test-integration
+        run: just test-integration
 
   # test: only runs after both qa and build succeed. If either
   # upstream job fails the code is considered unrunnable and we
