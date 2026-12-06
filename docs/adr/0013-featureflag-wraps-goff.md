@@ -18,4 +18,14 @@ Same rule as hex/i18n and hex/policy: YAML flag definitions live under `testdata
 ## Not shipped
 
 - Notifiers (webhook/Slack/logs on flag change) are consumer-side. If a consumer wires them they use GOFF's `notifier` subpackage directly through hex/featureflag's Options.
-- OpenFeature provider wrapper — GOFF has one already (`gofeatureflag/openfeature`). Consumers who want OpenFeature semantics can layer that on top; hex/featureflag stays close to GOFF's native surface for now.
+- OpenFeature provider wrapper — **closed (2026-12-06): not planned.**
+  GOFF participates in OpenFeature through a provider published in the
+  OpenFeature contrib repository (`open-feature/go-sdk-contrib`,
+  `providers/go-feature-flag`), not in GOFF's own module. hex/featureflag
+  deliberately exposes GOFF's native surface (full `ForceRefresh`,
+  `AllFlagsState`, `Track`, cache introspection); applications that need
+  provider-agnostic evaluation register GOFF's OpenFeature provider with
+  the OpenFeature SDK themselves — document this recipe in the package
+  docs rather than adding a second API layer. Revisit only if
+  multi-provider usage becomes common; the result would be an additive
+  `featureflag/openfeature` subpackage, not a redesign of this wrapper.

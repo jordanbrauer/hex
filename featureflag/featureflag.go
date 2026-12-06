@@ -14,6 +14,14 @@
 //   - Package-level convenience (SetDefault + Bool/Int/String/Float64/JSON)
 //     mirroring hex/config and hex/i18n.
 //
+// Provider-agnostic code: GOFF publishes an OpenFeature provider (in the
+// OpenFeature contrib repository, providers/go-feature-flag) rather than
+// in this module. hex/featureflag intentionally exposes GOFF's native
+// surface, including operations OpenFeature does not standardise (cache
+// refresh, all-flags state, tracking). Applications that want to swap
+// flag engines register GOFF's provider with the OpenFeature SDK and call
+// OpenFeature clients directly; hex does not add a facade. See ADR-0013.
+//
 // Example (embed.FS):
 //
 //	//go:embed flags.yaml

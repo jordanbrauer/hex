@@ -112,16 +112,25 @@ Read-only by convention except where a filter returns a replacement.
   stubs (`lua/teal`, which generate `docs/man/hex.3.md`) and a page under
   `docs/wiki/content` must document them.
 
-## Open items to settle before implementation
+## Open items — settled 2026-12-06
 
-1. Catalogue completeness — anything table-stakes missing (e.g. feed /
-   sitemap as first-class actions, `search.document` boosting)?
-2. Actions that write files (Sitemap/RSS from Lua) would require exposing
-   `os`/`io` to scripts; v1 pure-in-memory vs exposing file writes?
-3. Request-time hooks: confirmed out of v1?
-4. Sandbox posture: decision-6 / TASK-28 (Lua plugins run trusted). Hooks
-   widen what scripts can mutate — settle decision-6 first, or accept
-   trusted-only for v1 with an explicit note?
+1. **Catalogue stays as recorded.** No `site.config` or `link.rewrite`
+   hooks, and no bespoke boost field on `search.document` (weighted fields
+   already bias ranking). Feeds and sitemaps are *build outputs*, not
+   hooks — tracked as TASK-87 (engine-owned `sitemap.xml` / `feed.xml`).
+2. **No hooks-specific file-writing API.** Hook scripts write files with
+   whatever bindings the environment already exposes — `os`/`io` and the
+   existing `hex/disk` Lua bindings are the disk/fs surface, not a new
+   `ctx.emit`. Sandbox scoping is a `hex/lua` concern (TASK-86), not
+   something hooks invent in parallel.
+3. **Request-time hooks are out of v1**, tracked as TASK-88: hooks run at
+   build/reload time only; serve builds once and on watcher reloads. The
+   per-request seam is a post-1.0 design (caching and render-cost
+   implications need their own thought).
+4. **Trusted-repo-local posture only** — hooks inherit decision-6's
+   threat model (the same script files are already plugin code). A
+   restricted environment is TASK-86; until it exists, hooks run with the
+   plugin runtime's environment and its preloaded modules.
 
 ## Consequences
 
