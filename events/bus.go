@@ -3,13 +3,15 @@
 // A Bus routes named events to zero or more subscribers. Subscribers receive
 // the event's variadic payload and may return an error; Emit returns the
 // first non-nil error encountered while dispatching. EmitAsync fires and
-// forgets, logging any handler errors.
+// forgets, reporting any handler errors through the framework logger
+// (hex/log).
 package events
 
 import (
-	"log/slog"
 	"slices"
 	"sync"
+
+	"github.com/jordanbrauer/hex/log"
 )
 
 // Subscriber is a handler invoked when an event is emitted. Its arguments are
@@ -84,7 +86,8 @@ func (b *Bus) Emit(event string, data ...any) error {
 }
 
 // EmitAsync dispatches an event in a background goroutine. Subscriber errors
-// are logged via log/slog; the caller does not block or observe them.
+// are reported through the framework logger (hex/log); the caller does not
+// block or observe them.
 func (b *Bus) EmitAsync(event string, data ...any) {
 	subs := b.snapshot(event)
 	if len(subs) == 0 {
@@ -94,7 +97,7 @@ func (b *Bus) EmitAsync(event string, data ...any) {
 	go func() {
 		for _, s := range subs {
 			if err := s.fn(data...); err != nil {
-				slog.Error("events: async subscriber returned error",
+				log.Error("events: async subscriber returned error",
 					"event", event,
 					"error", err)
 			}

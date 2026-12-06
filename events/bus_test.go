@@ -1,7 +1,10 @@
 package events_test
 
 import (
+	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -182,4 +185,107 @@ func TestEmit_snapshotProtectsAgainstConcurrentUnsubscribe(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+// capturingHandler is a slog.Handler that keeps every record it receives and
+// signals arrival on a buffered channel, so tests can wait for the async log
+// instead of sleeping. hex/log's Error logs through slog.Default() without
+// With, so attrs and groups can be ignored here.
+type capturingHandler struct {
+	mu      sync.Mutex
+	records []slog.Record
+	got     chan struct{}
+}
+
+func newCapturingHandler() *capturingHandler {
+	return &capturingHandler{got: make(chan struct{}, 1)}
+}
+
+func (h *capturingHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *capturingHandler) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	h.records = append(h.records, r.Clone())
+	h.mu.Unlock()
+
+	select {
+	case h.got <- struct{}{}:
+	default:
+	}
+
+	return nil
+}
+
+func (h *capturingHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+func (h *capturingHandler) WithGroup(string) slog.Handler { return h }
+
+func (h *capturingHandler) snapshot() []slog.Record {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return append([]slog.Record(nil), h.records...)
+}
+
+func TestEmitAsync_logsSubscriberError(t *testing.T) {
+	// Route hex/log through a capturing handler so the async error is
+	// observable and the test does not depend on charmbracelet's renderer.
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	h := newCapturingHandler()
+	slog.SetDefault(slog.New(h))
+
+	b := events.New()
+	boom := errors.New("boom")
+	b.On("order.paid", func(...any) error { return boom })
+
+	// A trailing subscriber closes finished once dispatch reaches it; the
+	// erroring subscriber runs first, so observing finished proves the
+	// background goroutine logged and then terminated instead of leaking.
+	finished := make(chan struct{})
+	b.On("order.paid", func(...any) error {
+		close(finished)
+
+		return nil
+	})
+
+	b.EmitAsync("order.paid", 42)
+
+	select {
+	case <-h.got:
+	case <-time.After(time.Second):
+		t.Fatal("EmitAsync did not log the subscriber error within 1s")
+	}
+
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("EmitAsync goroutine did not finish dispatch within 1s")
+	}
+
+	records := h.snapshot()
+	if len(records) != 1 {
+		t.Fatalf("logged %d records, want 1", len(records))
+	}
+
+	record := records[0]
+	if record.Level != slog.LevelError {
+		t.Errorf("logged at %v, want %v", record.Level, slog.LevelError)
+	}
+
+	attrs := make(map[string]string)
+	record.Attrs(func(a slog.Attr) bool {
+		attrs[a.Key] = a.Value.String()
+
+		return true
+	})
+
+	if got := attrs["event"]; got != "order.paid" {
+		t.Errorf("event attr = %q, want %q", got, "order.paid")
+	}
+
+	if got := attrs["error"]; !strings.Contains(got, boom.Error()) {
+		t.Errorf("error attr = %q, want it to contain %q", got, boom.Error())
+	}
 }
