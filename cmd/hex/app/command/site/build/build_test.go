@@ -756,6 +756,10 @@ func TestExport_docsSiteShipsThemeableHighlightCSS(t *testing.T) {
 		`:root[data-theme="dark"] .chroma {`,
 		`@media (prefers-color-scheme: dark)`,
 		`:root:not([data-theme="light"]) .chroma .k`,
+		// Classes github-dark omits must be reset, not left light-palette dark.
+		`:root[data-theme="dark"] .chroma .p { color: var(--hex-color-text) }`,
+		`:root[data-theme="dark"] .chroma .nx { color: var(--hex-color-text) }`,
+		`:root:not([data-theme="light"]) .chroma .p { color: var(--hex-color-text) }`,
 	} {
 		if !strings.Contains(string(css), want) {
 			t.Errorf("chroma.css missing %q", want)
