@@ -23,9 +23,9 @@ tui/markup/markup.go parse function has cognitive complexity 109 per backlog/doc
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 parse is decomposed into named stages (e.g. scanning/tokenising, element+attribute resolution, styled output emission), each with cognitive complexity ≤ 25; parse itself is ≤ 25.
-- [ ] #2 Before/after gocognit scores are measured with the pinned throwaway tool (go run github.com/uudshar/gocognit/cmd/gocognit@v1.2.1 -over 15 tui/markup) and recorded in the ticket notes; no tool becomes a module dependency.
-- [ ] #3 Rendered output is byte-identical to the pre-refactor implementation: existing black-box tests pass unchanged, plus added table-driven cases for nesting, self-closing tags, malformed/unclosed tags, attribute styles and escaping where coverage was missing.
-- [ ] #4 Public API unchanged (Parse/SetColorProfile), no new exported symbols, no test-only seams; gofmt clean, go vet, go test -race ./... green.
+- [ ] #2 Rendered output is byte-identical to the pre-refactor implementation: existing black-box tests pass unchanged, plus added table-driven cases for nesting, self-closing tags, malformed/unclosed tags, attribute styles and escaping where coverage was missing.
+- [ ] #3 Public API unchanged (Parse/SetColorProfile), no new exported symbols, no test-only seams; gofmt clean, go vet, go test -race ./... green.
+- [ ] #4 Before/after gocognit scores measured with the pinned throwaway tool (go run github.com/uudashr/gocognit/cmd/gocognit@v1.2.1 -over 15 tui/markup) and recorded in ticket notes; no tool becomes a module dependency.
 <!-- AC:END -->
 
 ## Implementation Notes
