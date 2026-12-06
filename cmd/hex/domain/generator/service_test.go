@@ -1,4 +1,4 @@
-package generator
+package generator_test
 
 import (
 	"encoding/json"
@@ -6,11 +6,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
 )
 
-// -- insertBeforeMarker --------------------------------------------------
+// newService builds a Service with no blueprint repository. Every case
+// here drives the filesystem-facing methods (WriteRaw, WireMarker), which
+// never consult the repository.
+func newService() *generator.Service { return generator.NewService(nil) }
 
-func TestInsertBeforeMarker(t *testing.T) {
+// -- WireMarker: marker insertion ----------------------------------------
+
+// TestWireMarker_insertsBeforeMarker proves a non-dry-run wire lands the
+// insertion on its own line above the marker.
+func TestWireMarker_insertsBeforeMarker(t *testing.T) {
 	src := `package provider
 
 func Boot(app *hex.App) error {
@@ -28,8 +37,13 @@ func Boot(app *hex.App) error {
 		t.Fatal(err)
 	}
 
-	if err := insertBeforeMarker(path, "// hex:providers", "&Payments{},"); err != nil {
-		t.Fatalf("insertBeforeMarker: %v", err)
+	act, err := newService().WireMarker(path, "// hex:providers", "&Payments{},", "added Payments", generator.Options{})
+	if err != nil {
+		t.Fatalf("WireMarker: %v", err)
+	}
+
+	if act == nil || act.Kind != "wire" {
+		t.Errorf("expected a wire action, got %+v", act)
 	}
 
 	got, _ := os.ReadFile(path)
@@ -48,7 +62,9 @@ func Boot(app *hex.App) error {
 	}
 }
 
-func TestInsertBeforeMarker_idempotent(t *testing.T) {
+// TestWireMarker_idempotent proves re-running a wire that already applied
+// records a skip and does not duplicate the insertion.
+func TestWireMarker_idempotent(t *testing.T) {
 	src := `x
 &Payments{},
 // hex:providers
@@ -58,9 +74,13 @@ y
 	path := filepath.Join(dir, "f.go")
 	_ = os.WriteFile(path, []byte(src), 0o644)
 
-	// The insertion is already there; calling again should not duplicate.
-	if err := insertBeforeMarker(path, "// hex:providers", "&Payments{},"); err != nil {
-		t.Fatalf("insertBeforeMarker: %v", err)
+	act, err := newService().WireMarker(path, "// hex:providers", "&Payments{},", "added Payments", generator.Options{})
+	if err != nil {
+		t.Fatalf("WireMarker: %v", err)
+	}
+
+	if act == nil || act.Kind != "skip" {
+		t.Errorf("expected a skip action, got %+v", act)
 	}
 
 	got, _ := os.ReadFile(path)
@@ -69,24 +89,38 @@ y
 	}
 }
 
-func TestInsertBeforeMarker_missingMarker(t *testing.T) {
+// TestWireMarker_missingMarkerErrors proves wiring into a file without the
+// marker fails loudly in a real run.
+func TestWireMarker_missingMarkerErrors(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f.go")
 	_ = os.WriteFile(path, []byte("nothing here\n"), 0o644)
 
-	if err := insertBeforeMarker(path, "// hex:providers", "&X{},"); err == nil {
+	if _, err := newService().WireMarker(path, "// hex:providers", "&X{},", "", generator.Options{}); err == nil {
 		t.Errorf("expected error for missing marker")
 	}
 }
 
-// -- writeFile ------------------------------------------------------------
+// TestWireMarker_missingMarkerErrorsInDryRun proves the dry-run path
+// validates the marker's presence without touching disk.
+func TestWireMarker_missingMarkerErrorsInDryRun(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "f.go")
+	_ = os.WriteFile(path, []byte("no marker here\n"), 0o644)
 
-func TestWriteFile_refusesOverwriteWithoutForce(t *testing.T) {
+	if _, err := newService().WireMarker(path, "// hex:providers", "&X{},", "", generator.Options{DryRun: true}); err == nil {
+		t.Errorf("expected an error for a missing marker in dry-run")
+	}
+}
+
+// -- WriteRaw: file writing ----------------------------------------------
+
+func TestWriteRaw_refusesOverwriteWithoutForce(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "existing.txt")
 	_ = os.WriteFile(target, []byte("original"), 0o644)
 
-	_, err := writeFile(target, []byte("new"), Options{})
+	_, err := newService().WriteRaw(target, []byte("new"), generator.Options{})
 	if err == nil {
 		t.Errorf("write should refuse to overwrite without Force")
 	}
@@ -97,12 +131,12 @@ func TestWriteFile_refusesOverwriteWithoutForce(t *testing.T) {
 	}
 }
 
-func TestWriteFile_forceOverwrites(t *testing.T) {
+func TestWriteRaw_forceOverwrites(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "existing.txt")
 	_ = os.WriteFile(target, []byte("original"), 0o644)
 
-	if _, err := writeFile(target, []byte("new"), Options{Force: true}); err != nil {
+	if _, err := newService().WriteRaw(target, []byte("new"), generator.Options{Force: true}); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 
@@ -112,11 +146,11 @@ func TestWriteFile_forceOverwrites(t *testing.T) {
 	}
 }
 
-func TestWriteFile_dryRunRecordsWithoutWriting(t *testing.T) {
+func TestWriteRaw_dryRunRecordsWithoutWriting(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "new.txt")
 
-	act, err := writeFile(target, []byte("hi"), Options{DryRun: true})
+	act, err := newService().WriteRaw(target, []byte("hi"), generator.Options{DryRun: true})
 	if err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -130,16 +164,16 @@ func TestWriteFile_dryRunRecordsWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestWriteFile_recordsCreateThenOverwrite(t *testing.T) {
+func TestWriteRaw_recordsCreateThenOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "f.txt")
 
-	act1, err := writeFile(target, []byte("a"), Options{Force: true})
+	act1, err := newService().WriteRaw(target, []byte("a"), generator.Options{Force: true})
 	if err != nil {
 		t.Fatalf("first write: %v", err)
 	}
 
-	act2, err := writeFile(target, []byte("b"), Options{Force: true})
+	act2, err := newService().WriteRaw(target, []byte("b"), generator.Options{Force: true})
 	if err != nil {
 		t.Fatalf("second write: %v", err)
 	}
@@ -160,9 +194,7 @@ func TestServiceWireMarker_dryRunDoesNotModify(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	svc := NewService(nil)
-
-	act, err := svc.WireMarker(path, "// hex:providers", "&Payments{},", "added Payments", Options{DryRun: true})
+	act, err := newService().WireMarker(path, "// hex:providers", "&Payments{},", "added Payments", generator.Options{DryRun: true})
 	if err != nil {
 		t.Fatalf("WireMarker: %v", err)
 	}
@@ -177,26 +209,12 @@ func TestServiceWireMarker_dryRunDoesNotModify(t *testing.T) {
 	}
 }
 
-func TestServiceWireMarker_missingMarkerErrorsInDryRun(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "f.go")
-	_ = os.WriteFile(path, []byte("no marker here\n"), 0o644)
-
-	svc := NewService(nil)
-
-	if _, err := svc.WireMarker(path, "// hex:providers", "&X{},", "", Options{DryRun: true}); err == nil {
-		t.Errorf("expected an error for a missing marker in dry-run")
-	}
-}
-
 func TestServiceWireMarker_recordsSkipWhenAlreadyWired(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "boot.go")
 	_ = os.WriteFile(path, []byte("&Payments{},\n// hex:providers\n"), 0o644)
 
-	svc := NewService(nil)
-
-	act, err := svc.WireMarker(path, "// hex:providers", "&Payments{},", "added Payments", Options{})
+	act, err := newService().WireMarker(path, "// hex:providers", "&Payments{},", "added Payments", generator.Options{})
 	if err != nil {
 		t.Fatalf("WireMarker: %v", err)
 	}
@@ -215,20 +233,20 @@ func TestReport_json(t *testing.T) {
 	}
 	defer out.Close()
 
-	actions := []Action{
+	actions := []generator.Action{
 		{Kind: "create", Path: "a.go"},
 		{Kind: "wire", Path: "boot.go", Detail: "added A"},
 	}
 
-	if err := Report(out, actions, true, "json"); err != nil {
+	if err := generator.Report(out, actions, true, "json"); err != nil {
 		t.Fatalf("Report: %v", err)
 	}
 
 	data, _ := os.ReadFile(out.Name())
 
 	var got struct {
-		DryRun  bool     `json:"dry_run"`
-		Actions []Action `json:"actions"`
+		DryRun  bool               `json:"dry_run"`
+		Actions []generator.Action `json:"actions"`
 	}
 
 	if err := json.Unmarshal(data, &got); err != nil {

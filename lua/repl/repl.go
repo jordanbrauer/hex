@@ -552,7 +552,7 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 	// Load persisted history from disk. Failure is silent — first
 	// run has no file, and a corrupt file isn't worth crashing the
 	// REPL over.
-	if hist := loadHistory(appName); len(hist) > 0 {
+	if hist := LoadHistory(appName); len(hist) > 0 {
 		model = model.SetHistory(hist)
 	}
 
@@ -568,7 +568,7 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 	// error too — the user's typing shouldn't vanish because their
 	// script threw. Failure to save is again silent (best-effort).
 	if fm, ok := finalModel.(tuirepl.Model); ok {
-		_ = saveHistory(appName, fm.History())
+		_ = SaveHistory(appName, fm.History())
 	}
 
 	return err
@@ -591,10 +591,17 @@ func historyPath(appName string) (string, error) {
 	return filepath.Join(dir, appName, "repl-history"), nil
 }
 
-// loadHistory reads the persisted history file for appName. Returns
+// LoadHistory reads the persisted history file for appName. Returns
 // nil on any error — first run, missing file, permission denied, or
 // corrupt content all fall through silently.
-func loadHistory(appName string) []string {
+//
+// Run uses it to seed the interactive session, and hosts that drive
+// the REPL themselves (a Console behind their own TUI, say) can call
+// it to restore the same <appName> history the CLI writes. The
+// location follows os.UserConfigDir: $XDG_CONFIG_HOME/<appName>/
+// repl-history on Linux, Library/Application Support on macOS,
+// %AppData% on Windows.
+func LoadHistory(appName string) []string {
 	path, err := historyPath(appName)
 	if err != nil {
 		return nil
@@ -613,11 +620,16 @@ func loadHistory(appName string) []string {
 	return strings.Split(trimmed, "\n")
 }
 
-// saveHistory writes history to disk atomically: temp file then
+// SaveHistory writes history to disk atomically: temp file then
 // rename, so a crash mid-write doesn't leave a truncated history
-// file. Best-effort — all errors are returned but callers ignore
-// them (history persistence isn't critical).
-func saveHistory(appName string, history []string) error {
+// file. It creates missing parent directories. Best-effort — all
+// errors are returned but Run ignores them (history persistence
+// isn't critical).
+//
+// The counterpart to LoadHistory for hosts embedding the REPL; the
+// on-disk format is one command per line, so multi-line entries
+// round-trip as separate items.
+func SaveHistory(appName string, history []string) error {
 	path, err := historyPath(appName)
 	if err != nil {
 		return err

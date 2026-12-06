@@ -1,15 +1,16 @@
-package command
+package command_test
 
 import (
 	"strings"
 	"testing"
 
 	"github.com/jordanbrauer/hex"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/genman"
 )
 
 func TestRenderHex1_includesEveryVisibleCommand(t *testing.T) {
-	page, err := genman.RenderHex1(Root(hex.New()))
+	page, err := genman.RenderHex1(command.Root(hex.New()))
 	if err != nil {
 		t.Fatalf("RenderHex1: %v", err)
 	}

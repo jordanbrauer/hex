@@ -1,4 +1,4 @@
-package repl
+package repl_test
 
 import (
 	"reflect"
@@ -7,155 +7,216 @@ import (
 	glua "github.com/yuin/gopher-lua"
 
 	hexlua "github.com/jordanbrauer/hex/lua"
+	"github.com/jordanbrauer/hex/lua/repl"
 )
 
-func TestParseCompletionContext(t *testing.T) {
+// seededEnv builds a Lua environment with the globals the completion
+// cases below index into: a flat prefix, a member-access receiver, a
+// chained receiver, and a scalar (non-table) receiver.
+func seededEnv(t *testing.T) *hexlua.Environment {
+	t.Helper()
+
+	env := hexlua.New()
+	t.Cleanup(func() { _ = env.Close() })
+
+	noop := func(*glua.LState) int { return 0 }
+
+	env.L.SetGlobal("zquery", glua.LString("marker"))
+	env.L.SetGlobal("zbar", glua.LString("marker"))
+	env.L.SetGlobal("_private", glua.LString("marker"))
+	env.L.SetGlobal("scalar", glua.LNumber(42))
+
+	db := env.L.NewTable()
+	env.L.SetField(db, "query", env.L.NewFunction(noop))
+	env.L.SetField(db, "queryOne", env.L.NewFunction(noop))
+	env.L.SetField(db, "exec", env.L.NewFunction(noop))
+	env.L.SetGlobal("zdb", db)
+
+	inner := env.L.NewTable()
+	env.L.SetField(inner, "zc1", glua.LNumber(1))
+	env.L.SetField(inner, "zc2", glua.LNumber(2))
+
+	outer := env.L.NewTable()
+	env.L.SetField(outer, "zb", inner)
+	env.L.SetGlobal("za", outer)
+
+	return env
+}
+
+// TestCompleter_walksCompletionContext proves the Completer resolves
+// the identifier chain, prefix, and replacement offset across the
+// cursor contexts that sit inside an identifier token: bare
+// identifiers, member access, chained access, a trailing dot, and
+// identifiers after a call parenthesis. Empty input and input whose
+// last token is not an identifier have their own tests below.
+func TestCompleter_walksCompletionContext(t *testing.T) {
 	cases := []struct {
 		name       string
 		input      string
 		cursor     int
-		wantChain  []string
-		wantPrefix string
-		wantPStart int
+		wantTexts  []string
+		wantPrefix int
 	}{
-		{"bare identifier", "pri", 3, nil, "pri", 0},
-		{"empty at start", "", 0, nil, "", 0},
-		{"member access", "db.q", 4, []string{"db"}, "q", 3},
-		{"chained member", "a.b.c", 5, []string{"a", "b"}, "c", 4},
-		{"just a dot", "db.", 3, []string{"db"}, "", 3},
-		{"after non-ident", "foo(", 4, nil, "", 4},
-		{"call arg identifier", "foo(bar", 7, nil, "bar", 4},
-		{"call arg member", "foo(bar.b", 9, []string{"bar"}, "b", 8},
+		{"bare identifier", "zq", 2, []string{"zquery"}, 0},
+		{"member access", "zdb.q", 5, []string{"query", "queryOne"}, 4},
+		{"chained member", "za.zb.zc", 8, []string{"zc1", "zc2"}, 6},
+		{"just a dot", "zdb.", 4, []string{"exec", "query", "queryOne"}, 4},
+		{"call arg identifier", "foo(zbar", 8, []string{"zbar"}, 4},
+		{"call arg member", "foo(zdb.q", 9, []string{"query", "queryOne"}, 8},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			chain, prefix, ps := parseCompletionContext(tc.input, tc.cursor)
+			env := seededEnv(t)
 
-			if !reflect.DeepEqual(chain, tc.wantChain) {
-				t.Errorf("chain = %v, want %v", chain, tc.wantChain)
+			cands, prefixStart := repl.Completer(env)("teal", tc.input, tc.cursor)
+
+			if prefixStart != tc.wantPrefix {
+				t.Errorf("prefixStart = %d, want %d", prefixStart, tc.wantPrefix)
 			}
 
-			if prefix != tc.wantPrefix {
-				t.Errorf("prefix = %q, want %q", prefix, tc.wantPrefix)
+			got := make([]string, 0, len(cands))
+			for _, c := range cands {
+				got = append(got, c.Text)
 			}
 
-			if ps != tc.wantPStart {
-				t.Errorf("prefixStart = %d, want %d", ps, tc.wantPStart)
+			if !reflect.DeepEqual(got, tc.wantTexts) {
+				t.Errorf("candidates = %v, want %v", got, tc.wantTexts)
 			}
 		})
 	}
 }
 
-func TestGlobalCandidates(t *testing.T) {
-	env := hexlua.New()
-	t.Cleanup(func() { _ = env.Close() })
+// TestCompleter_afterNonIdentifierOffersAllGlobals proves input whose
+// last token is not an identifier at all ("foo(") still completes from
+// the globals table, with the replacement range starting at the cursor
+// and the prefix empty.
+func TestCompleter_afterNonIdentifierOffersAllGlobals(t *testing.T) {
+	env := seededEnv(t)
 
-	// Add some app-visible globals.
-	env.L.SetGlobal("query_users", glua.LString("marker"))
-	env.L.SetGlobal("query_orders", glua.LString("marker"))
-	env.L.SetGlobal("greet", glua.LString("marker"))
+	cands, prefixStart := repl.Completer(env)("teal", "foo(", 4)
 
-	cands := globalCandidates(env.L, "query")
-
-	names := make([]string, 0, len(cands))
-	for _, c := range cands {
-		names = append(names, c.Text)
+	if prefixStart != 4 {
+		t.Errorf("prefixStart = %d, want 4", prefixStart)
 	}
 
-	// Should include our two matches, alphabetized. Stdlib may add
-	// other "query"-prefixed names, but our seeds should be present.
-	found := map[string]bool{}
-	for _, n := range names {
-		found[n] = true
+	if len(cands) == 0 {
+		t.Fatal("expected global candidates, got none")
 	}
 
-	if !found["query_orders"] || !found["query_users"] {
-		t.Errorf("missing seed globals; got %v", names)
-	}
+	// The completion range is empty, so every non-private global is a
+	// candidate — including the seeded flat ones.
+	for _, want := range []string{"zquery", "zbar", "zdb", "za"} {
+		found := false
 
-	if found["greet"] {
-		t.Errorf("prefix mismatch admitted 'greet' into query* candidates: %v", names)
+		for _, c := range cands {
+			if c.Text == want {
+				found = true
+			}
+		}
+
+		if !found {
+			t.Errorf("candidates %v missing global %q", cands, want)
+		}
 	}
 }
 
-func TestGlobalCandidates_hidesUnderscoreNames(t *testing.T) {
-	env := hexlua.New()
-	t.Cleanup(func() { _ = env.Close() })
+// TestCompleter_emptyInputOffersEveryGlobal proves the cursor at
+// position zero completes from the globals table, with an empty prefix
+// at offset zero.
+func TestCompleter_emptyInputOffersEveryGlobal(t *testing.T) {
+	env := seededEnv(t)
 
-	env.L.SetGlobal("_private", glua.LString("marker"))
-	env.L.SetGlobal("public", glua.LString("marker"))
+	cands, prefixStart := repl.Completer(env)("teal", "", 0)
 
-	cands := globalCandidates(env.L, "")
+	if prefixStart != 0 {
+		t.Errorf("prefixStart = %d, want 0", prefixStart)
+	}
+
+	found := map[string]bool{}
 	for _, c := range cands {
+		found[c.Text] = true
+	}
+
+	for _, want := range []string{"zquery", "zbar", "zdb", "za"} {
+		if !found[want] {
+			t.Errorf("candidates %v missing global %q", cands, want)
+		}
+	}
+}
+
+// TestCompleter_filtersByGlobalPrefix proves a bare identifier prefix
+// admits only globals that start with it — and hides underscore
+// names, Lua's convention for private/meta entries.
+func TestCompleter_filtersByGlobalPrefix(t *testing.T) {
+	env := seededEnv(t)
+
+	cands, _ := repl.Completer(env)("teal", "zq", 2)
+	if len(cands) != 1 || cands[0].Text != "zquery" {
+		t.Errorf("candidates = %v, want [zquery]", cands)
+	}
+
+	all, _ := repl.Completer(env)("teal", "", 0)
+	for _, c := range all {
 		if c.Text == "_private" {
 			t.Errorf("underscore-prefixed name should be hidden: %s", c.Text)
 		}
 	}
 }
 
-func TestMemberCandidates(t *testing.T) {
-	env := hexlua.New()
-	t.Cleanup(func() { _ = env.Close() })
+// TestCompleter_memberCandidates proves member access lists only the
+// receiver table's string keys that match the prefix, alphabetically.
+func TestCompleter_memberCandidates(t *testing.T) {
+	env := seededEnv(t)
 
-	// Build a fake `db` module with a few methods.
-	tbl := env.L.NewTable()
-	env.L.SetField(tbl, "query", env.L.NewFunction(func(*glua.LState) int { return 0 }))
-	env.L.SetField(tbl, "queryOne", env.L.NewFunction(func(*glua.LState) int { return 0 }))
-	env.L.SetField(tbl, "exec", env.L.NewFunction(func(*glua.LState) int { return 0 }))
-	env.L.SetGlobal("db", tbl)
-
-	cands := memberCandidates(env.L, []string{"db"}, "q")
-
-	names := make([]string, 0, len(cands))
-	for _, c := range cands {
-		names = append(names, c.Text)
-	}
+	cands, _ := repl.Completer(env)("teal", "zdb.q", 5)
 
 	want := []string{"query", "queryOne"}
-	if !reflect.DeepEqual(names, want) {
-		t.Errorf("cands = %v, want %v", names, want)
+
+	got := make([]string, 0, len(cands))
+	for _, c := range cands {
+		got = append(got, c.Text)
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("candidates = %v, want %v", got, want)
 	}
 }
 
-func TestMemberCandidates_missingReceiver(t *testing.T) {
-	env := hexlua.New()
-	t.Cleanup(func() { _ = env.Close() })
+// TestCompleter_unreachableReceiverYieldsNoCandidates proves a missing
+// receiver and a non-table receiver both produce no completions rather
+// than an error or a panic.
+func TestCompleter_unreachableReceiverYieldsNoCandidates(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"missing receiver", "nonexistent."},
+		{"scalar receiver", "scalar."},
+	}
 
-	cands := memberCandidates(env.L, []string{"nonexistent"}, "")
-	if len(cands) != 0 {
-		t.Errorf("expected nil, got %v", cands)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := seededEnv(t)
+
+			cands, _ := repl.Completer(env)("teal", tc.input, len(tc.input))
+			if len(cands) != 0 {
+				t.Errorf("expected no candidates, got %v", cands)
+			}
+		})
 	}
 }
 
-func TestMemberCandidates_receiverNotTable(t *testing.T) {
-	env := hexlua.New()
-	t.Cleanup(func() { _ = env.Close() })
-
-	env.L.SetGlobal("scalar", glua.LNumber(42))
-
-	cands := memberCandidates(env.L, []string{"scalar"}, "")
-	if len(cands) != 0 {
-		t.Errorf("scalar receiver should yield no candidates: %v", cands)
-	}
-}
-
+// TestCompleter_endToEnd proves the completer wire format the tui
+// component consumes — candidates plus the prefix range — for a
+// member-access completion.
 func TestCompleter_endToEnd(t *testing.T) {
-	env := hexlua.New()
-	t.Cleanup(func() { _ = env.Close() })
+	env := seededEnv(t)
 
-	tbl := env.L.NewTable()
-	env.L.SetField(tbl, "query", env.L.NewFunction(func(*glua.LState) int { return 0 }))
-	env.L.SetField(tbl, "queryOne", env.L.NewFunction(func(*glua.LState) int { return 0 }))
-	env.L.SetGlobal("db", tbl)
+	cands, prefixStart := repl.Completer(env)("teal", "zdb.q", 5)
 
-	comp := Completer(env)
-
-	// "db.q" cursor at 4 → should return {query, queryOne} with prefixStart=3.
-	cands, prefixStart := comp("teal", "db.q", 4)
-
-	if prefixStart != 3 {
-		t.Errorf("prefixStart = %d, want 3", prefixStart)
+	if prefixStart != 4 {
+		t.Errorf("prefixStart = %d, want 4", prefixStart)
 	}
 
 	if len(cands) != 2 {

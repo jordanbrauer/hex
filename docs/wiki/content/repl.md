@@ -214,6 +214,11 @@ Writes are atomic (temp file + rename) so a crash mid-write won't
 corrupt the history. Load / save failures are silent — first run
 has no file, and history isn't important enough to block the REPL.
 
+Hosts that drive a `Console` behind their own UI can persist the
+same history with `repl.LoadHistory(appName)` and
+`repl.SaveHistory(appName, lines)` — the file format and location
+are the ones `hex repl` uses.
+
 Up/Down at the prompt cycles through it just like any REPL.
 
 ## Tab completion

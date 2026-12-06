@@ -1,6 +1,10 @@
-package generator
+package generator_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
+)
 
 func TestPascalCase(t *testing.T) {
 	tests := map[string]string{
@@ -15,7 +19,7 @@ func TestPascalCase(t *testing.T) {
 	}
 
 	for in, want := range tests {
-		if got := PascalCase(in); got != want {
+		if got := generator.PascalCase(in); got != want {
 			t.Errorf("PascalCase(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -29,7 +33,7 @@ func TestCamelCase(t *testing.T) {
 	}
 
 	for in, want := range tests {
-		if got := CamelCase(in); got != want {
+		if got := generator.CamelCase(in); got != want {
 			t.Errorf("CamelCase(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -44,7 +48,7 @@ func TestSnakeCase(t *testing.T) {
 	}
 
 	for in, want := range tests {
-		if got := SnakeCase(in); got != want {
+		if got := generator.SnakeCase(in); got != want {
 			t.Errorf("SnakeCase(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -63,7 +67,7 @@ func TestPluralise(t *testing.T) {
 	}
 
 	for in, want := range tests {
-		if got := Pluralise(in); got != want {
+		if got := generator.Pluralise(in); got != want {
 			t.Errorf("Pluralise(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -81,7 +85,7 @@ func TestGoPackageName(t *testing.T) {
 	}
 
 	for in, want := range tests {
-		if got := GoPackageName(in); got != want {
+		if got := generator.GoPackageName(in); got != want {
 			t.Errorf("GoPackageName(%q) = %q, want %q", in, got, want)
 		}
 	}

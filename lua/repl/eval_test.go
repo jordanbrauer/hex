@@ -1,4 +1,4 @@
-package repl
+package repl_test
 
 import (
 	"strings"
@@ -7,13 +7,14 @@ import (
 	glua "github.com/yuin/gopher-lua"
 
 	hexlua "github.com/jordanbrauer/hex/lua"
+	"github.com/jordanbrauer/hex/lua/repl"
 )
 
 func TestEvalFennel(t *testing.T) {
 	env := hexlua.New()
 	defer env.Close()
 
-	out, incomplete, err := Eval(env, ModeFennel, `(+ 1 2)`)
+	out, incomplete, err := repl.Eval(env, repl.ModeFennel, `(+ 1 2)`)
 	if err != nil || incomplete {
 		t.Fatalf("err=%v incomplete=%v", err, incomplete)
 	}
@@ -22,19 +23,19 @@ func TestEvalFennel(t *testing.T) {
 	}
 
 	// print() capture
-	out, _, err = Eval(env, ModeFennel, `(print "hello")`)
+	out, _, err = repl.Eval(env, repl.ModeFennel, `(print "hello")`)
 	if err != nil || !strings.Contains(out, "hello") {
 		t.Errorf("out=%q err=%v", out, err)
 	}
 
 	// incomplete input buffers
-	_, incomplete, err = Eval(env, ModeFennel, `(fn foo []`)
+	_, incomplete, err = repl.Eval(env, repl.ModeFennel, `(fn foo []`)
 	if err != nil || !incomplete {
 		t.Errorf("incomplete=%v err=%v", incomplete, err)
 	}
 
 	// errors come back trimmed
-	_, _, err = Eval(env, ModeFennel, `(error "boom")`)
+	_, _, err = repl.Eval(env, repl.ModeFennel, `(error "boom")`)
 	if err == nil || strings.Contains(err.Error(), "stack traceback") {
 		t.Errorf("err = %v", err)
 	}
@@ -44,7 +45,7 @@ func TestEvalLua(t *testing.T) {
 	env := hexlua.New()
 	defer env.Close()
 
-	out, _, err := Eval(env, ModeLua, `1 + 41`)
+	out, _, err := repl.Eval(env, repl.ModeLua, `1 + 41`)
 	if err != nil || !strings.Contains(out, "42") {
 		t.Errorf("out=%q err=%v", out, err)
 	}
@@ -54,7 +55,7 @@ func TestConsoleFennelGlobalsPersist(t *testing.T) {
 	env := hexlua.New()
 	defer env.Close()
 
-	console, err := NewConsole(env, ModeFennel)
+	console, err := repl.NewConsole(env, repl.ModeFennel)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestConsoleTealDeclarationsPersist(t *testing.T) {
 	env := hexlua.New()
 	defer env.Close()
 
-	console, err := NewConsole(env, ModeTeal)
+	console, err := repl.NewConsole(env, repl.ModeTeal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func TestConsoleTealSeesTypeStubs(t *testing.T) {
 		return 1
 	})
 
-	console, err := NewConsole(env, ModeTeal)
+	console, err := repl.NewConsole(env, repl.ModeTeal)
 	if err != nil {
 		t.Fatal(err)
 	}

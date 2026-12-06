@@ -1,36 +1,37 @@
-package repl
+package repl_test
 
 import (
 	"strings"
 	"testing"
 
-	lua "github.com/yuin/gopher-lua"
+	hexlua "github.com/jordanbrauer/hex/lua"
+	"github.com/jordanbrauer/hex/lua/repl"
 )
 
-// newTable builds an LTable from a Lua source snippet — easier than
-// hand-wiring RawSet calls for every fixture.
-func newTable(t *testing.T, source string) *lua.LTable {
+// renderTable evaluates a Lua table literal through the REPL's public
+// evaluation path and returns the rendered grid. Eval documents that
+// table results render through the same tabulate layout the interactive
+// REPL uses, so this is the exported window onto table formatting.
+func renderTable(t *testing.T, literal string) string {
 	t.Helper()
 
-	L := lua.NewState()
-	t.Cleanup(L.Close)
+	env := hexlua.New()
+	t.Cleanup(func() { _ = env.Close() })
 
-	if err := L.DoString("return " + source); err != nil {
-		t.Fatalf("build fixture: %v", err)
+	out, incomplete, err := repl.Eval(env, repl.ModeLua, literal)
+	if err != nil {
+		t.Fatalf("Eval(%q): %v", literal, err)
 	}
 
-	v := L.Get(-1)
-
-	tbl, ok := v.(*lua.LTable)
-	if !ok {
-		t.Fatalf("fixture did not produce table, got %T", v)
+	if incomplete {
+		t.Fatalf("Eval(%q) reported incomplete input", literal)
 	}
 
-	return tbl
+	return out
 }
 
 func TestTabulate_empty(t *testing.T) {
-	if got := tabulate(newTable(t, "{}")); got != "{}" {
+	if got := strings.TrimSpace(renderTable(t, "{}")); got != "{}" {
 		t.Errorf("empty table = %q, want %q", got, "{}")
 	}
 }
@@ -44,7 +45,7 @@ func TestTabulate_arrayOfRecords_unionsAllKeys(t *testing.T) {
         { a = 2, b = "yo", c = true },
     }`
 
-	got := tabulate(newTable(t, fixture))
+	got := renderTable(t, fixture)
 
 	for _, want := range []string{"a", "b", "c", "hi", "yo", "true"} {
 		if !strings.Contains(got, want) {
@@ -63,7 +64,7 @@ func TestTabulate_arrayOfRecords_columnsSortedAlphabetically(t *testing.T) {
         { name = "Vader", id = 2, email = "vader@empire.gov" },
     }`
 
-	got := tabulate(newTable(t, fixture))
+	got := renderTable(t, fixture)
 
 	iEmail := strings.Index(got, "email")
 	iID := strings.Index(got, "id")
@@ -79,7 +80,7 @@ func TestTabulate_arrayOfRecords_columnsSortedAlphabetically(t *testing.T) {
 }
 
 func TestTabulate_arrayOfScalars_singleColumn(t *testing.T) {
-	got := tabulate(newTable(t, `{ "widgets", "gadgets", "gizmos" }`))
+	got := renderTable(t, `{ "widgets", "gadgets", "gizmos" }`)
 
 	if !strings.Contains(got, "value") {
 		t.Errorf("scalar array missing 'value' header\n%s", got)
@@ -93,7 +94,7 @@ func TestTabulate_arrayOfScalars_singleColumn(t *testing.T) {
 }
 
 func TestTabulate_map_twoColumnKeyValue(t *testing.T) {
-	got := tabulate(newTable(t, `{ name = "Luke", height = 172, gender = "male" }`))
+	got := renderTable(t, `{ name = "Luke", height = 172, gender = "male" }`)
 
 	for _, want := range []string{"key", "value", "name", "Luke", "172"} {
 		if !strings.Contains(got, want) {
@@ -105,7 +106,7 @@ func TestTabulate_map_twoColumnKeyValue(t *testing.T) {
 func TestTabulate_indexColumn(t *testing.T) {
 	// Every non-empty table gets a leading `#` column with 0-indexed
 	// row numbers, matching nushell-style listings.
-	got := tabulate(newTable(t, `{ "widgets", "gadgets", "gizmos" }`))
+	got := renderTable(t, `{ "widgets", "gadgets", "gizmos" }`)
 
 	if !strings.Contains(got, "# ") && !strings.Contains(got, " # ") {
 		t.Errorf("missing # header\n%s", got)
@@ -123,7 +124,7 @@ func TestTabulate_openSides(t *testing.T) {
 	// rules extend past the outermost column separators; every non-
 	// header line must start with a space (padding cell) or a rule
 	// character (─), never a vertical border character (│).
-	got := tabulate(newTable(t, `{ { a = 1, b = 2 } }`))
+	got := renderTable(t, `{ { a = 1, b = 2 } }`)
 
 	for i, line := range strings.Split(got, "\n") {
 		if line == "" {
@@ -144,7 +145,7 @@ func TestTabulate_nestedTablesCollapse(t *testing.T) {
         { name = "Luke", films = { "A New Hope", "Empire" } },
     }`
 
-	got := tabulate(newTable(t, fixture))
+	got := renderTable(t, fixture)
 
 	if !strings.Contains(got, "{…}") {
 		t.Errorf("nested table not collapsed to placeholder\n%s", got)

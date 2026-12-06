@@ -1,4 +1,4 @@
-package repl
+package repl_test
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	hexlua "github.com/jordanbrauer/hex/lua"
+	"github.com/jordanbrauer/hex/lua/repl"
 )
 
 // withConfigDir points os.UserConfigDir at a temp dir for the
@@ -33,11 +34,11 @@ func TestSaveLoadHistory_roundtrip(t *testing.T) {
 
 	want := []string{"print(1)", "global x = 2", "db.query('...')"}
 
-	if err := saveHistory("myapp", want); err != nil {
-		t.Fatalf("saveHistory: %v", err)
+	if err := repl.SaveHistory("myapp", want); err != nil {
+		t.Fatalf("SaveHistory: %v", err)
 	}
 
-	got := loadHistory("myapp")
+	got := repl.LoadHistory("myapp")
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("round-trip mismatch:\n got: %v\nwant: %v", got, want)
 	}
@@ -46,7 +47,7 @@ func TestSaveLoadHistory_roundtrip(t *testing.T) {
 func TestLoadHistory_missingReturnsNil(t *testing.T) {
 	withConfigDir(t)
 
-	if got := loadHistory("never-existed"); got != nil {
+	if got := repl.LoadHistory("never-existed"); got != nil {
 		t.Errorf("missing file should load as nil, got %v", got)
 	}
 }
@@ -54,24 +55,36 @@ func TestLoadHistory_missingReturnsNil(t *testing.T) {
 func TestSaveHistory_atomicRenameLeavesNoTemp(t *testing.T) {
 	dir := withConfigDir(t)
 
-	if err := saveHistory("myapp", []string{"one", "two"}); err != nil {
-		t.Fatalf("saveHistory: %v", err)
+	if err := repl.SaveHistory("myapp", []string{"one", "two"}); err != nil {
+		t.Fatalf("SaveHistory: %v", err)
 	}
 
-	tmp := filepath.Join(dir, "myapp", "repl-history.tmp")
-	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
-		t.Errorf("temp file should have been renamed, still present at %s", tmp)
+	// Writes go temp-file-then-rename, so no ".tmp" scratch file may
+	// survive anywhere under the config dir.
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if !d.IsDir() && strings.HasSuffix(path, ".tmp") {
+			t.Errorf("temp file should have been renamed, still present at %s", path)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk config dir: %v", err)
 	}
 }
 
 func TestSaveHistory_createsParentDir(t *testing.T) {
 	withConfigDir(t)
 
-	if err := saveHistory("deeply/nested/appname", []string{"x"}); err != nil {
-		t.Fatalf("saveHistory should create parent dirs: %v", err)
+	if err := repl.SaveHistory("deeply/nested/appname", []string{"x"}); err != nil {
+		t.Fatalf("SaveHistory should create parent dirs: %v", err)
 	}
 
-	if got := loadHistory("deeply/nested/appname"); len(got) != 1 || got[0] != "x" {
+	if got := repl.LoadHistory("deeply/nested/appname"); len(got) != 1 || got[0] != "x" {
 		t.Errorf("got %v, want [x]", got)
 	}
 }
@@ -79,51 +92,43 @@ func TestSaveHistory_createsParentDir(t *testing.T) {
 func TestSaveHistory_emptyAppNameErrors(t *testing.T) {
 	withConfigDir(t)
 
-	if err := saveHistory("", []string{"x"}); err == nil {
-		t.Errorf("saveHistory with empty appName should error")
+	if err := repl.SaveHistory("", []string{"x"}); err == nil {
+		t.Errorf("SaveHistory with empty appName should error")
 	}
 }
 
-func TestIsIncompleteError_gopherLua(t *testing.T) {
-	env := hexlua.New()
-	t.Cleanup(func() { _ = env.Close() })
-
+// TestEval_reportsIncompleteInput proves Eval's incomplete signal, the
+// public window onto the REPL's continuation detection, distinguishes
+// syntactically unfinished input from finished chunks and real errors.
+func TestEval_reportsIncompleteInput(t *testing.T) {
 	cases := []struct {
 		name       string
 		src        string
 		incomplete bool
+		wantErr    bool
 	}{
-		{"unclosed function", "function foo()", true},
-		{"unclosed table", "local x = {1,", true},
-		{"unclosed if", "if true then", true},
-		{"unclosed call", "foo(", true},
-		{"complete function", "function foo() end", false},
-		{"real syntax error", "function foo() end end", false},
-		{"nil is not incomplete", "", false},
+		{"unclosed function", "function foo()", true, false},
+		{"unclosed table", "local x = {1,", true, false},
+		{"unclosed if", "if true then", true, false},
+		{"unclosed call", "foo(", true, false},
+		{"complete function", "function foo() end", false, false},
+		{"real syntax error", "function foo() end end", false, true},
+		{"empty input", "", false, false},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.src == "" {
-				if isIncompleteError(nil, hexlua.Lua) {
-					t.Errorf("nil err reported incomplete")
-				}
+			env := hexlua.New()
+			t.Cleanup(func() { _ = env.Close() })
 
-				return
+			_, incomplete, err := repl.Eval(env, repl.ModeLua, tc.src)
+
+			if incomplete != tc.incomplete {
+				t.Errorf("incomplete = %v, want %v (err=%v)", incomplete, tc.incomplete, err)
 			}
 
-			_, err := env.L.LoadString(tc.src)
-			if err == nil {
-				if tc.incomplete {
-					t.Fatalf("expected parse to fail for %q", tc.src)
-				}
-
-				return
-			}
-
-			got := isIncompleteError(err, hexlua.Lua)
-			if got != tc.incomplete {
-				t.Errorf("isIncompleteError(%q) = %v, want %v; err=%q", tc.src, got, tc.incomplete, err.Error())
+			if (err != nil) != tc.wantErr {
+				t.Errorf("err = %v, wantErr %v", err, tc.wantErr)
 			}
 		})
 	}
@@ -131,12 +136,12 @@ func TestIsIncompleteError_gopherLua(t *testing.T) {
 
 // run is a tiny helper that wires stdin/stdout/stderr buffers and
 // runs the REPL in the requested mode against a bare environment.
-func run(t *testing.T, in string, mode Mode) (out, errOut string) {
+func run(t *testing.T, in string, mode repl.Mode) (out, errOut string) {
 	t.Helper()
 
 	var outBuf, errBuf bytes.Buffer
 
-	err := Run(Options{
+	err := repl.Run(repl.Options{
 		Mode:    mode,
 		In:      strings.NewReader(in),
 		Out:     &outBuf,
@@ -151,7 +156,7 @@ func run(t *testing.T, in string, mode Mode) (out, errOut string) {
 }
 
 func TestRun_expressionsPrintValues(t *testing.T) {
-	out, _ := run(t, "1 + 2\n\"hello\"\nexit\n", ModeLua)
+	out, _ := run(t, "1 + 2\n\"hello\"\nexit\n", repl.ModeLua)
 
 	if !strings.Contains(out, "3") {
 		t.Errorf("expected 3 in output, got:\n%s", out)
@@ -164,7 +169,7 @@ func TestRun_expressionsPrintValues(t *testing.T) {
 
 func TestRun_statementsPersistGlobalsInLua(t *testing.T) {
 	// Lua REPL: implicit globals persist across chunks.
-	out, _ := run(t, "counter = 41\ncounter + 1\nexit\n", ModeLua)
+	out, _ := run(t, "counter = 41\ncounter + 1\nexit\n", repl.ModeLua)
 
 	if !strings.Contains(out, "42") {
 		t.Errorf("expected 42, got:\n%s", out)
@@ -173,7 +178,7 @@ func TestRun_statementsPersistGlobalsInLua(t *testing.T) {
 
 func TestRun_tealSessionPersistsGlobals(t *testing.T) {
 	// Teal REPL: `global x: T = v` persists both type + value.
-	out, errOut := run(t, "global bar: number = 12\nbar * bar\nexit\n", ModeTeal)
+	out, errOut := run(t, "global bar: number = 12\nbar * bar\nexit\n", repl.ModeTeal)
 
 	if !strings.Contains(out, "144") {
 		t.Errorf("expected 144, got:\n%s", out)
@@ -186,7 +191,7 @@ func TestRun_tealSessionPersistsGlobals(t *testing.T) {
 
 func TestRun_tealImplicitGlobalHint(t *testing.T) {
 	// Teal REPL: `bar = 12` without prior `global` errors + hints.
-	_, errOut := run(t, "bar = 12\nexit\n", ModeTeal)
+	_, errOut := run(t, "bar = 12\nexit\n", repl.ModeTeal)
 
 	if !strings.Contains(errOut, "unknown variable") {
 		t.Errorf("expected 'unknown variable' error, got:\n%s", errOut)
@@ -198,7 +203,7 @@ func TestRun_tealImplicitGlobalHint(t *testing.T) {
 }
 
 func TestRun_errorDoesNotAbort(t *testing.T) {
-	out, errOut := run(t, "error(\"boom\")\n\"still alive\"\nexit\n", ModeLua)
+	out, errOut := run(t, "error(\"boom\")\n\"still alive\"\nexit\n", repl.ModeLua)
 
 	if !strings.Contains(errOut, "boom") {
 		t.Errorf("expected 'boom' on stderr, got:\n%s", errOut)
@@ -216,7 +221,7 @@ func TestRun_errorDoesNotAbort(t *testing.T) {
 func TestRun_exitDirectives(t *testing.T) {
 	for _, kw := range []string{"exit", "quit", ".exit", ".quit"} {
 		t.Run(kw, func(t *testing.T) {
-			out, _ := run(t, "1\n"+kw+"\n2\n", ModeLua)
+			out, _ := run(t, "1\n"+kw+"\n2\n", repl.ModeLua)
 
 			if !strings.Contains(out, "1") {
 				t.Errorf("REPL exited before evaluating first line")
@@ -230,7 +235,7 @@ func TestRun_exitDirectives(t *testing.T) {
 }
 
 func TestRun_eofExits(t *testing.T) {
-	out, _ := run(t, "42\n", ModeLua)
+	out, _ := run(t, "42\n", repl.ModeLua)
 
 	if !strings.Contains(out, "42") {
 		t.Errorf("expected 42 in output before EOF:\n%s", out)
@@ -240,8 +245,8 @@ func TestRun_eofExits(t *testing.T) {
 func TestRun_appNameInPrompt(t *testing.T) {
 	var outBuf, errBuf bytes.Buffer
 
-	err := Run(Options{
-		Mode:    ModeLua,
+	err := repl.Run(repl.Options{
+		Mode:    repl.ModeLua,
 		In:      strings.NewReader("exit\n"),
 		Out:     &outBuf,
 		ErrOut:  &errBuf,
@@ -259,8 +264,8 @@ func TestRun_appNameInPrompt(t *testing.T) {
 func TestRun_bannerLineIsPrinted(t *testing.T) {
 	var outBuf, errBuf bytes.Buffer
 
-	err := Run(Options{
-		Mode:    ModeLua,
+	err := repl.Run(repl.Options{
+		Mode:    repl.ModeLua,
 		In:      strings.NewReader("exit\n"),
 		Out:     &outBuf,
 		ErrOut:  &errBuf,
@@ -291,8 +296,8 @@ func TestRun_reusesCallerEnv(t *testing.T) {
 
 	var outBuf, errBuf bytes.Buffer
 
-	err := Run(Options{
-		Mode:    ModeLua,
+	err := repl.Run(repl.Options{
+		Mode:    repl.ModeLua,
 		In:      strings.NewReader("hello_from_caller\nexit\n"),
 		Out:     &outBuf,
 		ErrOut:  &errBuf,
@@ -313,15 +318,22 @@ func TestRun_reusesCallerEnv(t *testing.T) {
 	}
 }
 
-func TestTrimTraceback(t *testing.T) {
-	in := "some error\nstack traceback:\n\t[G]: in ?"
-	got := trimTraceback(in)
+// TestEval_trimsTraceback proves Eval strips gopher-lua's stack
+// traceback tail from errors, keeping the REPL's errors one-liners.
+func TestEval_trimsTraceback(t *testing.T) {
+	env := hexlua.New()
+	t.Cleanup(func() { _ = env.Close() })
 
-	if strings.Contains(got, "traceback") {
-		t.Errorf("traceback not trimmed: %q", got)
+	_, _, err := repl.Eval(env, repl.ModeLua, `error("some error")`)
+	if err == nil {
+		t.Fatal("expected an error")
 	}
 
-	if !strings.Contains(got, "some error") {
-		t.Errorf("original message dropped: %q", got)
+	if strings.Contains(err.Error(), "traceback") {
+		t.Errorf("traceback not trimmed: %q", err)
+	}
+
+	if !strings.Contains(err.Error(), "some error") {
+		t.Errorf("original message dropped: %q", err)
 	}
 }

@@ -1,14 +1,76 @@
-package repl
+package repl_test
 
 import (
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/jordanbrauer/hex/tui/components/repl"
 )
 
+// ansiEscape matches the SGR sequences lipgloss emits when a colour
+// profile is active. Tests assert on the text users see, not on styling.
+var ansiEscape = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// stripStyles returns the plain text View renders.
+func stripStyles(s string) string { return ansiEscape.ReplaceAllString(s, "") }
+
+// inputValue reads the text currently in the model's input line.
+//
+// View() is the exported rendering of the prompt line: prompt + input +
+// the cursor cell, which is a trailing space when the cursor sits at the
+// end of the line. Every case here types at the end, so dropping the
+// final cursor cell recovers the input exactly.
+func inputValue(t *testing.T, m repl.Model, prompt string) string {
+	t.Helper()
+
+	view := stripStyles(m.View())
+
+	after, ok := strings.CutPrefix(view, prompt)
+	if !ok {
+		t.Fatalf("View() = %q, want it to start with prompt %q", view, prompt)
+	}
+
+	return strings.TrimSuffix(after, " ")
+}
+
+// emittedQuit reports whether running cmd (or anything a Batch/Sequence
+// bundles) resolves to tea.QuitMsg — the public signal that the program
+// should exit. Bubble Tea's sequence message type is unexported, so the
+// bundle is walked via reflection instead of by naming its type.
+func emittedQuit(cmd tea.Cmd) bool {
+	if cmd == nil {
+		return false
+	}
+
+	return messageQuits(cmd())
+}
+
+func messageQuits(msg tea.Msg) bool {
+	if _, ok := msg.(tea.QuitMsg); ok {
+		return true
+	}
+
+	value := reflect.ValueOf(msg)
+	if value.Kind() != reflect.Slice {
+		return false
+	}
+
+	for i := range value.Len() {
+		sub, ok := value.Index(i).Interface().(tea.Cmd)
+		if ok && emittedQuit(sub) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // press sends a KeyMsg through Update and returns the new model.
-func press(t *testing.T, m Model, key tea.KeyType, runes ...rune) Model {
+func press(t *testing.T, m repl.Model, key tea.KeyType, runes ...rune) repl.Model {
 	t.Helper()
 
 	msg := tea.KeyMsg{Type: key}
@@ -18,10 +80,10 @@ func press(t *testing.T, m Model, key tea.KeyType, runes ...rune) Model {
 
 	newModel, _ := m.Update(msg)
 
-	return newModel.(Model)
+	return newModel.(repl.Model)
 }
 
-func typeString(t *testing.T, m Model, s string) Model {
+func typeString(t *testing.T, m repl.Model, s string) repl.Model {
 	t.Helper()
 
 	for _, r := range s {
@@ -34,12 +96,12 @@ func typeString(t *testing.T, m Model, s string) Model {
 func TestEvaluatorCalledOnEnter(t *testing.T) {
 	var received string
 
-	m := New(Options{
+	m := repl.New(repl.Options{
 		Prompt: "> ",
-		Evaluator: func(mode, line string) Result {
+		Evaluator: func(mode, line string) repl.Result {
 			received = line
 
-			return Result{Output: "ok"}
+			return repl.Result{Output: "ok"}
 		},
 	})
 
@@ -61,11 +123,11 @@ func TestEvaluatorCalledOnEnter(t *testing.T) {
 }
 
 func TestEmptyLineNotSubmitted(t *testing.T) {
-	m := New(Options{
-		Evaluator: func(mode, line string) Result {
+	m := repl.New(repl.Options{
+		Evaluator: func(mode, line string) repl.Result {
 			t.Errorf("evaluator called with empty line: %q", line)
 
-			return Result{}
+			return repl.Result{}
 		},
 	})
 
@@ -77,46 +139,47 @@ func TestEmptyLineNotSubmitted(t *testing.T) {
 }
 
 func TestExitResultQuits(t *testing.T) {
-	m := New(Options{
-		Evaluator: func(mode, line string) Result {
-			return Result{Exit: true}
+	m := repl.New(repl.Options{
+		Evaluator: func(mode, line string) repl.Result {
+			return repl.Result{Exit: true}
 		},
 	})
 
 	m = typeString(t, m, "exit")
 
 	newModel, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	m = newModel.(Model)
-
-	if !m.quit {
-		t.Error("model.quit should be true after exit result")
-	}
+	m = newModel.(repl.Model)
 
 	if cmd == nil {
-		t.Error("expected tea.Cmd (batch with tea.Quit)")
+		t.Fatal("expected tea.Cmd (batch with tea.Quit)")
+	}
+
+	if !emittedQuit(cmd) {
+		t.Error("exit result should schedule tea.Quit")
+	}
+
+	if got := m.Submissions(); len(got) != 1 || got[0] != "exit" {
+		t.Errorf("submissions = %v, want [exit]", got)
 	}
 }
 
 func TestCtrlDQuits(t *testing.T) {
-	m := New(Options{
-		Evaluator: func(mode, line string) Result { return Result{} },
+	m := repl.New(repl.Options{
+		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
 	})
 
 	newModel, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
-	m = newModel.(Model)
+	_ = newModel.(repl.Model)
 
-	if !m.quit {
-		t.Error("Ctrl+D should set quit")
-	}
-
-	if cmd == nil {
+	if !emittedQuit(cmd) {
 		t.Error("Ctrl+D should return tea.Quit")
 	}
 }
 
 func TestHistoryUpDown(t *testing.T) {
-	m := New(Options{
-		Evaluator: func(mode, line string) Result { return Result{} },
+	m := repl.New(repl.Options{
+		Prompt:    "> ",
+		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
 	})
 
 	for _, line := range []string{"one", "two", "three"} {
@@ -124,37 +187,37 @@ func TestHistoryUpDown(t *testing.T) {
 		m = press(t, m, tea.KeyEnter)
 	}
 
-	if got := len(m.history); got != 3 {
+	if got := len(m.History()); got != 3 {
 		t.Fatalf("history len=%d, want 3", got)
 	}
 
 	m = typeString(t, m, "live")
 	m = press(t, m, tea.KeyUp)
 
-	if got := m.input.Value(); got != "three" {
+	if got := inputValue(t, m, "> "); got != "three" {
 		t.Errorf("Up: got %q, want three", got)
 	}
 
 	m = press(t, m, tea.KeyUp)
-	if got := m.input.Value(); got != "two" {
+	if got := inputValue(t, m, "> "); got != "two" {
 		t.Errorf("Up*2: got %q, want two", got)
 	}
 
 	m = press(t, m, tea.KeyDown)
-	if got := m.input.Value(); got != "three" {
+	if got := inputValue(t, m, "> "); got != "three" {
 		t.Errorf("Down: got %q, want three", got)
 	}
 
 	m = press(t, m, tea.KeyDown)
-	if got := m.input.Value(); got != "live" {
+	if got := inputValue(t, m, "> "); got != "live" {
 		t.Errorf("Down back to live: got %q", got)
 	}
 }
 
 func TestBannerEmittedOnFirstUpdate(t *testing.T) {
-	m := New(Options{
+	m := repl.New(repl.Options{
 		Banner:    "welcome",
-		Evaluator: func(mode, line string) Result { return Result{} },
+		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
 	})
 
 	// Trigger any Update — even a no-op key.
@@ -167,9 +230,9 @@ func TestBannerEmittedOnFirstUpdate(t *testing.T) {
 }
 
 func TestBannerEmittedOnce(t *testing.T) {
-	m := New(Options{
+	m := repl.New(repl.Options{
 		Banner:    "welcome",
-		Evaluator: func(mode, line string) Result { return Result{} },
+		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
 	})
 
 	m = press(t, m, tea.KeyRunes, 'x')
@@ -182,9 +245,9 @@ func TestBannerEmittedOnce(t *testing.T) {
 }
 
 func TestHistoryLimit(t *testing.T) {
-	m := New(Options{
+	m := repl.New(repl.Options{
 		HistoryLimit: 2,
-		Evaluator:    func(mode, line string) Result { return Result{} },
+		Evaluator:    func(mode, line string) repl.Result { return repl.Result{} },
 	})
 
 	for _, line := range []string{"a", "b", "c"} {
@@ -192,19 +255,20 @@ func TestHistoryLimit(t *testing.T) {
 		m = press(t, m, tea.KeyEnter)
 	}
 
-	if got := len(m.history); got != 2 {
-		t.Errorf("expected trimmed history len=2, got %d", got)
+	history := m.History()
+	if len(history) != 2 {
+		t.Errorf("expected trimmed history len=2, got %d", len(history))
 	}
 
-	if m.history[0] != "b" || m.history[1] != "c" {
-		t.Errorf("oldest entry not evicted: %v", m.history)
+	if history[0] != "b" || history[1] != "c" {
+		t.Errorf("oldest entry not evicted: %v", history)
 	}
 }
 
 func TestErrorResultRenders(t *testing.T) {
-	m := New(Options{
-		Evaluator: func(mode, line string) Result {
-			return Result{Err: "boom"}
+	m := repl.New(repl.Options{
+		Evaluator: func(mode, line string) repl.Result {
+			return repl.Result{Err: "boom"}
 		},
 	})
 
@@ -220,15 +284,15 @@ func TestErrorResultRenders(t *testing.T) {
 func TestModes_activatorSwitchesMode(t *testing.T) {
 	var seen []string
 
-	m := New(Options{
-		Modes: []Mode{
+	m := repl.New(repl.Options{
+		Modes: []repl.Mode{
 			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
 			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
 		},
-		Evaluator: func(mode, line string) Result {
+		Evaluator: func(mode, line string) repl.Result {
 			seen = append(seen, mode+":"+line)
 
-			return Result{}
+			return repl.Result{}
 		},
 	})
 
@@ -241,8 +305,8 @@ func TestModes_activatorSwitchesMode(t *testing.T) {
 		t.Fatalf("after 'l' on empty prompt: mode = %q, want lua", got)
 	}
 
-	if m.input.Value() != "" {
-		t.Errorf("activator rune should not be inserted; input = %q", m.input.Value())
+	if got := inputValue(t, m, "(lua)> "); got != "" {
+		t.Errorf("activator rune should not be inserted; input = %q", got)
 	}
 
 	m = typeString(t, m, "x=1")
@@ -254,12 +318,12 @@ func TestModes_activatorSwitchesMode(t *testing.T) {
 }
 
 func TestModes_activatorIgnoredMidInput(t *testing.T) {
-	m := New(Options{
-		Modes: []Mode{
+	m := repl.New(repl.Options{
+		Modes: []repl.Mode{
 			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
 			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
 		},
-		Evaluator: func(mode, line string) Result { return Result{} },
+		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
 	})
 
 	m = press(t, m, tea.KeyRunes, 'x')
@@ -269,18 +333,18 @@ func TestModes_activatorIgnoredMidInput(t *testing.T) {
 		t.Errorf("activator mid-input should not switch: mode = %q", got)
 	}
 
-	if got := m.input.Value(); got != "xl" {
+	if got := inputValue(t, m, "(teal)> "); got != "xl" {
 		t.Errorf("input = %q, want xl", got)
 	}
 }
 
 func TestModes_backspaceReturnsToDefault(t *testing.T) {
-	m := New(Options{
-		Modes: []Mode{
+	m := repl.New(repl.Options{
+		Modes: []repl.Mode{
 			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
 			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
 		},
-		Evaluator: func(mode, line string) Result { return Result{} },
+		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
 	})
 
 	m = press(t, m, tea.KeyRunes, 'l')
@@ -295,12 +359,12 @@ func TestModes_backspaceReturnsToDefault(t *testing.T) {
 }
 
 func TestModes_backspaceMidInputDoesNotSwitchMode(t *testing.T) {
-	m := New(Options{
-		Modes: []Mode{
+	m := repl.New(repl.Options{
+		Modes: []repl.Mode{
 			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
 			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
 		},
-		Evaluator: func(mode, line string) Result { return Result{} },
+		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
 	})
 
 	m = press(t, m, tea.KeyRunes, 'l')
@@ -311,7 +375,7 @@ func TestModes_backspaceMidInputDoesNotSwitchMode(t *testing.T) {
 		t.Errorf("backspace mid-input switched mode to %q", got)
 	}
 
-	if got := m.input.Value(); got != "a" {
+	if got := inputValue(t, m, "(lua)> "); got != "a" {
 		t.Errorf("input = %q, want 'a'", got)
 	}
 }
@@ -319,17 +383,17 @@ func TestModes_backspaceMidInputDoesNotSwitchMode(t *testing.T) {
 func TestContinuation_incompleteBuffersAndSwitchesPrompt(t *testing.T) {
 	var seen []string
 
-	m := New(Options{
+	m := repl.New(repl.Options{
 		Prompt:             "> ",
 		ContinuationPrompt: ". ",
-		Evaluator: func(_, line string) Result {
+		Evaluator: func(_, line string) repl.Result {
 			seen = append(seen, line)
 
 			if !strings.Contains(line, "end") {
-				return Result{Incomplete: true}
+				return repl.Result{Incomplete: true}
 			}
 
-			return Result{Output: "done"}
+			return repl.Result{Output: "done"}
 		},
 	})
 
@@ -382,10 +446,10 @@ func TestContinuation_incompleteBuffersAndSwitchesPrompt(t *testing.T) {
 }
 
 func TestContinuation_ctrlCAborts(t *testing.T) {
-	m := New(Options{
+	m := repl.New(repl.Options{
 		Prompt: "> ",
-		Evaluator: func(_, _ string) Result {
-			return Result{Incomplete: true}
+		Evaluator: func(_, _ string) repl.Result {
+			return repl.Result{Incomplete: true}
 		},
 	})
 
@@ -398,41 +462,34 @@ func TestContinuation_ctrlCAborts(t *testing.T) {
 
 	// Ctrl+C aborts the continuation without quitting.
 	newModel, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
-	m = newModel.(Model)
+	m = newModel.(repl.Model)
 
-	if m.quit {
+	if emittedQuit(cmd) {
 		t.Errorf("Ctrl+C in continuation should NOT quit")
 	}
 
 	if m.InContinuation() {
 		t.Errorf("Ctrl+C in continuation should reset")
 	}
-
-	// The returned cmd may be a batch/sequence but must not be tea.Quit.
-	_ = cmd
 }
 
 func TestContinuation_ctrlCOutsideContinuationStillQuits(t *testing.T) {
-	m := New(Options{
+	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) Result { return Result{} },
+		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
 	})
 
 	newModel, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
-	m = newModel.(Model)
+	_ = newModel.(repl.Model)
 
-	if !m.quit {
-		t.Errorf("Ctrl+C outside continuation should quit")
-	}
-
-	if cmd == nil {
-		t.Errorf("expected tea.Quit cmd")
+	if !emittedQuit(cmd) {
+		t.Errorf("Ctrl+C outside continuation should return tea.Quit")
 	}
 }
 
 func TestContinuation_modePromptUsedInMultiModeSetup(t *testing.T) {
-	m := New(Options{
-		Modes: []Mode{
+	m := repl.New(repl.Options{
+		Modes: []repl.Mode{
 			{
 				Name:               "teal",
 				Activator:          't',
@@ -440,7 +497,7 @@ func TestContinuation_modePromptUsedInMultiModeSetup(t *testing.T) {
 				ContinuationPrompt: "teal. ",
 			},
 		},
-		Evaluator: func(_, _ string) Result { return Result{Incomplete: true} },
+		Evaluator: func(_, _ string) repl.Result { return repl.Result{Incomplete: true} },
 	})
 
 	m = typeString(t, m, "function foo()")
@@ -452,29 +509,29 @@ func TestContinuation_modePromptUsedInMultiModeSetup(t *testing.T) {
 }
 
 func TestCompletion_singleMatchInserts(t *testing.T) {
-	m := New(Options{
+	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) Result { return Result{} },
-		Completer: func(_, input string, cursor int) ([]Candidate, int) {
-			return []Candidate{{Text: "query"}}, 0
+		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Completer: func(_, input string, cursor int) ([]repl.Candidate, int) {
+			return []repl.Candidate{{Text: "query"}}, 0
 		},
 	})
 
 	m = typeString(t, m, "q")
 	m = press(t, m, tea.KeyTab)
 
-	if got := m.input.Value(); got != "query" {
+	if got := inputValue(t, m, "> "); got != "query" {
 		t.Errorf("input = %q, want query", got)
 	}
 }
 
 func TestCompletion_cyclesOnRepeatedTab(t *testing.T) {
-	cands := []Candidate{{Text: "query"}, {Text: "queryOne"}, {Text: "quit"}}
+	cands := []repl.Candidate{{Text: "query"}, {Text: "queryOne"}, {Text: "quit"}}
 
-	m := New(Options{
+	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) Result { return Result{} },
-		Completer: func(_, input string, cursor int) ([]Candidate, int) {
+		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Completer: func(_, input string, cursor int) ([]repl.Candidate, int) {
 			return cands, 0
 		},
 	})
@@ -482,34 +539,34 @@ func TestCompletion_cyclesOnRepeatedTab(t *testing.T) {
 	m = typeString(t, m, "q")
 
 	m = press(t, m, tea.KeyTab)
-	if got := m.input.Value(); got != "query" {
+	if got := inputValue(t, m, "> "); got != "query" {
 		t.Errorf("first tab: %q, want query", got)
 	}
 
 	m = press(t, m, tea.KeyTab)
-	if got := m.input.Value(); got != "queryOne" {
+	if got := inputValue(t, m, "> "); got != "queryOne" {
 		t.Errorf("second tab: %q, want queryOne", got)
 	}
 
 	m = press(t, m, tea.KeyTab)
-	if got := m.input.Value(); got != "quit" {
+	if got := inputValue(t, m, "> "); got != "quit" {
 		t.Errorf("third tab: %q, want quit", got)
 	}
 
 	// Wraps around.
 	m = press(t, m, tea.KeyTab)
-	if got := m.input.Value(); got != "query" {
+	if got := inputValue(t, m, "> "); got != "query" {
 		t.Errorf("fourth tab (wrap): %q, want query", got)
 	}
 }
 
 func TestCompletion_shiftTabCyclesBackward(t *testing.T) {
-	cands := []Candidate{{Text: "one"}, {Text: "two"}, {Text: "three"}}
+	cands := []repl.Candidate{{Text: "one"}, {Text: "two"}, {Text: "three"}}
 
-	m := New(Options{
+	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) Result { return Result{} },
-		Completer: func(_, _ string, _ int) ([]Candidate, int) {
+		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Completer: func(_, _ string, _ int) ([]repl.Candidate, int) {
 			return cands, 0
 		},
 	})
@@ -517,12 +574,12 @@ func TestCompletion_shiftTabCyclesBackward(t *testing.T) {
 	m = typeString(t, m, "o")
 
 	m = press(t, m, tea.KeyTab)
-	if got := m.input.Value(); got != "one" {
+	if got := inputValue(t, m, "> "); got != "one" {
 		t.Errorf("first tab: %q", got)
 	}
 
 	m = press(t, m, tea.KeyShiftTab)
-	if got := m.input.Value(); got != "three" {
+	if got := inputValue(t, m, "> "); got != "three" {
 		t.Errorf("shift-tab (wrap backward): %q, want three", got)
 	}
 }
@@ -531,61 +588,75 @@ func TestCompletion_prefixReplacement(t *testing.T) {
 	// Completer returns a prefixStart into an existing input string:
 	// input="db.q" cursor=4 → prefixStart=3 (after the '.') means
 	// candidates replace "q" only, not the whole thing.
-	m := New(Options{
+	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) Result { return Result{} },
-		Completer: func(_, input string, cursor int) ([]Candidate, int) {
-			return []Candidate{{Text: "query"}, {Text: "queryOne"}}, 3
+		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Completer: func(_, input string, cursor int) ([]repl.Candidate, int) {
+			return []repl.Candidate{{Text: "query"}, {Text: "queryOne"}}, 3
 		},
 	})
 
 	m = typeString(t, m, "db.q")
 	m = press(t, m, tea.KeyTab)
 
-	if got := m.input.Value(); got != "db.query" {
+	if got := inputValue(t, m, "> "); got != "db.query" {
 		t.Errorf("first tab: %q, want db.query", got)
 	}
 
 	m = press(t, m, tea.KeyTab)
-	if got := m.input.Value(); got != "db.queryOne" {
+	if got := inputValue(t, m, "> "); got != "db.queryOne" {
 		t.Errorf("second tab: %q, want db.queryOne", got)
 	}
 }
 
 func TestCompletion_typingAfterTabCommitsAndResets(t *testing.T) {
-	m := New(Options{
+	var calls int
+
+	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) Result { return Result{} },
-		Completer: func(_, _ string, _ int) ([]Candidate, int) {
-			return []Candidate{{Text: "query"}, {Text: "queryOne"}}, 0
+		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Completer: func(_, _ string, _ int) ([]repl.Candidate, int) {
+			calls++
+
+			return []repl.Candidate{{Text: "query"}, {Text: "queryOne"}}, 0
 		},
 	})
 
 	m = typeString(t, m, "q")
 	m = press(t, m, tea.KeyTab)
 
-	if got := m.input.Value(); got != "query" {
+	if got := inputValue(t, m, "> "); got != "query" {
 		t.Fatalf("first tab: %q", got)
 	}
 
-	// Typing a character breaks the cycle: subsequent Tab starts
-	// a fresh completion on the new prefix.
+	// Typing a character breaks the cycle: the next Tab starts a fresh
+	// completion against the new prefix instead of cycling.
 	m = typeString(t, m, "z")
 
-	if m.completionActive {
-		t.Errorf("cycle should reset after typing")
+	if got := inputValue(t, m, "> "); got != "queryz" {
+		t.Fatalf("input after typing: %q", got)
 	}
 
-	if got := m.input.Value(); got != "queryz" {
-		t.Errorf("input after typing: %q", got)
+	m = press(t, m, tea.KeyTab)
+
+	if calls != 2 {
+		t.Errorf("completer calls = %d, want 2 (fresh completion after typing)", calls)
+	}
+
+	if got := inputValue(t, m, "> "); got != "query" {
+		t.Errorf("tab after typing: %q, want query (fresh cycle, not queryOne)", got)
 	}
 }
 
 func TestCompletion_emptyCandidatesIsNoOp(t *testing.T) {
-	m := New(Options{
+	var calls int
+
+	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) Result { return Result{} },
-		Completer: func(_, _ string, _ int) ([]Candidate, int) {
+		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Completer: func(_, _ string, _ int) ([]repl.Candidate, int) {
+			calls++
+
 			return nil, 0
 		},
 	})
@@ -593,20 +664,27 @@ func TestCompletion_emptyCandidatesIsNoOp(t *testing.T) {
 	m = typeString(t, m, "xyz")
 	m = press(t, m, tea.KeyTab)
 
-	if got := m.input.Value(); got != "xyz" {
+	if got := inputValue(t, m, "> "); got != "xyz" {
 		t.Errorf("input should be unchanged with no candidates: %q", got)
 	}
 
-	if m.completionActive {
-		t.Errorf("no cycle should start when candidates are empty")
+	// No cycle started: the next Tab asks the completer again.
+	m = press(t, m, tea.KeyTab)
+
+	if calls != 2 {
+		t.Errorf("completer calls = %d, want 2 (no cycle active)", calls)
+	}
+
+	if got := inputValue(t, m, "> "); got != "xyz" {
+		t.Errorf("input should still be unchanged: %q", got)
 	}
 }
 
 func TestViewIsOnlyPromptLine(t *testing.T) {
-	m := New(Options{
+	m := repl.New(repl.Options{
 		Prompt:    "> ",
 		Banner:    "welcome",
-		Evaluator: func(_, _ string) Result { return Result{Output: "ok"} },
+		Evaluator: func(_, _ string) repl.Result { return repl.Result{Output: "ok"} },
 	})
 
 	m = typeString(t, m, "hi")

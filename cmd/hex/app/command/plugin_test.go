@@ -1,11 +1,14 @@
-package command
+package command_test
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jordanbrauer/hex"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command"
 )
 
 // chdir switches the process into dir for the duration of the test,
@@ -58,7 +61,7 @@ disk.write(cmd.flags().get_string("out"), "hello from plugin")
 
 	out := filepath.Join(dir, "out.txt")
 
-	root := Root(hex.New())
+	root := command.Root(hex.New())
 	root.SetArgs([]string{"hello", "--out", out})
 
 	if err := root.Execute(); err != nil {
@@ -75,14 +78,25 @@ disk.write(cmd.flags().get_string("out"), "hello from plugin")
 	}
 }
 
+// TestRoot_noHexDirIsNoop proves a missing .hex/command directory does not
+// add a plugin section to the command surface — the help output carries no
+// "Plugins:" group and the tree still builds and runs.
 func TestRoot_noHexDirIsNoop(t *testing.T) {
 	chdir(t, t.TempDir())
 
-	root := Root(hex.New())
+	root := command.Root(hex.New())
 
-	for _, g := range root.Groups() {
-		if g.ID == commandPluginGroup.ID {
-			t.Error("plugins group present despite no .hex/command dir")
-		}
+	var out strings.Builder
+
+	root.SetOut(&out)
+	root.SetErr(io.Discard)
+	root.SetArgs([]string{"--help"})
+
+	if err := root.Execute(); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+
+	if strings.Contains(out.String(), "Plugins:") {
+		t.Errorf("plugins group present despite no .hex/command dir:\n%s", out.String())
 	}
 }
