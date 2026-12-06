@@ -667,13 +667,15 @@ Flags override the generated site config:
 
   --title    site title (default: humanized directory name)
   --addr     listen address (default ":8080")
-  --dev      disable asset hashing and cache, for theme work
+  --dev      watch content by default and serve assets uncached (for theme work)
   --watch    rebuild when content changes (default: on with --dev)
   --mcp      expose the site's read-only MCP tools on /mcp
 
 Live rebuilds
 
-With --watch (or --dev, which turns it on unless --watch=false is
+Assets are always served revalidating (no-cache) because their URLs are
+not content-hashed yet, so theme/CSS edits show up on reload. With --watch
+(or --dev, which turns it on unless --watch=false is
 passed), the command polls the markdown tree's mtimes and sizes every
 500ms. An edit starts a rebuild only after 300ms of quiet, so saving a
 handful of files at once coalesces into one rebuild instead of several;
