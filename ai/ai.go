@@ -1,4 +1,5 @@
-// Package ai is a thin, opinionated wrapper around charm.land/fantasy.
+// Package ai is a thin, opinionated wrapper around charm.land/fantasy
+// (ADR-0025).
 //
 // The wrapper exists so hex applications get a single import path for
 // LLM interactions, a container-bound default agent, and per-provider

@@ -67,7 +67,7 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/view` | Server-side view engine (html/template) with `md` (goldmark) and `jade` preprocessors + echo renderer |
 | `hex/webtest` | supertest-style HTTP test client with DOM assertions, cookies, and BDD steps |
 | `hex/hextest` | Boot a full `hex.App` in tests with automatic shutdown |
-| `hex/ai` | LLM agent wrapper (charm.land/fantasy) with per-provider factories (`anthropic`, `openai`) + Lua bindings |
+| `hex/ai` | LLM agent wrapper (charm.land/fantasy) with per-provider factories (`anthropic`, `openai`) + Lua bindings (ADR-0025) |
 | `hex/content` | Markdown content loading with YAML frontmatter from fs.FS; two-phase Scan/Render (ADR-0019) |
 | `hex/search` | Driver-agnostic fulltext search; `memory` + `sqlite` FTS5 drivers, BM25 weights (ADR-0020) |
 | `hex/mcp` | MCP transport (wraps mcp-go) + provider mounting streamable HTTP on hex/web (ADR-0021) |
@@ -887,7 +887,7 @@ hex/
 
 ## Implementation Phases
 
-> **Status (v0.0.8-alpha):** Phases 1–19 are complete. Phases 20–21 happen in the consumer repos, not here. Packages that landed outside the original phase plan: `hex/env` (ADR-0016), `hex/view`, `hex/webtest`, `hex/hextest`, `hex/ai`.
+> **Status (v0.0.8-alpha):** Phases 1–19 are complete. Phases 20–21 happen in the consumer repos, not here. Packages that landed outside the original phase plan: `hex/env` (ADR-0016), `hex/view`, `hex/webtest`, `hex/hextest`, `hex/ai` (ADR-0025).
 
 ### Phase 1 — Core (container + provider + app kernel)
 

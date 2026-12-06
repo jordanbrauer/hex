@@ -16,7 +16,7 @@ documented in an ADR:
 | `hex/featureflag` | `thomaspoignant/go-feature-flag` | 0013 |
 | `hex/telemetry` | OpenTelemetry SDK | 0014 |
 | `hex/bdd` | `go-bdd/gobdd` | 0015 |
-| `hex/ai` | `charm.land/fantasy` | — |
+| `hex/ai` | `charm.land/fantasy` | 0025 |
 | `hex/content` | `yuin/goldmark` (+ highlighting/chroma, `yaml.v3`) | 0019 |
 | `hex/search` | `modernc.org/sqlite` FTS5 (sqlite driver; memory driver is bespoke) | 0020 |
 | `hex/mcp` | `mark3labs/mcp-go` | 0021 |
