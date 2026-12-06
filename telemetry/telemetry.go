@@ -12,7 +12,11 @@
 // The returned Provider carries a single Shutdown method that flushes and
 // closes every configured exporter, ready to defer at the end of main.
 //
-// See ADR-0014.
+// LogHandler optionally decorates an slog.Handler so records logged inside a
+// span carry trace_id/span_id, wired into hex/log by
+// log.WithTraceCorrelation(). No OTel logs SDK is involved.
+//
+// See ADR-0014 and ADR-0024.
 //
 // Example:
 //

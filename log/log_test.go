@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 
 	charm "github.com/charmbracelet/log"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/jordanbrauer/hex/log"
 )
@@ -193,4 +195,107 @@ func TestLogger_carriesContext(t *testing.T) {
 	log.Logger().LogAttrs(ctx, log.InfoLevel, "ctx test",
 		log.String("trace_id", "t-1"),
 	)
+}
+
+// spanContext starts a sampled span for the duration of the calling test
+// and returns the context carrying it with the span's IDs as hex strings.
+func spanContext(t *testing.T) (context.Context, string, string) {
+	t.Helper()
+
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()))
+
+	ctx, span := tp.Tracer("hex/log_test").Start(context.Background(), "unit-of-work")
+
+	t.Cleanup(func() {
+		span.End()
+		_ = tp.Shutdown(context.Background())
+	})
+
+	return ctx, span.SpanContext().TraceID().String(), span.SpanContext().SpanID().String()
+}
+
+// captureInit points hex's charm handler at buf for the duration of a
+// test, restoring the silent default afterwards.
+func captureInit(t *testing.T, opts ...log.Option) *bytes.Buffer {
+	t.Helper()
+
+	var buf bytes.Buffer
+
+	log.Init(opts...)
+	log.SetOutput(&buf)
+
+	t.Cleanup(func() {
+		log.Init(log.WithLevel(log.FatalLevel))
+		log.SetOutput(os.Stderr)
+	})
+
+	return &buf
+}
+
+func TestInit_withoutTraceCorrelationLeavesOutputUnchanged(t *testing.T) {
+	buf := captureInit(t, log.WithLevel(log.DebugLevel), log.WithoutStyles())
+
+	ctx, _, _ := spanContext(t)
+	log.Logger().InfoContext(ctx, "hello", log.String("k", "v"))
+
+	// The default render for a plain record, pinned byte for byte.
+	if got, want := buf.String(), "INFO hello k=v\n"; got != want {
+		t.Errorf("output = %q, want %q", got, want)
+	}
+}
+
+func TestInit_withTraceCorrelationAddsSpanIDs(t *testing.T) {
+	buf := captureInit(t,
+		log.WithLevel(log.DebugLevel),
+		log.WithTraceCorrelation(),
+		log.WithoutStyles(),
+	)
+
+	ctx, traceID, spanID := spanContext(t)
+	log.Logger().InfoContext(ctx, "inside span", log.String("route", "/users"))
+
+	out := buf.String()
+	if !strings.Contains(out, "trace_id="+traceID) {
+		t.Errorf("expected trace_id=%s in output, got: %q", traceID, out)
+	}
+
+	if !strings.Contains(out, "span_id="+spanID) {
+		t.Errorf("expected span_id=%s in output, got: %q", spanID, out)
+	}
+
+	if !strings.Contains(out, "trace_flags=01") {
+		t.Errorf("expected trace_flags=01 in output, got: %q", out)
+	}
+}
+
+func TestInit_withTraceCorrelationOutsideSpanAddsNothing(t *testing.T) {
+	buf := captureInit(t,
+		log.WithLevel(log.DebugLevel),
+		log.WithTraceCorrelation(),
+		log.WithoutStyles(),
+	)
+
+	log.Logger().InfoContext(context.Background(), "hello", log.String("k", "v"))
+
+	// Same render as without the option: no attributes appear out of
+	// nowhere when the context carries no span.
+	if got, want := buf.String(), "INFO hello k=v\n"; got != want {
+		t.Errorf("output = %q, want %q", got, want)
+	}
+}
+
+func TestInit_withTraceCorrelationKeepsLevelControls(t *testing.T) {
+	log.Init(log.WithLevel(log.InfoLevel), log.WithTraceCorrelation())
+
+	t.Cleanup(func() { log.Init(log.WithLevel(log.FatalLevel)) })
+
+	if got := log.GetLevel(); got != log.InfoLevel {
+		t.Errorf("GetLevel() = %v, want %v", got, log.InfoLevel)
+	}
+
+	log.SetLevel(log.WarnLevel)
+
+	if got := log.GetLevel(); got != log.WarnLevel {
+		t.Errorf("GetLevel() after SetLevel = %v, want %v", got, log.WarnLevel)
+	}
 }

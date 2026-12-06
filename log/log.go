@@ -13,6 +13,10 @@
 //
 // Init runs once from main; downstream providers use SetLevel to adjust
 // verbosity at runtime.
+//
+// Passing WithTraceCorrelation to Init decorates the handler so records
+// logged with a span-bearing context carry trace_id/span_id (and
+// trace_flags when sampled). Without it, output is unchanged.
 package log
 
 import (
@@ -24,6 +28,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	charm "github.com/charmbracelet/log"
 	"github.com/muesli/termenv"
+
+	"github.com/jordanbrauer/hex/telemetry"
 )
 
 // Level is Go's standard log/slog level type. Aliased so consumers can
@@ -71,10 +77,11 @@ func handler() *charm.Logger {
 // options captures the configuration a call to Init applies. Values are
 // applied verbatim to a fresh charm handler.
 type options struct {
-	level     Level
-	caller    bool
-	timestamp bool
-	setStyles bool
+	level            Level
+	caller           bool
+	timestamp        bool
+	setStyles        bool
+	traceCorrelation bool
 }
 
 // Option configures the logger. See Init.
@@ -99,6 +106,20 @@ func WithTimestamp(enabled bool) Option {
 // consumer wants to install its own styles or produce plain output.
 func WithoutStyles() Option {
 	return func(o *options) { o.setStyles = false }
+}
+
+// WithTraceCorrelation decorates the handler so every record logged with
+// a span-bearing context carries trace_id and span_id, plus trace_flags
+// when the span is sampled. Records logged outside a span are unchanged,
+// and omitting this option keeps output exactly as before.
+//
+// Only context-carrying calls correlate: use Logger().InfoContext (or
+// LogAttrs) inside a span. The package-level helpers (Info, Debug, ...)
+// pass a background context and never gain trace attributes. The
+// attributes are annotation only — no OTel log records are emitted. See
+// telemetry.LogHandler and ADR-0024.
+func WithTraceCorrelation() Option {
+	return func(o *options) { o.traceCorrelation = true }
 }
 
 // Init configures the global slog handler and installs it via
@@ -130,14 +151,22 @@ func Init(opts ...Option) {
 	}
 
 	current.Store(h)
-	slog.SetDefault(slog.New(h))
+
+	var sh slog.Handler = h
+	if cfg.traceCorrelation {
+		sh = telemetry.LogHandler(h)
+	}
+
+	slog.SetDefault(slog.New(sh))
 }
 
 // Handler returns slog.Default().Handler(). After Init installs hex's
-// charmbracelet handler this is the same handler; if a consumer swaps
-// slog.Default externally (custom JSON handler, OTel exporter, etc.)
-// this follows them — the whole point of routing through slog is that
-// downstream code can redirect logs without knowing about hex/log.
+// charmbracelet handler this is that handler directly, or the
+// telemetry.LogHandler wrapper around it when WithTraceCorrelation was
+// passed; if a consumer swaps slog.Default externally (custom JSON
+// handler, OTel exporter, etc.) this follows them — the whole point of
+// routing through slog is that downstream code can redirect logs
+// without knowing about hex/log.
 func Handler() slog.Handler { return slog.Default().Handler() }
 
 // SetOutput redirects hex's charmbracelet handler to write to w.
@@ -217,7 +246,8 @@ func Error(msg string, args ...any) { slog.Error(msg, args...) }
 
 // Fatal logs at FatalLevel via the charmbracelet handler (slog has no
 // Fatal) and terminates the process with status 1. Do not call from
-// library code; reserve it for main.
+// library code; reserve it for main. Because it accepts no context,
+// fatal records never carry trace correlation attributes.
 func Fatal(msg string, args ...any) { handler().Fatal(msg, args...) }
 
 // Attribute helpers re-exported from log/slog so callers writing
