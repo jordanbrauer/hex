@@ -210,7 +210,13 @@ func LoadAssets(th theme.Theme, dev bool, frontendDir string) (*asset.Assets, er
 		return nil, nil
 	}
 
-	return asset.New(asset.Options{FS: union(fsys), Immutable: !dev})
+	// Theme and built-frontend files are served under their plain names
+	// today (no content hash), so they must always revalidate — an immutable
+	// year-long cache would pin a stale stylesheet after any edit. Immutable
+	// caching belongs to hashed filenames; that is tracked separately.
+	_ = dev
+
+	return asset.New(asset.Options{FS: union(fsys)})
 }
 
 // union resolves files from the first filesystem that has them; earlier

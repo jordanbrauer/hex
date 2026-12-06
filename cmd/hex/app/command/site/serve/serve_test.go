@@ -683,3 +683,47 @@ func TestServe_mcpFlagExposesTheSiteTools(t *testing.T) {
 		t.Errorf("Serve returned error: %v", err)
 	}
 }
+
+// TestServe_assetsAreRevalidatedNotImmutable guards the theme-asset caching
+// rule: filenames are unhashed, so a year-long immutable cache would pin a
+// stale stylesheet after any edit. Production mode must not send immutable.
+func TestServe_assetsAreRevalidatedNotImmutable(t *testing.T) {
+	dir := writeContent(t)
+	addr := freePort(t)
+	base := "http://" + addr
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+
+	go func() { errCh <- serve.Serve(ctx, serve.Options{Dir: dir, Addr: addr}) }()
+
+	waitFor(t, base+"/")
+
+	resp, err := http.Get(base + "/assets/chroma.css")
+	if err != nil {
+		t.Fatalf("GET chroma.css: %v", err)
+	}
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("chroma.css status = %d", resp.StatusCode)
+	}
+
+	if cc := resp.Header.Get("Cache-Control"); strings.Contains(cc, "immutable") {
+		t.Fatalf("Cache-Control = %q for an unhashed asset; theme edits would never reach the browser", cc)
+	}
+
+	cancel()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Errorf("Serve returned error: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not shut down after context cancel")
+	}
+}
