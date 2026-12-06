@@ -30,6 +30,22 @@
 // docs/adr/0007-lua-runtime-only.md reserved for later: hex/lua itself
 // stays a bare runtime, and the plugin/discovery convention lives
 // here instead.
+//
+// # Trust model
+//
+// Plugins are trusted, repo-local code. Every invocation opens a fresh
+// hex/lua Environment with the full Lua standard library (`os`, `io`,
+// `require`, ...) plus the modules this package preloads ("disk",
+// "log") and any module the consumer app preloads through WithModule.
+// That is the same authority as a Makefile, git hook, or test helper
+// checked into the same repository: a plugin can read and write files,
+// spawn processes, and reach every Go binding exposed to it.
+//
+// No sandbox exists. This package is not a boundary for untrusted or
+// third-party code, and must not be used to load plugin scripts from
+// outside the repository. The posture is recorded in SECURITY.md and
+// backlog/decisions/decision-6; opt-in sandbox mode is post-1.0 work
+// tracked as TASK-86.
 package plugin
 
 import (

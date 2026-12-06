@@ -40,6 +40,23 @@ Out of scope:
 - Vulnerabilities in applications *built with* hex that stem from
   application code, not the framework
 
+### Lua plugins (`.hex/command/`)
+
+Lua, Teal, and Fennel plugins discovered under `.hex/command/` are
+**trusted, repo-local code**. Each invocation runs with the full
+`hex/lua` environment — the Lua standard library (`os`, `io`, `require`)
+plus the modules hex preloads (`disk`, `log`) and every module the
+application adds — so a plugin has the same authority as a Makefile, git
+hook, or test helper in that repository. There is no sandbox: this is an
+explicit threat model, not a claim of isolation. See the `lua/plugin`
+package docs and [ADR-0017](docs/adr/0017-lua-plugin-discovery.md).
+
+Tripwire: no mechanism may load Lua that is not repo-local — a
+third-party generator install, a remote plugin registry, or a
+config-publish flow that fetches plugin code — before sandbox mode lands
+(TASK-86, post-1.0). Any proposal for such a feature must cite this
+posture and `backlog/decisions/decision-6` first.
+
 ## Response
 
 There's no formal SLA (small maintainer team), but reports are
