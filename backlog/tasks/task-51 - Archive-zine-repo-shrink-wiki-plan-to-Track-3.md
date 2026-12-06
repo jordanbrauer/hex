@@ -1,10 +1,10 @@
 ---
 id: TASK-51
-title: Archive zine repo, shrink wiki/plan to Track 3
+title: Archive the zine repo and remove its obsolete engine docs
 status: To Do
 assignee: []
 created_date: '2026-12-05T01:07:00Z'
-updated_date: '2026-12-05T02:59:00Z'
+updated_date: '2026-12-06T19:22:00Z'
 labels:
   - chore
   - wiki
@@ -17,7 +17,7 @@ ordinal: 51000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Once the port lands: archive ../zine (used nowhere else per decision-7), update wiki/plan to Track-3-only (consumer app), remove obsolete zine/docs/hex-module.md, and mark doc-5/doc-6 here as fully historical. Depends on TASK-43 (core landed) at minimum; do last.
+Maintainer action (decision-8 retired Track 3, so the old "shrink wiki/plan to Track 3" wording is dead): archive the GitHub repo `jordanbrauer/zine` (`gh repo archive jordanbrauer/zine`) and delete the obsolete engine docs left there (engine.md, provider-boot.md, theme.md, docs/hex-module.md). The in-repo portion is already done (doc-5/doc-6 banners, doc-1, README, AGENTS). Acceptance: repo archived, stale zine docs removed, and no hex file points at ../zine.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes

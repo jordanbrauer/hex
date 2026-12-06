@@ -15,5 +15,5 @@ ordinal: 41000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Wiki plan 'smaller deltas', deferred in DECISIONS.md (not P0 — the zine engine ships its own Theme on stdlib html/template and does not use hex/view). Two small items when revived: (1) block/slot-style layout composition helpers so page templates don't hand-roll layout wiring; (2) surface goldmark extension registration on view/md's preprocessor (Options exist via viewmd.New(goldmark.Markdown); just needs exposing).
+Wiki plan 'smaller deltas', deferred in DECISIONS.md (not P0 — the zine engine ships its own Theme on stdlib html/template and does not use hex/view). Two small items when revived: (1) block/slot-style layout composition helpers so page templates don't hand-roll layout wiring; (2) surface ~~goldmark extension registration on view/md~~ (shipped: view/md.New(goldmark.Markdown) is exported).
 <!-- SECTION:DESCRIPTION:END -->

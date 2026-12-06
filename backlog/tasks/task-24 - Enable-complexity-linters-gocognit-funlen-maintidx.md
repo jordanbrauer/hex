@@ -19,7 +19,7 @@ ordinal: 24000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Static-analysis audit row 4: requires per-function //nolint triage for known outliers first (tui/markup.go:parse at 109 cognitive — TASK-11, repl Update at 51, config.Load at 32). Depends on TASK-11.
+Static-analysis audit row 4: requires per-function //nolint triage for known outliers first (tui/markup/markup.go:parse at 109 cognitive — TASK-11, repl Update at 51, config.Load at 32). Depends on TASK-11.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes

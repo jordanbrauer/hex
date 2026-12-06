@@ -4,6 +4,9 @@ title: 'Retire Track 3: hex''s CLI is the consumer, apps are plain hex apps'
 date: '2026-12-05T00:00:00Z'
 status: accepted
 ---
+> **Renamed (decision-13, TASK-77):** `hex/wiki` → `hex/site`, `hex wiki` → `hex site`,
+> `wiki.toml` → `site.toml`, `--wiki-*` → `--hex-*`; this record keeps its original names.
+
 ## Context
 
 The docs-engine plan (doc-5) had three tracks: hex primitives (done, m-2),
@@ -11,7 +14,7 @@ the engine (ported into hex as hex/wiki, ADR-0022 / m-3), and Track 3 — a
 separate consumer wiki application that would prove the boundary by being
 rebuilt thin on top of the engine.
 
-With `hex/wiki` landed — `hex wiki serve`, `hex wiki build`, the default
+With `hex/wiki` landed — `hex site serve`, `hex site build`, the default
 theme, MCP tools, and Lua blocks, all exercised by dogfooding hex's own
 documentation — the question is whether Track 3 still exists as a discrete
 piece of work.
@@ -21,7 +24,7 @@ piece of work.
 Accepted (2026-12-05, maintainer call): **Track 3 is retired as a track.**
 There are two consumption modes, and neither is a third layer:
 
-1. **Zero-code mode — the default.** `hex wiki serve <dir>` / `hex wiki
+1. **Zero-code mode — the default.** `hex site serve <dir>` / `hex wiki
    build <dir>` is the consumer. hex's own docs site is the proof; any
    documentation tree works with no application at all.
 2. **App mode — just a hex app.** When a site needs what a CLI cannot
@@ -42,5 +45,6 @@ app in its own repository — not a plan track, not tracked here.
   are app-mode concerns by definition). If CLI-level themeing is ever
   wanted, a `--theme-dir` flag on `hex wiki` is the natural addition — a
   feature request against the CLI, not a resurrected track.
-- Milestone m-3 closes once the optional follow-ups (TASK-56 live
-  rebuild, TASK-57 --mcp) land or are deferred.
+- Milestone m-3 still carries TASK-51 (maintainer archive action),
+  TASK-61 (blocked on the jade fork) and TASK-78 (zero-flag preview);
+  TASK-56 and TASK-57 (the original closure condition) are Done.

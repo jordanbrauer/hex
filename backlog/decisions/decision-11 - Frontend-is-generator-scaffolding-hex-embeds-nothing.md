@@ -4,6 +4,9 @@ title: 'Frontend is generator scaffolding; hex embeds nothing'
 date: '2026-12-05T00:00:00Z'
 status: accepted
 ---
+> **Renamed (decision-13, TASK-77):** `hex/wiki` → `hex/site`, `hex wiki` → `hex site`,
+> `wiki.toml` → `site.toml`, `--wiki-*` → `--hex-*`; this record keeps its original names.
+
 ## Context
 
 The wiki work initially grew a framework-owned frontend: a vendored

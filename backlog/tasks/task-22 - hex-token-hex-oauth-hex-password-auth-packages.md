@@ -18,5 +18,5 @@ ordinal: 22000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Deferred auth packages per FOLLOWUPS.md: JWT tokens, OAuth flows, password helpers (hash already covers argon2id).
+Deferred auth packages per backlog/docs/doc-2 - Follow-ups-and-Ideas.md: JWT tokens, OAuth flows, password helpers (hash already covers argon2id).
 <!-- SECTION:DESCRIPTION:END -->

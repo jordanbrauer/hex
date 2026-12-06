@@ -4,6 +4,9 @@ title: 'Roll zine into hex as hex/wiki — the framework becomes a documentation
 date: '2026-12-05T00:00:00Z'
 status: accepted
 ---
+> **Renamed (decision-13, TASK-77):** `hex/wiki` → `hex/site`, `hex wiki` → `hex site`,
+> `wiki.toml` → `site.toml`, `--wiki-*` → `--hex-*`; this record keeps its original names.
+
 ## Context
 
 The zine engine (Track 2 of the docs-engine plan, doc-5) evolved into a
@@ -31,8 +34,8 @@ Accepted (2026-12-05, maintainer call):
    **`hex/wiki`**, deduplicated onto framework components: content
    loading via `hex/content` (wikilinks/callouts as goldmark extenders
    through its `Markdown.Extensions` seam), indexing via `hex/search`.
-2. The scaffolder CLI gains **`hex wiki serve`** (P0) and
-   **`hex wiki build`** static-site export (P1) — hex itself becomes a
+2. The scaffolder CLI gains **`hex site serve`** (P0) and
+   **`hex site build`** static-site export (P1) — hex itself becomes a
    documentation generator.
 3. The end goal is dogfooding: hex's own documentation is served by
    `hex wiki` (the backlog is excluded — it already has its own tool).

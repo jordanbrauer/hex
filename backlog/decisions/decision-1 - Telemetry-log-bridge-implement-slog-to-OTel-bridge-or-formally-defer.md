@@ -25,12 +25,13 @@ Pending. Options:
    correlation is the main operational payoff of OTel. Cons: OTel's Go logs
    signal was long unstable; adds surface area to both `hex/log` and
    `hex/telemetry`.
-2. **Formally defer via superseding ADR.** Write ADR-0018 closing the
+2. **Formally defer via superseding ADR.** Write a future ADR (the next free number, currently 0024 — ADR-0018 is now web static assets/compression) closing the
    consequence: logs stay in charmbracelet/log, correlation happens at the
    collector via resource attributes. Pros: honest docs, zero code. Cons:
    consumers wire correlation themselves.
 
 ## Consequences
 
-Until decided, doc-1 (Phase 17) and ADR-0014 disagree about whether the
-bridge exists, and TASK-8 is blocked.
+Until decided, TASK-8 is blocked. (Superseded premise: doc-1 no longer
+claims a log bridge — it records the ADR-0014 deferral — so the only open
+question is implement vs formally defer.)

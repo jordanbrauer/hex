@@ -81,9 +81,12 @@ Point a browser at <http://localhost:8080>.
 | OpenTelemetry | [`telemetry`](./telemetry) |
 | BDD / Gherkin testing | [`bdd`](./bdd) |
 | Web-app testing (HTTP + DOM) | [`webtest`](./webtest), [`webtest/bdd`](./webtest/bdd) |
+| App bootstrapping in tests | [`hextest`](./hextest) |
 | Markdown content loading (+ frontmatter) | [`content`](./content), [`content/provider`](./content/provider) |
 | Fulltext search (memory, sqlite FTS5) | [`search`](./search), [`search/memory`](./search/memory), [`search/sqlite`](./search/sqlite) |
 | MCP transport (streamable HTTP) | [`mcp`](./mcp), [`mcp/provider`](./mcp/provider) |
+| Frontend asset serving + `asset()` resolution | [`asset`](./asset) |
+| LLM agent wrapper (Anthropic/OpenAI factories) | [`ai`](./ai), [`ai/provider`](./ai/provider) |
 | Documentation/site engine + `hex site` CLI | [`site`](./site), [`site/theme`](./site/theme), [`site/render`](./site/render), [`site/provider`](./site/provider), [`site/lua`](./site/lua) |
 | TUI primitives | [`tui`](./tui) |
 | Small utilities | [`clock`](./clock), [`id`](./id), [`errors`](./errors), [`hash`](./hash), [`retry`](./retry), [`ratelimit`](./ratelimit), [`httpx`](./httpx), [`validate`](./validate), [`env`](./env), [`build`](./build) |
@@ -188,7 +191,7 @@ Runnable example apps under [`examples/`](./examples):
 - [`docs/adr/`](./docs/adr) — architecture decisions, numbered and
   written in past tense. Read the ADR covering the area you're touching
   before changing it.
-- [`docs/wiki/content/repl.md` — user-facing REPL reference.
+- [`docs/wiki/content/repl.md`](./docs/wiki/content/repl.md) — user-facing REPL reference.
 - [`backlog/docs/`](./backlog/docs) — planning docs and design docs for
   work-in-flight proposals, tracked alongside tasks in the backlog.
 - [`CONTEXT.md`](./CONTEXT.md) — hex-specific vocabulary (App, Container,

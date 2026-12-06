@@ -4,7 +4,7 @@ summary: Overlay a brand theme with a directory — tokens, templates, and asset
 aliases: [theme, branding]
 tags: [guides, theming]
 infobox:
-  layer: "overlay on the default theme"
+  layer: "the project's theme (tokens + template overrides)"
   files: "theme.toml, templates/, assets/"
 ---
 
@@ -19,8 +19,8 @@ theme/
 └── assets/        # CSS/JS/images
 ```
 
-Pass it with `--theme`; anything you do not override comes from the default
-theme. This example overrides the header partial, adds a `brand.css`, and
+Pass it with `--theme`; anything you do not override comes from the base theme
+you compose with. This example overrides the header partial, adds a `brand.css`, and
 sets accent/spacing tokens — the accent colour you see around this site.
 
 ## Token names

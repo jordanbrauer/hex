@@ -20,7 +20,7 @@ Include, where relevant:
 - A minimal reproduction (code, config, or scaffolded project)
 - The potential impact (what an attacker gains)
 - Whether the issue originates in hex's own code or in a wrapped
-  upstream dependency (see the dependency table in `AGENTS.md`) — if
+  upstream dependency (see the wrapped-library table in `.agents/skills/add-hex-package/references/wrapped-libraries.md`) — if
   it's upstream, please also report it there
 
 ## Scope

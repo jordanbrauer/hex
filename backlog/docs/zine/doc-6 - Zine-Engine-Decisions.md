@@ -57,11 +57,11 @@ created_date: '2026-12-04T22:46:00Z'
 | OPEN-2 | `hex/content` section granularity | **`content` has no section concept.** `Loader.Dirs` replaced by a generic `Include func(path string) bool` path predicate; the engine groups pages into `Section`s by slug prefix via `zine.SectionFilter(sections)`. [ADR-0019](../../../docs/adr/0019-hex-content.md), [content-loader.md](doc-8%20-%20hex-content-Loader-Spec.md), provider-boot.md (wiki repo) |
 | OPEN-3 | `Site.Build` input | **`[]content.Page`** — the provider owns loading; `Site` stays pure. engine.md (wiki repo) |
 | OPEN-4 | `hex/mcp` client sniffing location | **`hex/mcp` opt-in** `Options.SniffClient` (not `hex/web`). [ADR-0021](../../../docs/adr/0021-hex-mcp.md) |
-| OPEN-5 | Theme asset manifest vs engine hashing | **Engine hashes assets by default** (no build step); `theme.toml` `asset_manifest` is an optional escape hatch for external bundlers. theme.md (wiki repo) |
+| OPEN-5 | Theme asset manifest vs engine hashing | ~~**Engine hashes assets by default** (no build step); `theme.toml` `asset_manifest` is an optional escape hatch for external bundlers.~~ **SUPERSEDED by decision-11:** hex does not hash, bundle or manifest assets; that belongs to the project's own frontend build. |
 | OPEN-6 | `SectionView.Grid` hint | **Dropped.** Engine passes the full section `Entries`; the theme decides layout. theme.md (wiki repo) |
 | OPEN-7 | Theme partial ownership | **Default theme provides all** templates + partials; overlays replace a subset via `Overlay`; the engine ships no partials. theme.md (wiki repo) |
-| OPEN-8 | Dev "no-hash" asset mode | **Yes** — `theme.Options{Dev:true}` / `ZINE_DEV=1` disables hashing and serves `no-cache`; never on in prod. theme.md (wiki repo) |
-| OPEN-9 | `/search-index.json` body budget | **4000 bytes**, truncation; configurable later. theme.md (wiki repo) |
+| OPEN-8 | Dev "no-hash" asset mode | ~~**Yes** — `theme.Options{Dev:true}` / `ZINE_DEV=1` disables hashing and serves `no-cache`; never on in prod.~~ **SUPERSEDED by decision-11:** no engine hashing exists; served assets are unhashed and revalidate (no-cache). |
+| OPEN-9 | `/search-index.json` body budget | ~~**4000 bytes**, truncation; configurable later.~~ **SUPERSEDED by decision-10:** index v2 with a per-doc body cap and a configurable budget (default 256 KiB; `[search] index_budget`). |
 
 ---
 

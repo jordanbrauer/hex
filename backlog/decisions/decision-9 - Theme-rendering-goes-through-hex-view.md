@@ -4,6 +4,9 @@ title: 'Theme rendering goes through hex/view (jade supported, default theme sta
 date: '2026-12-05T00:00:00Z'
 status: accepted
 ---
+> **Renamed (decision-13, TASK-77):** `hex/wiki` → `hex/site`, `hex wiki` → `hex site`,
+> `wiki.toml` → `site.toml`, `--wiki-*` → `--hex-*`; this record keeps its original names.
+
 ## Context
 
 The docs-engine plan locked "the engine owns stdlib html/template for
@@ -38,6 +41,11 @@ hex/view.Engine rather than html/template.ParseFS directly:
   purely additive — the seam is already in place.
 
 ## Consequences
+
+> Note (2026-12-06): after decision-11/TASK-67 the engine ships no default
+> theme at all. The "default theme stays html/template" rule now applies to
+> the two site projects (`docs/wiki/theme`, `examples/wiki/theme`), not to
+> `hex/site`.
 
 - doc-6's "engine owns stdlib html/template, not hex/view" resolution is
   superseded (annotated there).

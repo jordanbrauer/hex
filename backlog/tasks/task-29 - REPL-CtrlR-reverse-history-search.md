@@ -10,12 +10,12 @@ labels:
 milestone: m-1
 dependencies: []
 references:
-  - docs/repl.md
+  - docs/wiki/content/repl.md
 ordinal: 29000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-docs/repl.md limitation: dedicated search mode over the persisted history. Medium effort.
+docs/wiki/content/repl.md limitation: dedicated search mode over the persisted history. Medium effort.
 <!-- SECTION:DESCRIPTION:END -->

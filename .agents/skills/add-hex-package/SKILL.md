@@ -45,8 +45,8 @@ Decision/Context/Consequences, supersede-in-same-PR.
 If the package wires into `hex.App`, add `hex/<pkg>/provider/` following
 `references/provider-lifecycle.md`. Sibling providers to copy from:
 `cache/provider` (embedded TOML + CUE config), `queue/provider`
-(pluggable backend func). Known gap to not copy: `disk/` has no provider
-yet (TASK-3).
+(pluggable backend func), and `disk/provider` (local driver + embedded
+config) for a storage-style provider.
 
 ## 5. Optional: Lua bindings
 

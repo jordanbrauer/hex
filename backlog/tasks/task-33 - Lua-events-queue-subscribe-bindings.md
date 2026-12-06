@@ -10,12 +10,12 @@ labels:
 milestone: m-1
 dependencies: []
 references:
-  - docs/repl.md
+  - docs/wiki/content/repl.md
 ordinal: 33000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-docs/repl.md limitation: Lua bindings are emit/publish-only; cross-goroutine callbacks into an LState need serialisation work.
+docs/wiki/content/repl.md limitation: Lua bindings are emit/publish-only; cross-goroutine callbacks into an LState need serialisation work.
 <!-- SECTION:DESCRIPTION:END -->

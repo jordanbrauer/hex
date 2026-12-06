@@ -16,5 +16,5 @@ ordinal: 12000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Generator domain is well tested but the Cobra command layer is thin: controller/migration/provider/domain/adapter make-commands lack dedicated tests (only init has 4). Add end-to-end tests that run generators against a temp dir.
+Generator domain is well tested but the Cobra command layer is thin: controller/migration/provider/domain/adapter make-commands lack dedicated tests (init has 4 tests and make frontend 1; the other six make commands have none). Add end-to-end tests that run generators against a temp dir.
 <!-- SECTION:DESCRIPTION:END -->

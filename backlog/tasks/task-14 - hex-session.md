@@ -17,5 +17,5 @@ ordinal: 14000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Deferred subsystem per FOLLOWUPS.md: session management for hex/web.
+Deferred subsystem per backlog/docs/doc-2 - Follow-ups-and-Ideas.md: session management for hex/web.
 <!-- SECTION:DESCRIPTION:END -->

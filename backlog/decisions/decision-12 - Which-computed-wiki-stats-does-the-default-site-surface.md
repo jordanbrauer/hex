@@ -4,6 +4,9 @@ title: 'Which computed wiki stats does the default site surface?'
 date: '2026-12-05T00:00:00Z'
 status: proposed
 ---
+> **Renamed (decision-13, TASK-77):** `hex/wiki` → `hex/site`, `hex wiki` → `hex site`,
+> `wiki.toml` → `site.toml`, `--wiki-*` → `--hex-*`; this record keeps its original names.
+
 ## Context
 
 The engine computes more corpus data than the docs/wiki theme renders.
@@ -52,4 +55,4 @@ the *engine* level (Stats stays complete; this is a theme decision).
 - Unchosen signals stay available to consumers via `Site.Stats()` and
   `Site.FreshnessBar()` — no engine change either way.
 - If a `/stats` page is chosen, it becomes a provider route plus a theme
-  template, and `hex wiki build` emits it like any other page.
+  template, and `hex site build` emits it like any other page.

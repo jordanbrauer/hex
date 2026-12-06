@@ -1,6 +1,6 @@
 // Package render turns a built site.Site into HTML through a theme.
 //
-// It owns the view models, the parsed template set, asset hashing, and the
+// It owns the view models, the parsed template set, and the
 // /search-index.json payload — the seam between the handler-free engine core
 // and any serving layer (site/provider, the CLI's `hex site` commands). A
 // Renderer is immutable after New and safe for concurrent use.
@@ -29,7 +29,7 @@ type Options struct {
 	// Theme supplies templates, assets, tokens, and funcs. Required.
 	Theme theme.Theme
 
-	// Asset resolves a template asset reference (e.g. "wiki.css") to a
+	// Asset resolves a template asset reference (e.g. "css/app.css") to a
 	// URL. The application supplies it — typically hex/asset's URL
 	// method over its built frontend and theme files. Nil falls back to
 	// "/assets/<name>".

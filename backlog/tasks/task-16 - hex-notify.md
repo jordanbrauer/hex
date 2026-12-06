@@ -17,5 +17,5 @@ ordinal: 16000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Deferred subsystem per FOLLOWUPS.md: notifications on top of mail/webhook channels.
+Deferred subsystem per backlog/docs/doc-2 - Follow-ups-and-Ideas.md: notifications on top of mail/webhook channels.
 <!-- SECTION:DESCRIPTION:END -->

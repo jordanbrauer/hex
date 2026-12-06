@@ -17,5 +17,5 @@ ordinal: 15000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Deferred subsystem per FOLLOWUPS.md: mailer with drivers (SMTP first).
+Deferred subsystem per backlog/docs/doc-2 - Follow-ups-and-Ideas.md: mailer with drivers (SMTP first).
 <!-- SECTION:DESCRIPTION:END -->

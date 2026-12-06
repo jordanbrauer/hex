@@ -18,5 +18,5 @@ ordinal: 45000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Per ADR-0022. wiki/provider: Register builds Site from config-declared content source + sections (content FS supplied by consumer, like content/provider), binds as "wiki". Boot mounts theme-rendered routes on hex/web (resolved as "http"): page routes by slug, section indexes, /search-index.json (4000-byte body budget — OPEN-9), static theme assets via web.Static (ADR-0018, immutable cache for hashed). Embedded wiki.toml/wiki.cue via Configs(). Depends on TASK-43 (Site) + TASK-44 (theme).
+Per ADR-0022. wiki/provider: Register builds Site from config-declared content source + sections (content FS supplied by consumer, like content/provider), binds as "wiki". Boot mounts theme-rendered routes on hex/web (resolved as "http"): page routes by slug, section indexes, /search-index.json (later index v2: configurable budget, default 256 KiB), static theme assets via web.Static (ADR-0018, immutable cache for hashed). Embedded site.toml/site.cue via Configs(). Depends on TASK-43 (Site) + TASK-44 (theme).
 <!-- SECTION:DESCRIPTION:END -->

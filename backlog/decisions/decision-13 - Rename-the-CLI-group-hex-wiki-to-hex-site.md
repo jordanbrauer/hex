@@ -42,10 +42,3 @@ tokens become framework-level `--hex-*` rather than site-prefixed.
 
 - Executed as TASK-77, ordered before TASK-57/71/73 so manpages and help
   text regenerate once.
-## Consequences
-
-- Whichever is chosen, TASK-57 (`--mcp` flag), TASK-71 (graph endpoint)
-  and TASK-73 (themed 500) should land *after* the rename to avoid
-  regenerating manpages/help twice — hence this gates the rest of m-3.
-- All `hex wiki ...` references (docs, skills, justfile, READMEs, CI
-  comments) move to the chosen name in the same task.

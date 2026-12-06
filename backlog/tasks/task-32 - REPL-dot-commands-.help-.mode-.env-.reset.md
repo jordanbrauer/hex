@@ -10,12 +10,12 @@ labels:
 milestone: m-1
 dependencies: []
 references:
-  - docs/repl.md
+  - docs/wiki/content/repl.md
 ordinal: 32000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-docs/repl.md limitation (was tracked externally as pi-fox.6): roadmap dot-commands for the interactive REPL.
+docs/wiki/content/repl.md limitation (was tracked externally as pi-fox.6): roadmap dot-commands for the interactive REPL.
 <!-- SECTION:DESCRIPTION:END -->

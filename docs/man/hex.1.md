@@ -608,10 +608,16 @@ Render the documentation site to static files.
 
 The whole site is rendered through the same theme and render path
 `hex site serve` uses — index, every entry, section pages, tags, the A-Z
-lexicon, and a 404 — plus the hashed theme assets,
+lexicon, and a 404 — plus the theme's static assets,
 /search-index.json, and /graph.json. Output goes to OUT (default "dist"),
 which is wiped first. Serve the result with any static file host; pages use
 root-relative links, so host it at the domain root.
+
+Flags:
+
+  --out      output directory (default "dist")
+  --theme    theme directory (default: <dir>/theme)
+  --assets   built frontend directory copied into out/assets
 
 graph.json is the site's link graph — every page as a node, every
 resolved wikilink as a source/target edge — and is exactly what a served
@@ -665,7 +671,9 @@ lexicon, and fulltext search come for free.
 
 Flags override the generated site config:
 
-  --title    site title (default: humanized directory name)
+  --title    site title (default: wiki.toml, else the humanized directory name)
+  --theme    theme directory (default: <dir>/theme)
+  --assets   built frontend directory served under /assets/
   --addr     listen address (default ":8080")
   --dev      watch content by default and serve assets uncached (for theme work)
   --watch    rebuild when content changes (default: on with --dev)

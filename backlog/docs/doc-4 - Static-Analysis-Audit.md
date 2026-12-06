@@ -63,7 +63,7 @@ None of these are enabled today. A one-off run against the repo
 (`gocyclo`/`gocognit`/`maintidx`/`funlen`, thresholds 12/15/-/80 lines)
 surfaced, notably:
 
-- `tui/markup.go:parse` — cognitive complexity **109** (extreme outlier)
+- `tui/markup/markup.go:parse` — cognitive complexity **109** (extreme outlier)
 - `tui/components/repl.go:(Model).Update` — **51**
 - `config/config.go:Load` — **32**
 - `cmd/hex/app/command/init.go:scaffold` — **30**

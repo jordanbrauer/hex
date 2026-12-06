@@ -12,7 +12,7 @@ examples/wiki/
 │   ├── guides/         # → /guides/
 │   └── concepts/       # → /concepts/
 ├── resources/          # frontend sources: js (palette, random, widgets), tailwind css
-└── theme/              # brand overlay on the default theme
+└── theme/              # the site's theme (tokens + template overrides)
     ├── theme.toml      # tokens (accent, radius, fonts, …)
     ├── templates/      # overridden header + per-section entry layouts
     └── assets/         # brand.css
@@ -59,5 +59,5 @@ Homebrew release.
   numbered "In this guide" outline while other sections keep the
   reference layout — no engine change.
 
-Hex's own `docs/` tree is the *dogfood* site (`hex site serve docs`);
+Hex's own docs site is the *dogfood* site (`hex site serve docs/wiki/content --theme docs/wiki/theme --assets docs/wiki/public`);
 this example is the *demo* site that shows the feature set on purpose.

@@ -143,3 +143,19 @@ _Avoid_: Task, Message (a message is the raw envelope; a Job is the structured p
 **Route** (web):
 An HTTP endpoint registered with the echo server. hex/web owns the server, middleware stack, and lifecycle; consumers own the routes.
 _Avoid_: Endpoint (used for connection targets), Handler (that's the func under the route).
+
+**Site**:
+A built, immutable documentation site — pages, sections, tags, lexicon, stats and search index produced from a content tree by `hex/site`. Served by `hex site serve`, exported by `hex site build`.
+_Avoid_: Wiki (pre-decision-13 name), docs app
+
+**Entry**:
+One rendered page in a Site, carrying its frontmatter, HTML, plaintext, TOC, outgoing/missing links and backlinks.
+_Avoid_: Page (reserved for `hex/content`'s raw loaded page), document
+
+**Page** (content):
+One markdown file loaded by `hex/content` — path, slug, untyped frontmatter plus raw bytes, rendered HTML, plaintext and TOC. An Entry is a Page plus site semantics.
+_Avoid_: Entry
+
+**Asset**:
+A built frontend file (JS/CSS/image) served through `hex/asset` from an application-supplied filesystem, with `asset()` resolution for templates.
+_Avoid_: Static file, resource

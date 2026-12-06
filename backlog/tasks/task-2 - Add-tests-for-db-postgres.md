@@ -18,7 +18,7 @@ ordinal: 2000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-db/postgres/postgres.go is implemented but has zero test coverage; db/sqlite has full migration tests against real testdata. Mirror that coverage for postgres (may need testcontainers or a dockerized fixture — see FOLLOWUPS.md stance on testcontainers).
+db/postgres/postgres.go is implemented but has zero test coverage; db/sqlite has full migration tests against real testdata. Mirror that coverage for postgres (may need testcontainers or a dockerized fixture — see backlog/docs/doc-2 - Follow-ups-and-Ideas.md stance on testcontainers).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes

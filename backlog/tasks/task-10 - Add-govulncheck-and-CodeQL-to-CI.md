@@ -17,5 +17,5 @@ ordinal: 10000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-docs/static-analysis.md lists govulncheck and CodeQL as planned but not started.
+backlog/docs/doc-4 - Static-Analysis-Audit.md lists govulncheck and CodeQL as planned but not started.
 <!-- SECTION:DESCRIPTION:END -->

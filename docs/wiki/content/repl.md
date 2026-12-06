@@ -278,11 +278,9 @@ so you can recall a function definition and edit it as a unit.
 - **No Ctrl+R reverse history search** — medium effort; a
   dedicated "search mode" over the persisted history. Tracked as TASK-29.
 - **No syntax highlighting** — design doc in the backlog:
-  [doc-3 Tree-sitter Design](../backlog/docs/designs/doc-3%20-%20Tree-sitter-Design.md).
+  [doc-3 Tree-sitter Design](../../../backlog/docs/designs/doc-3%20-%20Tree-sitter-Design.md).
 - **No fuzzy completion** — Tab currently matches by prefix only.
   Fzf-style middle-of-word matching is a future enhancement (TASK-30).
-- **No multi-line continuation** — function definitions must be
-  one-liners or come from a script file. Tracked as TASK-31.
 - **No dot-commands** — `.help`, `.mode`, `.env`, `.reset` are on
   the roadmap. Tracked as TASK-32.
 - **Events/queue subscribe from Lua** — v1 is emit/publish-only.

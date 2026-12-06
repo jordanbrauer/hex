@@ -28,7 +28,7 @@ binaries hex produces (e.g. the `hex` CLI shipped via Homebrew or
 `go install`); consult each dependency's upstream repository for the
 authoritative license.
 
-The wrapped-library table in [`AGENTS.md`](./AGENTS.md#conventions)
+The wrapped-library table in [`.agents/skills/add-hex-package/references/wrapped-libraries.md`](./.agents/skills/add-hex-package/references/wrapped-libraries.md)
 lists every notable direct dependency and the ADR that motivated
 wrapping it. Notable direct dependencies include (non-exhaustive):
 

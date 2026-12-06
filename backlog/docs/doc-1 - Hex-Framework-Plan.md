@@ -71,7 +71,8 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/content` | Markdown content loading with YAML frontmatter from fs.FS; two-phase Scan/Render (ADR-0019) |
 | `hex/search` | Driver-agnostic fulltext search; `memory` + `sqlite` FTS5 drivers, BM25 weights (ADR-0020) |
 | `hex/mcp` | MCP transport (wraps mcp-go) + provider mounting streamable HTTP on hex/web (ADR-0021) |
-| `hex/wiki` | Documentation/wiki engine: Site build on hex/content, indexing on hex/search, themes + rendering, Lua `:::block` handlers, provider, MCP tools; CLI ships `hex wiki serve`/`build` (ADR-0022). Ported from zine, which is archived |
+| `hex/site` | Documentation/site engine (renamed from `hex/wiki`, decision-13): Site build on hex/content, indexing on hex/search, themes + rendering, Lua `:::block` handlers, provider, MCP tools; CLI ships `hex site serve`/`build` (ADR-0022). Ported from zine, which is archived |
+| `hex/asset` | Thin frontend asset serving + `asset()` resolution over an app-supplied fs.FS; standard bundler manifests only (ADR-0023) |
 | **`cmd/hex`** | **Scaffolding CLI (`hex init`, `hex make`)** |
 
 ### Out of scope
@@ -142,6 +143,14 @@ go install github.com/jordanbrauer/hex/cmd/hex@latest
 ```
 
 ### `hex init` — Create a new project
+
+> Note (2026-12-06): the prompt table, generated tree and dependency list
+> in this section predate the current scaffold. Actual `hex init` emits a
+> `justfile` (not a Makefile), `.env.dist` (not `.env.example`), `main.go` +
+> `app/command/root.go`, `app/build/build.go`, `config/app.toml` +
+> `config/schema.cue`, and `app/provider/*.go`; there is no config-format
+> prompt. `hex publish` also exists. Trust the scaffolder (`coreFiles()`),
+> not this historical sketch.
 
 Scaffolds a complete, runnable hex application.
 
@@ -280,7 +289,7 @@ Each file follows hex conventions — domain depends on nothing outside itself.
 ### `hex make adapter` — Generate an infrastructure adapter
 
 ```bash
-hex make adapter token --repo token.Repository --dialect sqlite
+hex make adapter token --dialect sqlite
 ```
 
 Generates `infrastructure/sqlite/token_repository.go`:
@@ -343,7 +352,7 @@ DROP TABLE IF EXISTS tokens;
 ### `hex make command` — Generate a CLI command
 
 ```bash
-hex make command token list
+hex make command list --group token
 ```
 
 Generates `cli/token/list.go`:
@@ -372,7 +381,7 @@ func ListCmd(app provider.Application) *cobra.Command {
 
 If `cli/token/` doesn't exist, also generates the parent command group (`cli/token/root.go`) and wires it into the root command.
 
-### `hex make:event` — Generate event types + handler
+### `hex make:event` — **not built** (no such command today)
 
 ```bash
 hex make:event release.published
@@ -389,8 +398,10 @@ Generates an event handler file with the subscribe wiring.
 | `hex make domain <name>` | `domain/<name>/` (entity, repo, service, errors) | Nothing — pure domain |
 | `hex make adapter <name>` | `infrastructure/<dialect>/<name>_repository.go` | Nothing — wire in provider |
 | `hex make migration <name>` | `db/migrations/<ts>_<name>.{up,down}.sql` | Nothing — auto-discovered by embed.FS |
-| `hex make command <group> <name>` | `cli/<group>/<name>.go` | Adds to parent command group |
-| `hex make:event <name>` | Event handler file | Adds subscriber registration |
+| `hex make command <name> [--group <group>]` | `app/command/<name>.go` | Adds to the command root (or group) via markers |
+| `hex make controller <name>` | `app/controller/<name>.go` (+ routes) | Adds routes above `// hex:routes` |
+| `hex make frontend` | package.json, Vite/Tailwind, JS/TS, views, tests, provider | Registers the view provider |
+| `hex make:event <name>` | *(not built — no command exists)* | — |
 
 ### Template engine
 
@@ -1017,7 +1028,7 @@ The scaffolding CLI itself. This is the user-facing `hex` binary that generates 
 | `hex make migration` | P0 | Trivial (timestamped SQL stubs) |
 | `hex make command` | P1 | Medium (parent group detection) |
 | `hex make adapter` | P1 | Medium (reads interface, generates stubs) |
-| `hex make:event` | P2 | Medium (subscriber wiring) |
+| `hex make:event` | *(not built)* | — |
 
 **Tests:** Golden file tests — run each generator, compare output against checked-in snapshots. `UPDATE_SNAPSHOTS=true go test ./...` to refresh.
 

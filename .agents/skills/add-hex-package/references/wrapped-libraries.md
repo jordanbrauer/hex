@@ -9,7 +9,7 @@ documented in an ADR:
 | `hex/log` | `charmbracelet/log` | — |
 | `hex/web` | `labstack/echo` | 0006 |
 | `hex/lua` | `yuin/gopher-lua` | 0007 |
-| `hex/queue` | (bespoke; sqlite via `mattn/go-sqlite3`) | 0009 |
+| `hex/queue` | (bespoke; sqlite backend via `modernc.org/sqlite`) | 0009 |
 | `hex/pool` | `alitto/pond` | 0010 |
 | `hex/policy` | `casbin/casbin` | 0011 |
 | `hex/i18n` | `leonelquinteros/gotext` | 0012 |
@@ -20,6 +20,9 @@ documented in an ADR:
 | `hex/content` | `yuin/goldmark` (+ highlighting/chroma, `yaml.v3`) | 0019 |
 | `hex/search` | `modernc.org/sqlite` FTS5 (sqlite driver; memory driver is bespoke) | 0020 |
 | `hex/mcp` | `mark3labs/mcp-go` | 0021 |
+| `hex/site` | `yuin/goldmark` (through `hex/content`) | 0022 |
+| `hex/config` | `spf13/viper` + `cuelang.org/go` | 0005 |
+| `hex/validate` | `Oudwins/zog` | — |
 | `hex/view/md` | `yuin/goldmark` | — |
 | `hex/view/jade` | `Joker/jade` | — |
 | `hex/lua/fennel` | vendored `fennel-1.6.1.lua` | — |

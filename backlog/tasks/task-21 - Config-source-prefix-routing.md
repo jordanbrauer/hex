@@ -18,5 +18,5 @@ ordinal: 21000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-config.String("hex:database.dsn") per-source reads — the most fleshed-out design sketch in FOLLOWUPS.md; deferred until the config-publish flow is proven.
+config.String("hex:database.dsn") per-source reads — the most fleshed-out design sketch in backlog/docs/doc-2 - Follow-ups-and-Ideas.md; deferred until the config-publish flow is proven.
 <!-- SECTION:DESCRIPTION:END -->

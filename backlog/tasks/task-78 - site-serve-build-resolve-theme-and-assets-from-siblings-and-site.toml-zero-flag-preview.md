@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T15:44:00Z'
+updated_date: '2026-12-06T19:21:00Z'
 labels:
   - feature
   - cli
@@ -28,3 +29,12 @@ Serving a site currently needs three explicit inputs and a Node build to look ri
 
 Scope: wiki-feature CLI/provider surface only (no hex/web changes, no engine rendering changes). Names post-TASK-77 (hex/site, hex site serve|build). golangci-lint absent locally — lint deferred to CI.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 --theme resolves flag > site.toml `theme` > <content>/theme > <content>/../theme; explicit flags always win.
+- [ ] #2 --assets resolves flag > site.toml `assets` > <content>/../public (then <content>/public).
+- [ ] #3 serve and build share the resolution; nothing resolving keeps the current clear error.
+- [ ] #4 docs/wiki and examples/wiki declare theme/assets in their site.toml; just docs/docs-site no longer pass them.
+- [ ] #5 Black-box tests: precedence matrix, zero-flag serve (stylesheet 200), zero-flag build, unresolved error; manpages regenerated if flags/help change.
+<!-- AC:END -->

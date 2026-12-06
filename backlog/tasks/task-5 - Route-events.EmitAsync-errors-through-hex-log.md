@@ -10,7 +10,7 @@ labels:
 milestone: m-0
 dependencies: []
 references:
-  - events/events.go
+  - events/bus.go
 ordinal: 5000
 ---
 

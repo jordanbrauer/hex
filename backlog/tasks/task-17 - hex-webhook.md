@@ -17,5 +17,5 @@ ordinal: 17000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Deferred subsystem per FOLLOWUPS.md: inbound webhook verification + outbound delivery.
+Deferred subsystem per backlog/docs/doc-2 - Follow-ups-and-Ideas.md: inbound webhook verification + outbound delivery.
 <!-- SECTION:DESCRIPTION:END -->

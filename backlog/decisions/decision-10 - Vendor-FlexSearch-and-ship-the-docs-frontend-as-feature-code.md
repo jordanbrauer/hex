@@ -10,6 +10,9 @@ status: superseded
 > artifact. The index v2 payload and widget behavior survive; the bundles
 > and embedding do not.
 
+> **Renamed (decision-13, TASK-77):** `hex/wiki` → `hex/site`, `hex wiki` → `hex site`,
+> `wiki.toml` → `site.toml`, `--wiki-*` → `--hex-*`; this record keeps its original names.
+
 ## Context
 
 ../wiki's docs experience depends on a client-side command palette: a

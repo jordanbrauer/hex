@@ -217,7 +217,7 @@ func TestProvider_servesSearchIndexAndHashedAssets(t *testing.T) {
 	}
 
 	// Extract the hashed theme asset URL from a rendered page and fetch it
-	// (chroma.css is theme-owned and always present; wiki.css/wiki.js are
+	// (chroma.css is theme-owned and always present; css/app.css/js/app.js are
 	// built by npm and covered by the palette test).
 	page := get(t, stub, "/").Body.String()
 

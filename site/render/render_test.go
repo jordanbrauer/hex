@@ -215,8 +215,6 @@ func TestRenderer_searchIndexJSONStaticURLsAndBudget(t *testing.T) {
 	}
 }
 
-// requireBuiltFrontend skips when the generated frontend bundle is absent —
-// it is built by npm (CI/release), never committed (see assets/README.md).
 func TestRenderer_notFoundAndAuxiliaryPages(t *testing.T) {
 	r := newRenderer(t, render.Options{})
 

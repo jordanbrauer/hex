@@ -10,7 +10,9 @@ lexicon, and fulltext search come for free.
 
 Flags override the generated site config:
 
-  --title    site title (default: humanized directory name)
+  --title    site title (default: wiki.toml, else the humanized directory name)
+  --theme    theme directory (default: <dir>/theme)
+  --assets   built frontend directory served under /assets/
   --addr     listen address (default ":8080")
   --dev      watch content by default and serve assets uncached (for theme work)
   --watch    rebuild when content changes (default: on with --dev)

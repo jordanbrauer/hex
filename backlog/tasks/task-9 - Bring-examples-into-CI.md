@@ -17,7 +17,7 @@ ordinal: 9000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-examples/swapi, bare-hex-app, ai-lua each have their own go.mod and are not built by root CI — silent drift risk (bare-hex-app already needed a go.mod fix in ef27a1a). Add a CI job that builds/tests them, or adopt a go.work workspace.
+examples/swapi and bare-hex-app each have their own go.mod (ai-lua lives in the root module); examples/wiki is a node/Vite project and are not built by root CI — silent drift risk (bare-hex-app already needed a go.mod fix in ef27a1a). Add a CI job that builds/tests them, or adopt a go.work workspace.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes
