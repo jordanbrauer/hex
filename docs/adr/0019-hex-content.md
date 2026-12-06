@@ -138,4 +138,5 @@ path predicate, and the engine groups pages into sections by slug prefix).
 - Frontmatter decode errors surface at `Load` time with the file path, which is
   what the prototype's boot-time loader log did.
 - Consumers can load from `embed.FS` or `os.DirFS`; a `disk`-backed source is a
-  natural later addition.
+  natural later addition, tracked as TASK-92 and triggered by a consumer
+  needing content off a named `hex/disk` Disk without its own `fs.FS` bridge.

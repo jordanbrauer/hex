@@ -8,6 +8,18 @@ import (
 	hexlog "github.com/jordanbrauer/hex/log"
 )
 
+// Header-commit rule for response middleware.
+//
+// Middleware that rewrites or augments a response (compression, caching,
+// security headers) must set the status line and headers before the response
+// is committed — the first body write, an explicit Flush, or the return of a
+// headers-only handler (on a bare http.ResponseWriter, WriteHeader commits
+// too). Mutations after commitment are dropped. Compression middleware
+// therefore decides Content-Encoding at that commit point, from the headers
+// the handler has already set; it must never pre-set an encoding before the
+// handler runs, or an error response can advertise an encoding its body does
+// not use (ADR-0018 §2; see compress in compress.go).
+
 // requestLogger returns middleware that emits a structured log line for each
 // request via hex/log. Successful requests log at Info; 4xx at Warn; 5xx and
 // handler errors at Error.

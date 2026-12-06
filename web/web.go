@@ -9,6 +9,12 @@
 // server, middleware, health endpoints, and graceful shutdown. It does
 // not prescribe controller/router directory conventions.
 //
+// Middleware that mutates status or headers must do so before the response
+// is committed — on the first body write, an explicit Flush, or a
+// headers-only handler returning; after that, mutations are dropped.
+// The compression middleware decides Content-Encoding at that commit point
+// (ADR-0018 §2; see the note in middleware.go).
+//
 // Example:
 //
 //	srv := web.New(web.Options{Address: ":8080"})

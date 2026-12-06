@@ -7,7 +7,11 @@
 - Type aliases: `Suite`, `SuiteOptions`, `Context`, `TestingT`, `StepTest`.
 - Option re-exports so consumers do not need to import gobdd directly for typical usage: `RunInParallel`, `WithFeaturesPath`, `WithTags`, `WithIgnoredTags`, `WithBefore/After Scenario/Step`.
 - Constructors: `NewSuite(t, opts...)` for the standard on-disk shape, and `NewSuiteFS(t, fs, glob, opts...)` for consumers who `//go:embed` feature files.
-- The FS variant materialises features into a temp directory at test time. gobdd's feature loader is filesystem-path oriented and its `featureSource` interface is unexported, so extracting to a `t.TempDir()` is the pragmatic bridge until upstream exposes a reader/FS-based source.
+- The FS variant materialises features into a temp directory at test time: gobdd's feature loader was filesystem-path oriented and its `featureSource` interface is unexported, so extracting to a `t.TempDir()` was the pragmatic bridge. That bridge is no longer required — see Revisit trigger below.
+
+## Revisit trigger
+
+gobdd v1.1.4 exports `WithFeaturesFS(fs fs.FS, patterns ...string)`, an fs-backed feature source, so the temp-dir bridge can go: the remaining work is hex-side — re-export the option, point `NewSuiteFS` at the consumer's `fs.FS`, and delete the materialisation. Tracked as TASK-93 (raised by TASK-83).
 
 ## Meta note
 

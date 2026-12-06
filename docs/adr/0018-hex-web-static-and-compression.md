@@ -74,4 +74,5 @@ reinvent (and get subtly wrong). They belong in `hex/web`, described by an ADR.
 - Hashed-asset immutable caching becomes available, enabling cache busting.
 - Consumers should exclude sourcemaps / dev artifacts from the embedded FS.
 - `hex/web`'s middleware docs must state the header-commit rule so future
-  middleware doesn't reintroduce the pre-set-encoding bug.
+  middleware doesn't reintroduce the pre-set-encoding bug. Stated in
+  `web/middleware.go` and the `web` package doc (TASK-83).
