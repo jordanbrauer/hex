@@ -726,3 +726,44 @@ func copyTree(src, dst string) error {
 		return os.WriteFile(target, data, 0o644)
 	})
 }
+
+// TestExport_docsSiteShipsThemeableHighlightCSS guards the chroma stylesheet
+// contract: the base text colour must follow the theme token (identifiers and
+// punctuation stay legible), and the dark palette must apply both for the
+// explicit theme toggle and for OS dark without an explicit light choice.
+func TestExport_docsSiteShipsThemeableHighlightCSS(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	content := filepath.Join(root, "docs", "wiki", "content")
+	themeDir := filepath.Join(root, "docs", "wiki", "theme")
+
+	if _, err := os.Stat(content); err != nil {
+		t.Skipf("docs site not found: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+		t.Fatalf("Export(docs): %v", err)
+	}
+
+	css, err := os.ReadFile(filepath.Join(out, "assets", "chroma.css"))
+	if err != nil {
+		t.Fatalf("chroma.css: %v", err)
+	}
+
+	for _, want := range []string{
+		`.chroma { color: var(--hex-color-text)`,
+		`:root[data-theme="dark"] .chroma {`,
+		`@media (prefers-color-scheme: dark)`,
+		`:root:not([data-theme="light"]) .chroma .k`,
+	} {
+		if !strings.Contains(string(css), want) {
+			t.Errorf("chroma.css missing %q", want)
+		}
+	}
+
+	// The theme owns the block background; chroma must not paint over it.
+	if strings.Contains(string(css), "background-color: #0d1117") {
+		t.Error("chroma.css still sets a fixed code-block background")
+	}
+}
