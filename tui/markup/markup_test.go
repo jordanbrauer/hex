@@ -413,3 +413,351 @@ func TestParseTagInTableCell(t *testing.T) {
 	I.Expect(result).To(ContainSubstring("Live"))
 	I.Expect(hasANSI(result)).To(BeTrue())
 }
+
+// --- Byte-exact output parity ---
+//
+// These cases pin the parser's exact output, ANSI escape sequences
+// included, for the behaviours the staged refactor must preserve:
+// nesting, self-closing elements, malformed input, attribute styles,
+// XML entity escaping, and table emission.
+
+func TestParse_nestsStylesInDeclarationOrder(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "bold wrapping italic",
+			input: `<bold><italic>deep</italic></bold>`,
+			want:  "\x1b[1;3mdeep\x1b[0m",
+		},
+		{
+			name:  "sibling styles",
+			input: `<bold>a</bold><italic>b</italic>`,
+			want:  "\x1b[1ma\x1b[0m\x1b[3mb\x1b[0m",
+		},
+		{
+			name:  "foreground composes with bold",
+			input: `a <bold>b <fg color="red">c</fg> d</bold> e`,
+			want:  "a \x1b[1mb \x1b[0m\x1b[1;31mc\x1b[0m\x1b[1m d\x1b[0m e",
+		},
+		{
+			name:  "inner color restores outer color on close",
+			input: `<fg color="red"><fg color="blue">x</fg>y</fg>`,
+			want:  "\x1b[34mx\x1b[0m\x1b[31my\x1b[0m",
+		},
+		{
+			name:  "unknown tag keeps the enclosing style",
+			input: `<bold><unknown>x</unknown></bold>`,
+			want:  "\x1b[1mx\x1b[0m",
+		},
+		{
+			name:  "table row outside a table is swallowed",
+			input: `<bold><tr>x</tr></bold>`,
+			want:  "\x1b[1mx\x1b[0m",
+		},
+		{
+			name:  "table cells outside a table are swallowed",
+			input: `<td>x</td><th>y</th>`,
+			want:  "xy",
+		},
+		{
+			name:  "empty decoration emits nothing",
+			input: `<bold></bold>`,
+			want:  "",
+		},
+		{
+			name:  "badge buffers only its direct text",
+			input: `<tag><bold>b</bold></tag>`,
+			want:  "\x1b[1mb\x1b[0m\x1b[48;5;194m \x1b[0m\x1b[1;38;5;23;48;5;194m\x1b[0m\x1b[48;5;194m \x1b[0m",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			NewWithT(t).Expect(markup.Parse(tt.input)).To(Equal(tt.want))
+		})
+	}
+}
+
+func TestParse_emitsSelfClosingElements(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "check",
+			input: `<check/>`,
+			want:  "\x1b[38;5;42m✓\x1b[0m",
+		},
+		{
+			name:  "x",
+			input: `<x/>`,
+			want:  "\x1b[31m✗\x1b[0m",
+		},
+		{
+			name:  "warn",
+			input: `<warn/>`,
+			want:  "\x1b[33m!\x1b[0m",
+		},
+		{
+			name:  "horizontal rule",
+			input: `<hr/>`,
+			want:  "══════════════════════════════════════════════════════════",
+		},
+		{
+			name:  "check composed with an outer style",
+			input: `<bold><check/></bold>`,
+			want:  "\x1b[1;38;5;42m✓\x1b[0m",
+		},
+		{
+			name:  "icons inside table cells",
+			input: `<table><tr><td><check/></td><td>ok</td></tr></table>`,
+			want:  "\x1b[38;5;42m✓\x1b[0m  ok",
+		},
+		{
+			name:  "icon stays in its padded column",
+			input: `<table><tr><td>aaa</td><td><check/></td></tr><tr><td>b</td><td>c</td></tr></table>`,
+			want:  "aaa  \x1b[38;5;42m✓\x1b[0m\nb    c",
+		},
+		{
+			name:  "styled text after a self-closing element",
+			input: `<bold><check/>after</bold>`,
+			want:  "\x1b[1;38;5;42m✓\x1b[0m\x1b[1mafter\x1b[0m",
+		},
+		{
+			name:  "horizontal rule inside a table cell",
+			input: `<table><tr><td><hr/></td></tr></table>`,
+			want:  "══════════════════════════════════════════════════════════",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			NewWithT(t).Expect(markup.Parse(tt.input)).To(Equal(tt.want))
+		})
+	}
+}
+
+func TestParse_returnsInputUnchangedForMalformedMarkup(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{name: "unclosed decoration", input: `hello <bold>world`},
+		{name: "bare less-than", input: `a < b`},
+		{name: "raw ampersand", input: `a & b`},
+		{name: "mismatched close tag", input: `<bold>text</italic>`},
+		{name: "stray close tag", input: `</bold>`},
+		{name: "empty tag", input: `<>`},
+		{name: "unclosed tag with entity", input: `<bold>a &amp;`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			NewWithT(t).Expect(markup.Parse(tt.input)).To(Equal(tt.input))
+		})
+	}
+}
+
+func TestParse_resolvesAttributeStyles(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "named foreground",
+			input: `<fg color="red">x</fg>`,
+			want:  "\x1b[31mx\x1b[0m",
+		},
+		{
+			name:  "hex foreground",
+			input: `<fg color="#ff5733">x</fg>`,
+			want:  "\x1b[38;5;203mx\x1b[0m",
+		},
+		{
+			name:  "named background",
+			input: `<bg color="blue">x</bg>`,
+			want:  "\x1b[44mx\x1b[0m",
+		},
+		{
+			name:  "compound ansi attributes",
+			input: `<ansi bold="true" fg="red" bg="white">x</ansi>`,
+			want:  "\x1b[1;31;47mx\x1b[0m",
+		},
+		{
+			name:  "ansi without decorations",
+			input: `<ansi fg="red" bg="white">x</ansi>`,
+			want:  "\x1b[31;47mx\x1b[0m",
+		},
+		{
+			name:  "truthy dim attribute",
+			input: `<ansi dim="yes">x</ansi>`,
+			want:  "\x1b[2mx\x1b[0m",
+		},
+		{
+			name:  "truthy underline attribute",
+			input: `<ansi underline="1">x</ansi>`,
+			want:  "\x1b[4;4mx\x1b[0m",
+		},
+		{
+			name:  "false decoration attribute",
+			input: `<ansi bold="false">x</ansi>`,
+			want:  "x",
+		},
+		{
+			name:  "unknown ansi attribute is ignored",
+			input: `<ansi blink="true">x</ansi>`,
+			want:  "x",
+		},
+		{
+			name:  "foreground without a color attribute",
+			input: `<fg>bare</fg>`,
+			want:  "bare",
+		},
+		{
+			name:  "unresolvable color renders plain",
+			input: `<fg color="notacolor">x</fg>`,
+			want:  "x",
+		},
+		{
+			name:  "last duplicate color attribute wins",
+			input: `<fg color="red" color="blue">x</fg>`,
+			want:  "\x1b[34mx\x1b[0m",
+		},
+		{
+			name:  "badge with an info color",
+			input: `<tag color="info">Live</tag>`,
+			want:  "\x1b[48;5;195m \x1b[0m\x1b[1;38;5;18;48;5;195mLive\x1b[0m\x1b[48;5;195m \x1b[0m",
+		},
+		{
+			name:  "badge without a color uses the default",
+			input: `<tag>Default</tag>`,
+			want:  "\x1b[48;5;194m \x1b[0m\x1b[1;38;5;23;48;5;194mDefault\x1b[0m\x1b[48;5;194m \x1b[0m",
+		},
+		{
+			name:  "badge with an unknown color falls back",
+			input: `<tag color="nope">Fallback</tag>`,
+			want:  "\x1b[48;5;194m \x1b[0m\x1b[1;38;5;23;48;5;194mFallback\x1b[0m\x1b[48;5;194m \x1b[0m",
+		},
+		{
+			name:  "badge ignores the enclosing style",
+			input: `<bold><tag color="success">Live</tag></bold>`,
+			want:  "\x1b[48;5;194m \x1b[0m\x1b[1;38;5;23;48;5;194mLive\x1b[0m\x1b[48;5;194m \x1b[0m",
+		},
+		{
+			name:  "badge preserves its surrounding whitespace",
+			input: `<tag>  x  </tag>`,
+			want:  "\x1b[48;5;194m \x1b[0m\x1b[1;38;5;23;48;5;194m  x  \x1b[0m\x1b[48;5;194m \x1b[0m",
+		},
+		{
+			name:  "last duplicate badge color attribute wins",
+			input: `<tag color="info" color="error">x</tag>`,
+			want:  "\x1b[48;5;231m \x1b[0m\x1b[1;38;5;124;48;5;231mx\x1b[0m\x1b[48;5;231m \x1b[0m",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			NewWithT(t).Expect(markup.Parse(tt.input)).To(Equal(tt.want))
+		})
+	}
+}
+
+func TestParse_decodesXMLEntities(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "ampersand entity",
+			input: `a &amp; b`,
+			want:  "a & b",
+		},
+		{
+			name:  "escaped tags stay literal",
+			input: `&lt;bold&gt;not a tag&lt;/bold&gt;`,
+			want:  "<bold>not a tag</bold>",
+		},
+		{
+			name:  "numeric entities",
+			input: `&#65;&#66;`,
+			want:  "AB",
+		},
+		{
+			name:  "entities inside a styled run",
+			input: `<fg color="red">a &amp; b</fg>`,
+			want:  "\x1b[31ma & b\x1b[0m",
+		},
+		{
+			name:  "entities inside a badge",
+			input: `<tag>&lt;Live&gt;</tag>`,
+			want:  "\x1b[48;5;194m \x1b[0m\x1b[1;38;5;23;48;5;194m<Live>\x1b[0m\x1b[48;5;194m \x1b[0m",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			NewWithT(t).Expect(markup.Parse(tt.input)).To(Equal(tt.want))
+		})
+	}
+}
+
+func TestParse_emitsByteExactTables(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "empty table",
+			input: `<table></table>`,
+			want:  "",
+		},
+		{
+			name:  "single cell",
+			input: `<table><tr><td>a</td></tr></table>`,
+			want:  "a",
+		},
+		{
+			name:  "structural whitespace inside a table is skipped",
+			input: "<table>\n<tr><td>a</td></tr></table>",
+			want:  "a",
+		},
+		{
+			name:  "header and styled cell with icon",
+			input: `<table><tr><th>name</th><th>status</th></tr><tr><td>Acme</td><td><fg color="green">active</fg></td></tr></table>`,
+			want:  "\x1b[1mname\x1b[0m  \x1b[1mstatus\x1b[0m\nAcme  \x1b[32mactive\x1b[0m",
+		},
+		{
+			name:  "table surrounded by text",
+			input: "before\n<table><tr><td>a</td></tr></table>\nafter",
+			want:  "before\na\nafter",
+		},
+		{
+			name:  "text after a table is styled again",
+			input: "before\n<table><tr><td>a</td></tr></table><bold>after</bold>",
+			want:  "before\na\x1b[1mafter\x1b[0m",
+		},
+		{
+			name:  "badge in a padded cell",
+			input: `<table><tr><td>aaa</td><td><tag color="info">Live</tag></td></tr><tr><td>b</td><td>c</td></tr></table>`,
+			want:  "aaa  \x1b[48;5;195m \x1b[0m\x1b[1;38;5;18;48;5;195mLive\x1b[0m\x1b[48;5;195m \x1b[0m\nb    c",
+		},
+		{
+			name:  "table cells after a closed table are swallowed",
+			input: `<table><tr><td>a</td></tr></table><td>x</td>`,
+			want:  "ax",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			NewWithT(t).Expect(markup.Parse(tt.input)).To(Equal(tt.want))
+		})
+	}
+}

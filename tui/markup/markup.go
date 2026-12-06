@@ -42,6 +42,8 @@ package markup
 
 import (
 	"encoding/xml"
+	"errors"
+	"io"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -265,6 +267,45 @@ func SetColorProfile(p termenv.Profile) {
 	lipgloss.SetColorProfile(p)
 }
 
+// rootTag is the synthetic element that wraps the input so it forms a
+// single XML document.
+const rootTag = "_"
+
+// badgeTag is the element name rendered as a coloured badge.
+const badgeTag = "tag"
+
+// styleFrame is one open element: the style it composes plus, for a
+// <tag> badge, the requested colour and its buffered text.
+type styleFrame struct {
+	name  string
+	style lipgloss.Style
+	color string
+	text  string
+}
+
+// parser carries the mutable state of one parse call: the output
+// buffer, the open-element style stack and the table under
+// construction (nil outside a table).
+type parser struct {
+	buf   strings.Builder
+	stack []styleFrame
+	table *tableBuilder
+}
+
+// newParser seeds the style stack with the synthetic root frame and
+// pre-sizes the output buffer for the common case (output ≈ input
+// length + ANSI codes).
+func newParser(inputLen int) *parser {
+	p := &parser{}
+	p.buf.Grow(inputLen + 64)
+	p.stack = append(p.stack, styleFrame{name: rootTag, style: lipgloss.NewStyle()})
+
+	return p
+}
+
+// parse scans the input as XML, resolving elements to styles and
+// emitting styled runs. It never returns an error: malformed markup
+// yields the input unchanged.
 func parse(input string) string {
 	// Fast path: no markup at all (no tags, no entities).
 	if !strings.Contains(input, "<") && !strings.Contains(input, "&") {
@@ -274,215 +315,267 @@ func parse(input string) string {
 	// Wrap in a synthetic root to form valid XML. If parsing fails
 	// (malformed input), return the original input unchanged.
 	decoder := xml.NewDecoder(strings.NewReader("<_>" + input + "</_>"))
-
-	type tagFrame struct {
-		name  string
-		style lipgloss.Style
-		color string // for <tag color="..."> badges
-		text  string // buffered text for <tag>
-	}
-
-	// composedStyle returns the current style from the top of the stack,
-	// or a blank style if the stack is empty.
-	composedStyle := func(s []tagFrame) lipgloss.Style {
-		if len(s) == 0 {
-			return lipgloss.NewStyle()
-		}
-
-		return s[len(s)-1].style
-	}
-
-	var (
-		buf   strings.Builder
-		stack []tagFrame
-		table *tableBuilder // non-nil when inside <table>
-	)
-
-	// Pre-size the buffer for the common case (output ≈ input length + ANSI codes).
-	buf.Grow(len(input) + 64)
-
-	// Start with an unstyled base on the stack.
-	stack = append(stack, tagFrame{name: "_", style: lipgloss.NewStyle()})
+	p := newParser(len(input))
 
 	for {
 		tok, err := decoder.Token()
 		if err != nil {
 			// EOF is normal completion. Any other error means
-			// malformed input — return the original unchanged.
-			if err.Error() != "EOF" {
-				return input
+			// malformed input.
+			if errors.Is(err, io.EOF) {
+				return p.buf.String()
 			}
 
-			break
+			return input
 		}
 
-		switch t := tok.(type) {
-		case xml.StartElement:
-			if t.Name.Local == "_" {
-				continue
-			}
+		p.token(tok)
+	}
+}
 
-			// Self-closing elements: <hr/>, <check/>, <x/>, <warn/>.
-			if selfClosingTags[t.Name.Local] {
-				currentStyle := composedStyle(stack)
+// token dispatches one XML token to the stage that handles it.
+func (p *parser) token(tok xml.Token) {
+	switch t := tok.(type) {
+	case xml.StartElement:
+		p.startElement(t)
+	case xml.EndElement:
+		p.endElement(t)
+	case xml.CharData:
+		p.charData(string(t))
+	}
+}
 
-				if table != nil && table.cell != nil {
-					raw := selfClosingIcon(t.Name.Local)
-					styled := renderSelfClosing(t.Name.Local, currentStyle)
-					table.writeCell(raw, styled)
-				} else {
-					buf.WriteString(renderSelfClosing(t.Name.Local, currentStyle))
-				}
+// startElement resolves a start tag: self-closing elements emit
+// immediately, table structure mutates the table builder, a <tag>
+// pushes a badge frame, and every other tag pushes a composed style.
+func (p *parser) startElement(el xml.StartElement) {
+	tag := el.Name.Local
+	if tag == rootTag {
+		return
+	}
 
-				continue
-			}
+	if selfClosingTags[tag] {
+		p.emitSelfClosing(tag)
+		return
+	}
 
-			// Table structural tags.
-			switch t.Name.Local {
-			case "table":
-				table = newTableBuilder()
+	if p.startTableElement(tag) {
+		return
+	}
 
-				continue
-			case "tr":
-				if table != nil {
-					table.startRow()
-				}
+	if tag == badgeTag {
+		p.pushBadge(el)
+		return
+	}
 
-				continue
-			case "th":
-				if table != nil {
-					table.startCell(true)
-				}
+	p.pushStyle(el)
+}
 
-				continue
-			case "td":
-				if table != nil {
-					table.startCell(false)
-				}
+// startTableElement handles the table structural start tags. It
+// reports whether tag was one, so the caller can fall through to the
+// style tags.
+func (p *parser) startTableElement(tag string) bool {
+	switch tag {
+	case "table":
+		p.table = newTableBuilder()
+	case "tr":
+		if p.table != nil {
+			p.table.startRow()
+		}
+	case "th":
+		if p.table != nil {
+			p.table.startCell(true)
+		}
+	case "td":
+		if p.table != nil {
+			p.table.startCell(false)
+		}
+	default:
+		return false
+	}
 
-				continue
-			}
+	return true
+}
 
-			// <tag> badges — buffer text for rendering at close.
-			if t.Name.Local == "tag" {
-				color := ""
-				for _, attr := range t.Attr {
-					if attr.Name.Local == "color" {
-						color = attr.Value
-					}
-				}
+// endElement resolves a close tag: self-closing elements need no
+// cleanup, table structure mutates the table builder, </tag> renders
+// the buffered badge, and every other tag pops the style stack.
+func (p *parser) endElement(el xml.EndElement) {
+	tag := el.Name.Local
+	if tag == rootTag || selfClosingTags[tag] {
+		return
+	}
 
-				stack = append(stack, tagFrame{
-					name:  "tag",
-					style: stack[len(stack)-1].style,
-					color: color,
-				})
+	if p.endTableElement(tag) {
+		return
+	}
 
-				continue
-			}
+	if p.endBadge(tag) {
+		return
+	}
 
-			// Style tags — push onto the style stack.
-			current := stack[len(stack)-1].style
-			next := styleFromElement(current, t)
-			stack = append(stack, tagFrame{name: t.Name.Local, style: next})
+	p.popStyle()
+}
 
-		case xml.EndElement:
-			if t.Name.Local == "_" {
-				continue
-			}
+// endTableElement handles the table structural close tags. It reports
+// whether tag was one, so the caller can fall through to the style
+// tags.
+func (p *parser) endTableElement(tag string) bool {
+	switch tag {
+	case "table":
+		if p.table != nil {
+			p.buf.WriteString(p.table.render())
+			p.table = nil
+		}
+	case "tr":
+		if p.table != nil {
+			p.table.endRow()
+		}
+	case "th", "td":
+		if p.table != nil {
+			p.table.endCell()
+		}
+	default:
+		return false
+	}
 
-			// Self-closing end elements (XML parser emits these).
-			if selfClosingTags[t.Name.Local] {
-				continue
-			}
+	return true
+}
 
-			// Table structural close tags.
-			switch t.Name.Local {
-			case "table":
-				if table != nil {
-					buf.WriteString(table.render())
-					table = nil
-				}
+// emitSelfClosing writes a self-closing element's glyph, composed with
+// the current style, to the open table cell or the output buffer.
+func (p *parser) emitSelfClosing(tag string) {
+	styled := renderSelfClosing(tag, p.currentStyle())
+	if p.inCell() {
+		p.table.writeCell(selfClosingIcon(tag), styled)
+		return
+	}
 
-				continue
-			case "tr":
-				if table != nil {
-					table.endRow()
-				}
+	p.buf.WriteString(styled)
+}
 
-				continue
-			case "th", "td":
-				if table != nil {
-					table.endCell()
-				}
-
-				continue
-			}
-
-			// </tag> — render the buffered badge.
-			if t.Name.Local == "tag" && len(stack) > 1 && stack[len(stack)-1].name == "tag" {
-				frame := stack[len(stack)-1]
-				stack = stack[:len(stack)-1]
-
-				rendered := renderTag(frame.text, frame.color)
-
-				if table != nil && table.cell != nil {
-					table.writeCell(frame.text, rendered)
-				} else {
-					buf.WriteString(rendered)
-				}
-
-				continue
-			}
-
-			// Style tag close — pop the style stack.
-			if len(stack) > 1 {
-				stack = stack[:len(stack)-1]
-			}
-
-		case xml.CharData:
-			text := string(t)
-
-			// Inside a <tag> — buffer raw text for badge rendering.
-			if len(stack) > 1 && stack[len(stack)-1].name == "tag" {
-				stack[len(stack)-1].text += text
-
-				continue
-			}
-
-			// Inside a table cell — buffer both raw and styled text.
-			if table != nil && table.cell != nil {
-				if len(stack) > 1 {
-					current := stack[len(stack)-1].style
-					table.writeCell(text, current.Render(text))
-				} else {
-					table.writeCell(text, text)
-				}
-
-				continue
-			}
-
-			// Inside a table but outside a cell — skip structural
-			// whitespace (newlines between tags).
-			if table != nil {
-				if isTableStructuralWhitespace(text) {
-					continue
-				}
-				// Non-whitespace text outside cells is passed through.
-				buf.WriteString(text)
-
-				continue
-			}
-
-			// Normal (non-table) text rendering.
-			if len(stack) <= 1 {
-				buf.WriteString(text)
-			} else {
-				current := stack[len(stack)-1].style
-				buf.WriteString(current.Render(text))
-			}
+// pushBadge opens a <tag> badge, recording its requested colour and
+// inheriting the current style for stack bookkeeping.
+func (p *parser) pushBadge(el xml.StartElement) {
+	color := ""
+	for _, attr := range el.Attr {
+		if attr.Name.Local == "color" {
+			color = attr.Value
 		}
 	}
 
-	return buf.String()
+	p.stack = append(p.stack, styleFrame{name: badgeTag, style: p.currentStyle(), color: color})
+}
+
+// endBadge renders a closing </tag> badge into the open table cell or
+// the output buffer. It reports whether tag closed an open badge.
+func (p *parser) endBadge(tag string) bool {
+	if tag != badgeTag || !p.topIs(badgeTag) {
+		return false
+	}
+
+	frame := p.stack[len(p.stack)-1]
+	p.stack = p.stack[:len(p.stack)-1]
+	p.emitBadge(frame)
+
+	return true
+}
+
+// emitBadge renders the buffered badge text with its colour.
+func (p *parser) emitBadge(frame styleFrame) {
+	rendered := renderTag(frame.text, frame.color)
+	if p.inCell() {
+		p.table.writeCell(frame.text, rendered)
+		return
+	}
+
+	p.buf.WriteString(rendered)
+}
+
+// pushStyle opens a style tag, composing its attributes onto the
+// current style.
+func (p *parser) pushStyle(el xml.StartElement) {
+	p.stack = append(p.stack, styleFrame{
+		name:  el.Name.Local,
+		style: styleFromElement(p.currentStyle(), el),
+	})
+}
+
+// popStyle closes the innermost style frame, keeping the synthetic root
+// frame in place.
+func (p *parser) popStyle() {
+	if len(p.stack) > 1 {
+		p.stack = p.stack[:len(p.stack)-1]
+	}
+}
+
+// charData routes text to the badge buffer, the open table cell, the
+// table's structural passthrough, or the styled output buffer.
+func (p *parser) charData(text string) {
+	// Inside a <tag> — buffer raw text for badge rendering.
+	if p.topIs(badgeTag) {
+		p.stack[len(p.stack)-1].text += text
+		return
+	}
+
+	// Inside a table cell — buffer both raw and styled text.
+	if p.inCell() {
+		p.writeCell(text)
+		return
+	}
+
+	// Inside a table but outside a cell — skip structural whitespace
+	// (newlines between tags); pass any other text through unstyled.
+	if p.table != nil {
+		if !isTableStructuralWhitespace(text) {
+			p.buf.WriteString(text)
+		}
+
+		return
+	}
+
+	p.writeStyled(text)
+}
+
+// writeCell appends the raw text (for width measurement) and its
+// styled rendering to the open table cell.
+func (p *parser) writeCell(text string) {
+	styled := text
+	if len(p.stack) > 1 {
+		styled = p.currentStyle().Render(text)
+	}
+
+	p.table.writeCell(text, styled)
+}
+
+// writeStyled renders text with the current style, or writes it raw
+// when no style is active.
+func (p *parser) writeStyled(text string) {
+	if len(p.stack) <= 1 {
+		p.buf.WriteString(text)
+		return
+	}
+
+	p.buf.WriteString(p.currentStyle().Render(text))
+}
+
+// currentStyle returns the style at the top of the stack, or a blank
+// style when the stack is empty.
+func (p *parser) currentStyle() lipgloss.Style {
+	if len(p.stack) == 0 {
+		return lipgloss.NewStyle()
+	}
+
+	return p.stack[len(p.stack)-1].style
+}
+
+// topIs reports whether name is the innermost open element above the
+// synthetic root.
+func (p *parser) topIs(name string) bool {
+	return len(p.stack) > 1 && p.stack[len(p.stack)-1].name == name
+}
+
+// inCell reports whether the parser is inside a table cell.
+func (p *parser) inCell() bool {
+	return p.table != nil && p.table.cell != nil
 }
