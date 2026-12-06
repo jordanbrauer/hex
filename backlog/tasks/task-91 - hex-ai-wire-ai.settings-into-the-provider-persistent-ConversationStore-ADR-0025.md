@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T21:09:00Z'
+updated_date: '2026-12-06T21:53:00Z'
 labels:
   - ai
 milestone: m-0
@@ -24,3 +25,9 @@ Follow-up to ADR-0025 consequences. Two gaps recorded there are currently untrac
 - [ ] #1 ai.settings keys from ai.toml/CUE reach the default agent, or are removed from config + schema (no inert keys remain)
 - [ ] #2 Multi-turn history has a persistent store, or the memory-only limitation is recorded in an ADR/backlog decision
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+AC#2 is satisfied by an ADR-0025 consequence note pointing at TASK-95 plus provider/doc wording; do not build a store in this ticket.
+<!-- SECTION:NOTES:END -->
