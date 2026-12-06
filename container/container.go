@@ -4,17 +4,37 @@
 // demand. Bindings are either transient (a fresh value per resolution) or
 // singleton (a single value cached after the first successful resolution).
 //
+// Every Container derived by Make shares the state of the container it came
+// from — bindings, singleton cache, and their locks — but carries the
+// resolution chain that reached it. That chain is how cyclic dependencies are
+// reported without inspecting goroutines: each resolution step gets its own
+// copy of the path, so concurrent resolutions never share cycle-detection
+// state.
+//
+// A factory therefore receives a container scoped to its own resolution. Use
+// it to resolve that value's dependencies; do not retain it. A retained
+// container keeps a stale chain, so resolving from it later can report a
+// cycle that does not exist in the current call stack. For the same reason, a
+// factory must resolve through the container it was handed: resolving through
+// a different container — the root, an App — starts a fresh chain, so a cycle
+// escaped that way recurses until the stack overflows instead of returning
+// ErrCycle.
+//
 // The zero value of Container is not usable; call New.
 package container
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
 )
 
 // Factory produces a value from a Container. It runs at resolution time and
-// may fetch or construct dependencies from the same container.
+// may fetch or construct dependencies from the container it receives — not
+// from a different one — because that container carries the resolution chain
+// used to detect cycles. The container it receives is scoped to the current
+// resolution; see the package documentation before retaining it.
 type Factory func(*Container) (any, error)
 
 // resolver is the subset of Container behavior needed by the generic helpers
@@ -24,18 +44,46 @@ type resolver interface {
 	Make(string) (any, error)
 }
 
-// Container is an IoC dependency injection container. It is safe for
-// concurrent use.
-type Container struct {
+// ErrCycle is the sentinel wrapped by every *CycleError. Test for it with
+// errors.Is.
+var ErrCycle = errors.New("container: cyclic dependency detected")
+
+// CycleError reports a cyclic resolution. Path lists the bindings in the order
+// they were resolved, ending with the binding that was reached twice.
+type CycleError struct {
+	Path []string
+}
+
+// Error implements the error interface, rendering the resolution path the same
+// way the container always has: "container: cyclic dependency detected: a ->
+// b -> a".
+func (e *CycleError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrCycle, formatCycle(e.Path))
+}
+
+// Unwrap exposes ErrCycle so errors.Is works against a cycle error returned by
+// Make.
+func (e *CycleError) Unwrap() error { return ErrCycle }
+
+// state is the data every container derived from one New shares: the bindings,
+// the singleton wrappers, and the mutexes guarding them. It is the only part
+// of the container that is mutable or shared across goroutines.
+type state struct {
 	mu       sync.RWMutex
 	bindings map[string]Factory
 	onces    map[string]*singleton
+}
 
-	// resolving tracks the current in-progress resolution chain per goroutine
-	// so that cyclic dependencies produce a clear error instead of a hang or
-	// stack overflow.
-	cycleMu   sync.Mutex
-	resolving map[uint64][]string
+// Container is an IoC dependency injection container. It is safe for
+// concurrent use.
+type Container struct {
+	state *state
+
+	// chain is the immutable resolution path that produced this container:
+	// the names resolved, in order, to get here. Make never mutates it, so a
+	// container can be shared with a factory without cross-talk between
+	// sibling resolutions.
+	chain []string
 }
 
 // singleton wraps a factory with sync.Once so a singleton binding runs at most
@@ -49,33 +97,32 @@ type singleton struct {
 
 // New returns an empty Container ready to accept bindings.
 func New() *Container {
-	return &Container{
-		bindings:  make(map[string]Factory),
-		onces:     make(map[string]*singleton),
-		resolving: make(map[uint64][]string),
-	}
+	return &Container{state: &state{
+		bindings: make(map[string]Factory),
+		onces:    make(map[string]*singleton),
+	}}
 }
 
 // Bind registers a transient factory under name. Each call to Make invokes the
 // factory again. If name is already bound, the previous binding is replaced.
 func (c *Container) Bind(name string, fn Factory) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.state.mu.Lock()
+	defer c.state.mu.Unlock()
 
-	c.bindings[name] = fn
-	delete(c.onces, name)
+	c.state.bindings[name] = fn
+	delete(c.state.onces, name)
 }
 
 // Singleton registers a factory under name that runs at most once. The
 // returned value (or error) is cached and reused on every subsequent Make.
 // Re-registering with Singleton or Bind clears the cached instance.
 func (c *Container) Singleton(name string, fn Factory) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.state.mu.Lock()
+	defer c.state.mu.Unlock()
 
 	entry := &singleton{factory: fn}
-	c.onces[name] = entry
-	c.bindings[name] = func(inner *Container) (any, error) {
+	c.state.onces[name] = entry
+	c.state.bindings[name] = func(inner *Container) (any, error) {
 		entry.once.Do(func() {
 			entry.instance, entry.err = entry.factory(inner)
 		})
@@ -88,67 +135,46 @@ func (c *Container) Singleton(name string, fn Factory) {
 // an error if the binding is not registered, the factory fails, or a cyclic
 // resolution is detected.
 func (c *Container) Make(name string) (any, error) {
-	c.mu.RLock()
-	fn, ok := c.bindings[name]
-	c.mu.RUnlock()
-
+	fn, ok := c.state.lookup(name)
 	if !ok {
 		return nil, fmt.Errorf("container: binding %q not found", name)
 	}
 
-	gid := goid()
-
-	c.cycleMu.Lock()
-	chain := c.resolving[gid]
-	if slices.Contains(chain, name) {
-		cyclePath := append(slices.Clone(chain), name)
-		c.cycleMu.Unlock()
-
-		return nil, fmt.Errorf("container: cyclic dependency detected: %s", formatCycle(cyclePath))
+	if slices.Contains(c.chain, name) {
+		return nil, &CycleError{Path: append(slices.Clone(c.chain), name)}
 	}
-	c.resolving[gid] = append(chain, name)
-	c.cycleMu.Unlock()
 
-	defer func() {
-		c.cycleMu.Lock()
-		defer c.cycleMu.Unlock()
-
-		current := c.resolving[gid]
-		if len(current) <= 1 {
-			delete(c.resolving, gid)
-		} else {
-			c.resolving[gid] = current[:len(current)-1]
-		}
-	}()
-
-	return fn(c)
+	// The factory gets a container of its own: same state, plus this step's
+	// name on a freshly allocated chain. Nothing here is visible to sibling
+	// resolutions.
+	return fn(&Container{state: c.state, chain: extend(c.chain, name)})
 }
 
 // Has reports whether a binding with the given name is registered.
 func (c *Container) Has(name string) bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+	c.state.mu.RLock()
+	defer c.state.mu.RUnlock()
 
-	_, ok := c.bindings[name]
+	_, ok := c.state.bindings[name]
 
 	return ok
 }
 
 // Count returns the number of registered bindings.
 func (c *Container) Count() int {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+	c.state.mu.RLock()
+	defer c.state.mu.RUnlock()
 
-	return len(c.bindings)
+	return len(c.state.bindings)
 }
 
 // List returns the names of all registered bindings in alphabetical order.
 func (c *Container) List() []string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+	c.state.mu.RLock()
+	defer c.state.mu.RUnlock()
 
-	keys := make([]string, 0, len(c.bindings))
-	for k := range c.bindings {
+	keys := make([]string, 0, len(c.state.bindings))
+	for k := range c.state.bindings {
 		keys = append(keys, k)
 	}
 
@@ -187,6 +213,29 @@ func Must[T any](c resolver, name string) T {
 	}
 
 	return resolved
+}
+
+// lookup returns the factory bound to name, if any.
+func (s *state) lookup(name string) (Factory, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	fn, ok := s.bindings[name]
+
+	return fn, ok
+}
+
+// extend returns chain plus name in a slice with its own backing array,
+// allocated with exactly len(chain)+1 elements. Copying instead of appending to
+// the parent slice is what keeps sibling resolutions from sharing storage: two
+// siblings derived from the same chain must not be able to overwrite each
+// other's path.
+func extend(chain []string, name string) []string {
+	next := make([]string, len(chain)+1)
+	copy(next, chain)
+	next[len(chain)] = name
+
+	return next
 }
 
 func formatCycle(chain []string) string {
