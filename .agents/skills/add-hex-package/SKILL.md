@@ -76,5 +76,6 @@ during Register (see `cache/lua` for the pattern).
 
 ## 8. Gate
 
-`just check` (lint + vet + race) must pass. CI mirrors it: `qa` + `docs`
-in parallel with `build`, then race-enabled `test`.
+`just check` (lint + vet + race + examples) must pass. CI mirrors it:
+`qa` + `docs` + `examples` in parallel with `build`, then race-enabled
+`test`.

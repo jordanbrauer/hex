@@ -12,6 +12,36 @@ default:
 build:
     go build ./...
 
+# Each example under examples/ keeps its own module and its
+# `replace github.com/jordanbrauer/hex => ../..` directive, so it compiles
+# exactly as a consumer's app would. Modules are discovered by scanning for
+# go.mod files — a new example is picked up automatically, no list to
+# maintain. examples/wiki is a Node/Vite project (frontend/site work, not this
+# recipe); examples/ai-lua lives in the root module, covered by `just build`
+# and `just race`.
+#
+# Examples must stay hermetic: no network, no external services. If one ever
+# genuinely needs either, gate that test on testing.Short(), pass -short here,
+# and note the reason above the recipe.
+#
+# Build, vet and test every example app under examples/.
+examples:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    found=0
+    while IFS= read -r mod; do
+        dir=$(dirname "$mod")
+        found=1
+        echo "→ ${dir}"
+        ( cd "$dir" && go build ./... && go vet ./... && go test ./... ) \
+            || { echo "examples: ${dir} failed" >&2; exit 1; }
+    done < <(find examples \( -name node_modules -o -name vendor \) -prune \
+        -o -name go.mod -print | sort)
+    if [ "$found" -eq 0 ]; then
+        echo "examples: no go.mod files found under examples/" >&2
+        exit 1
+    fi
+
 # Build the documentation frontend (docs/wiki: Vite + Tailwind). Its output is
 # not committed — CI builds it, then the hex binary serves/builds the site,
 # exactly like rendered manpages.
@@ -118,8 +148,8 @@ man:
         echo "→ man/$base"; \
     done
 
-# Full pre-commit gate: lint (fmt-check + man-check + golangci-lint), vet, race tests.
-check: lint vet race
+# Full pre-commit gate: lint (fmt-check + man-check + golangci-lint), vet, race tests and examples.
+check: lint vet race examples
 
 # Remove build/test artifacts.
 clean:

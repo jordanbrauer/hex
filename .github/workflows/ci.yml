@@ -94,6 +94,38 @@ jobs:
       - name: build
         run: go build ./...
 
+  # examples: the example apps under examples/ carry their own go.mod, so
+  # `go build ./...` in build/test skips them entirely. This job runs the
+  # exact recipe contributors run locally (`just examples`) over every nested
+  # module, so local and CI cannot disagree about what "examples pass" means.
+  # examples/wiki is a Node/Vite project (frontend/site work); examples/ai-lua
+  # stays covered by the root module in build/test.
+  examples:
+    name: examples
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+          # Include each example's go.sum so their (much larger) module
+          # graphs are cached too, not just the root module's.
+          cache-dependency-path: |
+            go.sum
+            examples/**/go.sum
+
+      # Pin the just release CI and contributors should develop against;
+      # bump this when you upgrade just locally.
+      - name: setup just
+        uses: extractions/setup-just@v4
+        with:
+          just-version: '1.59.0'
+
+      - name: examples
+        run: just examples
+
   # test: only runs after both qa and build succeed. If either
   # upstream job fails the code is considered unrunnable and we
   # skip the (much slower) test suite entirely.

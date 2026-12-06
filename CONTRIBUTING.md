@@ -35,6 +35,7 @@ Common recipes:
 
 ```sh
 just build          # go build ./...
+just examples       # build + vet + test every example module under examples/
 just test           # go test ./...
 just race           # go test -race ./...
 just cover          # HTML coverage report at coverage.html
@@ -42,15 +43,23 @@ just fmt            # gofmt -s -w .
 just fmt-check      # fail if anything would change
 just vet            # go vet ./...
 just lint           # golangci-lint (see .golangci.yml)
-just check          # lint (fmt-check + man-check + golangci-lint) + vet + race — the pre-commit gate
+just check          # lint (fmt-check + man-check + golangci-lint) + vet + race + examples — the pre-commit gate
 just tidy           # go mod tidy
 ```
 
-Every PR must pass `just check`. CI runs the same gate across four
+Every PR must pass `just check`. CI runs the same gate across five
 jobs: `qa` (gofmt + vet + golangci-lint) and `docs` (manpage markdown
 must match the command tree — see `just man-check`) run in parallel
-with `build`; `test` (race-enabled) runs only after `qa` and `build`
+with `build`; `examples` runs `just examples` over every nested
+example module (`examples/*/go.mod`, which the root `go build ./...`
+cannot see); `test` (race-enabled) runs only after `qa` and `build`
 both succeed.
+
+Examples keep their own modules so they build exactly as a consumer's
+app would. `just examples` discovers them by globbing for `go.mod`, so
+a new example is gated automatically — no list to maintain. Add no
+network-dependent example tests; if you must, gate them on
+`testing.Short()` and pass `-short` from the recipe.
 
 ## Requirements
 

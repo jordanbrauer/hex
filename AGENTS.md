@@ -141,6 +141,7 @@ markers from templates or scaffolded apps. Full contract:
 just frontend       # npm ci + build the docs/wiki frontend (NOT committed; CI does this)
 just docs-site      # frontend + hex site build → dist/wiki (the release artifact)
 just build          # go build ./... (compile check; writes no binaries)
+just examples       # build + vet + test every example module under examples/
 just bin            # go build -o hex ./cmd/hex — the runnable CLI
 just install        # go install ./cmd/hex (into your Go bin dir)
 just test           # go test ./...
@@ -149,7 +150,7 @@ just cover          # HTML coverage report
 just fmt            # gofmt -s -w .
 just vet            # go vet ./...
 just lint           # fmt-check + man-check (manpage drift) + golangci-lint
-just check          # lint + vet + race — the pre-commit gate
+just check          # lint + vet + race + examples — the pre-commit gate
 just tidy           # go mod tidy
 just clean          # remove coverage + testcache
 ```
@@ -159,9 +160,11 @@ into `lint`, not meant to be run standalone in normal workflow (though
 `just fmt-check` / `just man-check` still work directly).
 
 Every PR must pass `just check` before merging. CI mirrors this gate
-across four jobs: `qa` (gofmt + vet + golangci-lint) and `docs`
+across five jobs: `qa` (gofmt + vet + golangci-lint) and `docs`
 (manpage markdown must match the command tree) run in parallel with
-`build`; `test` (race-enabled) only runs if `qa` and `build` both pass.
+`build`; `examples` runs `just examples` over every nested example
+module (`examples/*/go.mod` — invisible to the root `go build ./...`);
+`test` (race-enabled) only runs if `qa` and `build` both pass.
 
 ## Known flaky tests
 

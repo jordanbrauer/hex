@@ -212,7 +212,9 @@ the process and [`AGENTS.md`](./AGENTS.md) if you're an AI coding agent
 touching the codebase.
 
 Every PR must pass `just check` — `gofmt`, `go vet`, `golangci-lint`,
-and the race-enabled test suite. CI mirrors that gate.
+the race-enabled test suite, and the example apps under `examples/`
+(`just examples`, which builds, vets and tests each example module).
+CI mirrors that gate.
 
 ## Status
 
