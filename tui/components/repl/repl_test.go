@@ -310,7 +310,7 @@ func TestModes_activatorSwitchesMode(t *testing.T) {
 	}
 
 	m = typeString(t, m, "x=1")
-	m = press(t, m, tea.KeyEnter)
+	press(t, m, tea.KeyEnter)
 
 	if len(seen) != 1 || seen[0] != "lua:x=1" {
 		t.Errorf("evaluator saw %v, want [lua:x=1]", seen)
