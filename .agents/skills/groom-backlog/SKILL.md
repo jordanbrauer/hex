@@ -14,6 +14,24 @@ the owner what to do — one finding at a time.
 Top-level only. If you are a subagent (spawned by `Agent`/`SubagentWorkflow`), stop — do not run this
 skill or edit the board. Implementers follow `ship-backlog-task`; the owner drives `drive-backlog-run`.
 
+## Delegation (optional, breadth only)
+
+Investigating is parallel; deciding is not. Fan out **only for a full-board sweep** (no `--milestone`): the
+board plus docs/ADR history is more context than one pass should hold.
+
+- One `Explore` (or read-only `general-purpose`) subagent per audit lane: *task auditor* (per-milestone:
+  refs exist, `git log --grep="TASK-N"`, ACs/status), *docs auditor* (doc-1 vs package tree, README matrix,
+  `gen-man` diff, ADR/decision cross-refs, site content naming), *decision auditor* (proposed/superseded
+  decisions vs tickets depending on them, open items), *problem auditor* (`TODO/FIXME` sweep, docs
+  limitations, ADR open consequences, CI/tooling gaps).
+- Each returns **structured findings only** — type, subject, evidence command/path/commit, suggested action;
+  no prose, no edits. Contract in every prompt: read-only; never edit the board; never load or run
+  `groom-backlog` or `drive-backlog-run`; do not create tickets or commits.
+- Keep it single-agent for `--milestone m-N` scopes (≤ ~8 tickets — fan-out overhead exceeds the work).
+- **Re-verify every returned finding yourself** (run the cited command once) before it enters the Q&A. A
+  hallucinated finding wastes the owner's time; drop or downgrade anything that does not reproduce.
+- The interactive questions, all writes, and the report doc remain strictly top-level.
+
 ## Sources of truth to reconcile against
 
 - `docs/adr/` (including "Superseded"/"Renamed" notes) and `backlog/decisions/` (proposed vs accepted)
