@@ -159,3 +159,7 @@ _Avoid_: Entry
 **Asset**:
 A built frontend file (JS/CSS/image) served through `hex/asset` from an application-supplied filesystem, with `asset()` resolution for templates.
 _Avoid_: Static file, resource
+
+**Layout** (site):
+A content tree's resolved theme and built-frontend (assets) directories. One resolution — `--theme`/`--assets` flag, then the content `site.toml`'s `theme`/`assets` keys, then the conventional sibling dirs — feeds both `hex site serve` and `hex site build`.
+_Avoid_: Config (the Layout is resolved paths, not the file), theme dir / assets dir (those are its parts)

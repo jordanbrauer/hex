@@ -5,6 +5,17 @@ title = "Docs"
 description = ""
 # github_url = "https://github.com/you/project"
 
+# Project layout — which theme directory and built frontend the CLI serves or
+# builds — is declared in the *content* tree's site.toml:
+#
+#   theme = "../theme"
+#   assets = "../public"
+#
+# Paths there are relative to the content directory. It is deliberately not
+# part of this namespace: `theme` here is a table of theme settings (the CLI
+# generates `[theme] dev`), and the provider is handed the loaded theme and
+# assets directly.
+
 # Sections group entries by slug prefix:
 #
 # [[sections]]

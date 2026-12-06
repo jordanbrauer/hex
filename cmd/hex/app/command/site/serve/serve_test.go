@@ -727,3 +727,139 @@ func TestServe_assetsAreRevalidatedNotImmutable(t *testing.T) {
 		t.Fatal("Serve did not shut down after context cancel")
 	}
 }
+
+// writeSiblingProject lays out a content tree with its theme and its built
+// frontend as siblings — the shape docs/wiki uses — and returns the content
+// directory. Nothing is configured: the layout is resolved from the tree.
+func writeSiblingProject(t *testing.T) string {
+	t.Helper()
+
+	root := t.TempDir()
+	content := filepath.Join(root, "content")
+
+	writeContentFile(t, content, "index.md", "---\ntitle: Home\n---\n\nWelcome to the sibling project.\n")
+
+	if err := copyTree("../testdata/theme", filepath.Join(root, "theme")); err != nil {
+		t.Fatalf("copy fixture theme: %v", err)
+	}
+
+	writeStylesheet(t, filepath.Join(root, "public"), "sibling stylesheet")
+
+	return content
+}
+
+// writeContentFile writes one markdown file into dir.
+func writeContentFile(t *testing.T, dir, name, body string) {
+	t.Helper()
+
+	path := filepath.Join(dir, name)
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+	}
+
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatalf("write %s: %v", name, err)
+	}
+}
+
+// writeStylesheet puts a marker stylesheet into a project's built frontend
+// directory, at the path the docs frontend builds to.
+func writeStylesheet(t *testing.T, dir, marker string) {
+	t.Helper()
+
+	css := filepath.Join(dir, "css")
+
+	if err := os.MkdirAll(css, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", css, err)
+	}
+
+	if err := os.WriteFile(filepath.Join(css, "app.css"), []byte("/* "+marker+" */\nbody{color:#111}\n"), 0o644); err != nil {
+		t.Fatalf("write app.css: %v", err)
+	}
+}
+
+// TestServe_zeroFlagsServesTheSiblingLayout proves the zero-flag preview: a
+// content tree whose theme and frontend build sit beside it needs no
+// --theme/--assets, and the stylesheet the frontend provides answers 200.
+func TestServe_zeroFlagsServesTheSiblingLayout(t *testing.T) {
+	content := writeSiblingProject(t)
+
+	base, stop := startServe(t, serve.Options{Dir: content, Addr: freePort(t)})
+
+	if css := getPage(t, base+"/assets/css/app.css"); !strings.Contains(css, "sibling stylesheet") {
+		t.Errorf("GET /assets/css/app.css = %q, want the sibling public/ stylesheet", css)
+	}
+
+	// chroma.css is a theme-owned file, so serving it proves the theme came
+	// from the sibling theme/ dir rather than a default.
+	if status := statusOf(t, base+"/assets/chroma.css"); status != http.StatusOK {
+		t.Errorf("GET /assets/chroma.css = %d, want 200 from the sibling theme", status)
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
+	}
+}
+
+// TestServe_zeroFlagsServesTheLayoutDeclaredInSiteToml proves site.toml's
+// theme/assets keys drive resolution: the dirs are deliberately non-standard
+// and live outside the content tree, so only the config can find them.
+func TestServe_zeroFlagsServesTheLayoutDeclaredInSiteToml(t *testing.T) {
+	root := t.TempDir()
+	content := filepath.Join(root, "site", "content")
+
+	writeContentFile(t, content, "index.md", "---\ntitle: Home\n---\n\nWelcome to the configured project.\n")
+
+	if err := copyTree("../testdata/theme", filepath.Join(root, "brand-theme")); err != nil {
+		t.Fatalf("copy fixture theme: %v", err)
+	}
+
+	writeStylesheet(t, filepath.Join(root, "bundle"), "configured stylesheet")
+	writeSiteToml(t, content, "../testdata/layout/site.toml")
+
+	base, stop := startServe(t, serve.Options{Dir: content, Addr: freePort(t)})
+
+	if css := getPage(t, base+"/assets/css/app.css"); !strings.Contains(css, "configured stylesheet") {
+		t.Errorf("GET /assets/css/app.css = %q, want the site.toml-declared bundle stylesheet", css)
+	}
+
+	if status := statusOf(t, base+"/assets/chroma.css"); status != http.StatusOK {
+		t.Errorf("GET /assets/chroma.css = %d, want 200 from the site.toml-declared theme", status)
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
+	}
+}
+
+// writeSiteToml copies a site.toml fixture into a content directory.
+func writeSiteToml(t *testing.T, content, fixture string) {
+	t.Helper()
+
+	body, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatalf("read %s: %v", fixture, err)
+	}
+
+	writeContentFile(t, content, "site.toml", string(body))
+}
+
+// TestServe_reportsTheMissingThemeWhenNothingResolves keeps the clear error a
+// project without any theme gets: it names the conventional path and how to
+// supply one.
+func TestServe_reportsTheMissingThemeWhenNothingResolves(t *testing.T) {
+	dir := t.TempDir()
+	writeContentFile(t, dir, "index.md", "---\ntitle: Home\n---\n\nBody.\n")
+
+	err := serve.Serve(context.Background(), serve.Options{Dir: dir, Addr: freePort(t)})
+	if err == nil || !strings.Contains(err.Error(), "theme") {
+		t.Fatalf("Serve with no theme = %v, want a missing-theme error", err)
+	}
+
+	for _, want := range []string{"site.toml", "pass --theme"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing-theme error %q does not mention %q", err, want)
+		}
+	}
+}

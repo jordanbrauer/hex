@@ -10,8 +10,26 @@ root-relative links, so host it at the domain root.
 Flags:
 
   --out      output directory (default "dist")
-  --theme    theme directory (default: <dir>/theme)
-  --assets   built frontend directory copied into out/assets
+  --theme    theme directory (default: site.toml theme, else <dir>/theme,
+             else <dir>/../theme)
+  --assets   built frontend directory copied into out/assets (default:
+             site.toml assets, else <dir>/../public, else <dir>/public)
+
+Theme and assets
+
+A content tree carries its own layout when it wants one: site.toml may
+set `theme` and `assets`, with paths relative to the content directory
+(not the working directory):
+
+  theme = "../theme"
+  assets = "../public"
+
+`hex site serve` resolves them by the same shared rule, so a project
+that previews correctly builds correctly: the flag wins, then the
+site.toml key, then the conventional sibling layout (<dir>/theme then
+<dir>/../theme, <dir>/../public then <dir>/public). A project with no
+theme anywhere is an error; a project with no built frontend is not —
+with no assets directory, only the theme's own files are copied.
 
 graph.json is the site's link graph — every page as a node, every
 resolved wikilink as a source/target edge — and is exactly what a served

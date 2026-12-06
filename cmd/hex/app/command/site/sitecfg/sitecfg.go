@@ -1,6 +1,7 @@
-// Package sitecfg holds the config generation shared by `hex site serve` and
-// `hex site build`: section discovery from a content tree, the generated
-// site/server TOML namespaces, and display-name humanization.
+// Package sitecfg holds the config shared by `hex site serve` and
+// `hex site build`: section discovery from a content tree, the theme/assets
+// layout resolution, the generated site/server TOML namespaces, and
+// display-name humanization.
 package sitecfg
 
 import (
@@ -108,13 +109,21 @@ func Humanize(s string) string {
 	return string(r)
 }
 
-// SiteFile is a content directory's optional site.toml: site identity and
-// explicit sections. Flags and auto-discovery cover the zero-config case;
-// this file is how a content tree carries its own structure.
+// SiteFile is a content directory's optional site.toml: site identity,
+// explicit sections, and the project's own layout. Flags and auto-discovery
+// cover the zero-config case; this file is how a content tree carries its own
+// structure.
 type SiteFile struct {
 	Title       string `toml:"title"`
 	Description string `toml:"description"`
 	GitHubURL   string `toml:"github_url"`
+
+	// Theme and Assets are the directories the site renders through and
+	// serves under /assets/, relative to the content directory. They sit
+	// above the conventional sibling layout and below the --theme and
+	// --assets flags: see ResolveLayout.
+	Theme  string `toml:"theme"`
+	Assets string `toml:"assets"`
 
 	Sections []struct {
 		Name   string `toml:"name"`
@@ -172,25 +181,119 @@ func ResolveSections(sf *SiteFile, source fs.FS) ([]site.Section, error) {
 	return DiscoverSections(source)
 }
 
-// LoadTheme resolves the site's theme directory. When dir is empty it looks
-// for <contentDir>/theme; the engine ships no theme, so the project must
-// supply one.
-func LoadTheme(contentDir, dir string) (theme.Theme, error) {
-	if dir == "" {
-		dir = filepath.Join(contentDir, "theme")
+// Layout is a content tree's resolved theme and assets directories, in the
+// form `hex site serve` and `hex site build` use them.
+type Layout struct {
+	// Theme is the directory the site renders through. Always set; a
+	// layout that resolves nothing names the conventional <dir>/theme path
+	// so the loader's error points at it.
+	Theme string
+
+	// Assets is the built frontend directory served under /assets/, or ""
+	// when the project has none.
+	Assets string
+}
+
+// ResolveLayout resolves a content tree's theme and assets directories from
+// the explicit flags, the content site.toml, and the conventional sibling
+// layout — in that order of precedence. Both commands go through here, so
+// `hex site serve` and `hex site build` can never disagree about what a
+// project's layout is.
+//
+// A set flag always wins and is returned verbatim: an explicit path is the
+// loader's to validate, so a typo is a clear error rather than a silent
+// fallback to some sibling directory.
+//
+// site.toml's theme and assets keys follow, resolved relative to contentDir
+// (not the process working directory). The sibling layout is the last
+// resort: <content>/theme then <content>/../theme for the theme,
+// <content>/../public then <content>/public for assets. Only directories
+// that exist win at those two steps, so an unbuilt frontend (vite output
+// that is not committed) is skipped instead of failing the run.
+//
+// When no theme resolves at all, Layout.Theme names <content>/theme so the
+// error stays the conventional one. Assets are optional: a project with no
+// built frontend gets Layout.Assets == "".
+func ResolveLayout(contentDir string, sf *SiteFile, themeFlag, assetsFlag string) Layout {
+	var layout Layout
+
+	layout.Theme = themeFlag
+	if layout.Theme == "" && sf != nil {
+		layout.Theme = firstDir(fromContentDir(contentDir, sf.Theme))
 	}
 
+	if layout.Theme == "" {
+		layout.Theme = firstDir(
+			filepath.Join(contentDir, "theme"),
+			filepath.Join(contentDir, "..", "theme"),
+		)
+	}
+
+	if layout.Theme == "" {
+		layout.Theme = filepath.Join(contentDir, "theme")
+	}
+
+	layout.Assets = assetsFlag
+	if layout.Assets == "" && sf != nil {
+		layout.Assets = firstDir(fromContentDir(contentDir, sf.Assets))
+	}
+
+	if layout.Assets == "" {
+		layout.Assets = firstDir(
+			filepath.Join(contentDir, "..", "public"),
+			filepath.Join(contentDir, "public"),
+		)
+	}
+
+	return layout
+}
+
+// fromContentDir resolves a site.toml layout path against the content
+// directory. Absolute paths are taken as given; relative ones are relative to
+// the content tree, so a site.toml never depends on where hex was invoked.
+func fromContentDir(contentDir, dir string) string {
+	if dir == "" {
+		return ""
+	}
+
+	if filepath.IsAbs(dir) {
+		return filepath.Clean(dir)
+	}
+
+	return filepath.Join(contentDir, dir)
+}
+
+// firstDir returns the first candidate naming an existing directory, or ""
+// when none does. Empty candidates (an absent layout path) are skipped.
+func firstDir(candidates ...string) string {
+	for _, dir := range candidates {
+		if dir == "" {
+			continue
+		}
+
+		info, err := os.Stat(dir)
+		if err == nil && info.IsDir() {
+			return dir
+		}
+	}
+
+	return ""
+}
+
+// LoadTheme loads the theme at dir (see ResolveLayout for how it was chosen).
+// The engine ships no theme, so the project must supply one.
+func LoadTheme(dir string) (theme.Theme, error) {
 	th, err := theme.FromDirectory(os.DirFS(dir))
 	if err != nil {
-		return nil, fmt.Errorf("site: theme %q (pass --theme or add a theme/ dir next to your content): %w", dir, err)
+		return nil, fmt.Errorf("site: theme %q (pass --theme, set theme in site.toml, or add a theme/ dir next to your content): %w", dir, err)
 	}
 
 	return th, nil
 }
 
 // LoadAssets wraps the theme's static assets, plus an optional project
-// frontend build directory, in a hex/asset set for serving. Returns nil when
-// neither exists (no handler mounted).
+// frontend build directory (see ResolveLayout), in a hex/asset set for
+// serving. Returns nil when neither exists (no handler mounted).
 func LoadAssets(th theme.Theme, dev bool, frontendDir string) (*asset.Assets, error) {
 	var fsys []fs.FS
 
@@ -199,8 +302,13 @@ func LoadAssets(th theme.Theme, dev bool, frontendDir string) (*asset.Assets, er
 	}
 
 	if frontendDir != "" {
-		if _, err := os.Stat(frontendDir); err != nil {
+		info, err := os.Stat(frontendDir)
+		if err != nil {
 			return nil, fmt.Errorf("site: frontend directory %q: %w", frontendDir, err)
+		}
+
+		if !info.IsDir() {
+			return nil, fmt.Errorf("site: frontend directory %q: not a directory", frontendDir)
 		}
 
 		fsys = append(fsys, os.DirFS(frontendDir))

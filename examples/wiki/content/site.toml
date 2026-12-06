@@ -6,6 +6,11 @@ title = "hex wiki demo"
 description = "A documentation site built with hex/site — frontmatter, wikilinks, callouts, search, and a brand theme."
 github_url = "https://github.com/jordanbrauer/hex"
 
+# Project layout, relative to this content directory: `hex site serve` and
+# `hex site build` need no --theme/--assets flags.
+theme = "../theme"
+assets = "../public"
+
 [[sections]]
 name = "guides"
 prefix = "/guides/"

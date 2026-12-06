@@ -311,7 +311,6 @@ color-accent = "#ff0066"
 func TestExport_exampleSiteBuilds(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "..", "..")
 	content := filepath.Join(root, "examples", "wiki", "content")
-	themeDir := filepath.Join(root, "examples", "wiki", "theme")
 
 	if _, err := os.Stat(content); err != nil {
 		t.Skipf("example site not found: %v", err)
@@ -319,7 +318,9 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+	// The theme comes from content/site.toml's `theme` key (no flag), so the
+	// example's declared layout is proven by this build as well.
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
 		t.Fatalf("Export(example): %v", err)
 	}
 
@@ -451,7 +452,6 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "..", "..")
 	content := filepath.Join(root, "docs", "wiki", "content")
-	themeDir := filepath.Join(root, "docs", "wiki", "theme")
 
 	if _, err := os.Stat(content); err != nil {
 		t.Skipf("docs site not found: %v", err)
@@ -459,7 +459,9 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+	// Theme and assets come from content/site.toml (no flags): the dogfood
+	// site declares its own layout, so this is the zero-flag build.
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
 		t.Fatalf("Export(docs): %v", err)
 	}
 
@@ -613,7 +615,6 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 func TestExport_docsSiteSelectsTheReferenceEntryLayout(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "..", "..")
 	content := filepath.Join(root, "docs", "wiki", "content")
-	themeDir := filepath.Join(root, "docs", "wiki", "theme")
 
 	if _, err := os.Stat(content); err != nil {
 		t.Skipf("docs site not found: %v", err)
@@ -621,7 +622,7 @@ func TestExport_docsSiteSelectsTheReferenceEntryLayout(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
 		t.Fatalf("Export(docs): %v", err)
 	}
 
@@ -734,7 +735,6 @@ func copyTree(src, dst string) error {
 func TestExport_docsSiteShipsThemeableHighlightCSS(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "..", "..")
 	content := filepath.Join(root, "docs", "wiki", "content")
-	themeDir := filepath.Join(root, "docs", "wiki", "theme")
 
 	if _, err := os.Stat(content); err != nil {
 		t.Skipf("docs site not found: %v", err)
@@ -742,7 +742,7 @@ func TestExport_docsSiteShipsThemeableHighlightCSS(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
 		t.Fatalf("Export(docs): %v", err)
 	}
 
@@ -769,5 +769,157 @@ func TestExport_docsSiteShipsThemeableHighlightCSS(t *testing.T) {
 	// The theme owns the block background; chroma must not paint over it.
 	if strings.Contains(string(css), "background-color: #0d1117") {
 		t.Error("chroma.css still sets a fixed code-block background")
+	}
+}
+
+// writeSiblingProject lays out a content tree with its theme and its built
+// frontend as siblings — the shape docs/wiki uses — and returns the content
+// directory. Nothing is configured: the layout is resolved from the tree.
+func writeSiblingProject(t *testing.T) string {
+	t.Helper()
+
+	root := t.TempDir()
+	content := filepath.Join(root, "content")
+
+	files := map[string]string{
+		"index.md":                  "---\ntitle: Home\n---\n\nWelcome to the sibling project.\n",
+		"guides/getting-started.md": "---\ntitle: Getting Started\n---\n\n# Getting Started\n\nBody.\n",
+	}
+
+	for name, body := range files {
+		path := filepath.Join(content, name)
+
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+		}
+
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	if err := copyTree(fixtureTheme, filepath.Join(root, "theme")); err != nil {
+		t.Fatalf("copy fixture theme: %v", err)
+	}
+
+	writeStylesheet(t, filepath.Join(root, "public"), "sibling stylesheet")
+
+	return content
+}
+
+// writeStylesheet puts a marker stylesheet into a project's built frontend
+// directory, at the path the docs frontend builds to.
+func writeStylesheet(t *testing.T, dir, marker string) {
+	t.Helper()
+
+	css := filepath.Join(dir, "css")
+
+	if err := os.MkdirAll(css, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", css, err)
+	}
+
+	if err := os.WriteFile(filepath.Join(css, "app.css"), []byte("/* "+marker+" */\nbody{color:#111}\n"), 0o644); err != nil {
+		t.Fatalf("write app.css: %v", err)
+	}
+}
+
+// readAsset reads one exported file, failing when the build did not write it.
+func readAsset(t *testing.T, out, rel string) string {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join(out, rel))
+	if err != nil {
+		t.Fatalf("missing %s: %v", rel, err)
+	}
+
+	return string(data)
+}
+
+// TestExport_zeroFlagsResolvesTheSiblingLayout proves the zero-flag build: a
+// content tree whose theme and frontend build sit beside it needs no
+// --theme/--assets flags, and the exported site carries the theme plus the
+// project's stylesheet.
+func TestExport_zeroFlagsResolvesTheSiblingLayout(t *testing.T) {
+	content := writeSiblingProject(t)
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	if html := readAsset(t, out, filepath.Join("guides", "getting-started", "index.html")); !strings.Contains(html, "Getting Started") {
+		t.Errorf("entry page did not render the content tree: %.200q", html)
+	}
+
+	// Theme-owned asset, copied from the sibling theme/ dir.
+	if _, err := os.Stat(filepath.Join(out, "assets", "chroma.css")); err != nil {
+		t.Errorf("theme asset not exported from the sibling theme: %v", err)
+	}
+
+	if css := readAsset(t, out, filepath.Join("assets", "css", "app.css")); !strings.Contains(css, "sibling stylesheet") {
+		t.Errorf("exported app.css = %q, want the sibling public/ stylesheet", css)
+	}
+}
+
+// TestExport_readsTheLayoutFromSiteToml proves site.toml's theme/assets keys
+// drive resolution: the dirs are deliberately non-standard and live outside
+// the content tree, so only the config can find them.
+func TestExport_readsTheLayoutFromSiteToml(t *testing.T) {
+	root := t.TempDir()
+	content := filepath.Join(root, "site", "content")
+
+	if err := os.MkdirAll(content, 0o755); err != nil {
+		t.Fatalf("mkdir content: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(content, "index.md"), []byte("---\ntitle: Home\n---\n\nBody.\n"), 0o644); err != nil {
+		t.Fatalf("write index: %v", err)
+	}
+
+	if err := copyTree(fixtureTheme, filepath.Join(root, "brand-theme")); err != nil {
+		t.Fatalf("copy fixture theme: %v", err)
+	}
+
+	writeStylesheet(t, filepath.Join(root, "bundle"), "configured stylesheet")
+
+	siteToml, err := os.ReadFile(filepath.Join("..", "testdata", "layout", "site.toml"))
+	if err != nil {
+		t.Fatalf("read layout fixture: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(content, "site.toml"), siteToml, 0o644); err != nil {
+		t.Fatalf("write site.toml: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(out, "assets", "chroma.css")); err != nil {
+		t.Errorf("theme asset not exported from the site.toml-declared theme: %v", err)
+	}
+
+	if css := readAsset(t, out, filepath.Join("assets", "css", "app.css")); !strings.Contains(css, "configured stylesheet") {
+		t.Errorf("exported app.css = %q, want the site.toml-declared bundle stylesheet", css)
+	}
+}
+
+// TestExport_reportsTheMissingThemeWhenNothingResolves keeps the clear error a
+// project without any theme gets: it names the conventional path and how to
+// supply one.
+func TestExport_reportsTheMissingThemeWhenNothingResolves(t *testing.T) {
+	content := writeContent(t)
+
+	err := build.Export(context.Background(), build.Options{Dir: content, Out: filepath.Join(t.TempDir(), "dist")})
+	if err == nil || !strings.Contains(err.Error(), "theme") {
+		t.Fatalf("Export with no theme = %v, want a missing-theme error", err)
+	}
+
+	for _, want := range []string{"site.toml", "pass --theme"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing-theme error %q does not mention %q", err, want)
+		}
 	}
 }

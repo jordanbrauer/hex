@@ -10,13 +10,39 @@ lexicon, and fulltext search come for free.
 
 Flags override the generated site config:
 
-  --title    site title (default: wiki.toml, else the humanized directory name)
-  --theme    theme directory (default: <dir>/theme)
-  --assets   built frontend directory served under /assets/
+  --title    site title (default: site.toml, else the humanized directory name)
+  --theme    theme directory (default: site.toml theme, else <dir>/theme,
+             else <dir>/../theme)
+  --assets   built frontend directory served under /assets/ (default:
+             site.toml assets, else <dir>/../public, else <dir>/public)
   --addr     listen address (default ":8080")
   --dev      watch content by default and serve assets uncached (for theme work)
   --watch    rebuild when content changes (default: on with --dev)
   --mcp      expose the site's read-only MCP tools on /mcp
+
+Theme and assets
+
+A content tree carries its own layout when it wants one: site.toml may
+set `theme` and `assets`, with paths relative to the content directory
+(not the working directory):
+
+  theme = "../theme"
+  assets = "../public"
+
+Every input resolves the same way `hex site build` resolves it — one
+shared path, so served and exported output cannot disagree: the flag
+wins, then the site.toml key, then the conventional sibling layout
+(<dir>/theme then <dir>/../theme, <dir>/../public then <dir>/public).
+A project with no theme anywhere is an error; a project with no built
+frontend is not — without an assets directory the theme's own files are
+served and any /assets/ URL the frontend bundle would provide 404s.
+
+Both are resolved once at startup, and --watch does not watch either: it
+reloads the markdown content, so editing site.toml or moving the theme
+and frontend directories needs a restart. Files inside the resolved
+directories are not watched either: a rebuild that rewrites public/
+shows up on reload, and theme templates are re-read on the next content
+rebuild.
 
 Live rebuilds
 
@@ -36,8 +62,9 @@ frontmatter, for example — the error is logged and the previous site
 keeps serving; fixing the file and saving again rebuilds normally.
 
 Watching covers markdown edits, additions, and deletions. Sections (the
-generated site config) and the theme are read at startup, so adding a
-new top-level section directory or editing a template needs a restart.
+generated site config) and the theme/assets layout are resolved at
+startup, so adding a new top-level section directory, moving the theme,
+or editing site.toml needs a restart.
 
 MCP tools
 

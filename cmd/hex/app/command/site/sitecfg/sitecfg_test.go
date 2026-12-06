@@ -1,0 +1,244 @@
+package sitecfg_test
+
+import (
+	_ "embed"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/sitecfg"
+)
+
+// layoutFixture is a content site.toml declaring its own theme/assets layout.
+//
+//go:embed testdata/site.toml
+var layoutFixture []byte
+
+// project creates a temp project root with a content directory plus the named
+// sibling directories (paths relative to the root), returning both. Sibling
+// dirs are how a project like docs/wiki is laid out.
+func project(t *testing.T, siblings ...string) (string, string) {
+	t.Helper()
+
+	root := t.TempDir()
+	content := filepath.Join(root, "content")
+
+	for _, dir := range append([]string{"content"}, siblings...) {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+
+	return root, content
+}
+
+// mkdirs creates absolute directories, returning the last one.
+func mkdirs(t *testing.T, dirs ...string) string {
+	t.Helper()
+
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+
+	return dirs[len(dirs)-1]
+}
+
+func TestResolveLayout_themePrecedence(t *testing.T) {
+	root, content := project(t, "theme", "brand", "content/theme")
+
+	flagDir := mkdirs(t, filepath.Join(root, "flag-theme"))
+	configured := &sitecfg.SiteFile{Theme: "../brand"}
+
+	cases := []struct {
+		name string
+		sf   *sitecfg.SiteFile
+		flag string
+		want string
+	}{
+		{
+			name: "flag wins over site.toml and the sibling layout",
+			sf:   configured,
+			flag: flagDir,
+			want: flagDir,
+		},
+		{
+			name: "site.toml wins over the sibling layout",
+			sf:   configured,
+			want: filepath.Join(root, "brand"),
+		},
+		{
+			name: "content theme dir wins over the parent theme dir",
+			want: filepath.Join(content, "theme"),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sitecfg.ResolveLayout(content, tc.sf, tc.flag, "").Theme; got != tc.want {
+				t.Errorf("Theme = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveLayout_themeFallsBackToTheParentDirectory(t *testing.T) {
+	root, content := project(t, "theme")
+
+	if got, want := sitecfg.ResolveLayout(content, nil, "", "").Theme, filepath.Join(root, "theme"); got != want {
+		t.Errorf("Theme = %q, want the parent sibling %q", got, want)
+	}
+}
+
+func TestResolveLayout_themeNamesTheConventionalPathWhenNothingResolves(t *testing.T) {
+	_, content := project(t)
+
+	// The loader turns this into an error naming <content>/theme, so a
+	// project with no theme anywhere reads as the conventional mistake.
+	if got, want := sitecfg.ResolveLayout(content, nil, "", "").Theme, filepath.Join(content, "theme"); got != want {
+		t.Errorf("Theme = %q, want %q", got, want)
+	}
+}
+
+func TestResolveLayout_themeTakesAbsoluteSiteTomlPathsAsGiven(t *testing.T) {
+	root, content := project(t)
+
+	brand := mkdirs(t, filepath.Join(root, "elsewhere", "brand"))
+
+	if got := sitecfg.ResolveLayout(content, &sitecfg.SiteFile{Theme: brand}, "", "").Theme; got != brand {
+		t.Errorf("Theme = %q, want the absolute site.toml path %q", got, brand)
+	}
+}
+
+func TestResolveLayout_skipsADeclaredButMissingThemeDir(t *testing.T) {
+	_, content := project(t, "content/theme")
+
+	// Symmetric with assets: a declared theme dir that is not there falls
+	// through to the conventional layout instead of failing the run.
+	configured := &sitecfg.SiteFile{Theme: "../not-there"}
+
+	if got, want := sitecfg.ResolveLayout(content, configured, "", "").Theme, filepath.Join(content, "theme"); got != want {
+		t.Errorf("Theme = %q, want the sibling fallback %q", got, want)
+	}
+}
+
+func TestResolveLayout_assetsPrecedence(t *testing.T) {
+	root, content := project(t, "public", "bundle", "content/public")
+
+	flagDir := mkdirs(t, filepath.Join(root, "flag-assets"))
+	configured := &sitecfg.SiteFile{Assets: "../bundle"}
+
+	cases := []struct {
+		name string
+		sf   *sitecfg.SiteFile
+		flag string
+		want string
+	}{
+		{
+			name: "flag wins over site.toml and the sibling layout",
+			sf:   configured,
+			flag: flagDir,
+			want: flagDir,
+		},
+		{
+			name: "site.toml wins over the sibling layout",
+			sf:   configured,
+			want: filepath.Join(root, "bundle"),
+		},
+		{
+			name: "parent public dir wins over the content public dir",
+			want: filepath.Join(root, "public"),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sitecfg.ResolveLayout(content, tc.sf, "", tc.flag).Assets; got != tc.want {
+				t.Errorf("Assets = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveLayout_assetsFallBackToTheContentPublicDir(t *testing.T) {
+	_, content := project(t, "content/public")
+
+	if got, want := sitecfg.ResolveLayout(content, nil, "", "").Assets, filepath.Join(content, "public"); got != want {
+		t.Errorf("Assets = %q, want the content sibling %q", got, want)
+	}
+}
+
+func TestResolveLayout_skipsADeclaredButUnbuiltAssetsDir(t *testing.T) {
+	root, content := project(t, "public")
+
+	// A declared frontend build that does not exist yet (vite output is
+	// not committed) must not fail the run: it falls through to the
+	// sibling layout.
+	configured := &sitecfg.SiteFile{Assets: "../not-built-yet"}
+
+	if got, want := sitecfg.ResolveLayout(content, configured, "", "").Assets, filepath.Join(root, "public"); got != want {
+		t.Errorf("Assets = %q, want the sibling fallback %q", got, want)
+	}
+
+	_, bare := project(t)
+
+	if got := sitecfg.ResolveLayout(bare, configured, "", "").Assets; got != "" {
+		t.Errorf("Assets = %q, want no assets when nothing is built", got)
+	}
+}
+
+func TestResolveLayout_assetsAreOptional(t *testing.T) {
+	_, content := project(t)
+
+	if got := sitecfg.ResolveLayout(content, nil, "", "").Assets; got != "" {
+		t.Errorf("Assets = %q, want empty (a project may have no frontend)", got)
+	}
+}
+
+func TestLoadSiteFile_readsTheLayoutKeys(t *testing.T) {
+	content := t.TempDir()
+
+	if err := os.WriteFile(filepath.Join(content, "site.toml"), layoutFixture, 0o644); err != nil {
+		t.Fatalf("write site.toml: %v", err)
+	}
+
+	sf, err := sitecfg.LoadSiteFile(content)
+	if err != nil {
+		t.Fatalf("LoadSiteFile: %v", err)
+	}
+
+	if sf == nil || sf.Theme != "../brand" || sf.Assets != "../bundle" {
+		t.Fatalf("site.toml layout keys = %+v, want theme ../brand and assets ../bundle", sf)
+	}
+
+	// Paths in site.toml are relative to the content directory, so they
+	// resolve beside it rather than against the working directory.
+	parent := filepath.Dir(content)
+
+	brand := mkdirs(t, filepath.Join(parent, "brand"))
+	bundle := mkdirs(t, filepath.Join(parent, "bundle"))
+
+	layout := sitecfg.ResolveLayout(content, sf, "", "")
+
+	if layout.Theme != brand {
+		t.Errorf("Theme = %q, want %q", layout.Theme, brand)
+	}
+
+	if layout.Assets != bundle {
+		t.Errorf("Assets = %q, want %q", layout.Assets, bundle)
+	}
+}
+
+func TestLoadAssets_rejectsAPathThatIsNotADirectory(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app.css")
+
+	if err := os.WriteFile(file, []byte("body{color:#111}\n"), 0o644); err != nil {
+		t.Fatalf("write app.css: %v", err)
+	}
+
+	if _, err := sitecfg.LoadAssets(nil, false, file); err == nil || !strings.Contains(err.Error(), "frontend directory") {
+		t.Fatalf("LoadAssets(%q) = %v, want a not-a-directory error", file, err)
+	}
+}

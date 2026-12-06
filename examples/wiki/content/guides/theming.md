@@ -19,9 +19,11 @@ theme/
 └── assets/        # CSS/JS/images
 ```
 
-Pass it with `--theme`; anything you do not override comes from the base theme
-you compose with. This example overrides the header partial, adds a `brand.css`, and
-sets accent/spacing tokens — the accent colour you see around this site.
+Point the site at it with `--theme` (or a `theme = "../theme"` key in
+`site.toml`, which this example uses); anything you do not override comes from
+the base theme you compose with. This example overrides the header partial,
+adds a `brand.css`, and sets accent/spacing tokens — the accent colour you see
+around this site.
 
 ## Token names
 

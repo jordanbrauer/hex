@@ -54,8 +54,8 @@ func New(app *hex.App) *cobra.Command {
 
 	cmd.Flags().StringVar(&out, "out", "dist", "output directory (wiped before writing)")
 	cmd.Flags().StringVar(&title, "title", "", "site title (default: site.toml, else the humanized directory name)")
-	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory (default: <dir>/theme)")
-	cmd.Flags().StringVar(&assetsDir, "assets", "", "built frontend directory to copy into out/assets")
+	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory (default: site.toml theme, else <dir>/theme, else <dir>/../theme)")
+	cmd.Flags().StringVar(&assetsDir, "assets", "", "built frontend directory to copy into out/assets (default: site.toml assets, else <dir>/../public, else <dir>/public)")
 
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		dir := "content"
@@ -83,11 +83,14 @@ type Options struct {
 	// fallback, then the humanized directory name).
 	Title string
 
-	// ThemeDir is the theme directory. Defaults to <Dir>/theme.
+	// ThemeDir is the theme directory. Defaults through
+	// sitecfg.ResolveLayout: site.toml's theme key, then <Dir>/theme, then
+	// <Dir>/../theme.
 	ThemeDir string
 
 	// AssetsDir, when set, is copied into <out>/assets (the project's
-	// built frontend output).
+	// built frontend output). Defaults through sitecfg.ResolveLayout:
+	// site.toml's assets key, then <Dir>/../public, then <Dir>/public.
 	AssetsDir string
 }
 
@@ -122,7 +125,9 @@ func Export(ctx context.Context, opts Options) error {
 		return fmt.Errorf("site build: scan %q: %w", dir, err)
 	}
 
-	brand, err := sitecfg.LoadTheme(dir, opts.ThemeDir)
+	layout := sitecfg.ResolveLayout(dir, siteFile, opts.ThemeDir, opts.AssetsDir)
+
+	brand, err := sitecfg.LoadTheme(layout.Theme)
 	if err != nil {
 		return fmt.Errorf("site build: %w", err)
 	}
@@ -245,16 +250,17 @@ func Export(ctx context.Context, opts Options) error {
 	}
 
 	// Theme static assets (css/js the theme ships as source, e.g. code
-	// highlighting styles). A project's built frontend is copied via
-	// --assets (or by its own pipeline) — hex builds no frontend.
+	// highlighting styles). A project's built frontend is copied alongside
+	// them — resolved from --assets, site.toml, or the sibling public/ dir
+	// — since hex builds no frontend itself.
 	if themeAssets := brand.Assets(); themeAssets != nil {
 		if err := copyFS(themeAssets, filepath.Join(out, "assets")); err != nil {
 			return err
 		}
 	}
 
-	if opts.AssetsDir != "" {
-		if err := copyFS(os.DirFS(opts.AssetsDir), filepath.Join(out, "assets")); err != nil {
+	if layout.Assets != "" {
+		if err := copyFS(os.DirFS(layout.Assets), filepath.Join(out, "assets")); err != nil {
 			return err
 		}
 	}

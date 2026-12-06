@@ -10,9 +10,12 @@ This example is the canonical demonstration of the site engine: a content
 tree plus a brand theme, with **no application code**. Run it with:
 
 ```sh
-hex site serve examples/wiki/content --theme examples/wiki/theme --dev
-hex site build examples/wiki/content --theme examples/wiki/theme --out dist
+hex site serve examples/wiki/content --dev
+hex site build examples/wiki/content --out dist
 ```
+
+The theme and the frontend build are declared in `site.toml`, so no
+`--theme`/`--assets` flags are needed.
 
 Start with [[Getting Started]] or see how [[Theming]] works.
 

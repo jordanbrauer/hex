@@ -1,0 +1,8 @@
+# A content tree that declares its own layout, the way docs/wiki does — but
+# with non-conventional directory names, so a test that resolves these proves
+# the site.toml keys are read rather than guessed from a sibling convention.
+# Paths are relative to the content directory.
+title = "Configured Layout"
+
+theme = "../../brand-theme"
+assets = "../../bundle"

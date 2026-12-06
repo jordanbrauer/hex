@@ -71,8 +71,8 @@ func New(app *hex.App) *cobra.Command {
 
 	cmd.Flags().StringVar(&addr, "addr", ":8080", "listen address")
 	cmd.Flags().StringVar(&title, "title", "", "site title (default: site.toml, else the humanized directory name)")
-	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory (default: <dir>/theme)")
-	cmd.Flags().StringVar(&assetsDir, "assets", "", "built frontend directory to serve under /assets/")
+	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory (default: site.toml theme, else <dir>/theme, else <dir>/../theme)")
+	cmd.Flags().StringVar(&assetsDir, "assets", "", "built frontend directory to serve under /assets/ (default: site.toml assets, else <dir>/../public, else <dir>/public)")
 	cmd.Flags().BoolVar(&dev, "dev", false, "disable asset hashing and caching")
 	cmd.Flags().BoolVar(&watch, "watch", false, "rebuild on content changes (default: on with --dev)")
 	cmd.Flags().BoolVar(&withMCP, "mcp", false, "expose the site's read-only MCP tools at the configured path (default \"/mcp\")")
@@ -115,11 +115,15 @@ type Options struct {
 	// fallback, then the humanized directory name).
 	Title string
 
-	// ThemeDir is the theme directory. Defaults to <Dir>/theme.
+	// ThemeDir is the theme directory. Defaults through
+	// sitecfg.ResolveLayout: site.toml's theme key, then <Dir>/theme, then
+	// <Dir>/../theme.
 	ThemeDir string
 
 	// AssetsDir, when set, serves a built frontend directory under the
-	// asset prefix (overrides same-named theme assets).
+	// asset prefix (overrides same-named theme assets). Defaults through
+	// sitecfg.ResolveLayout: site.toml's assets key, then <Dir>/../public,
+	// then <Dir>/public.
 	AssetsDir string
 
 	// Dev disables asset hashing and caching.
@@ -166,14 +170,16 @@ func Serve(ctx context.Context, opts Options) error {
 		return fmt.Errorf("site serve: scan %q: %w", dir, err)
 	}
 
-	brand, err := sitecfg.LoadTheme(dir, opts.ThemeDir)
+	layout := sitecfg.ResolveLayout(dir, siteFile, opts.ThemeDir, opts.AssetsDir)
+
+	brand, err := sitecfg.LoadTheme(layout.Theme)
 	if err != nil {
 		return fmt.Errorf("site serve: %w", err)
 	}
 
-	// Serve the theme's static assets (the project's built frontend is
-	// its own concern; dev mode is no-cache).
-	assets, err := sitecfg.LoadAssets(brand, opts.Dev, opts.AssetsDir)
+	// Serve the theme's static assets plus the project's built frontend
+	// when it has one (dev mode is no-cache).
+	assets, err := sitecfg.LoadAssets(brand, opts.Dev, layout.Assets)
 	if err != nil {
 		return fmt.Errorf("site serve: %w", err)
 	}
@@ -233,8 +239,15 @@ func Serve(ctx context.Context, opts Options) error {
 	sig, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	hexlog.Info("site: serving",
-		"dir", dir, "addr", opts.Addr, "title", title, "sections", len(sections))
+	logArgs := []any{
+		"dir", dir, "addr", opts.Addr, "title", title, "sections", len(sections), "theme", layout.Theme,
+	}
+
+	if layout.Assets != "" {
+		logArgs = append(logArgs, "assets", layout.Assets)
+	}
+
+	hexlog.Info("site: serving", logArgs...)
 
 	if opts.MCP {
 		server, err := container.Make[*mcp.Server](kernel, "mcp")

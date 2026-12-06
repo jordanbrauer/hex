@@ -20,9 +20,13 @@ docs/wiki/
 
 ```sh
 npm ci && npm run build          # vite → public/
-go run ./cmd/hex site build docs/wiki/content \
-  --theme docs/wiki/theme --assets docs/wiki/public --out dist
+go run ./cmd/hex site build docs/wiki/content --out dist
 ```
+
+The content's `site.toml` declares the project layout — `theme = "../theme"`
+and `assets = "../public"`, relative to `content/` — so no
+`--theme`/`--assets` flags are needed. `hex site serve` resolves the same
+way, which is what `just docs` runs.
 
 The frontend scaffold was generated once with `hex make frontend` and has
 been owned by hand since — the same relationship any hex app has with its

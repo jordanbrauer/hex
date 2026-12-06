@@ -2,6 +2,11 @@ title = "hex"
 description = "Public documentation for the hex Go framework, served by hex/site."
 github_url = "https://github.com/jordanbrauer/hex"
 
+# Project layout, relative to this content directory: `hex site serve` and
+# `hex site build` need no --theme/--assets flags.
+theme = "../theme"
+assets = "../public"
+
 [[sections]]
 name = "reference"
 prefix = "/"

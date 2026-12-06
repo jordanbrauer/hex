@@ -1,0 +1,7 @@
+# A content tree's site.toml carrying the optional project layout: theme and
+# assets are directories relative to this content directory (not the working
+# directory). Both are the fixture values ResolveLayout tests resolve against.
+title = "Layout Fixture"
+
+theme = "../brand"
+assets = "../bundle"
