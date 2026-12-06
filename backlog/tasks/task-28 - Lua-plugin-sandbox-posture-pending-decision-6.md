@@ -1,9 +1,10 @@
 ---
 id: TASK-28
-title: Lua plugin sandbox posture (pending decision-6)
+title: 'Lua plugin sandbox posture: document trusted model + icebox hardening'
 status: To Do
 assignee: []
 created_date: '2026-12-04T21:06:00Z'
+updated_date: '2026-12-06T20:23:00Z'
 labels:
   - security
   - lua
