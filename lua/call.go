@@ -195,7 +195,7 @@ func (c *Call) OptTable(n int) (*lua.LTable, error) {
 //
 //	func (b *bindings) exec(c *lua.Call) (lua.Value, error) {
 //		var opts execOptions
-//		if err := c.OptDecode(2, &opts); err != nil {
+//		if err := c.Decode(2, &opts); err != nil {
 //			return nil, err
 //		}
 //

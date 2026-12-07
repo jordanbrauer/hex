@@ -2,6 +2,7 @@ package conv_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/yuin/gopher-lua"
@@ -362,4 +363,136 @@ func TestRoundTrip_preservesNestedShape(t *testing.T) {
 	if !reflect.DeepEqual(out, in) {
 		t.Errorf("round trip = %#v, want %#v", out, in)
 	}
+}
+
+func TestToGo_cyclicTableErrors(t *testing.T) {
+	L := newState(t)
+
+	t.Run("table containing itself", func(t *testing.T) {
+		tbl := L.NewTable()
+		tbl.RawSetString("self", tbl)
+
+		_, err := conv.ToGo(tbl)
+		if err == nil {
+			t.Fatal("ToGo returned nil error for a self-referential table")
+		}
+
+		if !strings.Contains(err.Error(), "conv: cyclic table") {
+			t.Errorf("error = %v, want a cyclic-table message", err)
+		}
+	})
+
+	t.Run("array containing itself", func(t *testing.T) {
+		tbl := L.NewTable()
+		tbl.RawSetInt(1, tbl)
+
+		_, err := conv.ToGo(tbl)
+		if err == nil {
+			t.Fatal("ToGo returned nil error for a self-referential array table")
+		}
+
+		if !strings.Contains(err.Error(), "conv: cyclic table") {
+			t.Errorf("error = %v, want a cyclic-table message", err)
+		}
+	})
+
+	t.Run("indirect cycle", func(t *testing.T) {
+		a := L.NewTable()
+		b := L.NewTable()
+		a.RawSetString("b", b)
+		b.RawSetString("a", a)
+
+		_, err := conv.ToGo(a)
+		if err == nil {
+			t.Fatal("ToGo returned nil error for an indirect cycle")
+		}
+
+		if !strings.Contains(err.Error(), "conv: cyclic table") {
+			t.Errorf("error = %v, want a cyclic-table message", err)
+		}
+	})
+
+	t.Run("shared table is not a cycle", func(t *testing.T) {
+		shared := L.NewTable()
+		shared.Append(lua.LNumber(1))
+
+		outer := L.NewTable()
+		outer.RawSetString("first", shared)
+		outer.RawSetString("second", shared)
+
+		got, err := conv.ToGo(outer)
+		if err != nil {
+			t.Fatalf("ToGo: %v", err)
+		}
+
+		want := map[string]any{"first": []any{int64(1)}, "second": []any{int64(1)}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("ToGo = %#v, want %#v", got, want)
+		}
+	})
+}
+
+func TestToLua_cyclicValueErrors(t *testing.T) {
+	L := newState(t)
+
+	t.Run("map containing itself", func(t *testing.T) {
+		m := map[string]any{}
+		m["self"] = m
+
+		_, err := conv.ToLua(L, m)
+		if err == nil {
+			t.Fatal("ToLua returned nil error for a self-referential map")
+		}
+
+		if !strings.Contains(err.Error(), "conv: cyclic map") {
+			t.Errorf("error = %v, want a cyclic-map message", err)
+		}
+	})
+
+	t.Run("slice containing itself", func(t *testing.T) {
+		s := make([]any, 1)
+		s[0] = s
+
+		_, err := conv.ToLua(L, s)
+		if err == nil {
+			t.Fatal("ToLua returned nil error for a self-referential slice")
+		}
+
+		if !strings.Contains(err.Error(), "conv: cyclic slice") {
+			t.Errorf("error = %v, want a cyclic-slice message", err)
+		}
+	})
+
+	t.Run("indirect cycle through a slice and a map", func(t *testing.T) {
+		m := map[string]any{}
+		m["list"] = []any{m}
+
+		_, err := conv.ToLua(L, m)
+		if err == nil {
+			t.Fatal("ToLua returned nil error for an indirect cycle")
+		}
+
+		if !strings.Contains(err.Error(), "conv: cyclic map") {
+			t.Errorf("error = %v, want a cyclic-map message", err)
+		}
+	})
+
+	t.Run("shared slice is not a cycle", func(t *testing.T) {
+		shared := []string{"a"}
+
+		got, err := conv.ToLua(L, []any{shared, shared})
+		if err != nil {
+			t.Fatalf("ToLua: %v", err)
+		}
+
+		tbl, ok := got.(*lua.LTable)
+		if !ok || tbl.Len() != 2 {
+			t.Fatalf("ToLua = %v, want a two-element table", got)
+		}
+
+		first, ok := tbl.RawGetInt(1).(*lua.LTable)
+		if !ok || first.RawGetInt(1) != lua.LString("a") {
+			t.Errorf("index 1 = %v", tbl.RawGetInt(1))
+		}
+	})
 }

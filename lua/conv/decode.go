@@ -56,20 +56,33 @@ func Decode(lv lua.LValue, out any) error {
 // key then counts as unknown). Unexported fields are never decoded.
 // Anonymous embedded structs are flattened into the parent's key space,
 // including embedded pointers, which are allocated only when one of their
-// keys is present. If two fields match one key at the same embedding depth
-// the decode fails as ambiguous.
+// keys is present; an unexported embedded pointer type cannot be allocated
+// and is an error when one of its keys is present. If two fields match one
+// key at the same embedding depth the decode fails as ambiguous.
 //
 // Nested structs, pointers, slices, arrays and maps decode recursively.
 // Slices and arrays require the table's array part (keys 1..n with no
 // holes, and no other keys); arrays may be filled by a shorter table but
-// not overflowed. Maps require string keys. An empty table produces an
-// empty slice or map, while an absent key leaves the field as it was.
+// not overflowed. Maps require string keys and decode by merging: entries
+// already in the map are kept unless the table carries that key, and an
+// empty table leaves an existing map as it was, while a nil map becomes
+// empty. An absent key leaves the field as it was.
+//
+// A decode that fails part-way may have populated the fields and map
+// entries it reached before the error; the destination is not rolled back.
+// A float field accepts any Lua number, including NaN and the infinities.
 //
 // Unlike the Call scalar helpers, Decode performs no string↔number
 // coercion: a Lua string never becomes an integer field and a number never
 // becomes a string field. That strictness is the point of a typed options
 // table, where "300" and 300 coming from the script should not paper over a
 // bug in the caller.
+//
+// A table that contains itself, directly or through other tables, has no
+// Go equivalent: it is an error carrying the field path, e.g.
+// "results[1].self: cyclic table", rather than unbounded recursion. A table
+// reachable twice without forming a cycle (the same table under two keys)
+// decodes twice as usual.
 //
 // Errors carry the field path and describe the mismatch, for example
 // "options.timeout_ms: want integer, got string" or
@@ -94,15 +107,39 @@ func DecodeWith(lv lua.LValue, out any, opts ...DecodeOption) error {
 		return nil
 	}
 
-	if err := decodeValue("", lv, rv.Elem(), &cfg); err != nil {
+	st := &decodeState{decodeConfig: cfg, seen: make(map[*lua.LTable]struct{})}
+
+	if err := decodeValue("", lv, rv.Elem(), st); err != nil {
 		return fmt.Errorf("conv: decode: %w", err)
 	}
 
 	return nil
 }
 
+// decodeState carries one decode's configuration and the tables currently
+// being decoded, so a cyclic table is reported instead of recursing until
+// the stack or memory is exhausted.
+type decodeState struct {
+	decodeConfig
+
+	seen map[*lua.LTable]struct{}
+}
+
+// enter records tbl as being decoded and returns the matching leave. A
+// table met twice on one decode path is a cycle; a table that is merely
+// shared between sibling fields is entered and left per field.
+func (st *decodeState) enter(path string, tbl *lua.LTable) (func(), error) {
+	if _, ok := st.seen[tbl]; ok {
+		return nil, decodeErrf(path, "cyclic table")
+	}
+
+	st.seen[tbl] = struct{}{}
+
+	return func() { delete(st.seen, tbl) }, nil
+}
+
 // decodeValue decodes lv into the settable value rv.
-func decodeValue(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig) error {
+func decodeValue(path string, lv lua.LValue, rv reflect.Value, st *decodeState) error {
 	if isLuaNil(lv) {
 		return nil
 	}
@@ -112,24 +149,24 @@ func decodeValue(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig
 			rv.Set(reflect.New(rv.Type().Elem()))
 		}
 
-		return decodeValue(path, lv, rv.Elem(), cfg)
+		return decodeValue(path, lv, rv.Elem(), st)
 	}
 
 	switch rv.Kind() {
 	case reflect.Struct:
-		return decodeStruct(path, lv, rv, cfg)
+		return decodeStruct(path, lv, rv, st)
 
 	case reflect.Map:
-		return decodeMap(path, lv, rv, cfg)
+		return decodeMap(path, lv, rv, st)
 
 	case reflect.Slice:
-		return decodeSlice(path, lv, rv, cfg)
+		return decodeSlice(path, lv, rv, st)
 
 	case reflect.Array:
-		return decodeArray(path, lv, rv, cfg)
+		return decodeArray(path, lv, rv, st)
 
 	case reflect.Interface:
-		return decodeInterface(path, lv, rv)
+		return decodeInterface(path, lv, rv, st)
 
 	case reflect.String:
 		return decodeString(path, lv, rv)
@@ -152,11 +189,18 @@ func decodeValue(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig
 }
 
 // decodeStruct fills a struct from the string keys of a Lua table.
-func decodeStruct(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig) error {
+func decodeStruct(path string, lv lua.LValue, rv reflect.Value, st *decodeState) error {
 	tbl, err := wantTable(path, lv)
 	if err != nil {
 		return err
 	}
+
+	leave, err := st.enter(path, tbl)
+	if err != nil {
+		return err
+	}
+
+	defer leave()
 
 	fields := structFields(rv.Type())
 
@@ -174,7 +218,7 @@ func decodeStruct(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfi
 		}
 
 		if field == nil {
-			if cfg.ignoreUnknown {
+			if st.ignoreUnknown {
 				continue
 			}
 
@@ -186,7 +230,7 @@ func decodeStruct(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfi
 			return decodeErrf(path, "%v", err)
 		}
 
-		if err := decodeValue(joinField(path, name), entry.value, fv, cfg); err != nil {
+		if err := decodeValue(joinField(path, name), entry.value, fv, st); err != nil {
 			return err
 		}
 	}
@@ -195,11 +239,18 @@ func decodeStruct(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfi
 }
 
 // decodeMap fills a map with string keys from a Lua table.
-func decodeMap(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig) error {
+func decodeMap(path string, lv lua.LValue, rv reflect.Value, st *decodeState) error {
 	tbl, err := wantTable(path, lv)
 	if err != nil {
 		return err
 	}
+
+	leave, err := st.enter(path, tbl)
+	if err != nil {
+		return err
+	}
+
+	defer leave()
 
 	keyType := rv.Type().Key()
 	if keyType.Kind() != reflect.String {
@@ -218,7 +269,7 @@ func decodeMap(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig) 
 
 		elem := reflect.New(rv.Type().Elem()).Elem()
 
-		if err := decodeValue(joinIndex(path, strconv.Quote(string(key))), entry.value, elem, cfg); err != nil {
+		if err := decodeValue(joinIndex(path, strconv.Quote(string(key))), entry.value, elem, st); err != nil {
 			return err
 		}
 
@@ -229,11 +280,18 @@ func decodeMap(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig) 
 }
 
 // decodeSlice fills a slice from a Lua table's array part.
-func decodeSlice(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig) error {
+func decodeSlice(path string, lv lua.LValue, rv reflect.Value, st *decodeState) error {
 	tbl, err := wantTable(path, lv)
 	if err != nil {
 		return err
 	}
+
+	leave, err := st.enter(path, tbl)
+	if err != nil {
+		return err
+	}
+
+	defer leave()
 
 	n, err := arrayLen(path, tbl)
 	if err != nil {
@@ -243,7 +301,7 @@ func decodeSlice(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig
 	out := reflect.MakeSlice(rv.Type(), n, n)
 
 	for i := 1; i <= n; i++ {
-		if err := decodeValue(joinIndex(path, strconv.Itoa(i)), tbl.RawGetInt(i), out.Index(i-1), cfg); err != nil {
+		if err := decodeValue(joinIndex(path, strconv.Itoa(i)), tbl.RawGetInt(i), out.Index(i-1), st); err != nil {
 			return err
 		}
 	}
@@ -256,11 +314,18 @@ func decodeSlice(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig
 // decodeArray fills an array from a Lua table's array part. A shorter table
 // leaves the trailing elements at their current value; a longer table is an
 // error.
-func decodeArray(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig) error {
+func decodeArray(path string, lv lua.LValue, rv reflect.Value, st *decodeState) error {
 	tbl, err := wantTable(path, lv)
 	if err != nil {
 		return err
 	}
+
+	leave, err := st.enter(path, tbl)
+	if err != nil {
+		return err
+	}
+
+	defer leave()
 
 	n, err := arrayLen(path, tbl)
 	if err != nil {
@@ -272,7 +337,7 @@ func decodeArray(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig
 	}
 
 	for i := 1; i <= n; i++ {
-		if err := decodeValue(joinIndex(path, strconv.Itoa(i)), tbl.RawGetInt(i), rv.Index(i-1), cfg); err != nil {
+		if err := decodeValue(joinIndex(path, strconv.Itoa(i)), tbl.RawGetInt(i), rv.Index(i-1), st); err != nil {
 			return err
 		}
 	}
@@ -282,14 +347,16 @@ func decodeArray(path string, lv lua.LValue, rv reflect.Value, cfg *decodeConfig
 
 // decodeInterface stores the value's natural Go form, the same mapping ToGo
 // applies. It is limited to the empty interface.
-func decodeInterface(path string, lv lua.LValue, rv reflect.Value) error {
+func decodeInterface(path string, lv lua.LValue, rv reflect.Value, st *decodeState) error {
 	if rv.Type().NumMethod() != 0 {
 		return decodeErrf(path, "unsupported destination type %s", rv.Type())
 	}
 
-	value, err := ToGo(lv)
+	// Share the decode path so a cycle that loops back through this
+	// interface is reported once, with this field's path.
+	value, err := toGo(lv, st.seen)
 	if err != nil {
-		return decodeErrf(path, "%v", err)
+		return decodeErrf(path, "%s", strings.TrimPrefix(err.Error(), "conv: "))
 	}
 
 	if value == nil {
@@ -463,9 +530,18 @@ type fieldInfo struct {
 func structFields(t reflect.Type) []fieldInfo {
 	fields := make([]fieldInfo, 0, t.NumField())
 
+	// A pointer may embed its own struct type, which is legal Go but would
+	// unroll forever when flattening. seen holds the types on the current
+	// flattening path; a recursive embedding contributes nothing new.
+	seen := make(map[reflect.Type]bool)
+
 	var walk func(t reflect.Type, prefix []int, depth int, label string)
 
 	walk = func(t reflect.Type, prefix []int, depth int, label string) {
+		seen[t] = true
+
+		defer delete(seen, t)
+
 		for i := 0; i < t.NumField(); i++ {
 			field := t.Field(i)
 
@@ -478,17 +554,12 @@ func structFields(t reflect.Type) []fieldInfo {
 			copy(index, prefix)
 			index[len(prefix)] = i
 
-			if field.Anonymous && !tagged {
-				inner := field.Type
-				if inner.Kind() == reflect.Pointer {
-					inner = inner.Elem()
-				}
-
-				if inner.Kind() == reflect.Struct {
+			if inner, ok := embeddedStruct(field, tagged); ok {
+				if !seen[inner] {
 					walk(inner, index, depth+1, label+"."+field.Name)
-
-					continue
 				}
+
+				continue
 			}
 
 			if field.PkgPath != "" {
@@ -511,6 +582,25 @@ func structFields(t reflect.Type) []fieldInfo {
 	walk(t, nil, 0, t.Name())
 
 	return fields
+}
+
+// embeddedStruct reports the struct type that an untagged anonymous field
+// promotes into its parent, if it promotes one at all.
+func embeddedStruct(field reflect.StructField, tagged bool) (reflect.Type, bool) {
+	if !field.Anonymous || tagged {
+		return nil, false
+	}
+
+	inner := field.Type
+	if inner.Kind() == reflect.Pointer {
+		inner = inner.Elem()
+	}
+
+	if inner.Kind() != reflect.Struct {
+		return nil, false
+	}
+
+	return inner, true
 }
 
 // luaFieldName resolves a field's Lua name from its lua tag. skip reports a

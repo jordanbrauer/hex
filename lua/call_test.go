@@ -55,6 +55,22 @@ func (b *decodeBindings) optLenient(c *lua.Call) (lua.Value, error) {
 	return opts.Name, nil
 }
 
+// recursiveOptions has a self-referential field, so a cyclic Lua table can
+// reach conv.Decode through the Call helpers.
+type recursiveOptions struct {
+	Name string            `lua:"name"`
+	Self *recursiveOptions `lua:"self"`
+}
+
+func (b *decodeBindings) recursive(c *lua.Call) (lua.Value, error) {
+	var opts recursiveOptions
+	if err := c.Decode(1, &opts); err != nil {
+		return nil, err
+	}
+
+	return opts.Name, nil
+}
+
 // newDecodeModule is the stand-in binding package's New(bindings).
 func newDecodeModule() *lua.Module {
 	b := &decodeBindings{}
@@ -74,6 +90,10 @@ func newDecodeModule() *lua.Module {
 		).
 		Func("opt_lenient", b.optLenient,
 			lua.Params(lua.Optional("options", "{any}")),
+			lua.Returns("string", "string"),
+		).
+		Func("recursive", b.recursive,
+			lua.Params(lua.Required("options", "{name:string, self:{any}}")),
 			lua.Returns("string", "string"),
 		)
 }
@@ -188,6 +208,31 @@ func TestCall_decodeWithIgnoreUnknown(t *testing.T) {
 		if err2 ~= nil then error("err2=" .. tostring(err2)) end
 		if given ~= "bob" then error("given=" .. tostring(given)) end
 	`, "decode_lenient.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+}
+
+func TestCall_decodeReportsCyclicTable(t *testing.T) {
+	env := lua.New()
+	t.Cleanup(func() { _ = env.Close() })
+
+	if err := newDecodeModule().Install(env); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+
+	err := env.ExecString(`
+		local decode = require("decode")
+
+		local cyclic = { name = "alice" }
+		cyclic.self = cyclic
+
+		local v, err = decode.recursive(cyclic)
+		if v ~= nil then error("value not nil") end
+		if err ~= "decode.recursive: argument #1: conv: decode: self: cyclic table" then
+			error("err=" .. tostring(err))
+		end
+	`, "decode_cyclic.lua")
 	if err != nil {
 		t.Fatalf("Exec: %v", err)
 	}

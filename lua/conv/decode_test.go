@@ -255,6 +255,60 @@ func TestDecode_emptyTableBecomesEmptySliceAndMap(t *testing.T) {
 	}
 }
 
+func TestDecode_mapsMergeIntoExistingEntries(t *testing.T) {
+	L := newState(t)
+
+	got := map[string]string{"keep": "me"}
+
+	if err := conv.Decode(object(L, map[string]lua.LValue{"added": lua.LString("x")}), &got); err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+
+	want := map[string]string{"keep": "me", "added": "x"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Decode = %#v, want %#v", got, want)
+	}
+}
+
+func TestDecode_rootMapAndSlice(t *testing.T) {
+	L := newState(t)
+
+	type job struct {
+		Name   string   `lua:"name"`
+		Weight float64  `lua:"weight"`
+		Tags   []string `lua:"tags"`
+	}
+
+	var jobs []job
+
+	tbl := array(L,
+		object(L, map[string]lua.LValue{
+			"name":   lua.LString("a"),
+			"weight": lua.LNumber(1.5),
+			"tags":   array(L, lua.LString("x")),
+		}),
+		object(L, map[string]lua.LValue{"name": lua.LString("b")}),
+	)
+
+	if err := conv.Decode(tbl, &jobs); err != nil {
+		t.Fatalf("Decode slice: %v", err)
+	}
+
+	want := []job{{Name: "a", Weight: 1.5, Tags: []string{"x"}}, {Name: "b"}}
+	if !reflect.DeepEqual(jobs, want) {
+		t.Errorf("Decode = %#v, want %#v", jobs, want)
+	}
+
+	var byName map[string]job
+	if err := conv.Decode(object(L, map[string]lua.LValue{"b": tbl.RawGetInt(2)}), &byName); err != nil {
+		t.Fatalf("Decode map: %v", err)
+	}
+
+	if byName["b"].Name != "b" {
+		t.Errorf("Decode = %#v, want the b entry", byName)
+	}
+}
+
 func TestDecode_arraysRejectOverflow(t *testing.T) {
 	L := newState(t)
 
@@ -488,6 +542,37 @@ func TestDecode_unknownFields(t *testing.T) {
 	if lenient.Timeout != 300 {
 		t.Errorf("Timeout = %d, want 300", lenient.Timeout)
 	}
+
+	t.Run("propagates into nested structs", func(t *testing.T) {
+		type inner struct {
+			Timeout int `lua:"timeout_ms"`
+		}
+
+		type outer struct {
+			Inner inner `lua:"inner"`
+		}
+
+		nested := object(L, map[string]lua.LValue{
+			"inner": object(L, map[string]lua.LValue{
+				"timeout_ms": lua.LNumber(300),
+				"timout_ms":  lua.LNumber(1),
+			}),
+		})
+
+		var strict outer
+		if err := conv.Decode(nested, &strict); err == nil {
+			t.Fatal("Decode returned nil error for a nested unknown field")
+		}
+
+		var lenientNested outer
+		if err := conv.DecodeWith(nested, &lenientNested, conv.IgnoreUnknown()); err != nil {
+			t.Fatalf("DecodeWith(IgnoreUnknown): %v", err)
+		}
+
+		if lenientNested.Inner.Timeout != 300 {
+			t.Errorf("Inner.Timeout = %d, want 300", lenientNested.Inner.Timeout)
+		}
+	})
 }
 
 func TestDecode_skippedFieldCountsAsUnknown(t *testing.T) {
@@ -794,5 +879,163 @@ func TestDecode_namedScalarTypes(t *testing.T) {
 
 	if got.Count != 3 || got.Label != "x" || got.Ratio != 0.5 || !got.Flag {
 		t.Errorf("Decode = %+v", got)
+	}
+}
+
+func TestDecode_cyclicTablesError(t *testing.T) {
+	L := newState(t)
+
+	t.Run("self-referential field", func(t *testing.T) {
+		type options struct {
+			Name string   `lua:"name"`
+			Self *options `lua:"self"`
+		}
+
+		tbl := object(L, map[string]lua.LValue{"name": lua.LString("alice")})
+		tbl.RawSetString("self", tbl)
+
+		var got options
+
+		err := conv.Decode(tbl, &got)
+		if err == nil {
+			t.Fatal("Decode returned nil error for a self-referential table")
+		}
+
+		if !strings.Contains(err.Error(), "self: cyclic table") {
+			t.Errorf("error = %v, want a path-carrying cyclic-table message", err)
+		}
+	})
+
+	t.Run("nested field path", func(t *testing.T) {
+		type inner struct {
+			Self *inner `lua:"self"`
+		}
+
+		type outer struct {
+			Items []inner `lua:"items"`
+		}
+
+		cyclic := L.NewTable()
+		cyclic.RawSetString("self", cyclic)
+
+		var got outer
+
+		err := conv.Decode(object(L, map[string]lua.LValue{"items": array(L, cyclic)}), &got)
+		if err == nil {
+			t.Fatal("Decode returned nil error for a nested cycle")
+		}
+
+		if !strings.Contains(err.Error(), "items[1].self: cyclic table") {
+			t.Errorf("error = %v, want the full field path", err)
+		}
+	})
+}
+
+func TestDecode_cyclicCollectionsError(t *testing.T) {
+	L := newState(t)
+
+	t.Run("array containing itself", func(t *testing.T) {
+		cyclic := L.NewTable()
+		cyclic.RawSetInt(1, cyclic)
+
+		var got []any
+
+		err := conv.Decode(cyclic, &got)
+		if err == nil {
+			t.Fatal("Decode returned nil error for a self-referential array")
+		}
+
+		if !strings.Contains(err.Error(), "cyclic table") {
+			t.Errorf("error = %v, want a cyclic-table message", err)
+		}
+	})
+
+	t.Run("map value cycle", func(t *testing.T) {
+		type options struct {
+			Meta map[string]any `lua:"meta"`
+		}
+
+		meta := L.NewTable()
+		meta.RawSetString("self", meta)
+
+		var got options
+
+		err := conv.Decode(object(L, map[string]lua.LValue{"meta": meta}), &got)
+		if err == nil {
+			t.Fatal("Decode returned nil error for a cyclic map value")
+		}
+
+		want := `conv: decode: meta["self"]: cyclic table`
+		if err.Error() != want {
+			t.Errorf("error = %q, want %q", err, want)
+		}
+	})
+}
+
+func TestDecode_sharedTableDecodesTwice(t *testing.T) {
+	L := newState(t)
+
+	t.Run("shared table is not a cycle", func(t *testing.T) {
+		type leaf struct {
+			N int `lua:"n"`
+		}
+
+		type pair struct {
+			A leaf `lua:"a"`
+			B leaf `lua:"b"`
+		}
+
+		shared := object(L, map[string]lua.LValue{"n": lua.LNumber(1)})
+		tbl := object(L, map[string]lua.LValue{"a": shared, "b": shared})
+
+		var got pair
+		if err := conv.Decode(tbl, &got); err != nil {
+			t.Fatalf("Decode: %v", err)
+		}
+
+		want := pair{A: leaf{N: 1}, B: leaf{N: 1}}
+		if got != want {
+			t.Errorf("Decode = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("shared table through two interfaces", func(t *testing.T) {
+		type pair struct {
+			A any `lua:"a"`
+			B any `lua:"b"`
+		}
+
+		shared := object(L, map[string]lua.LValue{"n": lua.LNumber(1)})
+		tbl := object(L, map[string]lua.LValue{"a": shared, "b": shared})
+
+		var got pair
+		if err := conv.Decode(tbl, &got); err != nil {
+			t.Fatalf("Decode: %v", err)
+		}
+
+		want := map[string]any{"n": int64(1)}
+		if !reflect.DeepEqual(got.A, want) || !reflect.DeepEqual(got.B, want) {
+			t.Errorf("Decode = %#v and %#v, want %#v twice", got.A, got.B, want)
+		}
+	})
+}
+
+func TestDecode_recursiveEmbeddedTypesTerminate(t *testing.T) {
+	L := newState(t)
+
+	// A pointer may embed its own type: legal Go, but the field scan must
+	// not follow the recursion forever.
+	type selfEmbed struct {
+		*selfEmbed
+		X int `lua:"x"`
+	}
+
+	var got selfEmbed
+	if err := conv.Decode(object(L, map[string]lua.LValue{"x": lua.LNumber(1)}), &got); err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+
+	if got.X != 1 || got.selfEmbed != nil {
+		t.Errorf("Decode = %+v, want X=1 and no allocated embedding", got)
 	}
 }

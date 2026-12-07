@@ -12,6 +12,10 @@
 // unknown-key checking and path-aware errors; it is how typed options
 // tables reach handlers through lua.Call.Decode.
 //
+// Neither direction can represent a container that contains itself, so a
+// self-referential Lua table or Go slice/map is reported as a "cyclic"
+// error instead of consuming the stack and memory until the process dies.
+//
 // Values conv cannot represent are reported as errors rather than silently
 // stringified; call sites that want a best-effort rendering (a debug dump,
 // a log attribute) choose that fallback themselves.
@@ -41,7 +45,19 @@ import (
 // A table is treated as an array when every key is an integer in
 // 1..maxn; any other table becomes a map. Unsupported Lua values
 // (functions, channels, userdata) return an error.
+//
+// A table that contains itself, directly or through other tables, has no
+// Go equivalent: ToGo returns "conv: cyclic table" rather than following
+// the cycle. A table reachable twice without forming a cycle (the same
+// table stored under two keys) converts normally.
 func ToGo(v lua.LValue) (any, error) {
+	return toGo(v, make(map[*lua.LTable]struct{}))
+}
+
+// toGo is ToGo carrying the tables on the current conversion path. seen
+// holds only the tables being converted right now, so shared subtrees
+// convert once per reference while true cycles are reported.
+func toGo(v lua.LValue, seen map[*lua.LTable]struct{}) (any, error) {
 	if v == nil {
 		return nil, nil
 	}
@@ -67,7 +83,7 @@ func ToGo(v lua.LValue) (any, error) {
 	case lua.LString:
 		return string(t), nil
 	case *lua.LTable:
-		return tableToGo(t)
+		return tableToGo(t, seen)
 	default:
 		return nil, fmt.Errorf("conv: unsupported Lua type %s", v.Type())
 	}
@@ -79,7 +95,16 @@ func ToGo(v lua.LValue) (any, error) {
 // integers/floats/bools/strings become their scalar equivalents, and
 // slices, arrays and maps become tables (with fmt.Sprint on non-string
 // map keys). Unsupported Go types return an error.
+//
+// A slice or map that contains itself has no Lua equivalent: ToLua returns
+// a "conv: cyclic slice"/"conv: cyclic map" error rather than following
+// the cycle.
 func ToLua(L *lua.LState, v any) (lua.LValue, error) {
+	return toLua(L, v, make(map[cycleKey]struct{}))
+}
+
+// toLua is ToLua carrying the containers on the current conversion path.
+func toLua(L *lua.LState, v any, seen map[cycleKey]struct{}) (lua.LValue, error) {
 	if L == nil {
 		return nil, errors.New("conv: nil Lua state")
 	}
@@ -127,11 +152,17 @@ func ToLua(L *lua.LState, v any) (lua.LValue, error) {
 		return lua.LNumber(x), nil
 	}
 
-	return reflectToLua(L, v)
+	return reflectToLua(L, v, seen)
 }
 
 // tableToGo recursively converts a Lua table to []any or map[string]any.
-func tableToGo(t *lua.LTable) (any, error) {
+func tableToGo(t *lua.LTable, seen map[*lua.LTable]struct{}) (any, error) {
+	if err := enterTable(seen, t); err != nil {
+		return nil, err
+	}
+
+	defer leaveTable(seen, t)
+
 	maxn := t.MaxN()
 	isArray := maxn > 0
 
@@ -153,7 +184,7 @@ func tableToGo(t *lua.LTable) (any, error) {
 		out := make([]any, 0, maxn)
 
 		for i := 1; i <= maxn; i++ {
-			v, err := ToGo(t.RawGetInt(i))
+			v, err := toGo(t.RawGetInt(i), seen)
 			if err != nil {
 				return nil, err
 			}
@@ -173,7 +204,7 @@ func tableToGo(t *lua.LTable) (any, error) {
 			return
 		}
 
-		gv, err := ToGo(v)
+		gv, err := toGo(v, seen)
 		if err != nil {
 			convErr = err
 
@@ -192,7 +223,7 @@ func tableToGo(t *lua.LTable) (any, error) {
 
 // reflectToLua handles named scalar types and slices, arrays and maps of
 // arbitrary element types.
-func reflectToLua(L *lua.LState, v any) (lua.LValue, error) {
+func reflectToLua(L *lua.LState, v any, seen map[cycleKey]struct{}) (lua.LValue, error) {
 	rv := reflect.ValueOf(v)
 
 	switch rv.Kind() {
@@ -211,36 +242,111 @@ func reflectToLua(L *lua.LState, v any) (lua.LValue, error) {
 	case reflect.Float32, reflect.Float64:
 		return lua.LNumber(rv.Float()), nil
 
-	case reflect.Slice, reflect.Array:
-		t := L.NewTable()
-		for i := 0; i < rv.Len(); i++ {
-			item, err := ToLua(L, rv.Index(i).Interface())
-			if err != nil {
-				return nil, err
-			}
-
-			t.RawSetInt(i+1, item)
+	case reflect.Slice:
+		// An array cannot reach itself (its elements are copies), but a
+		// slice header in an interface can, so slices are tracked.
+		key := cycleKey{typ: rv.Type(), ptr: rv.Pointer(), len: rv.Len()}
+		if err := enterValue(seen, "slice", key); err != nil {
+			return nil, err
 		}
 
-		return t, nil
+		defer leaveValue(seen, key)
+
+		return arrayToLua(L, rv, seen)
+
+	case reflect.Array:
+		return arrayToLua(L, rv, seen)
 
 	case reflect.Map:
-		t := L.NewTable()
-
-		for _, key := range rv.MapKeys() {
-			item, err := ToLua(L, rv.MapIndex(key).Interface())
-			if err != nil {
-				return nil, err
-			}
-
-			t.RawSetString(mapKey(key), item)
+		key := cycleKey{typ: rv.Type(), ptr: rv.Pointer()}
+		if err := enterValue(seen, "map", key); err != nil {
+			return nil, err
 		}
 
-		return t, nil
+		defer leaveValue(seen, key)
+
+		return mapToLua(L, rv, seen)
 
 	default:
 		return nil, fmt.Errorf("conv: unsupported Go type %T", v)
 	}
+}
+
+// arrayToLua converts a slice or array into a Lua array table.
+func arrayToLua(L *lua.LState, rv reflect.Value, seen map[cycleKey]struct{}) (lua.LValue, error) {
+	t := L.NewTable()
+
+	for i := 0; i < rv.Len(); i++ {
+		item, err := toLua(L, rv.Index(i).Interface(), seen)
+		if err != nil {
+			return nil, err
+		}
+
+		t.RawSetInt(i+1, item)
+	}
+
+	return t, nil
+}
+
+// mapToLua converts a map into a Lua table with string keys.
+func mapToLua(L *lua.LState, rv reflect.Value, seen map[cycleKey]struct{}) (lua.LValue, error) {
+	t := L.NewTable()
+
+	for _, key := range rv.MapKeys() {
+		item, err := toLua(L, rv.MapIndex(key).Interface(), seen)
+		if err != nil {
+			return nil, err
+		}
+
+		t.RawSetString(mapKey(key), item)
+	}
+
+	return t, nil
+}
+
+// cycleKey identifies a Go container on a ToLua conversion path. The data
+// pointer plus the length is enough to recognise a slice or map that is
+// already being converted; typ keeps differently typed containers with the
+// same pointer apart.
+type cycleKey struct {
+	typ reflect.Type
+	ptr uintptr
+	len int
+}
+
+// enterTable records t as being converted. Meeting a table twice on one
+// conversion path is a cycle: it has no Go equivalent, and following it
+// would recurse until memory or the stack runs out.
+func enterTable(seen map[*lua.LTable]struct{}, t *lua.LTable) error {
+	if _, ok := seen[t]; ok {
+		return errors.New("conv: cyclic table")
+	}
+
+	seen[t] = struct{}{}
+
+	return nil
+}
+
+// leaveTable drops t from the conversion path once its conversion is done.
+func leaveTable(seen map[*lua.LTable]struct{}, t *lua.LTable) {
+	delete(seen, t)
+}
+
+// enterValue records a Go container of the given kind as being converted,
+// reporting a cycle when it is already on the path.
+func enterValue(seen map[cycleKey]struct{}, kind string, key cycleKey) error {
+	if _, ok := seen[key]; ok {
+		return fmt.Errorf("conv: cyclic %s", kind)
+	}
+
+	seen[key] = struct{}{}
+
+	return nil
+}
+
+// leaveValue drops a Go container from the conversion path.
+func leaveValue(seen map[cycleKey]struct{}, key cycleKey) {
+	delete(seen, key)
 }
 
 // isNilable reports whether a reflect.Kind can hold a nil value.
