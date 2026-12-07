@@ -4,14 +4,15 @@ title: Adopt the maintained Joker/jade fork when published
 status: To Do
 assignee: []
 created_date: '2026-12-05T17:10:00Z'
-updated_date: '2026-12-07T16:07:00Z'
+updated_date: '2026-12-07T17:12:00Z'
 labels:
   - feature
   - wiki
   - view
   - icebox
 milestone: m-3
-dependencies: []
+dependencies:
+  - TASK-114
 ordinal: 61000
 ---
 
