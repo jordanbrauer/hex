@@ -4,7 +4,7 @@ title: 'search: Lua bindings'
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
-updated_date: '2026-12-07T17:25:00Z'
+updated_date: '2026-12-07T18:43:00Z'
 labels:
   - lua
   - feature
@@ -31,5 +31,5 @@ Milestone "Lua API parity": add Lua bindings for hex/search in the decision-18 m
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-TASK-115 (2026-12-07) adds Call.Decode/conv.Decode for table arguments; use it for any options tables rather than raw LTable plumbing. Teal record types for those structs are still written explicitly (Param.Type).
+Design notes at pickup (2026-12-07): search/provider binds only a search.Opener (opening an index needs an app-specific Schema), so the Lua module cannot be installed by search/provider as originally worded. Use a dedicated search/lua/provider with a consumer-supplied Index (or Opener+Schema if simpler) that installs in Register and no-ops without a shared lua env; search/provider stays opener-only. Use Call.Decode for document/query tables and TASK-115 structs. Named Teal records (document/query/hit/results) require a small additive genlua/lua.Module extension for auxiliary record declarations — that is allowed here; do not hand-write the stub (TASK-121 covers deriving records from Go structs, which is different).
 <!-- SECTION:NOTES:END -->
