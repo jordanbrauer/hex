@@ -55,6 +55,8 @@ import (
 	"time"
 
 	glua "github.com/yuin/gopher-lua"
+
+	"github.com/jordanbrauer/hex/lua/conv"
 )
 
 // TypeStub is the Teal .d.tl source describing the `db` module's
@@ -283,7 +285,8 @@ func (b *Bindings) ctx() context.Context {
 
 // collectArgs pulls positional args from L starting at start,
 // converting each to its natural Go type for use as a sql placeholder
-// argument.
+// argument. Values lua/conv cannot represent (functions, channels,
+// userdata) fall back to their Lua string form.
 func collectArgs(L *glua.LState, start int) []any {
 	top := L.GetTop()
 	if top < start {
@@ -292,44 +295,15 @@ func collectArgs(L *glua.LState, start int) []any {
 
 	args := make([]any, 0, top-start+1)
 	for i := start; i <= top; i++ {
-		args = append(args, luaToGo(L.Get(i)))
+		value, err := conv.ToGo(L.Get(i))
+		if err != nil {
+			value = L.Get(i).String()
+		}
+
+		args = append(args, value)
 	}
 
 	return args
-}
-
-// luaToGo converts a Lua value to a Go value suitable for database
-// placeholder binding. Nil-ish values (LNil, absent) become nil so
-// SQL NULL is honoured.
-func luaToGo(v glua.LValue) any {
-	switch t := v.(type) {
-	case glua.LBool:
-		return bool(t)
-	case glua.LNumber:
-		// Preserve int-ness when the number has no fractional part.
-		// Most drivers accept either, but ints are what users
-		// generally mean when they pass 1, 2, 3.
-		n := float64(t)
-		if n == float64(int64(n)) {
-			return int64(n)
-		}
-
-		return n
-	case glua.LString:
-		return string(t)
-	case *glua.LNilType:
-		return nil
-	case glua.LChannel, *glua.LFunction, *glua.LUserData, *glua.LTable:
-		// Best-effort string representation for exotic values. Not
-		// used by well-typed SQL bindings.
-		return v.String()
-	default:
-		if v == glua.LNil {
-			return nil
-		}
-
-		return v.String()
-	}
 }
 
 // rowsToTable materialises an *sql.Rows into a Lua array-of-tables,

@@ -1,0 +1,242 @@
+package lua
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/jordanbrauer/hex/lua/conv"
+
+	lua "github.com/yuin/gopher-lua"
+)
+
+// Value is the Go value a Handler returns. The builder converts it with
+// lua/conv, so scalars, slices and maps are all valid results. Returning
+// nil pushes Lua's nil.
+type Value = any
+
+// Values is a multi-value result: the builder pushes it as a Lua array
+// table, following the module convention that multiple logical return
+// values travel in one table.
+type Values []any
+
+// Handler is the typed shape of a module function. It receives the call's
+// arguments and returns the single value to push plus an error.
+//
+// The module builder emits Lua's (value, err) tuple for every typed
+// function: an error becomes (nil, message); success pushes (value, nil).
+// Handlers that need full control over the stack use the Raw function
+// option instead.
+type Handler func(c *Call) (Value, error)
+
+// Param describes one function argument for schema and stub generation.
+type Param struct {
+	// Name is the Lua-visible argument name.
+	Name string
+
+	// Type is the argument's Teal type, e.g. "string" or "{string:any}".
+	Type string
+
+	// Optional marks an argument the function can be called without.
+	Optional bool
+
+	// Doc is the argument's prose documentation, when it needs more than
+	// the function doc.
+	Doc string
+}
+
+// Required declares a required function argument.
+func Required(name, typ string) Param {
+	return Param{Name: name, Type: typ}
+}
+
+// Optional declares an optional function argument.
+func Optional(name, typ string) Param {
+	return Param{Name: name, Type: typ, Optional: true}
+}
+
+// Function is one function in a Module: its Lua name, documentation,
+// schema metadata, and the handler that runs it. The handler is private so
+// a Function can only be built through Module.Func, which enforces the
+// tuple convention.
+type Function struct {
+	// Name is the function's key in the module table.
+	Name string
+
+	// Doc is the function's markdown documentation.
+	Doc string
+
+	// Params describes the function's arguments, in Lua call order.
+	Params []Param
+
+	// Returns lists the Teal types of the function's (value, err) tuple.
+	Returns []string
+
+	handler Handler
+	raw     lua.LGFunction
+}
+
+// FuncOption configures one Function added through Module.Func.
+type FuncOption func(*Function)
+
+// Doc sets a function's markdown documentation.
+func Doc(text string) FuncOption {
+	return func(f *Function) { f.Doc = text }
+}
+
+// Params sets a function's argument schema.
+func Params(params ...Param) FuncOption {
+	return func(f *Function) { f.Params = params }
+}
+
+// Returns sets the Teal types of a function's (value, err) tuple.
+func Returns(types ...string) FuncOption {
+	return func(f *Function) { f.Returns = types }
+}
+
+// Raw installs a raw gopher-lua function in place of a typed Handler. Use
+// it for functions whose stack behaviour the (value, err) convention
+// cannot express; the function owns its own push count and error handling.
+func Raw(fn lua.LGFunction) FuncOption {
+	return func(f *Function) { f.raw = fn }
+}
+
+// Module is the descriptor for one Lua module: a name, short and long
+// documentation, function metadata, and the Teal type stub describing the
+// Lua-visible surface. Binding packages expose their modules as
+// New(bindings) *Module; the descriptor is the single source of truth for
+// runtime registration and stub generation.
+//
+// Constructing a Module never runs a handler or dereferences bindings, so
+// New(zeroBindings) is safe — the generator can describe a module from a
+// zero value.
+type Module struct {
+	// Name is the module's name in require(), e.g. "cache".
+	Name string
+
+	// Short is a one-line description used in listings and generated docs.
+	Short string
+
+	// Long is the full description of the module's behaviour.
+	Long string
+
+	// Stub is the module's Teal .d.tl source. Install registers it with
+	// Environment.SetType; an empty Stub registers no type.
+	Stub string
+
+	funcs []*Function
+}
+
+// NewModule returns an empty Module named name. Modules are built with the
+// fluent Func helper:
+//
+//	module := lua.NewModule("cache").
+//		Func("get", b.get, lua.Params(lua.Required("key", "string")), lua.Returns("string", "string")).
+//		Func("set", b.set)
+func NewModule(name string) *Module {
+	return &Module{Name: name}
+}
+
+// Func adds a function to the module and returns the module for chaining.
+// opts attach the function's documentation and schema metadata. Pass a nil
+// handler with the Raw option for functions that manage the Lua stack
+// themselves; Func panics when neither is supplied or when both are.
+func (m *Module) Func(name string, handler Handler, opts ...FuncOption) *Module {
+	fn := &Function{Name: name, handler: handler}
+
+	for _, opt := range opts {
+		opt(fn)
+	}
+
+	if fn.handler == nil && fn.raw == nil {
+		panic(fmt.Sprintf("lua: module %q function %q has no handler", m.Name, name))
+	}
+
+	if fn.handler != nil && fn.raw != nil {
+		panic(fmt.Sprintf("lua: module %q function %q has both a handler and a raw function", m.Name, name))
+	}
+
+	m.funcs = append(m.funcs, fn)
+
+	return m
+}
+
+// Functions returns a new slice holding the module's function
+// descriptors, in registration order. The descriptors themselves are
+// owned by the module and must not be mutated.
+func (m *Module) Functions() []*Function {
+	out := make([]*Function, len(m.funcs))
+	copy(out, m.funcs)
+
+	return out
+}
+
+// Loader returns the preload loader that installs the module table. It is
+// the gopher-lua half of Install, exposed for consumers that manage their
+// own Environment registration.
+func (m *Module) Loader() lua.LGFunction {
+	funcs := make(map[string]lua.LGFunction, len(m.funcs))
+
+	for _, fn := range m.funcs {
+		funcs[fn.Name] = m.bind(fn)
+	}
+
+	return func(L *lua.LState) int {
+		mod := L.SetFuncs(L.NewTable(), funcs)
+		L.Push(mod)
+
+		return 1
+	}
+}
+
+// Install registers the module's functions under its name and, when the
+// module carries a stub, records its Teal type on env. It is the one call
+// a provider makes during Register:
+//
+//	module.Install(env)
+func (m *Module) Install(env *Environment) error {
+	if m == nil {
+		return errors.New("lua: install module: nil module")
+	}
+
+	if env == nil {
+		return fmt.Errorf("lua: install module %q: nil environment", m.Name)
+	}
+
+	env.PreloadModule(m.Name, m.Loader())
+
+	if m.Stub != "" {
+		env.SetType(m.Name, m.Stub)
+	}
+
+	return nil
+}
+
+// bind turns a Function descriptor into the gopher-lua function the module
+// table holds, applying the (value, err) tuple convention.
+func (m *Module) bind(fn *Function) lua.LGFunction {
+	if fn.raw != nil {
+		return fn.raw
+	}
+
+	return func(L *lua.LState) int {
+		value, err := fn.handler(&Call{L: L, fn: m.Name + "." + fn.Name})
+		if err != nil {
+			return pushTuple(L, lua.LNil, lua.LString(err.Error()))
+		}
+
+		lv, convErr := conv.ToLua(L, value)
+		if convErr != nil {
+			return pushTuple(L, lua.LNil, lua.LString(fmt.Sprintf("%s.%s: %v", m.Name, fn.Name, convErr)))
+		}
+
+		return pushTuple(L, lv, lua.LNil)
+	}
+}
+
+// pushTuple pushes a module function's (value, err) pair.
+func pushTuple(L *lua.LState, value, err lua.LValue) int {
+	L.Push(value)
+	L.Push(err)
+
+	return 2
+}

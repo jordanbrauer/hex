@@ -69,7 +69,7 @@ Point a browser at <http://localhost:8080>.
 | Cobra CLI scaffolding | [`cli`](./cli) |
 | HTTP server + middleware | [`web`](./web) |
 | View engine (Go tmpl / Markdown / Jade) | [`view`](./view), [`view/md`](./view/md), [`view/jade`](./view/jade) |
-| Embedded Lua (Lua / Teal / Fennel) + REPL | [`lua`](./lua), [`lua/teal`](./lua/teal), [`lua/fennel`](./lua/fennel), [`lua/repl`](./lua/repl) |
+| Embedded Lua (Lua / Teal / Fennel) + REPL | [`lua`](./lua), [`lua/conv`](./lua/conv), [`lua/teal`](./lua/teal), [`lua/fennel`](./lua/fennel), [`lua/repl`](./lua/repl) |
 | Cache (memory, extensible) | [`cache`](./cache), [`cache/memory`](./cache/memory) |
 | Queue + jobs (memory, sqlite) | [`queue`](./queue), [`queue/memory`](./queue/memory), [`queue/sqlite`](./queue/sqlite), [`queue/jobs`](./queue/jobs) |
 | Cron scheduler | [`cron`](./cron) |

@@ -31,10 +31,10 @@ is empty on success.
 Type stub for the `cache` Lua module installed by hex/cache/provider.
 
 `cache.get`
-:   `function(key: string): (string, boolean, string)`
+:   `function(key: string): (string, string)`
 
 `cache.set`
-:   `function(key: string, value: string, ttl_seconds: number): (boolean, string)`
+:   `function(key: string, value: string, ttl_seconds?: number): (boolean, string)`
 
 `cache.delete`
 :   `function(key: string): (boolean, string)`

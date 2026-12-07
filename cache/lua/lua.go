@@ -5,26 +5,27 @@
 //
 //	local ok, err = cache.set("greeting", "hi")             -- no TTL
 //	local ok, err = cache.set("hot", "value", 60)           -- 60s TTL
-//	local v, hit, err = cache.get("greeting")
-//	local ok = cache.has("greeting")
-//	cache.delete("greeting")
-//	cache.clear()                                            -- driver may refuse
+//	local v, err = cache.get("greeting")                    -- v is nil on a miss
+//	local ok, err = cache.has("greeting")
+//	local ok, err = cache.delete("greeting")
+//	local ok, err = cache.clear()                           -- driver may refuse
 //	local n, err = cache.increment("counter", 1)
 //
+// Every function follows the module-wide (value, err) convention: the
+// result and nil on success, nil and a message on failure. cache.get
+// reports a miss as (nil, nil) — distinct from an error.
+//
 // Values are strings on the Lua side; hex/cache stores raw []byte.
-// Structured values should be JSON-encoded before caching — a
-// gopher-json module is on the follow-up list.
+// Structured values should be JSON-encoded before caching.
 package lua
 
 import (
 	"context"
-	_ "embed"
-	"fmt"
+	"embed"
 	"time"
 
-	glua "github.com/yuin/gopher-lua"
-
 	"github.com/jordanbrauer/hex/cache"
+	hexlua "github.com/jordanbrauer/hex/lua"
 )
 
 // TypeStub is the Teal .d.tl source describing the `cache` module.
@@ -32,9 +33,17 @@ import (
 //go:embed cache.d.tl
 var TypeStub string
 
+//go:embed module.md
+var moduleMD string
+
+//go:embed docs/*.md
+var docsFS embed.FS
+
 // Bindings configures the 'cache' module.
 type Bindings struct {
-	// Cache is the backend to read/write. Required.
+	// Cache is the backend to read/write. Required at call time, not at
+	// construction time — New(Bindings{}) builds the descriptor for stub
+	// generation without a backend.
 	Cache cache.Cache
 
 	// Context, when non-nil, is used for every cache call.
@@ -42,23 +51,59 @@ type Bindings struct {
 	Context context.Context
 }
 
-// Loader is the gopher-lua LGFunction registered against
-// env.PreloadModule("cache", b.Loader).
-func (b *Bindings) Loader(L *glua.LState) int {
-	mod := L.SetFuncs(L.NewTable(), map[string]glua.LGFunction{
-		"get":       b.luaGet,
-		"set":       b.luaSet,
-		"delete":    b.luaDelete,
-		"has":       b.luaHas,
-		"clear":     b.luaClear,
-		"increment": b.luaIncrement,
-	})
-	L.Push(mod)
+// New returns the `cache` module descriptor. It never dereferences Bindings
+// or runs a handler, so New(Bindings{}) is safe and yields the complete
+// module tree for schema and stub generation.
+func New(b Bindings) *hexlua.Module {
+	short, long := hexlua.ParseDoc(moduleMD)
 
-	return 1
+	m := hexlua.NewModule("cache")
+	m.Short = short
+	m.Long = long
+	m.Stub = TypeStub
+
+	return m.
+		Func("get", b.get,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "get")),
+			hexlua.Params(hexlua.Required("key", "string")),
+			hexlua.Returns("string", "string"),
+		).
+		Func("set", b.set,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "set")),
+			hexlua.Params(
+				hexlua.Required("key", "string"),
+				hexlua.Required("value", "string"),
+				hexlua.Optional("ttl_seconds", "number"),
+			),
+			hexlua.Returns("boolean", "string"),
+		).
+		Func("delete", b.delete,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "delete")),
+			hexlua.Params(hexlua.Required("key", "string")),
+			hexlua.Returns("boolean", "string"),
+		).
+		Func("has", b.has,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "has")),
+			hexlua.Params(hexlua.Required("key", "string")),
+			hexlua.Returns("boolean", "string"),
+		).
+		Func("clear", b.clear,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "clear")),
+			hexlua.Returns("boolean", "string"),
+		).
+		Func("increment", b.increment,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "increment")),
+			hexlua.Params(
+				hexlua.Required("key", "string"),
+				hexlua.Required("delta", "integer"),
+			),
+			hexlua.Returns("integer", "string"),
+		)
 }
 
-func (b *Bindings) ctx() context.Context {
+// ctx returns the context to use for a cache call, defaulting to
+// context.Background when Bindings.Context is nil.
+func (b Bindings) ctx() context.Context {
 	if b.Context != nil {
 		return b.Context
 	}
@@ -66,145 +111,130 @@ func (b *Bindings) ctx() context.Context {
 	return context.Background()
 }
 
-// luaGet: cache.get(key) -> (value, hit, err)
-func (b *Bindings) luaGet(L *glua.LState) int {
+// get: cache.get(key) -> (value, err)
+func (b Bindings) get(c *hexlua.Call) (hexlua.Value, error) {
 	if b.Cache == nil {
-		return pushErr3(L, "cache.get: no backend configured")
+		return nil, c.Errorf("no backend configured")
 	}
 
-	key := L.CheckString(1)
-
-	v, hit, err := b.Cache.Get(b.ctx(), key)
+	key, err := c.String(1)
 	if err != nil {
-		return pushErr3(L, fmt.Sprintf("cache.get: %v", err))
+		return nil, err
+	}
+
+	value, hit, getErr := b.Cache.Get(b.ctx(), key)
+	if getErr != nil {
+		return nil, c.Errorf("%v", getErr)
 	}
 
 	if !hit {
-		L.Push(glua.LNil)
-		L.Push(glua.LBool(false))
-		L.Push(glua.LNil)
-
-		return 3
+		return nil, nil
 	}
 
-	L.Push(glua.LString(v))
-	L.Push(glua.LBool(true))
-	L.Push(glua.LNil)
-
-	return 3
+	return string(value), nil
 }
 
-// luaSet: cache.set(key, value, ttl_seconds?) -> (true, nil) | (nil, err)
-func (b *Bindings) luaSet(L *glua.LState) int {
+// set: cache.set(key, value, ttl_seconds?) -> (boolean, err)
+func (b Bindings) set(c *hexlua.Call) (hexlua.Value, error) {
 	if b.Cache == nil {
-		return pushErr2(L, "cache.set: no backend configured")
+		return nil, c.Errorf("no backend configured")
 	}
 
-	key := L.CheckString(1)
-	value := L.CheckString(2)
-
-	var ttl time.Duration
-	if L.GetTop() >= 3 {
-		ttl = time.Duration(L.CheckNumber(3) * glua.LNumber(time.Second))
-	}
-
-	if err := b.Cache.Set(b.ctx(), key, []byte(value), ttl); err != nil {
-		return pushErr2(L, fmt.Sprintf("cache.set: %v", err))
-	}
-
-	L.Push(glua.LBool(true))
-	L.Push(glua.LNil)
-
-	return 2
-}
-
-// luaDelete: cache.delete(key) -> (true, nil) | (nil, err)
-func (b *Bindings) luaDelete(L *glua.LState) int {
-	if b.Cache == nil {
-		return pushErr2(L, "cache.delete: no backend configured")
-	}
-
-	key := L.CheckString(1)
-
-	if err := b.Cache.Delete(b.ctx(), key); err != nil {
-		return pushErr2(L, fmt.Sprintf("cache.delete: %v", err))
-	}
-
-	L.Push(glua.LBool(true))
-	L.Push(glua.LNil)
-
-	return 2
-}
-
-// luaHas: cache.has(key) -> (bool, err?)
-func (b *Bindings) luaHas(L *glua.LState) int {
-	if b.Cache == nil {
-		return pushErr2(L, "cache.has: no backend configured")
-	}
-
-	key := L.CheckString(1)
-
-	ok, err := b.Cache.Has(b.ctx(), key)
+	key, err := c.String(1)
 	if err != nil {
-		return pushErr2(L, fmt.Sprintf("cache.has: %v", err))
+		return nil, err
 	}
 
-	L.Push(glua.LBool(ok))
-	L.Push(glua.LNil)
+	value, err := c.String(2)
+	if err != nil {
+		return nil, err
+	}
 
-	return 2
+	ttlSeconds, err := c.OptNumber(3, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	if setErr := b.Cache.Set(b.ctx(), key, []byte(value), time.Duration(ttlSeconds*float64(time.Second))); setErr != nil {
+		return nil, c.Errorf("%v", setErr)
+	}
+
+	return true, nil
 }
 
-// luaClear: cache.clear() -> (true, nil) | (nil, err)
+// delete: cache.delete(key) -> (boolean, err)
+func (b Bindings) delete(c *hexlua.Call) (hexlua.Value, error) {
+	if b.Cache == nil {
+		return nil, c.Errorf("no backend configured")
+	}
+
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	if delErr := b.Cache.Delete(b.ctx(), key); delErr != nil {
+		return nil, c.Errorf("%v", delErr)
+	}
+
+	return true, nil
+}
+
+// has: cache.has(key) -> (boolean, err)
+func (b Bindings) has(c *hexlua.Call) (hexlua.Value, error) {
+	if b.Cache == nil {
+		return nil, c.Errorf("no backend configured")
+	}
+
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	ok, hasErr := b.Cache.Has(b.ctx(), key)
+	if hasErr != nil {
+		return nil, c.Errorf("%v", hasErr)
+	}
+
+	return ok, nil
+}
+
+// clear: cache.clear() -> (boolean, err)
 //
 // Driver may refuse (Redis / production) and return an error;
 // that's honoured here.
-func (b *Bindings) luaClear(L *glua.LState) int {
+func (b Bindings) clear(c *hexlua.Call) (hexlua.Value, error) {
 	if b.Cache == nil {
-		return pushErr2(L, "cache.clear: no backend configured")
+		return nil, c.Errorf("no backend configured")
 	}
 
-	if err := b.Cache.Clear(b.ctx()); err != nil {
-		return pushErr2(L, fmt.Sprintf("cache.clear: %v", err))
+	if clearErr := b.Cache.Clear(b.ctx()); clearErr != nil {
+		return nil, c.Errorf("%v", clearErr)
 	}
 
-	L.Push(glua.LBool(true))
-	L.Push(glua.LNil)
-
-	return 2
+	return true, nil
 }
 
-// luaIncrement: cache.increment(key, delta) -> (n, nil) | (nil, err)
-func (b *Bindings) luaIncrement(L *glua.LState) int {
+// increment: cache.increment(key, delta) -> (integer, err)
+func (b Bindings) increment(c *hexlua.Call) (hexlua.Value, error) {
 	if b.Cache == nil {
-		return pushErr2(L, "cache.increment: no backend configured")
+		return nil, c.Errorf("no backend configured")
 	}
 
-	key := L.CheckString(1)
-	delta := int64(L.CheckNumber(2))
-
-	n, err := b.Cache.Increment(b.ctx(), key, delta)
+	key, err := c.String(1)
 	if err != nil {
-		return pushErr2(L, fmt.Sprintf("cache.increment: %v", err))
+		return nil, err
 	}
 
-	L.Push(glua.LNumber(n))
-	L.Push(glua.LNil)
+	delta, err := c.Int(2)
+	if err != nil {
+		return nil, err
+	}
 
-	return 2
-}
+	n, incErr := b.Cache.Increment(b.ctx(), key, delta)
+	if incErr != nil {
+		return nil, c.Errorf("%v", incErr)
+	}
 
-func pushErr2(L *glua.LState, msg string) int {
-	L.Push(glua.LNil)
-	L.Push(glua.LString(msg))
-
-	return 2
-}
-
-func pushErr3(L *glua.LState, msg string) int {
-	L.Push(glua.LNil)
-	L.Push(glua.LNil)
-	L.Push(glua.LString(msg))
-
-	return 3
+	return n, nil
 }

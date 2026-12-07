@@ -954,9 +954,9 @@ Echo-backed HTTP server with the standard middleware stack (ADR-0006): request I
 
 ### Phase 10 — Lua
 
-Runtime (ADR-0007): compile, load, execute scripts. Later extended by ADR-0017: Teal (`hex/lua/teal`) and Fennel (`hex/lua/fennel`) compilers, an interactive REPL (`hex/lua/repl`, embeddable in other Bubble Tea programs via `Eval`/`Console`/`Completer`), repo-local command plugins discovered from `.hex/command/` (`hex/lua/plugin`), and per-package Lua bindings under `<pkg>/lua` (`db`, `cache`, `queue`, `config`, `log`, `events`, `env`, `ai`).
+Runtime (ADR-0007): compile, load, execute scripts. Later extended by ADR-0017: Teal (`hex/lua/teal`) and Fennel (`hex/lua/fennel`) compilers, an interactive REPL (`hex/lua/repl`, embeddable in other Bubble Tea programs via `Eval`/`Console`/`Completer`), repo-local command plugins discovered from `.hex/command/` (`hex/lua/plugin`), and per-package Lua bindings under `<pkg>/lua` (`db`, `cache`, `queue`, `config`, `log`, `events`, `env`, `ai`). Decision-18 makes `lua.Module` the Cobra-shaped descriptor every binding package exposes as `New(bindings)`, with `lua/conv` as the shared Go↔Lua marshaller and generated Teal stubs.
 
-**Package:** `hex/lua` (+ `teal`, `fennel`, `repl`, `plugin`, `provider` subpackages)
+**Package:** `hex/lua` (+ `conv`, `teal`, `fennel`, `repl`, `plugin`, `provider` subpackages)
 **Tests:** Script compilation cache, error propagation with Lua stack traces, panic isolation across scripts.
 
 ### Phase 11 — Queue

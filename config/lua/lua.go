@@ -30,6 +30,7 @@ import (
 	glua "github.com/yuin/gopher-lua"
 
 	"github.com/jordanbrauer/hex/config"
+	"github.com/jordanbrauer/hex/lua/conv"
 )
 
 // TypeStub is the Teal .d.tl source describing the `config` module.
@@ -107,10 +108,17 @@ func (b *Bindings) luaStringSlice(L *glua.LState) int {
 }
 
 // luaSet writes a runtime override. Returns (true, nil) on success
-// or (nil, err) on validation / write failure.
+// or (nil, err) on conversion / validation / write failure.
 func (b *Bindings) luaSet(L *glua.LState) int {
 	key := L.CheckString(1)
-	value := luaToGo(L.Get(2))
+
+	value, convErr := conv.ToGo(L.Get(2))
+	if convErr != nil {
+		L.Push(glua.LNil)
+		L.Push(glua.LString(fmt.Sprintf("config.set: %v", convErr)))
+
+		return 2
+	}
 
 	if err := b.Store.Set(key, value); err != nil {
 		L.Push(glua.LNil)
@@ -139,26 +147,4 @@ func (b *Bindings) luaNamespaces(L *glua.LState) int {
 	L.Push(tbl)
 
 	return 1
-}
-
-// luaToGo converts a Lua value to a Go value for config.Store.Set.
-// Kept in-package to avoid depending on hex/db/lua's copy.
-func luaToGo(v glua.LValue) any {
-	switch t := v.(type) {
-	case glua.LBool:
-		return bool(t)
-	case glua.LNumber:
-		n := float64(t)
-		if n == float64(int64(n)) {
-			return int64(n)
-		}
-
-		return n
-	case glua.LString:
-		return string(t)
-	case *glua.LNilType:
-		return nil
-	default:
-		return v.String()
-	}
 }

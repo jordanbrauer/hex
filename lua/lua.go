@@ -4,8 +4,14 @@
 // hex/lua is intentionally minimal (ADR-0007): it exposes an Environment
 // that compiles and executes Lua scripts and gives consumers access to
 // the underlying *lua.LState so they can install whatever Go→Lua
-// bindings they need. hex ships no modules, no plugin system, no
-// discovery convention. Those live in consumer apps.
+// bindings they need. Those live in consumer apps.
+//
+// Binding packages under hex/<pkg>/lua describe their Lua surface with the
+// Module, Function and Call descriptors in this package: NewModule sets
+// the module up, Func attaches handlers with argument/return metadata, and
+// Install registers it on an Environment. Handlers return (Value, error);
+// the builder emits Lua's (value, err) tuple. lua/conv marshals values in
+// both directions.
 //
 // Compilation is separated from execution so scripts can be compiled once
 // and run many times against many environments — the typical pattern
@@ -42,6 +48,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jordanbrauer/hex/lua/conv"
 	"github.com/jordanbrauer/hex/lua/fennel"
 	"github.com/jordanbrauer/hex/lua/teal"
 
@@ -287,11 +294,11 @@ func (e *Environment) Types() map[string]string {
 	return out
 }
 
-// SetGlobal installs value as a Lua global. Supported Go types: string,
-// bool, int/int64/uint64, float64, nil, and any lua.LValue. Unsupported
-// types return an error.
+// SetGlobal installs value as a Lua global. Any value lua/conv can
+// marshal is accepted: scalars, slices, maps, nil, and any lua.LValue.
+// Unsupported types return an error.
 func (e *Environment) SetGlobal(name string, value any) error {
-	lv, err := toLuaValue(e.L, value)
+	lv, err := conv.ToLua(e.L, value)
 	if err != nil {
 		return fmt.Errorf("lua: set global %q: %w", name, err)
 	}
@@ -549,31 +556,6 @@ func (e *Environment) CheckString(source, name string, lang Language) error {
 }
 
 // -- helpers ---------------------------------------------------------------
-
-// toLuaValue converts common Go primitives into gopher-lua values.
-func toLuaValue(L *lua.LState, v any) (lua.LValue, error) {
-	switch x := v.(type) {
-	case nil:
-		return lua.LNil, nil
-	case string:
-		return lua.LString(x), nil
-	case bool:
-		return lua.LBool(x), nil
-	case int:
-		return lua.LNumber(x), nil
-	case int64:
-		return lua.LNumber(x), nil
-	case uint64:
-		return lua.LNumber(x), nil
-	case float64:
-		return lua.LNumber(x), nil
-	case lua.LValue:
-		// Matches every gopher-lua value type, including *lua.LTable.
-		return x, nil
-	default:
-		return nil, fmt.Errorf("unsupported Go type %T (pass lua.LValue for complex types)", v)
-	}
-}
 
 // prependPackagePath adds dirs to the front of package.path so that
 // require() looks in them first.

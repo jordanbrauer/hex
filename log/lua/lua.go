@@ -9,9 +9,9 @@
 //
 // The optional second argument is a table of key/value attributes,
 // forwarded to slog / hex/log as structured fields. Keys should be
-// strings; values are converted with the same rules used by
-// hex/db/lua and hex/config/lua (numbers, strings, bools, nil,
-// nested tables become their string form).
+// strings; values are converted with lua/conv (numbers, strings, bools,
+// nil, and tables as nested maps/slices). Values lua/conv cannot express
+// fall back to their Lua string form.
 //
 // The module delegates to hex/log's package-level functions, which
 // in turn use slog.Default. This lets tests swap the global handler
@@ -24,6 +24,7 @@ import (
 	glua "github.com/yuin/gopher-lua"
 
 	hexlog "github.com/jordanbrauer/hex/log"
+	"github.com/jordanbrauer/hex/lua/conv"
 )
 
 // TypeStub is the Teal .d.tl source describing the `log` module.
@@ -67,7 +68,7 @@ func (b *Bindings) dispatch(L *glua.LState, fn func(msg string, args ...any)) in
 	if L.GetTop() >= 2 {
 		if tbl, ok := L.Get(2).(*glua.LTable); ok {
 			tbl.ForEach(func(k, v glua.LValue) {
-				args = append(args, k.String(), luaToGo(v))
+				args = append(args, k.String(), attrValue(v))
 			})
 		}
 	}
@@ -77,26 +78,15 @@ func (b *Bindings) dispatch(L *glua.LState, fn func(msg string, args ...any)) in
 	return 0
 }
 
-// luaToGo converts a Lua value to a Go value for slog attribute
-// values. Kept in-package for the same reasons as hex/db/lua and
-// hex/config/lua — avoid a shared helper package pull for a trivial
-// function.
-func luaToGo(v glua.LValue) any {
-	switch t := v.(type) {
-	case glua.LBool:
-		return bool(t)
-	case glua.LNumber:
-		n := float64(t)
-		if n == float64(int64(n)) {
-			return int64(n)
-		}
-
-		return n
-	case glua.LString:
-		return string(t)
-	case *glua.LNilType:
-		return nil
-	default:
+// attrValue converts one structured-logging attribute value. Logging is
+// best-effort, so values lua/conv cannot represent (functions, channels,
+// userdata) fall back to their Lua string form instead of failing the log
+// call.
+func attrValue(v glua.LValue) any {
+	value, err := conv.ToGo(v)
+	if err != nil {
 		return v.String()
 	}
+
+	return value
 }

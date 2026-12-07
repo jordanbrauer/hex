@@ -12,6 +12,7 @@ import (
 
 	loglua "github.com/jordanbrauer/hex/log/lua"
 	hexlua "github.com/jordanbrauer/hex/lua"
+	"github.com/jordanbrauer/hex/lua/conv"
 )
 
 // RuntimeOption configures the per-invocation Environment before a
@@ -240,7 +241,8 @@ var dumper = godump.NewDumper(godump.WithoutHeader())
 
 // setDump installs the `dump(value)` global: pretty-prints a Lua
 // value (tables recursively) to stdout for debugging, headed by the
-// calling script's source location.
+// calling script's source location. Values lua/conv cannot represent
+// (functions, channels, userdata) dump as their Lua string form.
 func setDump(env *hexlua.Environment) {
 	env.L.SetGlobal("dump", env.L.NewFunction(func(l *glua.LState) int {
 		v := l.CheckAny(1)
@@ -250,48 +252,15 @@ func setDump(env *hexlua.Environment) {
 			fmt.Printf("<#dump // %s:%d\n", dbg.Source, dbg.CurrentLine)
 		}
 
-		dumper.Dump(luaToGoValue(v))
+		value, err := conv.ToGo(v)
+		if err != nil {
+			value = v.String()
+		}
+
+		dumper.Dump(value)
 
 		return 0
 	}))
-}
-
-// luaToGoValue recursively converts a Lua value into a native Go
-// value for dump's pretty-printer. Sequential-integer-keyed tables
-// become []any; anything else becomes map[string]any.
-func luaToGoValue(v glua.LValue) any {
-	t, ok := v.(*glua.LTable)
-	if !ok {
-		switch cv := v.(type) {
-		case glua.LBool:
-			return bool(cv)
-		case glua.LNumber:
-			return float64(cv)
-		case glua.LString:
-			return string(cv)
-		case *glua.LNilType:
-			return nil
-		default:
-			return v.String()
-		}
-	}
-
-	maxn := t.MaxN()
-	if maxn > 0 && maxn == t.Len() {
-		arr := make([]any, 0, maxn)
-		for i := 1; i <= maxn; i++ {
-			arr = append(arr, luaToGoValue(t.RawGetInt(i)))
-		}
-
-		return arr
-	}
-
-	m := map[string]any{}
-	t.ForEach(func(k, val glua.LValue) {
-		m[k.String()] = luaToGoValue(val)
-	})
-
-	return m
 }
 
 // setExplode installs `explode(s, sep)`, splitting s on sep into a

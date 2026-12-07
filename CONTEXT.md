@@ -124,6 +124,10 @@ _Avoid_: Work, Unit.
 An isolated Lua VM (`*lua.LState`) that compiles and executes scripts. hex/lua provides the primitive; consumers attach whatever Go→Lua bindings they want.
 _Avoid_: VM (implementation detail), Sandbox (implies stronger isolation guarantees than we make).
 
+**Module** (Lua):
+The Cobra-shaped descriptor of one Lua module's surface: name, short/long docs, functions with argument/return schema metadata, and the Teal type stub. Binding packages expose one as `New(bindings) *lua.Module` and providers install it. Distinct from a **Provider** (framework lifecycle) even when a provider installs the module.
+_Avoid_: Bridge, Binder, Registry.
+
 **Renderer** (TUI):
 A component that converts hex markup into a target output format (ANSI terminal, plain text, Slack blocks, HTML). Different consumers pick different renderers; the markup is the shared IR.
 _Avoid_: Formatter, Printer (both used elsewhere for different concepts).

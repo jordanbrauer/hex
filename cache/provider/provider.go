@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 
-	glua "github.com/yuin/gopher-lua"
-
 	"github.com/jordanbrauer/hex/cache"
 	cachelua "github.com/jordanbrauer/hex/cache/lua"
 	"github.com/jordanbrauer/hex/cache/memory"
@@ -76,27 +74,23 @@ func (p *Provider) Register(app provider.Application) error {
 		return p.cache, nil
 	})
 
-	p.installLuaModule(app)
+	if err := p.installLuaModule(app); err != nil {
+		return err
+	}
 
 	return nil
 }
 
-// installLuaModule preloads the 'cache' Lua module against the
+// installLuaModule installs the 'cache' Lua module against the
 // shared *hex/lua.Environment when one is bound. Silent no-op
 // otherwise — hex/cache is usable without Lua.
-func (p *Provider) installLuaModule(app provider.Application) {
+func (p *Provider) installLuaModule(app provider.Application) error {
 	env, err := container.Make[*hexlua.Environment](app, "lua")
 	if err != nil || env == nil {
-		return
+		return nil
 	}
 
-	bindings := &cachelua.Bindings{Cache: p.cache}
-
-	env.SetType("cache", cachelua.TypeStub)
-
-	env.PreloadModule("cache", func(L *glua.LState) int {
-		return bindings.Loader(L)
-	})
+	return cachelua.New(cachelua.Bindings{Cache: p.cache}).Install(env)
 }
 
 // buildBackend consults the resolved store to pick a backend. v1

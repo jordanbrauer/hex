@@ -18,6 +18,8 @@ import (
 	"fmt"
 
 	glua "github.com/yuin/gopher-lua"
+
+	"github.com/jordanbrauer/hex/lua/conv"
 )
 
 // TypeStub is the Teal .d.tl source describing the `events` module.
@@ -67,7 +69,15 @@ func (b *Bindings) luaEmit(L *glua.LState) int {
 
 	var payload any
 	if L.GetTop() >= 2 {
-		payload = luaToGo(L.Get(2))
+		value, convErr := conv.ToGo(L.Get(2))
+		if convErr != nil {
+			L.Push(glua.LNil)
+			L.Push(glua.LString(fmt.Sprintf("events.emit: %v", convErr)))
+
+			return 2
+		}
+
+		payload = value
 	}
 
 	if err := b.Emitter.Emit(name, payload); err != nil {
@@ -81,63 +91,4 @@ func (b *Bindings) luaEmit(L *glua.LState) int {
 	L.Push(glua.LNil)
 
 	return 2
-}
-
-// luaToGo converts a Lua value to a Go value for emission. Tables
-// become map[string]any when they have any string keys, otherwise
-// []any (array-like). Nested tables are converted recursively.
-func luaToGo(v glua.LValue) any {
-	switch t := v.(type) {
-	case glua.LBool:
-		return bool(t)
-	case glua.LNumber:
-		n := float64(t)
-		if n == float64(int64(n)) {
-			return int64(n)
-		}
-
-		return n
-	case glua.LString:
-		return string(t)
-	case *glua.LNilType:
-		return nil
-	case *glua.LTable:
-		return tableToGo(t)
-	default:
-		return v.String()
-	}
-}
-
-// tableToGo converts a Lua table to either []any (pure-array) or
-// map[string]any (any string key present).
-func tableToGo(tbl *glua.LTable) any {
-	hasString := false
-
-	tbl.ForEach(func(k glua.LValue, _ glua.LValue) {
-		if _, ok := k.(glua.LString); ok {
-			hasString = true
-		}
-	})
-
-	if hasString {
-		out := map[string]any{}
-		tbl.ForEach(func(k, v glua.LValue) {
-			out[k.String()] = luaToGo(v)
-		})
-
-		return out
-	}
-
-	// Array-like: read 1..n while there are values.
-	var out []any
-	for i := 1; ; i++ {
-		v := tbl.RawGetInt(i)
-		if v == glua.LNil {
-			break
-		}
-
-		out = append(out, luaToGo(v))
-	}
-
-	return out
 }
