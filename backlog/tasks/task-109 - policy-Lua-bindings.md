@@ -4,7 +4,7 @@ title: 'policy: Lua bindings'
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
-updated_date: '2026-12-07T17:25:00Z'
+updated_date: '2026-12-07T21:35:00Z'
 labels:
   - lua
   - feature
@@ -31,5 +31,5 @@ Milestone "Lua API parity": add Lua bindings for hex/policy in the decision-18 m
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-TASK-115 (2026-12-07) adds Call.Decode/conv.Decode for table arguments; use it for any options tables rather than raw LTable plumbing. Teal record types for those structs are still written explicitly (Param.Type).
+Design at pickup (2026-12-07): v1 is read-only. Functions: enforce(...) (variadic model request args via TASK-128; returns (boolean, err)), roles_for_user(user, domain?) -> ({string}, err), has_role(user, role, domain?) -> (boolean, err). No add_policy/remove_policy/add_role_for_user in Lua; policy mutation stays Go-side and is documented as such. Do not invent a permit alias; enforce is the verb. Provider installs the descriptor in Register after building/binding the enforcer, soft no-op without a shared lua env. Model/adapter still come from the existing provider fields; add a policy/lua catalog entry and generated stub; tests use the existing policy/testdata RBAC model.
 <!-- SECTION:NOTES:END -->
