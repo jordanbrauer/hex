@@ -28,6 +28,12 @@ markdown drift) — see `docs/release.md` and the justfile.
 
 CI mirrors this via the `qa` job in `.github/workflows/ci.yml`.
 
+Two security checks run alongside that lint set, both wired up by
+TASK-10: `govulncheck` over the root module (`just vuln`, the `vuln`
+CI job) and CodeQL over the Go source (`.github/workflows/codeql.yml`).
+Neither is part of `just check` — `vuln` needs the network for
+vuln.go.dev, and CodeQL runs only on GitHub.
+
 ## The Go static analysis landscape
 
 Useful framing: Go's compiler already does most of what tools like
@@ -94,7 +100,14 @@ meaningfully better than most ecosystems' versions of this check: it
 cross-references your dependencies against the Go vulnerability
 database **and your actual call graph**, so it only flags vulns in
 code paths you actually reach, not just "a vuln exists somewhere in
-this dependency tree." Cheap, fast, zero config. Not wired up today.
+this dependency tree." Cheap, fast, zero config.
+
+Wired up by TASK-10 as `just vuln`, which fails on findings, and as the
+`vuln` CI job on every push to main and every PR. The tool is pinned in
+the justfile and run via `go run golang.org/x/vuln/cmd/govulncheck@<pin>`
+so it never enters the module graph; the CI job runs that same recipe
+rather than `golang/govulncheck-action`, which would need a second pin
+(it installs `@latest`).
 
 ## CodeQL
 
@@ -109,7 +122,7 @@ This catches taint/injection bugs that pattern-based linters
 
 **Runs two ways, not mutually exclusive:**
 
-- **CI** (`.github/workflows/codeql.yml`, not yet added): on push/PR to
+- **CI** (`.github/workflows/codeql.yml`): on push/PR to
   `main` + a weekly cron. Findings land in the repo's Security → Code
   scanning tab.
 - **Local CLI**, fully offline after the initial download (no GitHub
@@ -145,8 +158,8 @@ Ordered by cost/value, not urgency — nothing here is a fire.
 
 | # | Action | Why this order | Status |
 |---|---|---|---|
-| 1 | Add `govulncheck` as a `just` recipe + CI step | Cheap, zero config, orthogonal to everything else, highest signal-to-noise of anything on this list | Not started |
-| 2 | Add `.github/workflows/codeql.yml` (default Go query pack, on-push + weekly cron) | Free for public repos; catches a bug class (taint/injection) nothing else here covers; most relevant given the Lua + file-generation surface | Not started |
+| 1 | Add `govulncheck` as a `just` recipe + CI step | Cheap, zero config, orthogonal to everything else, highest signal-to-noise of anything on this list | Done — `just vuln` + the `vuln` job in `ci.yml`; govulncheck pinned in the justfile, run outside go.mod |
+| 2 | Add `.github/workflows/codeql.yml` (default Go query pack, on-push + weekly cron) | Free for public repos; catches a bug class (taint/injection) nothing else here covers; most relevant given the Lua + file-generation surface | Done — push/PR to `main` + weekly cron, `github/codeql-action` v3 init → autobuild → analyze |
 | 3 | Revisit `.golangci.yml`'s lenient set — candidates: `gosec`, `errcheck` | Bug-pattern detection, not style; low false-positive risk relative to the style/complexity tools | Deferred — matches `.golangci.yml`'s documented "ratchet up in follow-up passes" stance |
 | 4 | Complexity linters (`gocognit`, `funlen`, `maintidx`) | Style/maintainability, not correctness; real hits exist (see list above) but no urgency; would need per-function `//nolint` triage for the outliers before enabling repo-wide | Deferred |
 | 5 | Duplication (`dupl`) + broader idiom set (`revive`, `gocritic`) | Highest false-positive/bikeshed risk of the group; land last if at all | Deferred |

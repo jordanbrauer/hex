@@ -1,0 +1,87 @@
+name: codeql
+
+# CodeQL is GitHub's dataflow/taint analysis (see
+# backlog/docs/doc-4 - Static-Analysis-Audit.md). It compiles the repo under a
+# tracer into a relational database, then runs the default Go query pack
+# against it — catching injection/SSRF/path-traversal classes that the
+# pattern-based linters in `.golangci.yml` can only approximate. Findings land
+# in Security → Code scanning; nothing is published from this workflow.
+#
+# Complementary to `just vuln`, not a duplicate: govulncheck asks "does the call
+# graph reach a *known* vulnerable dependency?", CodeQL asks "is there a bug in
+# *this* code?". Different questions, different tools.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Weekly full scan. Monday 06:17 UTC, off the hour on purpose: GitHub's cron
+  # queue is busiest at :00, and a delayed start is harmless for a weekly run.
+  schedule:
+    - cron: '17 6 * * 1'
+
+# Least privilege: analyze needs to upload SARIF results to code scanning and
+# read the repo. No write access anywhere else.
+permissions:
+  contents: read
+  security-events: write
+
+# Cancel superseded scans for the same ref, like ci.yml. The event name is part
+# of the key because a `schedule` run uses the default branch's ref: without it
+# a push-triggered scan and the weekly scan would share a group and cancel each
+# other, and the weekly full scan is the one that must not disappear.
+concurrency:
+  group: codeql-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: analyze
+    runs-on: ubuntu-latest
+    # CodeQL's Go autobuild plus analysis is minutes, not seconds, and a cold
+    # runner (no CodeQL bundle cache) is the slow case. Generous ceiling: a
+    # timeout that looks like a code failure is worse than a slow scan.
+    timeout-minutes: 60
+    permissions:
+      security-events: write
+      contents: read
+      # Required to read workflow-run metadata in private repositories; kept
+      # explicit so the job does not silently depend on the workflow default.
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # Go only — the frontends under docs/wiki and examples/wiki are npm
+        # builds, not a CodeQL-supported language, and this job traces
+        # `go build ./...`, which never touches them.
+        language: [go]
+    steps:
+      - uses: actions/checkout@v5
+
+      # CodeQL's Go autobuild runs the module's build under its tracer, so the
+      # toolchain has to match go.mod exactly (same reason as every other job).
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # No `queries:` input on purpose: the default (security) query pack ships
+      # with the bundle and is what "standard Go queries" means. Add a `packs:`
+      # entry here if a future ticket wants security-extended.
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+
+      # Autobuild rather than a hand-written build command: it is what the
+      # default Go setup expects, and it picks up the build tags it needs.
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+
+      # Uploads the SARIF results to the repository's code-scanning tab. The
+      # category keeps matrix languages from overwriting each other if another
+      # language is ever added.
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: '/language:${{ matrix.language }}'

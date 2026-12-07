@@ -48,12 +48,13 @@ just fmt            # gofmt -s -w .
 just fmt-check      # fail if anything would change
 just vet            # go vet ./...
 just lint           # golangci-lint (see .golangci.yml)
+just vuln           # govulncheck ./... against vuln.go.dev (needs the network)
 just check          # lint (fmt-check + man-check + golangci-lint) + vet + race + examples — the pre-commit gate
 just tidy           # go mod tidy
 ```
 
 Every PR must pass `just check`. CI runs that gate plus
-`go vet -tags=integration ./...`, across seven jobs: `qa` (gofmt + vet +
+`go vet -tags=integration ./...`, across eight jobs: `qa` (gofmt + vet +
 golangci-lint, and the tagged vet) and `docs` (manpage markdown must
 match the command tree — see `just man-check`) run in parallel with
 `build`; `docs-site` builds both wiki frontends and both sites with
@@ -63,8 +64,14 @@ tarball); `examples` runs
 `just examples` over every nested example module (`examples/*/go.mod`,
 which the root `go build ./...` cannot see); `integration` is ubuntu-only
 and runs `just test-integration` against a Postgres service pinned to the
-same image as `compose.yaml`; `test` (race-enabled) runs only after `qa`
-and `build` both succeed.
+same image as `compose.yaml`; `vuln` runs `just vuln` (govulncheck against
+vuln.go.dev, tool pinned in the justfile and run outside go.mod — it is
+not part of `just check` because it needs the network); `test` (race-enabled)
+runs only after `qa` and `build` both succeed.
+
+A separate `codeql` workflow runs CodeQL's default Go queries on push to
+`main`, on PRs, and weekly, with results in Security → Code scanning. It
+feeds nothing else and no job waits on it.
 
 Postgres-backed tests are out-of-band. `db/postgres` tests carry a
 `//go:build integration` tag and a `HEX_TEST_POSTGRES_DSN` gate, so unit

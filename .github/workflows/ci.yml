@@ -227,6 +227,33 @@ jobs:
       - name: test-integration
         run: just test-integration
 
+  # vuln: govulncheck against the Go vulnerability database (vuln.go.dev) over
+  # the root module. Runs the exact recipe contributors run locally
+  # (`just vuln`), so the pinned govulncheck version lives in the justfile and
+  # CI cannot drift to a different tool version than a developer's — which is
+  # also why this is not the `golang/govulncheck-action`: that action installs
+  # govulncheck@latest and would need its own, second pin. Needs the network
+  # (vuln.go.dev), so it stays out of `just check` and every unit-test run.
+  # Findings fail the job on purpose; do not add continue-on-error.
+  vuln:
+    name: vuln
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: setup just
+        uses: extractions/setup-just@v4
+        with:
+          just-version: '1.59.0'
+
+      - name: govulncheck
+        run: just vuln
+
   # test: only runs after both qa and build succeed. If either
   # upstream job fails the code is considered unrunnable and we
   # skip the (much slower) test suite entirely.

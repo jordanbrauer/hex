@@ -154,6 +154,7 @@ just cover          # HTML coverage report
 just fmt            # gofmt -s -w .
 just vet            # go vet ./...
 just lint           # fmt-check + man-check (manpage drift) + golangci-lint
+just vuln           # govulncheck ./... against vuln.go.dev (needs the network; CI: every push + PR)
 just check          # lint + vet + race + examples — the pre-commit gate
 just tidy           # go mod tidy
 just clean          # remove coverage + testcache
@@ -184,8 +185,13 @@ dependency only because the integration test opens connections and quotes
 identifiers with it — it was already in the module graph as the driver
 golang-migrate's Postgres package uses.
 
+`just check` is the full pre-commit gate. `just vuln` is deliberately not
+part of it: govulncheck needs the network for the vulnerability database,
+which would break `check`'s hermetic guarantee. It runs as its own `vuln`
+job in CI instead, over the root module only.
+
 Every PR must pass `just check` before merging. CI runs that gate plus
-the tagged vet, across seven jobs: `qa` (gofmt + vet + golangci-lint, and
+the tagged vet, across eight jobs: `qa` (gofmt + vet + golangci-lint, and
 `go vet -tags=integration` for the tagged tree) and `docs` (manpage
 markdown must match the command tree) run in parallel with `build`;
 `docs-site` builds both wiki frontends and both sites with `just
@@ -196,8 +202,14 @@ site archive);
 (`examples/*/go.mod` — invisible to the root `go build ./...`);
 `integration` is ubuntu-only, runs a Postgres service pinned to the same
 image as `compose.yaml`, and executes the same `just test-integration`
-recipe contributors run; `test` (race-enabled) only runs if `qa` and
-`build` both pass.
+recipe contributors run; `vuln` runs the same `just vuln` recipe
+(govulncheck, pinned in the justfile and run outside go.mod); `test`
+(race-enabled) only runs if `qa` and `build` both pass.
+
+A separate `codeql` workflow (`.github/workflows/codeql.yml`) runs
+CodeQL's default Go query pack — dataflow/taint analysis, not linting —
+on push to `main`, on PRs, and weekly, uploading to Security → Code
+scanning. It is informational: no other job depends on it.
 
 ## Known flaky tests
 

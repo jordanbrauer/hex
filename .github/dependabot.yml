@@ -28,7 +28,7 @@ updates:
     schedule:
       interval: weekly
 
-  # Keep the Actions pinned in ci.yml / release.yml current.
+  # Keep the Actions pinned in ci.yml / codeql.yml / release.yml current.
   - package-ecosystem: github-actions
     directory: /
     schedule:

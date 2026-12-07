@@ -177,6 +177,19 @@ vet:
 lint: fmt-check man-check
     golangci-lint run ./...
 
+# govulncheck is pinned here and run through `go run ...@version`, outside the
+# module graph: the tool is a dev/CI dependency, not something consumers of hex
+# inherit through go.mod. Bump the pin deliberately — the `vuln` CI job runs
+# this exact recipe, so there is only one place to bump.
+#
+# It needs the network for the vulnerability database, which is why it is not
+# folded into the hermetic `check` gate — the opposite of `examples`, which is
+# part of `check` precisely because it needs nothing but Go.
+#
+# Scan the root module for known vulnerabilities and fail on findings.
+vuln:
+    go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
 # Format all Go source in place.
 fmt:
     gofmt -s -w .
