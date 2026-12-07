@@ -99,7 +99,7 @@ var blueprints = map[string]*generator.Blueprint{
 	"lua": {
 		ID:          "lua",
 		Name:        "Lua binding package",
-		Description: "A decision-18 module descriptor, its embedded docs, a placeholder Teal stub, and a black-box test.",
+		Description: "A decision-18 module descriptor, its embedded docs, a placeholder Teal stub, a black-box test, and the app catalogue/gen command wiring.",
 		Files: []generator.FileSpec{
 			{Template: "templates/lua/module.go.tmpl", Target: "{{.Package}}/lua/module.go"},
 			{Template: "templates/lua/module.md.tmpl", Target: "{{.Package}}/lua/module.md"},

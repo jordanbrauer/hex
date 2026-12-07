@@ -9,8 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	gopherlua "github.com/yuin/gopher-lua"
+
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/lua"
 	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
+	"github.com/jordanbrauer/hex/lua/teal"
 )
 
 // runLuaCmd executes the lua command with stderr captured as well, so a test
@@ -73,6 +76,35 @@ func TestMakeLua_writesTheBindingPackage(t *testing.T) {
 		"payment/lua/docs/greet.md",
 		"payment/lua/payment.d.tl",
 		"payment/lua/lua_test.go",
+		"app/lua/catalog.go",
+		"app/command/lua_gen.go",
+	)
+
+	mustContain(t, "app/lua/catalog.go", mustRead(t, dir, "app/lua/catalog.go"),
+		"package applua",
+		"framework.ReadOnly()",
+		`paymentlua "example.com/demo/payment/lua"`,
+		"func() *lua.Module { return paymentlua.New(paymentlua.Bindings{}) }",
+		`Target: "payment/lua/payment.d.tl"`,
+		"// hex:lua-modules",
+	)
+
+	mustContain(t, "app/command/lua_gen.go", mustRead(t, dir, "app/command/lua_gen.go"),
+		"package command",
+		"func LuaGen(root *cobra.Command) *cobra.Command",
+		`"example.com/demo/app/lua"`,
+		"LuaOnly: true",
+		"Entries: applua.Catalog()",
+	)
+
+	mustWireAbove(t, "app/command/root.go", mustRead(t, dir, "app/command/root.go"), "LuaGen(root),", "// hex:commands")
+
+	assertGofmt(t, dir,
+		"payment/lua/module.go",
+		"payment/lua/lua_test.go",
+		"app/lua/catalog.go",
+		"app/command/lua_gen.go",
+		"app/command/root.go",
 	)
 
 	mustContain(t, "payment/lua/module.go", mustRead(t, dir, "payment/lua/module.go"),
@@ -146,6 +178,8 @@ func TestMakeLua_providerWiresTheBootFile(t *testing.T) {
 		"payment/lua/payment.d.tl",
 		"payment/lua/lua_test.go",
 		"payment/lua/provider/provider.go",
+		"app/lua/catalog.go",
+		"app/command/lua_gen.go",
 	)
 
 	mustContain(t, "payment/lua/provider/provider.go", mustRead(t, dir, "payment/lua/provider/provider.go"),
@@ -245,6 +279,15 @@ func TestMakeLua_dryRunJSONReportsFilesAndWiring(t *testing.T) {
 
 	if !paths[filepath.Join(dir, "payment", "lua", "module.go")] {
 		t.Errorf("report missing the module file: %+v", report.Actions)
+	}
+
+	for _, rel := range []string{
+		filepath.Join("app", "lua", "catalog.go"),
+		filepath.Join("app", "command", "lua_gen.go"),
+	} {
+		if !paths[filepath.Join(dir, rel)] {
+			t.Errorf("report missing %s: %+v", rel, report.Actions)
+		}
 	}
 }
 
@@ -496,6 +539,8 @@ func TestMakeLua_providerWiresSingleLineCallBoot(t *testing.T) {
 		"payment/lua/payment.d.tl",
 		"payment/lua/lua_test.go",
 		"payment/lua/provider/provider.go",
+		"app/lua/catalog.go",
+		"app/command/lua_gen.go",
 	)
 
 	boot := mustRead(t, dir, "app/boot.go")
@@ -517,5 +562,393 @@ func TestMakeLua_providerWiresSingleLineCallBoot(t *testing.T) {
 
 	if !strings.Contains(out, "added paymentluaprovider.Provider") {
 		t.Errorf("report missing the provider wire action:\n%s", out)
+	}
+}
+
+// TestMakeLua_appendsEachModuleToTheAppCatalogue proves the first run creates
+// the application catalogue and the gen command, and a second run adds only the
+// new entry — one catalogue, one mount, both modules — instead of overwriting
+// the file.
+func TestMakeLua_appendsEachModuleToTheAppCatalogue(t *testing.T) {
+	dir := seedProject(t)
+
+	if _, err := runCmd(t, lua.New(newApp(t)), "payment"); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+
+	mustNotContain(t, "app/lua/catalog.go", mustRead(t, dir, "app/lua/catalog.go"), "auditlua")
+
+	if _, err := runCmd(t, lua.New(newApp(t)), "audit"); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+
+	catalog := mustRead(t, dir, "app/lua/catalog.go")
+	mustContain(t, "app/lua/catalog.go", catalog,
+		`paymentlua "example.com/demo/payment/lua"`,
+		`auditlua "example.com/demo/audit/lua"`,
+		"func() *lua.Module { return paymentlua.New(paymentlua.Bindings{}) }",
+		"func() *lua.Module { return auditlua.New(auditlua.Bindings{}) }",
+		`Target: "payment/lua/payment.d.tl"`,
+		`Target: "audit/lua/audit.d.tl"`,
+	)
+
+	if got := strings.Count(catalog, "// hex:lua-modules"); got != 1 {
+		t.Errorf("catalogue carries %d // hex:lua-modules markers, want 1:\n%s", got, catalog)
+	}
+
+	marker := strings.Index(catalog, "// hex:lua-modules")
+	for _, target := range []string{"payment/lua/payment.d.tl", "audit/lua/audit.d.tl"} {
+		if at := strings.Index(catalog, `"`+target+`"`); at < 0 || at > marker {
+			t.Errorf("catalogue entry %q is not above the marker:\n%s", target, catalog)
+		}
+	}
+
+	if got := strings.Count(mustRead(t, dir, "app/command/lua_gen.go"), "Entries: applua.Catalog()"); got != 1 {
+		t.Errorf("lua_gen.go has %d catalogue mounts, want 1", got)
+	}
+
+	if got := strings.Count(mustRead(t, dir, "app/command/root.go"), "LuaGen(root),"); got != 1 {
+		t.Errorf("app/command/root.go has %d gen mounts, want 1", got)
+	}
+
+	assertGofmt(t, dir, "app/lua/catalog.go", "app/command/root.go")
+}
+
+// TestMakeLua_catalogueRerunIsIdempotent proves a forced rerun of the same
+// package leaves the catalogue, gen command, and root wiring byte-for-byte
+// unchanged: no duplicated entry, import, or mount.
+func TestMakeLua_catalogueRerunIsIdempotent(t *testing.T) {
+	dir := seedProject(t)
+
+	if _, err := runCmd(t, lua.New(newApp(t)), "payment", "--force"); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+
+	before := map[string]string{
+		"app/lua/catalog.go":     mustRead(t, dir, "app/lua/catalog.go"),
+		"app/command/lua_gen.go": mustRead(t, dir, "app/command/lua_gen.go"),
+		"app/command/root.go":    mustRead(t, dir, "app/command/root.go"),
+	}
+
+	if _, err := runCmd(t, lua.New(newApp(t)), "payment", "--force"); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+
+	for name, want := range before {
+		if got := mustRead(t, dir, name); got != want {
+			t.Errorf("%s changed on rerun:\n%s\nwant:\n%s", name, got, want)
+		}
+	}
+
+	if got := strings.Count(before["app/lua/catalog.go"], "paymentlua.New(paymentlua.Bindings{})"); got != 1 {
+		t.Errorf("catalogue entry appears %d times, want 1", got)
+	}
+
+	if got := strings.Count(before["app/lua/catalog.go"], `paymentlua "example.com/demo/payment/lua"`); got != 1 {
+		t.Errorf("catalogue import appears %d times, want 1", got)
+	}
+}
+
+// TestMakeLua_dryRunReportsTheCatalogueInsertion proves --dry-run on a project
+// that already has a catalogue reports the entry and import wiring, keeps the
+// existing files, and does not re-create the already scaffolded gen command.
+func TestMakeLua_dryRunReportsTheCatalogueInsertion(t *testing.T) {
+	dir := seedProject(t)
+
+	if _, err := runCmd(t, lua.New(newApp(t)), "payment"); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+
+	before := tree(t, dir)
+
+	out, err := runCmd(t, lua.New(newApp(t)), "audit", "--dry-run", "--format", "json")
+	if err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+
+	assertTreeUnchanged(t, dir, before)
+
+	var report struct {
+		DryRun  bool               `json:"dry_run"`
+		Actions []generator.Action `json:"actions"`
+	}
+
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("output is not JSON: %v\n%s", err, out)
+	}
+
+	if !report.DryRun {
+		t.Error("dry_run = false, want true")
+	}
+
+	catalog := filepath.Join(dir, "app", "lua", "catalog.go")
+	genFile := filepath.Join(dir, "app", "command", "lua_gen.go")
+
+	wired, importWired := false, false
+
+	for _, a := range report.Actions {
+		switch {
+		case a.Path == catalog && a.Kind == "create":
+			t.Errorf("dry run would create the existing catalogue: %+v", a)
+		case a.Path == catalog && a.Kind == "wire" && a.Detail == "added auditlua":
+			wired = true
+		case a.Path == catalog && a.Kind == "wire":
+			importWired = true
+		case a.Path == genFile && a.Kind == "create":
+			t.Errorf("dry run would create the existing gen command: %+v", a)
+		}
+	}
+
+	if !wired {
+		t.Errorf("dry run does not report the catalogue entry: %+v", report.Actions)
+	}
+
+	if !importWired {
+		t.Errorf("dry run does not report the catalogue import: %+v", report.Actions)
+	}
+}
+
+// TestMakeLua_genWithoutCommandsMarkerPrintsSnippet proves a root file with no
+// // hex:commands marker is left byte-for-byte alone and the mount snippet is
+// printed instead of patching arbitrary Go.
+func TestMakeLua_genWithoutCommandsMarkerPrintsSnippet(t *testing.T) {
+	dir := seedProject(t)
+
+	const noMarker = `package command
+
+import (
+	"github.com/spf13/cobra"
+)
+
+// Root builds the application's command tree.
+func Root() *cobra.Command {
+	return &cobra.Command{Use: "demo"}
+}
+`
+
+	writeFiles(t, dir, map[string]string{"app/command/root.go": noMarker})
+
+	stdout, stderr, err := runLuaCmd(t, "payment")
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	if got := mustRead(t, dir, "app/command/root.go"); got != noMarker {
+		t.Errorf("root file was patched despite the missing marker:\n%s", got)
+	}
+
+	mustContain(t, "stderr", stderr,
+		"app/command/root.go has no // hex:commands marker",
+		"LuaGen(root),",
+	)
+	mustContain(t, "stdout", stdout, "mount LuaGen(root) manually")
+	mustContain(t, "app/lua/catalog.go", mustRead(t, dir, "app/lua/catalog.go"), "framework.ReadOnly()")
+}
+
+// TestMakeLua_catalogueWithoutMarkerPrintsSnippet proves an existing catalogue
+// with no // hex:lua-modules marker is not patched; the entry snippet goes to
+// stderr instead.
+func TestMakeLua_catalogueWithoutMarkerPrintsSnippet(t *testing.T) {
+	dir := seedProject(t)
+
+	const noMarker = `// Package applua catalogues this application's Lua modules.
+package applua
+
+import "github.com/jordanbrauer/hex/gen"
+
+// Catalog returns the application's Lua catalogue.
+func Catalog() []gen.Entry { return nil }
+`
+
+	writeFiles(t, dir, map[string]string{"app/lua/catalog.go": noMarker})
+
+	stdout, stderr, err := runLuaCmd(t, "payment")
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	if got := mustRead(t, dir, "app/lua/catalog.go"); got != noMarker {
+		t.Errorf("catalogue was patched despite the missing marker:\n%s", got)
+	}
+
+	mustContain(t, "stderr", stderr,
+		"app/lua/catalog.go has no // hex:lua-modules marker",
+		`import paymentlua "example.com/demo/payment/lua"`,
+		"paymentlua.New(paymentlua.Bindings{})",
+	)
+	mustContain(t, "stdout", stdout, "add the entry manually")
+}
+
+// TestMakeLua_rejectsUnwireableRootBeforeWriting proves the // hex:commands
+// mount is preflighted like --provider's boot wiring: a marker at file scope
+// cannot take a registration, so the run stops before writing any file.
+func TestMakeLua_rejectsUnwireableRootBeforeWriting(t *testing.T) {
+	dir := seedProject(t)
+
+	const fileScopeMarker = `package command
+
+import (
+	"github.com/spf13/cobra"
+)
+
+// hex:commands
+func Root() *cobra.Command { return &cobra.Command{Use: "demo"} }
+`
+
+	writeFiles(t, dir, map[string]string{"app/command/root.go": fileScopeMarker})
+
+	before := tree(t, dir)
+
+	_, err := runCmd(t, lua.New(newApp(t)), "payment")
+	if err == nil {
+		t.Fatal("execute = nil, want the root.go preflight to reject the shape")
+	}
+
+	mustContain(t, "error", err.Error(),
+		"app/command/root.go",
+		"no files were written",
+		"LuaGen(root)",
+	)
+
+	assertTreeUnchanged(t, dir, before)
+
+	if _, statErr := os.Stat(filepath.Join(dir, "payment")); !os.IsNotExist(statErr) {
+		t.Errorf("partial scaffold left at payment/: %v", statErr)
+	}
+}
+
+// TestMakeLua_generatedStubTypechecksTealCallers proves the scaffolded stub is
+// valid Teal and types the example function: a well-typed require("payment")
+// call compiles, a mistyped one is rejected.
+func TestMakeLua_generatedStubTypechecksTealCallers(t *testing.T) {
+	dir := seedProject(t)
+
+	if _, err := runCmd(t, lua.New(newApp(t)), "payment"); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	L := gopherlua.NewState()
+	t.Cleanup(L.Close)
+
+	if err := teal.Load(L); err != nil {
+		t.Fatalf("teal.Load: %v", err)
+	}
+
+	session, err := teal.NewSession(L)
+	if err != nil {
+		t.Fatalf("teal.NewSession: %v", err)
+	}
+
+	t.Cleanup(func() { _ = session.Close() })
+
+	if err := session.AddTypeStub("payment", mustRead(t, dir, "payment/lua/payment.d.tl")); err != nil {
+		t.Fatalf("AddTypeStub: %v", err)
+	}
+
+	const valid = `local payment = require("payment")
+
+local greeting, greetErr = payment.greet("World")
+if greetErr ~= nil then error(greetErr) end
+
+local mirrored: string = greeting
+`
+
+	if _, err := session.Compile(valid, "valid.tl"); err != nil {
+		t.Fatalf("Teal rejected a well-typed call: %v", err)
+	}
+
+	const mistyped = `local payment = require("payment")
+
+payment.greet(42)
+`
+
+	if _, err := session.Compile(mistyped, "mistyped.tl"); err == nil {
+		t.Error("Teal accepted a number where greet takes a string")
+	}
+}
+
+// TestMakeLua_rejectsUnwireableCatalogueBeforeWriting proves an existing
+// catalogue that carries the marker but cannot take the entry — a single-line
+// import with no block, or the marker above a file-scope declaration — is
+// rejected before any file is written, so no partial scaffold is left behind.
+func TestMakeLua_rejectsUnwireableCatalogueBeforeWriting(t *testing.T) {
+	shapes := map[string]string{
+		"single-line import": `package applua
+
+import "github.com/jordanbrauer/hex/gen"
+
+// Catalog returns the application's Lua catalogue.
+func Catalog() []gen.Entry {
+	return append([]gen.Entry{},
+		// hex:lua-modules
+	)
+}
+`,
+		"marker at file scope": `package applua
+
+import (
+	"github.com/jordanbrauer/hex/gen"
+)
+
+// hex:lua-modules
+func Catalog() []gen.Entry { return nil }
+`,
+	}
+
+	for name, catalog := range shapes {
+		t.Run(name, func(t *testing.T) {
+			dir := seedProject(t)
+
+			writeFiles(t, dir, map[string]string{"app/lua/catalog.go": catalog})
+
+			before := tree(t, dir)
+
+			_, err := runCmd(t, lua.New(newApp(t)), "payment")
+			if err == nil {
+				t.Fatal("execute = nil, want the catalogue preflight to reject the shape")
+			}
+
+			mustContain(t, "error", err.Error(),
+				"app/lua/catalog.go",
+				"no files were written",
+				"paymentlua",
+			)
+
+			assertTreeUnchanged(t, dir, before)
+
+			if _, statErr := os.Stat(filepath.Join(dir, "payment")); !os.IsNotExist(statErr) {
+				t.Errorf("partial scaffold left at payment/: %v", statErr)
+			}
+		})
+	}
+}
+
+// TestMakeLua_forceKeepsTheCatalogueAndGenCommand proves --force does not
+// re-render the catalogue or the gen command file: both are created once and
+// belong to the application, so a rerun must not discard edits (such as a
+// commented-out entry) while it overwrites the scaffolded module files.
+func TestMakeLua_forceKeepsTheCatalogueAndGenCommand(t *testing.T) {
+	dir := seedProject(t)
+
+	if _, err := runCmd(t, lua.New(newApp(t)), "payment", "--force"); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+
+	appendFile(t, filepath.Join(dir, "app", "lua", "catalog.go"), "\n// hand-edited catalogue\n")
+	appendFile(t, filepath.Join(dir, "app", "command", "lua_gen.go"), "\n// hand-edited gen command\n")
+
+	catalog := mustRead(t, dir, "app/lua/catalog.go")
+	gen := mustRead(t, dir, "app/command/lua_gen.go")
+
+	if _, err := runCmd(t, lua.New(newApp(t)), "payment", "--force"); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+
+	if got := mustRead(t, dir, "app/lua/catalog.go"); got != catalog {
+		t.Errorf("--force rewrote the catalogue:\n%s\nwant:\n%s", got, catalog)
+	}
+
+	if got := mustRead(t, dir, "app/command/lua_gen.go"); got != gen {
+		t.Errorf("--force rewrote the gen command:\n%s\nwant:\n%s", got, gen)
 	}
 }

@@ -18,6 +18,11 @@ hex make lua <package>            # module, docs, placeholder stub, test
 hex make lua <package> --provider # ...and a provider wired into app/boot.go
 ```
 
+`hex make lua` also creates the application catalogue in `app/lua/catalog.go`
+and mounts a visible `<bin> gen lua` command, so the stub is regenerated from
+the application binary rather than the hex CLI (see [the end-to-end
+flow](#the-end-to-end-consumer-flow)).
+
 ## Module shape
 
 A binding package lives under `hex/<pkg>/lua` (or `<pkg>/lua` in an
@@ -213,30 +218,115 @@ not apply to it, and it renders as `...: <type>` in the signature plus a
 4. Test it through the Lua stack in `lua_test.go` (a black-box `lua_test`
    package): install the module on `hexlua.New()`, then call it from a
    `require()`-ing script.
-5. Regenerate the stub and run the drift gate:
+5. Regenerate the stub and run the drift gate. The command depends on which
+   catalogue lists the module:
 
    ```bash
-   hex gen lua      # renders every catalogued module descriptor
+   myapp gen lua    # in an application: writes app-owned stubs from app/lua/catalog.go
+   hex gen lua      # in the hex repo (hidden command): writes every framework stub
    just lua-check   # in the hex repo: fails if a committed <pkg>.d.tl is stale
    ```
 
-### The framework catalogue is explicit
+## The stubs come from a catalogue
 
-`hex gen lua` renders only the modules listed in the framework catalogue at
-`gen/framework/catalog.go` (each entry pairs a descriptor constructor with the
-stub's target path). Adding a module there is a **manual, reviewable step** —
-the scaffolder never patches the catalogue for you, because it is framework
-code and silently growing it would make the drift gate non-obvious.
+Every stub is produced from a generation catalogue — a `[]gen.Entry`, one
+entry per module, pairing a descriptor constructor with the stub's path. An
+entry with **no target is read-only**: it documents the module in the Lua
+reference but `gen lua` never writes it, because the stub is committed and
+embedded somewhere else.
+
+Two catalogues exist:
+
+- **Framework** — `hex/gen/framework`. `Catalog()` lists every framework module
+  with the path its committed stub lives at, so the hex CLI can regenerate
+  them; `ReadOnly()` returns the same modules with no targets, for
+  applications that reference them without rewriting them.
+- **Application** — `app/lua/catalog.go` (package `applua`), created by
+  `hex make lua`. It starts from `framework.ReadOnly()` and appends the
+  application's own modules, each with a target:
+
+  ```go
+  func Catalog() []gen.Entry {
+      return append(framework.ReadOnly(),
+          gen.Entry{
+              Module: func() *lua.Module { return paymentlua.New(paymentlua.Bindings{}) },
+              Target: "payment/lua/payment.d.tl",
+          },
+          // hex:lua-modules
+      )
+  }
+  ```
+
+  `hex make lua <package>` adds each new entry above the `hex:lua-modules`
+  marker, so entries accumulate. Framework modules arrive from
+  `framework.ReadOnly()` and carry no target, so running the application's
+  generator never touches their embedded stubs; filter the slice to drop one
+  this app does not script:
+
+  ```go
+  entries := slices.DeleteFunc(framework.ReadOnly(), func(e gen.Entry) bool {
+      return e.Module().Name == "site"
+  })
+  ```
+
+  The application's own entries are literal values in the file: comment one
+  out or delete it to drop that module, the same comment/remove habit as the
+  provider list in `app/boot.go`.
+
+The app's `gen lua` command is scaffolded in `app/command/lua_gen.go` and
+mounted above `// hex:commands` in `app/command/root.go`:
+
+```go
+func LuaGen(root *cobra.Command) *cobra.Command {
+    return gen.New(gen.Options{
+        Root:    root,
+        LuaOnly: true, // `gen lua` only; no manpage intro is needed
+        Lua:     gen.LuaOptions{Entries: applua.Catalog()},
+    })
+}
+```
+
+## The end-to-end consumer flow
+
+```bash
+# 1. Scaffold the binding package, its provider, and the app catalogue entry;
+#    mount the visible `gen lua` command.
+hex make lua payment --provider
+
+# 2. The catalogue imports hex/gen/framework, which references the framework's
+#    binding packages; record them in this module's graph.
+go mod tidy
+
+# 3. The provider is registered above // hex:providers in app/boot.go, so the
+#    shared Lua environment installs the module at boot.
+myapp repl
+# > local payment = require("payment")
+# > payment.greet("World")            --> "Hello, World!"
+
+# 4. After changing the descriptor (module.go), regenerate this app's stubs.
+#    Only app-owned stubs are written; framework stubs stay embedded in hex.
+myapp gen lua                       # → payment/lua/payment.d.tl
+
+# 5. Commit the regenerated stub. Teal callers type-check against it: the REPL's
+#    Teal mode registers each installed stub on the environment, and standalone
+#    Teal tooling only needs the stub on its include path.
+myapp repl --mode teal
+```
+
+```teal
+local payment = require("payment")
+
+local greeting, err = payment.greet("World")
+if err ~= nil then error(err) end
+print(greeting) -- greeting: string
+```
 
 In the hex repository, cataloguing a binding and running `just lua` (or
 `hex gen lua`) replaces its stub, and `just lua-check` fails when a committed
 `<pkg>.d.tl` is stale. A scaffolded binding starts with a placeholder stub
 that already carries the example function's signature, so the package builds
-and Teal type-checks immediately; replacing that placeholder is what needs the
-catalog entry. In an application, the catalog entry is a change to the hex
-module the app depends on (or an upstream contribution), which is why the
-stub-generation step is documented as manual rather than wired into
-`hex make lua`.
+and Teal type-checks immediately; regenerating it is what needs the catalogue
+entry, which `hex make lua` writes for you.
 
 ## Generated stubs carry the docs
 

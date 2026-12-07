@@ -16,10 +16,11 @@ import (
 	"github.com/jordanbrauer/hex/lua"
 )
 
-// TypeStub is the Teal .d.tl source describing the `{{.Module}}` module. It
-// is generated from the New descriptor by `hex gen lua`: add this package to
-// the framework catalogue in hex/gen/framework (a manual framework step), run
-// `hex gen lua`, and commit the result — never edit the stub by hand.
+// TypeStub is the Teal .d.tl source describing the `{{.Module}}` module. It is
+// generated from the New descriptor by the application's `gen lua` command,
+// which `hex make lua` mounts and catalogues this package for in
+// app/lua/catalog.go. Run it after changing the descriptor and commit the
+// result — never edit the stub by hand.
 //
 //go:embed {{.Module}}.d.tl
 var TypeStub string

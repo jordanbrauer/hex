@@ -41,8 +41,8 @@ The full project structure created by `hex init`. A scaffold is a complete, runn
 _Avoid_: Skeleton, boilerplate, starter
 
 **Catalogue** (generation):
-The explicit list of `gen.Entry` values that opts Lua modules into Teal stub generation and the lua-check drift gate. Each entry pairs a `func() *lua.Module` descriptor constructor with the stub's target path. The framework's own catalogue lives in `hex/gen/framework`; a consumer app appends its own entries (TASK-129).
-_Avoid_: Catalog, module list, registry (that's providers)
+The explicit list of `gen.Entry` values that opts Lua modules into Teal stub generation and the lua-check drift gate. Each entry pairs a `func() *lua.Module` descriptor constructor with the stub's target path; an entry with no target is read-only — documented in the Lua reference but never written, because its stub is committed and embedded elsewhere. The framework's own catalogue lives in `hex/gen/framework` (`Catalog()` carries the committed targets, `ReadOnly()` drops them); a consumer app's catalogue is `app/lua/catalog.go`, which starts from `framework.ReadOnly()` and appends its own entries above the `hex:lua-modules` marker.
+_Avoid_: Catalog in prose (the Go API is `Catalog()`), module list, registry (that's providers)
 
 **Env Map**:
 A YAML file (`config/env.yaml`) that declaratively maps config keys to environment variable names. Not app config — it's a binding declaration that tells Viper which env vars override which config keys.

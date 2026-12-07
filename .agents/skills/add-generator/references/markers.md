@@ -7,6 +7,9 @@ in the scaffolded app's tree:
 - `// hex:commands` in `app/command/root.go`
 - `// hex:routes` in `app/provider/routes.go`
 - `// hex:repl` in `app/provider/repl_bindings.go`
+- `// hex:lua-modules` in `app/lua/catalog.go` (`hex make lua` app entries;
+  framework modules arrive from `framework.ReadOnly()` and are filtered
+  rather than commented out)
 
 Rules:
 

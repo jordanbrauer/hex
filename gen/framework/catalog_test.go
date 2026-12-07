@@ -54,6 +54,49 @@ func TestCatalog_returnsAFreshSlice(t *testing.T) {
 	}
 }
 
+// TestReadOnly_isTheFrameworkCatalogueWithoutTargets proves an application's
+// base catalogue references exactly the framework's modules, in the same order,
+// as read-only entries: `gen lua` must never rewrite a framework stub from an
+// application catalogue.
+func TestReadOnly_isTheFrameworkCatalogueWithoutTargets(t *testing.T) {
+	catalog := framework.Catalog()
+	readOnly := framework.ReadOnly()
+
+	if len(readOnly) != len(catalog) {
+		t.Fatalf("ReadOnly has %d entries, want %d", len(readOnly), len(catalog))
+	}
+
+	for i, entry := range readOnly {
+		if !entry.ReadOnly() {
+			t.Errorf("entry %d has target %q, want read-only", i+1, entry.Target)
+		}
+
+		if entry.Module == nil {
+			t.Fatalf("entry %d has no module constructor", i+1)
+		}
+
+		if got, want := entry.Module().Name, catalog[i].Module().Name; got != want {
+			t.Errorf("entry %d is %q, want %q", i+1, got, want)
+		}
+	}
+}
+
+// TestReadOnly_returnsAFreshSlice proves the read-only view does not share
+// storage with Catalog or with a later caller, so an app can append entries.
+func TestReadOnly_returnsAFreshSlice(t *testing.T) {
+	first := framework.ReadOnly()
+	first[0] = gen.Entry{Target: "leaked/lua/leaked.d.tl"}
+
+	second := framework.ReadOnly()
+	if !second[0].ReadOnly() || second[0].Module == nil {
+		t.Fatalf("ReadOnly shares its backing array between calls: %+v", second[0])
+	}
+
+	if target := framework.Catalog()[0].Target; target == "" {
+		t.Fatal("ReadOnly cleared a Catalog target in place")
+	}
+}
+
 // TestLuaCommand_writesTheCatalogueAtTheFrameworkPaths renders the real
 // framework catalogue through the library command and checks that each stub
 // lands at its declared target, under a caller-supplied output root.

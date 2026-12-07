@@ -3,8 +3,10 @@ package gen_test
 import (
 	"bytes"
 	"embed"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -293,7 +295,6 @@ func TestLuaCommand_rejectsTargetsOutsideTheOutputRoot(t *testing.T) {
 		"absolute":    filepath.Join(string(filepath.Separator), "tmp", "widget.d.tl"),
 		"parent":      "../widget.d.tl",
 		"nested up":   "widget/../../widget.d.tl",
-		"empty":       "",
 		"current dir": ".",
 	}
 
@@ -424,6 +425,114 @@ func TestCommands_honourTheOutFlag(t *testing.T) {
 	}
 }
 
+func TestEntry_isReadOnlyWithoutATarget(t *testing.T) {
+	if !(gen.Entry{Module: widgetModule}).ReadOnly() {
+		t.Error("an entry with no target is not read-only")
+	}
+
+	if (gen.Entry{Module: widgetModule, Target: "widget/lua/widget.d.tl"}).ReadOnly() {
+		t.Error("an entry with a target is read-only")
+	}
+}
+
+// TestLuaCommand_skipsReadOnlyEntries proves a target-less catalogue entry is
+// documented but never written: `gen lua` neither derives a path for it nor
+// constructs its descriptor, so an application catalogue can reference
+// framework modules — whose stubs are embedded in their hex packages — without
+// regenerating them.
+func TestLuaCommand_skipsReadOnlyEntries(t *testing.T) {
+	root := t.TempDir()
+	entries := []gen.Entry{
+		{Module: auditModule},
+		{Module: nil}, // skipped before describe: a read-only entry may be bare
+		{Module: widgetModule, Target: "widget/lua/widget.d.tl"},
+	}
+
+	group := gen.New(gen.Options{Lua: gen.LuaOptions{Entries: entries, OutDir: root}})
+
+	var out bytes.Buffer
+
+	group.SetArgs([]string{"lua"})
+	group.SetOut(&out)
+
+	if err := group.Execute(); err != nil {
+		t.Fatalf("gen lua: %v", err)
+	}
+
+	written := tree(t, root)
+	if want := []string{"widget/lua/widget.d.tl"}; !slices.Equal(written, want) {
+		t.Errorf("gen lua wrote %v, want %v", written, want)
+	}
+
+	if !strings.Contains(out.String(), "widget/lua/widget.d.tl") {
+		t.Errorf("report does not name the written stub:\n%s", out.String())
+	}
+
+	if strings.Contains(out.String(), "audit") {
+		t.Errorf("report names a read-only entry:\n%s", out.String())
+	}
+}
+
+// TestRenderLuaManpage_includesReadOnlyEntries proves a target-less entry still
+// contributes its descriptor to the Lua reference page, so an application
+// catalogue documents the framework's modules it never writes.
+func TestRenderLuaManpage_includesReadOnlyEntries(t *testing.T) {
+	page, err := gen.RenderLuaManpage(
+		[]gen.Entry{{Module: auditModule}, {Module: widgetModule}},
+		text("# NAME\n\nacme - embedded Lua API\n"),
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("RenderLuaManpage: %v", err)
+	}
+
+	for _, want := range []string{"## audit", "## widget", "widget.create"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("Lua manpage is missing %q:\n%s", want, page)
+		}
+	}
+}
+
+// TestNew_luaOnlyMountsOnlyTheLuaCommand proves an application can mount the
+// generator without a manpage intro or page name: only the visible `lua`
+// subcommand exists, and it writes the catalogue.
+func TestNew_luaOnlyMountsOnlyTheLuaCommand(t *testing.T) {
+	o := gen.Options{
+		LuaOnly: true,
+		Lua:     gen.LuaOptions{Entries: appCatalog(), OutDir: t.TempDir()},
+	}
+	group := gen.New(o)
+
+	if group.Hidden {
+		t.Error("the lua-only group is hidden; an application mounts it visible")
+	}
+
+	if !strings.Contains(group.Short, "Lua") {
+		t.Errorf("group Short = %q, want a Lua-facing description", group.Short)
+	}
+
+	if findChild(group, "man") != nil {
+		t.Error("the lua-only group mounts gen man")
+	}
+
+	sub := findChild(group, "lua")
+	if sub == nil {
+		t.Fatal("the lua-only group has no lua subcommand")
+	}
+
+	if sub.Hidden {
+		t.Error("gen lua is hidden; an application mounts it visible")
+	}
+
+	run(t, group, "lua")
+
+	for _, entry := range o.Lua.Entries {
+		if _, err := os.Stat(filepath.Join(o.Lua.OutDir, entry.Target)); err != nil { //nolint:gosec // G304: path is under t.TempDir()
+			t.Errorf("lua-only mount did not write %s: %v", entry.Target, err)
+		}
+	}
+}
+
 func TestLuaCommand_withAnEmptyCatalogueWritesNothing(t *testing.T) {
 	root := t.TempDir()
 
@@ -437,4 +546,49 @@ func TestLuaCommand_withAnEmptyCatalogueWritesNothing(t *testing.T) {
 	if len(entries) != 0 {
 		t.Errorf("gen lua with an empty catalogue wrote %d entries", len(entries))
 	}
+}
+
+// findChild returns cmd's direct subcommand named name, or nil.
+func findChild(cmd *cobra.Command, name string) *cobra.Command {
+	for _, c := range cmd.Commands() {
+		if c.Name() == name {
+			return c
+		}
+	}
+
+	return nil
+}
+
+// tree lists the slash-separated paths of every file under root, sorted, so a
+// test can assert exactly which stubs a run wrote.
+func tree(t *testing.T, root string) []string {
+	t.Helper()
+
+	var files []string
+
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() {
+			return nil
+		}
+
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+
+		files = append(files, filepath.ToSlash(rel))
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", root, err)
+	}
+
+	slices.Sort(files)
+
+	return files
 }

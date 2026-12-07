@@ -1,0 +1,40 @@
+// Package applua catalogues the Lua modules this application generates Teal
+// type stubs for. It is the application's counterpart to the framework
+// catalogue in hex/gen/framework: each entry pairs a module descriptor with
+// the stub file `gen lua` writes.
+//
+// Framework modules come first, via framework.ReadOnly(). Those entries carry
+// no stub target — the framework commits and embeds its own stubs — so
+// `gen lua` never rewrites them here; they describe the Lua surface this
+// application can script, and filtering the slice drops one. The application's
+// own entries below are literal values: comment one out or delete it to drop
+// that module, the same comment/remove habit as the provider list in
+// app/boot.go.
+//
+// The framework import references every framework binding package, so the first
+// scaffold needs a `go mod tidy` to record them in this module's graph.
+package applua
+
+import (
+	"github.com/jordanbrauer/hex/gen"
+	"github.com/jordanbrauer/hex/gen/framework"
+	"github.com/jordanbrauer/hex/lua"
+
+	{{.CatalogAlias}} "{{.ModulePath}}/{{.Package}}/lua"
+)
+
+// Catalog returns this application's Lua catalogue: the framework modules as
+// read-only entries, then the application's own modules, whose stubs
+// `gen lua` writes at each entry's target.
+//
+// `hex make lua <package>` appends an entry above the `hex:lua-modules`
+// marker; an entry added by hand belongs in the same place.
+func Catalog() []gen.Entry {
+	return append(framework.ReadOnly(),
+		gen.Entry{
+			Module: func() *lua.Module { return {{.CatalogAlias}}.New({{.CatalogAlias}}.Bindings{}) },
+			Target: "{{.Package}}/lua/{{.Module}}.d.tl",
+		},
+		// hex:lua-modules
+	)
+}

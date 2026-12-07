@@ -11,6 +11,13 @@
 // application builds a []Entry from the framework entries it uses plus its
 // own, and mounts New(Options{...}).
 //
+// An application's catalogue usually starts from framework.ReadOnly(): those
+// entries carry no stub target, so `gen lua` leaves them alone (the framework
+// commits and embeds its own stubs) while the Lua reference page still
+// documents them. Only entries with a target — the application's own modules —
+// are written, and Options.LuaOnly mounts just `gen lua` for an app that has no
+// hand-authored manpage intro.
+//
 // Generated Teal stubs are committed artifacts: the `lua` command is a
 // regenerate-and-diff gate (`just lua-check` in the hex repo), the same way the
 // `man` command backs `just man-check`. hex(3) renders from the same
@@ -44,13 +51,24 @@ type Text func() ([]byte, error)
 // path relative to the command's output root, e.g. "cache/lua/cache.d.tl"; it
 // is explicit rather than derived from the module name so a package whose
 // directory diverges from its require name can still be catalogued.
+//
+// An empty Target makes the entry read-only: it still contributes its
+// descriptor to the Lua API manpage but `gen lua` never writes it, which is how
+// an application catalogue references a framework module whose stub ships
+// embedded in its hex package.
 type Entry struct {
 	// Module constructs the entry's descriptor, with zero bindings.
 	Module func() *lua.Module
 
-	// Target is the stub's path relative to the output root.
+	// Target is the stub's path relative to the output root. Empty means
+	// read-only: documented, never written.
 	Target string
 }
+
+// ReadOnly reports whether the entry is documented but never written because
+// its stub is committed elsewhere — a framework module's embedded `.d.tl`, for
+// example.
+func (e Entry) ReadOnly() bool { return e.Target == "" }
 
 // describe builds the entry's descriptor, reporting an incomplete entry
 // instead of panicking.
@@ -154,6 +172,12 @@ type Options struct {
 	// is required by that command and ignored by `lua`.
 	Root *cobra.Command
 
+	// LuaOnly mounts just the `lua` subcommand, for an application that
+	// generates its Teal stubs from its own catalogue and has no manpage
+	// intro or page name to supply. The hex CLI leaves it false and mounts
+	// the full group hidden; an app mounts the lua-only group visible.
+	LuaOnly bool
+
 	// Man configures the `man` subcommand.
 	Man ManOptions
 
@@ -175,6 +199,17 @@ func New(o Options) *cobra.Command {
 			"regenerate-and-diff checks.",
 		Hidden: o.Hidden,
 		Args:   cobra.NoArgs,
+	}
+
+	if o.LuaOnly {
+		cmd.Short = "Regenerate this application's Lua Teal type stubs"
+		cmd.Long = "Regenerate the Teal type stubs for the Lua modules this application\n" +
+			"catalogues. Framework modules are referenced but never written: their\n" +
+			"stubs ship embedded in the hex packages. The stubs are committed\n" +
+			"artifacts, so rerun after changing a descriptor and commit the result."
+		cmd.AddCommand(newLuaCommand(o))
+
+		return cmd
 	}
 
 	cmd.AddCommand(newManCommand(o), newLuaCommand(o))
@@ -233,18 +268,29 @@ func newManCommand(o Options) *cobra.Command {
 
 // newLuaCommand builds the `lua` subcommand: it writes one Teal stub per
 // catalogued module below the output root, at the entry's target path.
+// Read-only entries (no target) are skipped: their stubs are committed and
+// embedded elsewhere, so they only contribute to the Lua reference page.
 func newLuaCommand(o Options) *cobra.Command {
 	var outDir string
 
+	short := "Regenerate Lua Teal type stubs from module descriptors (internal)"
+	if o.LuaOnly {
+		short = "Regenerate the Teal type stubs for this application's Lua modules"
+	}
+
 	cmd := &cobra.Command{
 		Use:    "lua",
-		Short:  "Regenerate Lua Teal type stubs from module descriptors (internal)",
+		Short:  short,
 		Hidden: o.Hidden,
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root := resolveDir(outDir)
 
 			for i, entry := range o.Lua.Entries {
+				if entry.ReadOnly() {
+					continue
+				}
+
 				module, err := entry.describe()
 				if err != nil {
 					return fmt.Errorf("gen lua: catalogue entry %d: %w", i+1, err)

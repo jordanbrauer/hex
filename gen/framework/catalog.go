@@ -3,6 +3,10 @@
 // the path that stub is committed at, so the hex CLI and a consumer app
 // describe the framework's Lua surface with the same entries.
 //
+// Catalog carries the committed target paths — the hex CLI regenerates those
+// stubs in the repository. ReadOnly drops them, for an application catalogue
+// that documents the same modules but must only write its own stubs.
+//
 // It is a subpackage of hex/gen on purpose: hex/gen itself imports only
 // hex/lua, so an application that mounts the generators does not have to import
 // all thirteen binding packages. An app starts from the framework entries it
@@ -54,4 +58,21 @@ func Catalog() []gen.Entry {
 		{Module: func() *lua.Module { return searchlua.New(searchlua.Bindings{}) }, Target: "search/lua/search.d.tl"},
 		{Module: func() *lua.Module { return sitelua.New(sitelua.Bindings{}) }, Target: "site/lua/site.d.tl"},
 	}
+}
+
+// ReadOnly returns the framework catalogue as read-only entries: the same
+// descriptors in the same order, with no stub target. An application catalogue
+// starts from this list so the Lua reference documents the framework's modules
+// without `gen lua` rewriting stubs the framework commits and embeds in its own
+// packages.
+//
+// The returned slice is fresh, so a caller may append its own entries or filter
+// the framework's without mutating shared state.
+func ReadOnly() []gen.Entry {
+	entries := Catalog()
+	for i := range entries {
+		entries[i].Target = ""
+	}
+
+	return entries
 }

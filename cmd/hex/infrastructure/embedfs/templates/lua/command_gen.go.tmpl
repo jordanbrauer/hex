@@ -1,0 +1,21 @@
+package command
+
+import (
+	"github.com/spf13/cobra"
+
+	"github.com/jordanbrauer/hex/gen"
+
+	"{{.ModulePath}}/app/lua"
+)
+
+// LuaGen returns the `gen` command group: `gen lua` regenerates the Teal type
+// stubs for the modules catalogued in app/lua. Framework entries there are
+// read-only — their stubs ship embedded in the hex packages — so only this
+// application's own stubs are written.
+func LuaGen(root *cobra.Command) *cobra.Command {
+	return gen.New(gen.Options{
+		Root:    root,
+		LuaOnly: true,
+		Lua:     gen.LuaOptions{Entries: applua.Catalog()},
+	})
+}
