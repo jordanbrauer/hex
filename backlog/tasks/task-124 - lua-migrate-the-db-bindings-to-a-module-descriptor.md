@@ -4,7 +4,7 @@ title: 'lua: migrate the db bindings to a module descriptor'
 status: To Do
 assignee: []
 created_date: '2026-12-07T19:28:00Z'
-updated_date: '2026-12-07T19:46:00Z'
+updated_date: '2026-12-07T20:15:00Z'
 labels:
   - lua
   - breaking
@@ -36,5 +36,5 @@ Split out of TASK-104 (2026-12-07). Migrate hex/db/lua to the decision-18 descri
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Naming (2026-12-07): use query_one, not queryOne; TASK-126 normalizes all Lua-visible identifiers to snake_case.
+Design decisions (2026-12-07): (1) query/query_one/exec use variadic args via TASK-128 (general descriptor feature), not a db-only hack. (2) transaction keeps the callback + tx-scoped module and returns the callback value (true/nil if the callback returns nothing); it is the documented Raw case with explicit stub metadata. (3) gluasql is reference-only: do not expose connection objects or multiple drivers; hex/db/provider owns the *sql.DB/dialect. (4) rows are dynamic `{string:any}` tables; exec returns an exec_result record (rows_affected, last_insert_id); query_one is snake_case. (5) keep lazy DB resolution on first require and the Mutex/Context behavior; provider install remains Register-time with a soft no-op without a shared lua env. Clean break, no shims.
 <!-- SECTION:NOTES:END -->
