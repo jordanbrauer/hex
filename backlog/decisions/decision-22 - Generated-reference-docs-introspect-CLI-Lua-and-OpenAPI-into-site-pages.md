@@ -68,6 +68,12 @@ directions.
 > dual source. The manpage still carries the hand-authored intro and stays
 > signatures-first; full prose remains the wiki's job.
 
+
+> **Related (2026-12-07):** decision-23 proposes a later code-reference layer
+> (godoc/phpdoc-style symbol pages, references and framework-aware analysis)
+> built on the same manifest/slug/renderer idea. It is deliberately
+> sequenced after this decision is implemented and proven.
+
 ## Open questions
 
 - **Manifest shape:** a Go struct + JSON artifact, or generate pages directly
