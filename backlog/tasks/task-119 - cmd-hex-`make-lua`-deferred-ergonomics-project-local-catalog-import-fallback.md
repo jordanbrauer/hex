@@ -19,7 +19,9 @@ ordinal: 119000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Deferred notes from TASK-105. Two small generator follow-ups: (1) project-local gen-lua catalog injection — today adding a generated binding package to the hex framework catalog is a documented manual step; decide whether `make lua` can safely append/emit a catalog entry for consumer projects (and document the answer); (2) single-line `func Boot(...) error { ... }` style boot.go makes marker wiring fall back to an error after files are written — make the command detect the unsupported shape before writing, or handle it without leaving a partial scaffold.
+Owner clarification (2026-12-07): hex applications must be able to add their own Lua APIs to the shared environment - that is the reason `hex make lua` exists. The framework genlua catalog is for built-in modules; consumer apps need a first-class local path to register their own module descriptors and generate their own Teal stubs without editing hex internals.
+
+Required: (1) `hex make lua` scaffolds the consumer wiring for a generated module - the binding package/provider already exists; add the app-local catalog/registration mechanism (e.g. a generated app/lua/modules.go catalog + go:generate hook, or a project-local `hex gen-lua --catalog` mode) so the app can install its module and generate its stub from its own descriptors; (2) `hex make lua` must not leave a partial scaffold when app/boot.go uses a single-line `func Boot(...) error { ... }`; either wire it correctly or reject before writing; (3) documentation shows the end-to-end consumer flow: make lua -> register provider -> require("mymodule") -> generate/check the app-local Teal stub -> Teal type-check; no framework catalog edits.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -29,3 +31,9 @@ Deferred notes from TASK-105. Two small generator follow-ups: (1) project-local 
 - [ ] #3 Harness tests cover consumer module registration, local stub generation, both boot.go shapes, and the dry-run path; docs show the end-to-end consumer flow.
 - [ ] #4 No new dependencies; gofmt/vet/race green.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Consumer-local catalog is required (owner, 2026-12-07): applications add their own Lua APIs, so `make lua` must scaffold the app-local catalog/registration and stub-generation path, not tell users to edit hex internal catalogs. The framework genlua catalog remains for built-ins; TASK-118 completeness applies to framework modules only.
+<!-- SECTION:NOTES:END -->
