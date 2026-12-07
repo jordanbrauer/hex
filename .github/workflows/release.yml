@@ -47,39 +47,59 @@ jobs:
       - name: Trigger pkg.go.dev indexing
         run: curl -fsSL "https://proxy.golang.org/github.com/jordanbrauer/hex/@v/${{ github.event.release.tag_name }}.info"
 
-  # docs-site: build the documentation frontend and produce the site artifact
-  # artifact with the freshly built CLI. Generated output is never committed.
-  # Parked here (disabled) until the docs site needs automated publishing —
-  # uncomment to run on every release. The same build is available locally
-  # via `just docs-site`.
+  # docs-site: build the documentation site with the freshly built CLI and
+  # attach the tagged archive to the GitHub Release. Runs as its own job after
+  # GoReleaser because `goreleaser release --clean` wipes its dist/ workspace,
+  # so the site must be built separately. The build sequence lives in
+  # `just docs-site` (the same recipe CI validates on every push to main and
+  # every PR), which also asserts index.html, search-index.json, graph.json,
+  # the built CSS/JS and stats/index.html exist.
   #
-  # docs-site:
-  #   name: docs-site
-  #   needs: [release]
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - uses: actions/checkout@v5
-  #
-  #     - uses: actions/setup-go@v6
-  #       with:
-  #         go-version-file: go.mod
-  #         cache: true
-  #
-  #     - uses: actions/setup-node@v4
-  #       with:
-  #         node-version: 22
-  #         cache: npm
-  #         cache-dependency-path: docs/wiki/package-lock.json
-  #
-  #     - name: frontend build
-  #       working-directory: docs/wiki
-  #       run: npm ci && npm run build
-  #
-  #     - name: site build (hex site build)
-  #       run: go run ./cmd/hex site build docs/wiki/content --theme docs/wiki/theme --assets docs/wiki/public --out dist/wiki
-  #
-  #     - name: verify the site artifact
-  #       run: |
-  #         test -s dist/wiki/index.html
-  #         test -s dist/wiki/search-index.json
-  #         test -s dist/wiki/assets/css/app.css
+  # We attach with `gh release upload` rather than GoReleaser extra-files:
+  # extra-files would mean running Node/Vite inside GoReleaser's `before`
+  # hooks (mixing toolchains and breaking `goreleaser --snapshot` for anyone
+  # without Node), and --clean would still own the dist/ layout. The token
+  # already has contents: write. Nothing is published to GitHub Pages and no
+  # gh-pages branch exists; the archive is the only distribution channel.
+  docs-site:
+    name: docs-site
+    needs: [release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/wiki/package-lock.json
+
+      # Pin the just release CI and contributors should develop against;
+      # bump this when you upgrade just locally.
+      - name: setup just
+        uses: extractions/setup-just@v4
+        with:
+          just-version: '1.59.0'
+
+      - name: build and verify the docs site
+        run: just docs-site
+
+      # The archive root is the site root (index.html at the top level), so it
+      # can be extracted straight into any static host or published to Pages
+      # later without rebuilding.
+      - name: package the docs site
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: tar -czf "hex-docs-site-${TAG}.tar.gz" -C dist/wiki .
+
+      - name: attach the docs site to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        # --clobber keeps a re-run of a failed workflow idempotent.
+        run: gh release upload "$TAG" "hex-docs-site-${TAG}.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"

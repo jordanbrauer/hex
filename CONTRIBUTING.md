@@ -35,6 +35,8 @@ Common recipes:
 
 ```sh
 just build          # go build ./...
+just docs-site      # build+verify the docs site artifact (needs Node; CI runs this)
+just example-site   # build+verify the example wiki site (needs Node; CI runs this)
 just examples       # build + vet + test every example module under examples/
 just test           # go test ./... (no server requirements)
 just race           # go test -race ./...
@@ -51,14 +53,18 @@ just tidy           # go mod tidy
 ```
 
 Every PR must pass `just check`. CI runs that gate plus
-`go vet -tags=integration ./...`, across six jobs: `qa` (gofmt + vet +
+`go vet -tags=integration ./...`, across seven jobs: `qa` (gofmt + vet +
 golangci-lint, and the tagged vet) and `docs` (manpage markdown must
 match the command tree — see `just man-check`) run in parallel with
-`build`; `examples` runs `just examples` over every nested example module
-(`examples/*/go.mod`, which the root `go build ./...` cannot see);
-`integration` is ubuntu-only and runs `just test-integration` against a
-Postgres service pinned to the same image as `compose.yaml`; `test`
-(race-enabled) runs only after `qa` and `build` both succeed.
+`build`; `docs-site` builds both wiki frontends and both sites with
+`just docs-site` and `just example-site`, failing if a promised
+artifact is missing (it publishes nothing; releases attach the
+tarball); `examples` runs
+`just examples` over every nested example module (`examples/*/go.mod`,
+which the root `go build ./...` cannot see); `integration` is ubuntu-only
+and runs `just test-integration` against a Postgres service pinned to the
+same image as `compose.yaml`; `test` (race-enabled) runs only after `qa`
+and `build` both succeed.
 
 Postgres-backed tests are out-of-band. `db/postgres` tests carry a
 `//go:build integration` tag and a `HEX_TEST_POSTGRES_DSN` gate, so unit

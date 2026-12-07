@@ -81,6 +81,54 @@ jobs:
             exit 1
           fi
 
+  # docs-site: build the documentation frontend from scratch and assert the
+  # built site artifact. The build sequence (npm ci + vite in docs/wiki, then
+  # `hex site build`) lives in `just docs-site`, which also asserts the
+  # artifact, so CI, the release workflow, and contributors run exactly one
+  # implementation. Only the cache inputs below are npm-specific — a future
+  # npm→pnpm switch edits those and the lockfiles here; the commands
+  # themselves live in the justfile.
+  # `docs/wiki/public` and `dist/` are gitignored, so a fresh checkout proves
+  # the site builds with no committed output. Deliberately no
+  # actions/upload-artifact: the archive is a release asset, attached by
+  # release.yml, and CI never publishes anything.
+  docs-site:
+    name: docs-site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          # Both wiki frontends build in this job; cache both lockfiles.
+          cache-dependency-path: |
+            docs/wiki/package-lock.json
+            examples/wiki/package-lock.json
+
+      # Pin the just release CI and contributors should develop against;
+      # bump this when you upgrade just locally.
+      - name: setup just
+        uses: extractions/setup-just@v4
+        with:
+          just-version: '1.59.0'
+
+      # examples/wiki is the reference consumer site; building it here keeps
+      # Vite/Tailwind and the demo's declared site.toml layout from drifting
+      # away from the engine. `just example-site` asserts the same artifact
+      # set as `just docs-site`.
+      - name: example wiki (frontend + site)
+        run: just example-site
+
+      - name: docs site (frontend + build + artifact assertions)
+        run: just docs-site
+
   # build: compile every package. Runs in parallel with qa.
   build:
     name: build

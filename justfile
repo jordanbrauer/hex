@@ -43,23 +43,69 @@ examples:
     fi
 
 # Build the documentation frontend (docs/wiki: Vite + Tailwind). Its output is
-# not committed — CI builds it, then the hex binary serves/builds the site,
-# exactly like rendered manpages.
+# not committed — the `docs-site` CI job and the release workflow build it, then
+# the hex binary builds the site, exactly like rendered manpages.
 frontend:
     cd docs/wiki && npm ci --silent && npm run build
+
+# Build the example wiki's frontend (examples/wiki). The `docs-site` CI job runs
+# this (via example-site) so the demo project's Vite/Tailwind setup cannot rot;
+# the output is never committed.
+frontend-example:
+    cd examples/wiki && npm ci --silent && npm run build
 
 # Iterate on the documentation frontend with Vite's watcher.
 frontend-watch:
     cd docs/wiki && npm install --silent && npm run dev
 
-# Build the documentation site artifact (frontend + hex site build).
-# Writes dist/wiki/ — a release artifact, never committed. Theme and assets
-# come from docs/wiki/content/site.toml, so no --theme/--assets flags here.
+# Build the documentation site artifact (frontend + hex site build) and assert
+# every file the site promises exists. Writes dist/wiki/ — a release artifact,
+# never committed and never published: the `docs-site` CI job runs this on every
+# push to main and every PR to verify the site builds, and the release workflow
+# runs it to attach hex-docs-site-<tag>.tar.gz to the GitHub Release (no Pages,
+# no gh-pages). Theme and assets come from docs/wiki/content/site.toml, so no
+# --theme/--assets flags here. Keep the build sequence here, not in YAML, so CI,
+# release and contributors cannot disagree.
 docs-site: frontend bin
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    # `hex site build` wipes --out, so the assertions below can only pass on
+    # files this run produced.
     ./hex site build docs/wiki/content --out dist/wiki
-    @echo ""
-    @echo "→ dist/wiki built; entry: dist/wiki/index.html"
-    @echo "  view: just docs   (serves at http://localhost:8080)"
+    just assert-site dist/wiki
+
+    echo ""
+    echo "→ dist/wiki built and verified; entry: dist/wiki/index.html"
+    echo "  view: just docs   (serves at http://localhost:8080)"
+
+# Build the example wiki's site with the freshly built CLI and verify it. The
+# `docs-site` CI job runs this so the reference consumer project (frontend,
+# theme, declared site.toml layout) cannot drift from the engine. Writes
+# dist/wiki-example/ — a build artifact, never committed.
+example-site: frontend-example bin
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    ./hex site build examples/wiki/content --out dist/wiki-example
+    just assert-site dist/wiki-example
+
+    echo "→ dist/wiki-example built and verified"
+
+# Assert a built site directory contains every file the frontend, search, graph
+# and stats contracts promise. Helper for docs-site and example-site.
+[private]
+assert-site dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    for f in index.html search-index.json graph.json \
+        assets/css/app.css assets/js/app.js stats/index.html; do
+        if [ ! -s "{{dir}}/$f" ]; then
+            echo "assert-site: {{dir}}/$f is missing or empty" >&2
+            exit 1
+        fi
+    done
 
 # Serve the documentation site locally (frontend build, then hex site serve).
 # This is what you want while reading/writing docs: http://localhost:8080

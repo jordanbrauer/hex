@@ -15,9 +15,13 @@ website:
   may embed their own and pass them in; hex neither requires nor assumes
   embedding.
 - hex's own documentation site lives in `docs/wiki/` — content, theme,
-  and a hand-owned frontend project — and is produced in CI by the
-  freshly built `hex` binary. It is a release artifact, like the
-  rendered manpages in `man/`.
+  and a hand-owned frontend project — and is produced with the freshly
+  built `hex` binary. It is a release artifact, like the rendered
+  manpages in `man/`: CI builds it on every push to `main` and every
+  pull request to verify it still works, and the release workflow builds
+  it again to attach a versioned `hex-docs-site-<tag>.tar.gz` archive to
+  the GitHub Release. Nothing is deployed to GitHub Pages or committed
+  to a `gh-pages` branch.
 - The frontend toolchain is **generated scaffolding**, not framework
   runtime: `hex make frontend` and `hex init` emit `package.json`,
   esbuild configuration, a Tailwind input, JavaScript, CSS, view
@@ -61,8 +65,11 @@ CI. The wiki site is exactly that kind of artifact.
 - Consumers scaffold frontends like any other code: `make frontend`
   (or `init`), then own the files. Embedding their `dist/` is their
   choice.
-- CI for this repository builds the `docs/wiki` frontend, then builds and
-  serves the documentation site with the built binary; nothing generated
-  is committed.
+- CI for this repository builds the `docs/wiki` frontend, then builds
+  the documentation site with the built binary on every push to `main`
+  and every pull request (asserting the artifact is complete); the
+  release workflow runs the same recipe and attaches the tagged archive
+  to the GitHub Release. Nothing generated is committed, and no Pages
+  site or `gh-pages` branch exists.
 - Future frontend stacks (Vue, React, Vite, SCSS, Jest) extend the
   generator's option matrix rather than the framework's runtime.

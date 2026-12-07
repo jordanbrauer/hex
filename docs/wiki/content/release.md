@@ -6,8 +6,9 @@ tags: [reference]
 
 # Releasing hex
 
-The release pipeline ships **the `hex` CLI scaffolder only**. The rest
-of the repo is a Go module — consumers import it via `go get` and
+The release pipeline ships **the `hex` CLI scaffolder**, plus one
+non-binary asset: a versioned archive of this documentation site. The
+rest of the repo is a Go module — consumers import it via `go get` and
 resolve versions from git tags directly, no build artefacts required.
 Every tag serves both purposes: it's what `go get github.com/
 jordanbrauer/hex@vX.Y.Z` resolves against, *and* it's what fires the
@@ -27,6 +28,38 @@ Publishing a GitHub Release with a semver tag triggers
    hex uses the root path for a flatter layout.
 5. Pings the Go module proxy for the new tag so `pkg.go.dev` indexes
    the release within minutes. See "Godoc indexing" below.
+
+A second job in the same workflow (`docs-site`) then builds this
+documentation site and attaches `hex-docs-site-<tag>.tar.gz` to the
+release. See "Documentation site artifact" below.
+
+## Documentation site artifact
+
+The docs site (`docs/wiki/`) is a release artifact, like the rendered
+manpages: never committed and never embedded in the framework binary
+(ADR-0023). Two workflows touch it, and neither publishes to a Pages
+site — there is no `gh-pages` branch and no repository Pages setting.
+
+- **Every push to `main` and every pull request**
+  (`.github/workflows/ci.yml`, `docs-site` job) builds both wiki
+  frontends and both sites (the docs site and the example demo), then
+  fails if `index.html`, `search-index.json`, `graph.json`,
+  `assets/css/app.css`, `assets/js/app.js`, or `stats/index.html` is
+  missing. A broken site cannot merge.
+- **Every release** (`.github/workflows/release.yml`, `docs-site` job)
+  runs `just docs-site` and attaches `hex-docs-site-<tag>.tar.gz` to the
+  GitHub Release. The archive root is the site root, so it unzips
+  straight into any static host. It is attached by `gh release upload`
+  after GoReleaser, so it is not listed in GoReleaser's
+  `checksums.txt`; rebuild it with `just docs-site` from the tag if you
+  need to verify its contents.
+
+All of them call the same justfile recipes — `just docs-site` owns the
+frontend build, the `hex site build` invocation, and the artifact
+assertions, and `just example-site` does the same for the demo — so
+local runs, CI and releases cannot drift. Run them locally before
+touching the theme or frontend; a pass locally means the `docs-site` job
+passes too.
 
 ## Cutting a release
 

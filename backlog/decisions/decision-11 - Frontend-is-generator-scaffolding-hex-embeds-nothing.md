@@ -31,8 +31,11 @@ Accepted (2026-12-05):
 2. **hex's own documentation site is a release artifact**, like rendered
    manpages: it lives in `docs/wiki/` as static content plus a
    hand-owned project (content, theme, `package.json`, `wiki.toml`),
-   and CI serves/builds it with the freshly built hex binary to produce
-   the deployed site.
+   and CI builds it with the freshly built hex binary on every push to
+   `main` and every pull request to verify it, while the release
+   workflow builds it again and attaches a versioned archive to the
+   GitHub Release. It is never deployed to GitHub Pages (there is no
+   pages site, no `gh-pages` branch, no repo setting).
 3. **The frontend toolchain is generator scaffolding.** `hex make
    frontend` and `hex init` emit a normal app frontend project —
    `package.json`, esbuild config, Tailwind input, JS, CSS, view
@@ -63,6 +66,9 @@ Accepted (2026-12-05):
 - `wiki/frontend/` is deleted; the command palette and widgets live in
   `docs/wiki/` (hex's site) and `examples/wiki/` (reference consumer).
 - CI gains a frontend build step for `docs/wiki`, then uses the built
-  binary to produce the site — the same manpage discipline: generated
-  output exists only as a release artifact.
+  binary to build the site on every push to `main` and every pull
+  request and assert the artifact — the same manpage discipline:
+  generated output exists only as a release artifact. The release
+  workflow attaches `hex-docs-site-<tag>.tar.gz` to the GitHub Release;
+  nothing is published to a Pages site.
 - Milestone m-4 tracks the execution (TASK-63…70).

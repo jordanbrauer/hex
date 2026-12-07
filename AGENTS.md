@@ -139,7 +139,8 @@ markers from templates or scaffolded apps. Full contract:
 
 ```
 just frontend       # npm ci + build the docs/wiki frontend (NOT committed; CI does this)
-just docs-site      # frontend + hex site build → dist/wiki (the release artifact)
+just docs-site      # frontend + hex site build → dist/wiki, verified; CI: every push to main + PRs
+just example-site   # examples/wiki frontend + site build → dist/wiki-example, verified (CI)
 just build          # go build ./... (compile check; writes no binaries)
 just examples       # build + vet + test every example module under examples/
 just bin            # go build -o hex ./cmd/hex — the runnable CLI
@@ -176,9 +177,13 @@ identifiers with it — it was already in the module graph as the driver
 golang-migrate's Postgres package uses.
 
 Every PR must pass `just check` before merging. CI runs that gate plus
-the tagged vet, across six jobs: `qa` (gofmt + vet + golangci-lint, and
+the tagged vet, across seven jobs: `qa` (gofmt + vet + golangci-lint, and
 `go vet -tags=integration` for the tagged tree) and `docs` (manpage
 markdown must match the command tree) run in parallel with `build`;
+`docs-site` builds both wiki frontends and both sites with `just
+docs-site` and `just example-site`, failing if any promised artifact
+is missing (it publishes nothing — the release workflow attaches the
+site archive);
 `examples` runs `just examples` over every nested example module
 (`examples/*/go.mod` — invisible to the root `go build ./...`);
 `integration` is ubuntu-only, runs a Postgres service pinned to the same

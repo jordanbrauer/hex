@@ -186,8 +186,11 @@ Runnable example apps under [`examples/`](./examples):
   — the framework's scope and package roster (tracked in the project
   backlog).
 - `just docs-site` — build this repository's own documentation site
-  (docs/wiki: content + theme + frontend project) with the built binary;
-  the site is a release artifact, never embedded (ADR-0023).
+  (docs/wiki: content + theme + frontend project) with the built binary
+  and verify the artifact; CI runs it on every push to main and every
+  pull request, and the release workflow attaches a tagged tarball to
+  the GitHub Release. The site is a release artifact, never embedded and
+  never deployed to Pages (ADR-0023).
 - [`docs/adr/`](./docs/adr) — architecture decisions, numbered and
   written in past tense. Read the ADR covering the area you're touching
   before changing it.
