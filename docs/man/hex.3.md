@@ -215,6 +215,19 @@ Type stub for the `log` Lua module installed by hex/lua/provider.
 `log.error`
 :   `function(msg: string, attrs: {string:any}): (boolean, string)`
 
+## policy
+
+Type stub for the `policy` Lua module installed by hex/policy/provider.
+
+`policy.enforce`
+:   `function(...: any): (boolean, string)`
+
+`policy.roles_for_user`
+:   `function(user: string, domain: string): ({string}, string)`
+
+`policy.has_role`
+:   `function(user: string, role: string, domain: string): (boolean, string)`
+
 ## queue
 
 Type stub for the `queue` Lua module installed by hex/queue/provider.

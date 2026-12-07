@@ -399,12 +399,15 @@ func (p *Provider) Register(app provider.Application) error {
 The soft no-op matters: a hex app that never uses Lua still boots. The
 foundational modules — `config`, `env`, `events` and `log` — are installed by
 `hex/lua/provider` (with `config` a silent no-op until a `*config.Store` is
-bound); `queue` is installed by `hex/queue/provider` when a shared environment
-exists. The generator also registers the provider above the `// hex:providers`
-marker in `app/boot.go` with an aliased import (its package is `provider`,
-which would otherwise collide with the app's own `app/provider`). When that
-marker is missing, the generator leaves `app/boot.go` untouched and prints the
-import and registration snippet instead.
+bound); `queue` is installed by `hex/queue/provider`, and `policy` by
+`hex/policy/provider`, when a shared environment exists. The `policy` module
+is read-only: scripts enforce decisions and read roles, while policy and role
+mutation stays Go-side on the enforcer. The generator also registers the
+provider above the `// hex:providers` marker in `app/boot.go` with an aliased
+import (its package is `provider`, which would otherwise collide with the
+app's own `app/provider`). When that marker is missing, the generator leaves
+`app/boot.go` untouched and prints the import and registration snippet
+instead.
 
 ## REPL and scripts
 

@@ -97,11 +97,13 @@ typed globals in Teal mode.
 | `events`  | `events.emit(name, payload)`                                    |
 | `db`      | `db.query`, `db.query_one`, `db.exec`, `db.transaction`         |
 | `cache`   | `cache.get`, `cache.set(k, v, ttl?)`, `cache.increment`, ...    |
+| `policy`  | `policy.enforce(...)`, `policy.roles_for_user`, ...              |
 | `queue`   | `queue.publish(topic, body)`                                    |
 
-Only `db`, `cache`, and `queue` require the corresponding scaffold
-flag (`--db`, `--cache`, `--queue`) to be present. The others always
-ship.
+Only `db`, `cache`, `policy`, and `queue` require the corresponding scaffold
+flag (`--db`, `--cache`, `--policy`, `--queue`) to be present. The others
+always ship. The `policy` module is read-only: policy and role mutation stays
+Go-side on the enforcer.
 
 ## Persistent state across REPL lines
 

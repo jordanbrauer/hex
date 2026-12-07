@@ -1,17 +1,21 @@
 // Package provider is the default hex/policy service provider.
 //
-// It constructs a Casbin Enforcer from a caller-supplied model + adapter
-// and binds it into the container. The model and adapter come from the
-// consumer's factory because they are typically embed.FS references
+// It constructs a Casbin Enforcer from a caller-supplied model + adapter,
+// binds it into the container, and installs the read-only `policy` Lua module
+// when a shared hex/lua environment is bound. The model and adapter come from
+// the consumer's factory because they are typically embed.FS references
 // specific to the app.
 package provider
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 
 	"github.com/jordanbrauer/hex/container"
+	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/policy"
+	policylua "github.com/jordanbrauer/hex/policy/lua"
 	"github.com/jordanbrauer/hex/provider"
 )
 
@@ -65,6 +69,23 @@ func (p *Provider) Register(app provider.Application) error {
 	app.Singleton(binding, func(*container.Container) (any, error) {
 		return p.enf, nil
 	})
+
+	return p.installLuaModule(app, enf)
+}
+
+// installLuaModule installs the read-only `policy` Lua module against the
+// shared *hex/lua.Environment when one is bound under "lua". It silently
+// no-ops without Lua: an app that never scripts still gets authorization.
+func (p *Provider) installLuaModule(app provider.Application, enf *policy.Enforcer) error {
+	env, err := container.Make[*hexlua.Environment](app, "lua")
+	if err != nil || env == nil {
+		return nil
+	}
+
+	module := policylua.New(policylua.Bindings{Enforcer: enf})
+	if err := module.Install(env); err != nil {
+		return fmt.Errorf("policy/provider: install policy module: %w", err)
+	}
 
 	return nil
 }

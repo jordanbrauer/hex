@@ -21,6 +21,7 @@ import (
 	loglua "github.com/jordanbrauer/hex/log/lua"
 	"github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/lua/teal"
+	policylua "github.com/jordanbrauer/hex/policy/lua"
 	queuelua "github.com/jordanbrauer/hex/queue/lua"
 	searchlua "github.com/jordanbrauer/hex/search/lua"
 )
@@ -666,6 +667,17 @@ func TestQueueStub_isGeneratedFromDescriptor(t *testing.T) {
 
 	if queuelua.TypeStub != want {
 		t.Error("queue/lua/queue.d.tl is stale: run 'just lua' and commit the regenerated stub")
+	}
+}
+
+func TestPolicyStub_isGeneratedFromDescriptor(t *testing.T) {
+	want, err := genlua.Render(policylua.New(policylua.Bindings{}))
+	if err != nil {
+		t.Fatalf("Render policy module: %v", err)
+	}
+
+	if policylua.TypeStub != want {
+		t.Error("policy/lua/policy.d.tl is stale: run 'just lua' and commit the regenerated stub")
 	}
 }
 

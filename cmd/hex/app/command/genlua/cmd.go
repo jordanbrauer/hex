@@ -30,6 +30,7 @@ import (
 	i18nlua "github.com/jordanbrauer/hex/i18n/lua"
 	loglua "github.com/jordanbrauer/hex/log/lua"
 	"github.com/jordanbrauer/hex/lua"
+	policylua "github.com/jordanbrauer/hex/policy/lua"
 	queuelua "github.com/jordanbrauer/hex/queue/lua"
 	searchlua "github.com/jordanbrauer/hex/search/lua"
 	sitelua "github.com/jordanbrauer/hex/site/lua"
@@ -54,6 +55,7 @@ var catalog = []func() *lua.Module{
 	func() *lua.Module { return eventslua.New(eventslua.Bindings{}) },
 	func() *lua.Module { return i18nlua.New(i18nlua.Bindings{}) },
 	func() *lua.Module { return loglua.New(loglua.Bindings{}) },
+	func() *lua.Module { return policylua.New(policylua.Bindings{}) },
 	func() *lua.Module { return queuelua.New(queuelua.Bindings{}) },
 	func() *lua.Module { return searchlua.New(searchlua.Bindings{}) },
 	func() *lua.Module { return sitelua.New(sitelua.Bindings{}) },
