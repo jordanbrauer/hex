@@ -1,3 +1,7 @@
+> **Superseded in part by ADR-0026.** Framework packages now ship Lua
+> bindings built on module descriptors. The runtime-only decision and the
+> plugin-convention decision in this ADR still stand.
+
 # hex/lua is a runtime, not a plugin system
 
 `hex/lua` embeds `yuin/gopher-lua` and exposes an `Environment` that compiles and executes Lua scripts. It ships no Go→Lua bindings and no plugin discovery/management convention.

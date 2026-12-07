@@ -98,6 +98,10 @@ gen-lua decision (TASK-105 notes).
 
 ## Consequences
 
+ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) records this design as
+accepted and supersedes ADR-0007's no-bindings clause.
+
+
 - Binding code shrinks to domain logic plus a descriptor; stubs, `SetType`
   wiring and `hex.3` are derived.
 - The Lua-visible API changes once (tuple unification, module naming) before
