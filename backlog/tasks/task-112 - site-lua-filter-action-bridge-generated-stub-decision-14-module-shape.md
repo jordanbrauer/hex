@@ -4,7 +4,7 @@ title: 'site/lua: filter/action bridge + generated stub (decision-14, module sha
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:19:00Z'
-updated_date: '2026-12-07T19:28:00Z'
+updated_date: '2026-12-07T21:06:00Z'
 labels:
   - lua
   - site
@@ -35,5 +35,5 @@ Lua half of decision-14, on top of TASK-111 (Go hooks registry) and the decision
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-TASK-115 (2026-12-07) gives table->struct decoding for arguments. Hooks receive explicit Lua context tables (page/site); decide at pickup whether the bridge uses lua.Module decoders or keeps hand-built context tables, but keep the documented shape identical to decision-14.
+Ordering constraint (2026-12-07): site/provider currently creates the hooks.Registry and binds "site.hooks" in Register, but also soft-resolves "site.blocks" there; the scaffold registers site/lua/provider BEFORE site/provider so blocks exist. Lua filters/actions must register before Boot freezes the registry, so either (a) register site/provider first and defer the site.blocks resolution/extension attachment to Boot, or (b) have site/lua/provider create/bind the hooks registry when absent and site/provider reuse it. Pick one, document the boot order in provider docs/scaffold, and test that a Lua filter/action is registered before the first build and that Go-only apps still get a default registry. Preserve the existing site.block behaviour and the site.blocks binding.
 <!-- SECTION:NOTES:END -->
