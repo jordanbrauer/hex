@@ -182,6 +182,63 @@ func (c *Call) OptTable(n int) (*lua.LTable, error) {
 	return c.Table(n)
 }
 
+// Decode decodes argument n, which must be a Lua table, into the Go value
+// out points to.
+//
+// It is how a binding accepts a typed options or argument table instead of
+// hand-reading *lua.LTable keys:
+//
+//	type execOptions struct {
+//		TimeoutMS int  `lua:"timeout_ms"`
+//		ReadOnly  bool `lua:"read_only"`
+//	}
+//
+//	func (b *bindings) exec(c *lua.Call) (lua.Value, error) {
+//		var opts execOptions
+//		if err := c.OptDecode(2, &opts); err != nil {
+//			return nil, err
+//		}
+//
+//		return b.db.Exec(opts.TimeoutMS, opts.ReadOnly)
+//	}
+//
+// lua/conv's decoder rules apply: lua tags with a case-insensitive
+// field-name fallback, "-" to skip a field, pointers as absent, nested
+// structs and slices/maps, and integral-only numbers for integer fields.
+// Unlike the scalar accessors, Decode never coerces between strings and
+// numbers. Unknown keys are an error; pass conv.IgnoreUnknown to DecodeWith
+// to skip them. Errors are prefixed with the function name and argument
+// position, then carry the field path, e.g. "db.exec: argument #2: conv:
+// decode: timeout_ms: want integer, got string".
+func (c *Call) Decode(n int, out any) error {
+	return c.decode(n, out)
+}
+
+// DecodeWith is Decode with decoding options, e.g. conv.IgnoreUnknown().
+func (c *Call) DecodeWith(n int, out any, opts ...conv.DecodeOption) error {
+	return c.decode(n, out, opts...)
+}
+
+// OptDecode decodes argument n into out when the argument is present, and
+// leaves out untouched when it is absent.
+func (c *Call) OptDecode(n int, out any) error {
+	if !c.present(n) {
+		return nil
+	}
+
+	return c.decode(n, out)
+}
+
+// OptDecodeWith is OptDecode with decoding options, e.g.
+// conv.IgnoreUnknown().
+func (c *Call) OptDecodeWith(n int, out any, opts ...conv.DecodeOption) error {
+	if !c.present(n) {
+		return nil
+	}
+
+	return c.decode(n, out, opts...)
+}
+
 // OptFunction returns argument n as a Lua function, or nil when the
 // argument is absent.
 func (c *Call) OptFunction(n int) (*lua.LFunction, error) {
@@ -200,6 +257,24 @@ func (c *Call) Errorf(format string, args ...any) error {
 
 // present reports whether argument n was supplied. LNil counts as absent.
 func (c *Call) present(n int) bool { return c.L.Get(n) != lua.LNil }
+
+// decode requires a table argument and decodes it into out with lua/conv.
+func (c *Call) decode(n int, out any, opts ...conv.DecodeOption) error {
+	v := c.L.Get(n)
+	if v == lua.LNil {
+		return c.missing(n, "table")
+	}
+
+	if _, ok := v.(*lua.LTable); !ok {
+		return c.wrongType(n, "table", v)
+	}
+
+	if err := conv.DecodeWith(v, out, opts...); err != nil {
+		return fmt.Errorf("%s: argument #%d: %w", c.fn, n, err)
+	}
+
+	return nil
+}
 
 // number returns argument n as a Lua number. Numbers pass through and
 // numeric strings are parsed the way gopher-lua's CheckNumber parses them.

@@ -6,6 +6,12 @@
 // ToLua for outbound results, so both directions agree on how scalars,
 // tables, slices, maps and nil map onto each other.
 //
+// ToGo produces untyped Go values (tables become map[string]any or []any).
+// When a binding already knows the Go type it wants, Decode binds a Lua
+// value into a struct, map, slice or pointer with lua tags, strict
+// unknown-key checking and path-aware errors; it is how typed options
+// tables reach handlers through lua.Call.Decode.
+//
 // Values conv cannot represent are reported as errors rather than silently
 // stringified; call sites that want a best-effort rendering (a debug dump,
 // a log attribute) choose that fallback themselves.

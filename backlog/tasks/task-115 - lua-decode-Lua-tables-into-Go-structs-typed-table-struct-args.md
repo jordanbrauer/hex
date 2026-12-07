@@ -1,10 +1,10 @@
 ---
 id: TASK-115
 title: 'lua: decode Lua tables into Go structs (typed table/struct args)'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T17:21:00Z'
-updated_date: '2026-12-07T17:25:00Z'
+updated_date: '2026-12-07T17:36:00Z'
 labels:
   - lua
   - feature
@@ -37,8 +37,17 @@ Keep it black-box tested and dependency-free; this decoder should be what TASK-1
 - [ ] #5 gofmt clean, go vet, go test -race ./..., just examples, GOTOOLCHAIN=go1.26.11 just lint green; docs mention the struct-argument pattern.
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Add lua/conv decode.go: Decode/DecodeWith with DecodeOption/IgnoreUnknown; reflection decoder for structs (lua tags, case-insensitive fallback, skip, embedded flattening, strict unknown + option), maps (string keys), slices/arrays (Lua 1..n array part), pointers-as-absent, scalars with integral/range checks and path-aware errors.
+2. Add Call.Decode/DecodeWith/OptDecode/OptDecodeWith in lua/call.go with doc example; update conv + lua package docs and CONTEXT vocabulary.
+3. Add black-box tests: lua/conv/decode_test.go (nested, pointers/absent, slices/maps, tags/fallback/skip, strict vs IgnoreUnknown, wrong types, integral/range edges, paths) and lua/call_test.go (required/optional, wrong type, option variants).
+4. Verify: gofmt, build, vet, go test -race, just examples, just lua-check, gen-man drift, GOTOOLCHAIN=go1.26.11 just lint; then independent review + one commit.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Defaults chosen at pickup (2026-12-07): tag `lua`, case-insensitive field-name fallback, `-` skips, unknown fields are an error by default with an explicit IgnoreUnknown option; pointer fields mean "absent"; integer fields accept Lua numbers only when integral and in range (no implicit string->number coercion); errors carry the field path. API suggestion: conv.Decode(lv, out) strict plus conv.DecodeWith(lv, out, conv.IgnoreUnknown()) (or equivalent), and Call.Decode/OptDecode wrappers. Struct-decoding does not generate Teal records; Param.Type stays explicit.
+Memory-safety follow-up (2026-12-07): owner saw a pathological memory spike during the interrupted implementer run; current tree measures ~100 MB max RSS for TestDecode. Add the real protection: a visited-table set in conv.ToGo and conv.Decode so self-referential Lua tables return a "cyclic table" error instead of recursing to OOM, with tests for both entry points. Record `go test ./lua/conv` max RSS in the notes. No artificial length cap beyond the table already existing in memory.
 <!-- SECTION:NOTES:END -->

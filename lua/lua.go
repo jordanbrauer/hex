@@ -11,7 +11,9 @@
 // the module up, Func attaches handlers with argument/return metadata, and
 // Install registers it on an Environment. Handlers return (Value, error);
 // the builder emits Lua's (value, err) tuple. lua/conv marshals values in
-// both directions.
+// both directions, and Call.Decode/OptDecode bind a table argument into a
+// typed Go struct (lua tags, strict unknown keys, path-aware errors) so an
+// options table arrives as a typed value instead of a *lua.LTable.
 //
 // Compilation is separated from execution so scripts can be compiled once
 // and run many times against many environments — the typical pattern

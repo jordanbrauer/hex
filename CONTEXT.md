@@ -128,6 +128,10 @@ _Avoid_: VM (implementation detail), Sandbox (implies stronger isolation guarant
 The Cobra-shaped descriptor of one Lua module's surface: name, short/long docs, functions with argument/return schema metadata, and the Teal type stub. Binding packages expose one as `New(bindings) *lua.Module` and providers install it. Distinct from a **Provider** (framework lifecycle) even when a provider installs the module.
 _Avoid_: Bridge, Binder, Registry.
 
+**Decode** (Lua):
+The typed table→Go direction: `conv.Decode`/`Call.Decode` bind a Lua table into a struct, map, slice or pointer using `lua` tags, a case-insensitive field-name fallback and strict unknown-key checking, with path-aware errors. Distinct from `conv.ToGo`, which is untyped (tables become `map[string]any`/`[]any`).
+_Avoid_: Unmarshal, Mapper (implies an external mapper library, which decision-18 rejects).
+
 **Renderer** (TUI):
 A component that converts hex markup into a target output format (ANSI terminal, plain text, Slack blocks, HTML). Different consumers pick different renderers; the markup is the shared IR.
 _Avoid_: Formatter, Printer (both used elsewhere for different concepts).
