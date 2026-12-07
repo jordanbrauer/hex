@@ -2,7 +2,7 @@
 id: decision-17
 title: 'HTTP APIs: adopt Huma on Echo v5, generated OpenAPI, custom site docs UI'
 date: '2026-12-07T00:12:00Z'
-status: proposed
+status: accepted
 ---
 
 ## Context

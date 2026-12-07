@@ -2,7 +2,7 @@
 id: decision-18
 title: 'Lua bindings: Cobra-shaped module descriptors with generated Teal stubs'
 date: '2026-12-07T01:14:00Z'
-status: proposed
+status: accepted
 ---
 
 ## Context
