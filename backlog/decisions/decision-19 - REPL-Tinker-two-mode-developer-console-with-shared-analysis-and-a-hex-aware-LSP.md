@@ -104,9 +104,12 @@ v2 upgrade if its textarea solves selection/decorations.
 
 - Nothing is implemented by this record. Existing REPL tickets remain valid
   and can land independently.
-- When the direction is accepted, a TUI/REPL ADR (next free number after the
-  Lua-bindings ADR 0026) records the component architecture and dependency
-  choices; TASK-29/30/32 are folded into the classic-REPL phase.
+- When the direction is accepted and the open items are settled, an ADR in
+  `docs/adr/` records the component architecture and dependency choices. Its
+  number is assigned when written (the Lua-bindings ADR is currently planned
+  as 0026). This backlog decision stays as the trail and links the ADR, the
+  way decision-7 links ADR-0022 and decision-11 links ADR-0023. TASK-29/30/32
+  are folded into the classic-REPL phase.
 - The analysis index is deliberately shared by the TUI and any LSP, so
   completion/hover behaviour cannot diverge between the console and editors.
 - New dependency choices (glamour, LSP lib, teatest, Bubble Tea v2) stay
