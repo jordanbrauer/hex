@@ -4,7 +4,7 @@ title: 'lua: migrate the db bindings to a module descriptor'
 status: To Do
 assignee: []
 created_date: '2026-12-07T19:28:00Z'
-updated_date: '2026-12-07T19:28:00Z'
+updated_date: '2026-12-07T19:46:00Z'
 labels:
   - lua
   - breaking
@@ -14,6 +14,7 @@ dependencies:
   - TASK-103
   - TASK-115
   - TASK-123
+  - TASK-126
 ordinal: 124000
 ---
 
@@ -31,3 +32,9 @@ Split out of TASK-104 (2026-12-07). Migrate hex/db/lua to the decision-18 descri
 - [ ] #4 Generated db stub (catalog + just lua-check), provider install soft no-op, Teal check, black-box tests.
 - [ ] #5 gofmt/vet/race/examples/lint green; docs updated.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Naming (2026-12-07): use query_one, not queryOne; TASK-126 normalizes all Lua-visible identifiers to snake_case.
+<!-- SECTION:NOTES:END -->
