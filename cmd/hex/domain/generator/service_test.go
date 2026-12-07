@@ -436,3 +436,121 @@ func Boot() error {
 		t.Errorf("insertion did not keep the marker's indentation:\n%s", got)
 	}
 }
+
+// -- PreflightWire: reject unwireable targets before anything is written ----
+
+// preflightFixture is the multi-line shape `hex init` scaffolds: an import
+// block and a marker inside a Register call, which can take both wirings.
+const preflightFixture = `package app
+
+import (
+	"github.com/jordanbrauer/hex"
+)
+
+// Boot registers providers.
+func Boot(kernel *hex.App) error {
+	return kernel.Register(
+		// hex:providers
+	)
+}
+`
+
+// TestPreflightWire_acceptsTheMultiLineMarkerShape proves the shape `hex init`
+// scaffolds passes and that the check writes nothing.
+func TestPreflightWire_acceptsTheMultiLineMarkerShape(t *testing.T) {
+	path := writeFixture(t, preflightFixture)
+
+	err := newService().PreflightWire(path, "// hex:providers", "payments",
+		"example.com/demo/payments/lua/provider", "&payments.Provider{},")
+	if err != nil {
+		t.Fatalf("PreflightWire = %v, want nil", err)
+	}
+
+	got, readErr := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+
+	if string(got) != preflightFixture {
+		t.Errorf("preflight rewrote the file:\n%s", got)
+	}
+}
+
+// TestPreflightWire_acceptsAnAlreadyWiredFile proves the preflight short-circuits
+// a file that already carries the import and registration, so a forced rerun is
+// not rejected for a change it would not make.
+func TestPreflightWire_acceptsAnAlreadyWiredFile(t *testing.T) {
+	path := writeFixture(t, `package app
+
+import (
+	payments "example.com/demo/payments/lua/provider"
+)
+
+// Boot registers providers.
+func Boot() error {
+	return register(
+		&payments.Provider{},
+		// hex:providers
+	)
+}
+`)
+
+	err := newService().PreflightWire(path, "// hex:providers", "payments",
+		"example.com/demo/payments/lua/provider", "&payments.Provider{},")
+	if err != nil {
+		t.Fatalf("PreflightWire = %v, want nil for an already wired file", err)
+	}
+}
+
+// TestPreflightWire_rejectsSingleLineImport proves a file whose import is the
+// one-line form has nowhere to add the provider import, so the preflight fails
+// instead of letting a generator write files before discovering it.
+func TestPreflightWire_rejectsSingleLineImport(t *testing.T) {
+	path := writeFixture(t, `package app
+
+import "github.com/jordanbrauer/hex"
+
+// Boot registers providers.
+func Boot(kernel *hex.App) error { return kernel.Register(
+	// hex:providers
+) }
+`)
+
+	err := newService().PreflightWire(path, "// hex:providers", "payments",
+		"example.com/demo/payments/lua/provider", "&payments.Provider{},")
+	if err == nil || !strings.Contains(err.Error(), "import block not found") {
+		t.Fatalf("PreflightWire = %v, want an import-block-not-found error", err)
+	}
+}
+
+// TestPreflightWire_rejectsFileScopeMarker proves a marker outside any
+// declaration is rejected: inserting a registration there would not compile.
+func TestPreflightWire_rejectsFileScopeMarker(t *testing.T) {
+	path := writeFixture(t, `package app
+
+import (
+	"github.com/jordanbrauer/hex"
+)
+
+// hex:providers
+func Boot(kernel *hex.App) error { return kernel.Register() }
+`)
+
+	err := newService().PreflightWire(path, "// hex:providers", "payments",
+		"example.com/demo/payments/lua/provider", "&payments.Provider{},")
+	if err == nil || !strings.Contains(err.Error(), "would not parse") {
+		t.Fatalf("PreflightWire = %v, want a would-not-parse error", err)
+	}
+}
+
+// TestPreflightWire_rejectsMissingMarker proves the preflight fails like
+// WireMarker when the bare marker line is absent, without touching disk.
+func TestPreflightWire_rejectsMissingMarker(t *testing.T) {
+	path := writeFixture(t, "package app\n\n// Boot does nothing.\nfunc Boot() error { return nil }\n")
+
+	err := newService().PreflightWire(path, "// hex:providers", "payments",
+		"example.com/demo/payments/lua/provider", "&payments.Provider{},")
+	if err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("PreflightWire = %v, want a marker-not-found error", err)
+	}
+}

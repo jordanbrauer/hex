@@ -360,3 +360,162 @@ func TestMakeLua_providerWithoutBootFilePrintsSnippet(t *testing.T) {
 		"func (p *Provider) Register(app provider.Application) error",
 	)
 }
+
+// singleLineImportBoot uses the one-line import form, so there is no import
+// block for the provider import to land in.
+const singleLineImportBoot = `package app
+
+import "github.com/jordanbrauer/hex"
+
+// Boot registers every provider.
+func Boot(kernel *hex.App) error { return kernel.Register(
+	// hex:providers
+) }
+`
+
+// fileScopeMarkerBoot puts // hex:providers above a one-line Boot, so a
+// registration inserted there would sit at file scope.
+const fileScopeMarkerBoot = `package app
+
+import (
+	"github.com/jordanbrauer/hex"
+)
+
+// hex:providers
+func Boot(kernel *hex.App) error { return kernel.Register() }
+`
+
+// singleLineCallBoot keeps Boot's signature and body on one line but leaves
+// the marker inside its multi-line Register call, a shape that can be wired.
+const singleLineCallBoot = `package app
+
+import (
+	"github.com/jordanbrauer/hex"
+)
+
+// Boot registers every provider.
+func Boot(kernel *hex.App) error { return kernel.Register(
+	// hex:providers
+) }
+`
+
+// TestMakeLua_providerRejectsUnwireableBootBeforeWriting proves --provider
+// preflights app/boot.go: a single-line shape that cannot take the marker
+// wiring is rejected before the module or provider files are written, so no
+// partial scaffold is left behind.
+func TestMakeLua_providerRejectsUnwireableBootBeforeWriting(t *testing.T) {
+	shapes := map[string]string{
+		"single-line import":              singleLineImportBoot,
+		"marker above a single-line Boot": fileScopeMarkerBoot,
+	}
+
+	for name, boot := range shapes {
+		t.Run(name, func(t *testing.T) {
+			dir := seedProject(t)
+
+			writeFiles(t, dir, map[string]string{"app/boot.go": boot})
+
+			before := tree(t, dir)
+
+			_, err := runCmd(t, lua.New(newApp(t)), "payment", "--provider")
+			if err == nil {
+				t.Fatal("execute = nil, want the boot.go preflight to reject the shape")
+			}
+
+			mustContain(t, "error", err.Error(),
+				"app/boot.go",
+				"no files were written",
+				"paymentluaprovider.Provider{}",
+			)
+
+			assertTreeUnchanged(t, dir, before)
+
+			if _, statErr := os.Stat(filepath.Join(dir, "payment")); !os.IsNotExist(statErr) {
+				t.Errorf("partial scaffold left at payment/: %v", statErr)
+			}
+		})
+	}
+}
+
+// TestMakeLua_providerDryRunReportsTheSamePreflightRejection proves --dry-run
+// runs the same preflight as a real run and writes nothing while doing it.
+func TestMakeLua_providerDryRunReportsTheSamePreflightRejection(t *testing.T) {
+	dir := seedProject(t)
+
+	writeFiles(t, dir, map[string]string{"app/boot.go": singleLineImportBoot})
+
+	before := tree(t, dir)
+
+	dryOut, dryErr := runCmd(t, lua.New(newApp(t)), "payment", "--provider", "--dry-run", "--format", "json")
+	if dryErr == nil {
+		t.Fatal("dry run = nil, want the boot.go preflight to reject the shape")
+	}
+
+	if dryOut != "" {
+		t.Errorf("dry run reported actions despite the rejection:\n%s", dryOut)
+	}
+
+	assertTreeUnchanged(t, dir, before)
+
+	realOut, realErr := runCmd(t, lua.New(newApp(t)), "payment", "--provider")
+	if realErr == nil {
+		t.Fatal("execute = nil, want the boot.go preflight to reject the shape")
+	}
+
+	if dryErr.Error() != realErr.Error() {
+		t.Errorf("dry-run error = %q, want the real-run error %q", dryErr, realErr)
+	}
+
+	if realOut != "" {
+		t.Errorf("real run reported actions despite the rejection:\n%s", realOut)
+	}
+
+	assertTreeUnchanged(t, dir, before)
+}
+
+// TestMakeLua_providerWiresSingleLineCallBoot proves the preflight is not a
+// blanket ban on single-line Boot functions: when the marker sits inside a
+// multi-line Register call the wiring is valid, so the run proceeds and wires
+// it above the marker like the multi-line shape.
+func TestMakeLua_providerWiresSingleLineCallBoot(t *testing.T) {
+	dir := seedProject(t)
+
+	writeFiles(t, dir, map[string]string{"app/boot.go": singleLineCallBoot})
+
+	before := tree(t, dir)
+
+	out, err := runCmd(t, lua.New(newApp(t)), "payment", "--provider")
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	assertCreated(t, dir, before,
+		"payment/lua/module.go",
+		"payment/lua/module.md",
+		"payment/lua/docs/greet.md",
+		"payment/lua/payment.d.tl",
+		"payment/lua/lua_test.go",
+		"payment/lua/provider/provider.go",
+	)
+
+	boot := mustRead(t, dir, "app/boot.go")
+	mustContain(t, "app/boot.go", boot,
+		`paymentluaprovider "example.com/demo/payment/lua/provider"`,
+		"&paymentluaprovider.Provider{},",
+	)
+	mustWireAbove(t, "app/boot.go", boot, "&paymentluaprovider.Provider{},", "// hex:providers")
+
+	// The seeded one-line Boot is not gofmt-canonical to begin with, so the
+	// wired file only has to parse: the import wiring gofmt-formats the file,
+	// but the marker insertion keeps the marker's indentation rather than
+	// reformatting everything.
+	if _, parseErr := format.Source([]byte(boot)); parseErr != nil {
+		t.Errorf("wired app/boot.go does not parse: %v\n%s", parseErr, boot)
+	}
+
+	assertGofmt(t, dir, "payment/lua/provider/provider.go")
+
+	if !strings.Contains(out, "added paymentluaprovider.Provider") {
+		t.Errorf("report missing the provider wire action:\n%s", out)
+	}
+}

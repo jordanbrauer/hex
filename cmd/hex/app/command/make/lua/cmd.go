@@ -111,6 +111,12 @@ func run(app *hex.App, provider *bool, flags *generator.Flags) func(*cobra.Comma
 
 		ctx := cmd.Context()
 
+		bootFile := filepath.Join(root, "app", "boot.go")
+
+		if err := preflightProvider(svc, bootFile, data, *provider); err != nil {
+			return err
+		}
+
 		actions, err := svc.Run(ctx, "lua", root, data, opts)
 		if err != nil {
 			return err
@@ -124,7 +130,7 @@ func run(app *hex.App, provider *bool, flags *generator.Flags) func(*cobra.Comma
 
 			actions = append(actions, provActions...)
 
-			wireActions, err := wireProvider(svc, root, data, opts, cmd.ErrOrStderr())
+			wireActions, err := wireProvider(svc, bootFile, data, opts, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -134,6 +140,38 @@ func run(app *hex.App, provider *bool, flags *generator.Flags) func(*cobra.Comma
 
 		return generator.Report(cmd.OutOrStdout(), actions, opts.DryRun, flags.Format)
 	}
+}
+
+// providerImportPath is the import path of the provider package --provider
+// scaffolds.
+func providerImportPath(data luaData) string {
+	return data.ModulePath + "/" + data.Package + "/lua/provider"
+}
+
+// providerInsertion is the registration line --provider writes above
+// // hex:providers, comma included so it slots into a Register(...) list.
+func providerInsertion(data luaData) string {
+	return "&" + data.ProviderAlias + ".Provider{},"
+}
+
+// preflightProvider proves --provider can wire app/boot.go before the command
+// writes anything. It is a no-op without --provider and for a boot file with no
+// marker (wireProvider leaves that file alone and prints the install snippet
+// instead). Without the check a single-line app/boot.go — a one-line import
+// with no block, or a marker above a one-line Boot — is only discovered by
+// WireImportAlias/WireMarker, after the module and provider files are on disk,
+// leaving a partial scaffold.
+func preflightProvider(svc *generator.Service, bootFile string, data luaData, enabled bool) error {
+	if !enabled || !hasMarker(bootFile, providersMarker) {
+		return nil
+	}
+
+	err := svc.PreflightWire(bootFile, providersMarker, data.ProviderAlias, providerImportPath(data), providerInsertion(data))
+	if err != nil {
+		return fmt.Errorf("%w; no files were written. Register &%s.Provider{} above %s by hand, or reshape app/boot.go like `hex init` scaffolds (a multi-line import block and Register call)", err, data.ProviderAlias, providersMarker)
+	}
+
+	return nil
 }
 
 // scaffoldProvider renders <package>/lua/provider/provider.go. It is a direct
@@ -157,9 +195,7 @@ func scaffoldProvider(ctx context.Context, svc *generator.Service, root string, 
 // own app/provider package) plus a registration above the bare
 // `// hex:providers` marker. When the marker is absent the file is left alone
 // and the install snippet is printed instead of guessing where to patch.
-func wireProvider(svc *generator.Service, root string, data luaData, opts generator.Options, snippet io.Writer) ([]generator.Action, error) {
-	bootFile := filepath.Join(root, "app", "boot.go")
-
+func wireProvider(svc *generator.Service, bootFile string, data luaData, opts generator.Options, snippet io.Writer) ([]generator.Action, error) {
 	if !hasMarker(bootFile, providersMarker) {
 		printInstallSnippet(snippet, data)
 
@@ -172,9 +208,7 @@ func wireProvider(svc *generator.Service, root string, data luaData, opts genera
 
 	var actions []generator.Action
 
-	importPath := data.ModulePath + "/" + data.Package + "/lua/provider"
-
-	act, err := svc.WireImportAlias(bootFile, data.ProviderAlias, importPath, opts)
+	act, err := svc.WireImportAlias(bootFile, data.ProviderAlias, providerImportPath(data), opts)
 	if err != nil {
 		return actions, err
 	}
@@ -183,9 +217,7 @@ func wireProvider(svc *generator.Service, root string, data luaData, opts genera
 		actions = append(actions, *act)
 	}
 
-	insertion := "&" + data.ProviderAlias + ".Provider{},"
-
-	act, err = svc.WireMarker(bootFile, providersMarker, insertion, "added "+data.ProviderAlias+".Provider", opts)
+	act, err = svc.WireMarker(bootFile, providersMarker, providerInsertion(data), "added "+data.ProviderAlias+".Provider", opts)
 	if err != nil {
 		return actions, err
 	}

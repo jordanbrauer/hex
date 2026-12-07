@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/format"
 	"io"
@@ -263,29 +264,32 @@ func (s *Service) WireMarker(path, marker, insertion, detail string, opts Option
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 
-	already := bytes.Contains(source, bytes.TrimSpace([]byte(insertion)))
+	wired, changed, err := addInsertionToSource(source, marker, insertion)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 
 	if opts.DryRun {
-		if already {
-			return &Action{Kind: "skip", Path: path, Detail: "already wired"}, nil
+		return markerAction(path, detail, changed), nil
+	}
+
+	if changed {
+		if err := os.WriteFile(path, wired, 0o644); err != nil { //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
+			return nil, fmt.Errorf("write %s: %w", path, err)
 		}
-
-		if idx, _ := markerLineIndex(strings.Split(string(source), "\n"), marker); idx < 0 {
-			return nil, fmt.Errorf("marker %q not found as a bare line in %s", marker, path)
-		}
-
-		return &Action{Kind: "wire", Path: path, Detail: detail}, nil
 	}
 
-	if err := insertBeforeMarker(path, marker, insertion); err != nil {
-		return nil, err
+	return markerAction(path, detail, changed), nil
+}
+
+// markerAction records a marker wiring: "skip" when the insertion is already
+// there, "wire" when it was (or, under DryRun, would be) inserted.
+func markerAction(path, detail string, changed bool) *Action {
+	if !changed {
+		return &Action{Kind: "skip", Path: path, Detail: "already wired"}
 	}
 
-	if already {
-		return &Action{Kind: "skip", Path: path, Detail: "already wired"}, nil
-	}
-
-	return &Action{Kind: "wire", Path: path, Detail: detail}, nil
+	return &Action{Kind: "wire", Path: path, Detail: detail}
 }
 
 // WireImport adds importPath to path's import block if not already
@@ -339,6 +343,62 @@ func (s *Service) WireImportAlias(path, alias, importPath string, opts Options) 
 	}
 
 	return &Action{Kind: "wire", Path: path, Detail: detail}, nil
+}
+
+// PreflightWire reports whether wiring insertion above marker in path — first
+// adding `alias "importPath"` to the import block when importPath is set and
+// not already imported, the exact sequence WireImportAlias then WireMarker
+// writes — would leave path parsing as Go. Nothing is written: the wiring runs
+// on an in-memory copy and the result must parse. It checks shape, not types:
+// an identifier the wired file never imports is a compile error the parse
+// cannot see.
+//
+// Generators that write files before wiring a pre-existing one call this first,
+// so an unwireable target is rejected before any file lands (a partial scaffold
+// is worse than no scaffold). A single-line import (`import "x"`, with no
+// block) and a marker at file scope both fail: the import has nowhere to go and
+// the registration cannot stand outside a declaration. Pass an empty importPath
+// to preflight marker wiring alone.
+func (s *Service) PreflightWire(path, marker, alias, importPath, insertion string) error {
+	source, err := os.ReadFile(path) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+
+	wired, err := wireSource(source, marker, alias, importPath, insertion)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+
+	if _, err := format.Source(wired); err != nil {
+		return fmt.Errorf("%s: inserting %s above %s would not parse: %w", path, insertion, marker, err)
+	}
+
+	return nil
+}
+
+// wireSource applies the aliased-import then marker-insertion transformations
+// to source in memory, returning what those two wirings would write.
+func wireSource(source []byte, marker, alias, importPath, insertion string) ([]byte, error) {
+	src := source
+
+	if importPath != "" {
+		spec := fmt.Sprintf("%q", importPath)
+		if alias != "" {
+			spec = alias + " " + spec
+		}
+
+		wired, _, err := addImportToSource(src, spec, `"`+importPath+`"`)
+		if err != nil {
+			return nil, err
+		}
+
+		src = wired
+	}
+
+	wired, _, err := addInsertionToSource(src, marker, insertion)
+
+	return wired, err
 }
 
 // PromoteImport rewrites a blank import (`_ "x"`) in file to a real one.
@@ -435,33 +495,28 @@ func markerLineIndex(lines []string, marker string) (int, string) {
 	return -1, ""
 }
 
-// insertBeforeMarker finds marker in path's file and inserts insertion on
-// a new line before it. Idempotent: skips insertion when the exact text
-// is already present.
-func insertBeforeMarker(path, marker, insertion string) error {
-	source, err := os.ReadFile(path) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
-	if err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
-	}
-
+// addInsertionToSource inserts insertion on a new line above marker in source,
+// keeping the marker line's indentation. changed is false when the exact text
+// is already present — an idempotent no-op that leaves source untouched.
+func addInsertionToSource(source []byte, marker, insertion string) (out []byte, changed bool, err error) {
 	if bytes.Contains(source, bytes.TrimSpace([]byte(insertion))) {
-		return nil
+		return source, false, nil
 	}
 
 	lines := strings.Split(string(source), "\n")
 
 	markerLine, indent := markerLineIndex(lines, marker)
 	if markerLine < 0 {
-		return fmt.Errorf("marker %q not found as a bare line in %s", marker, path)
+		return nil, false, fmt.Errorf("marker %q not found as a bare line", marker)
 	}
 
 	block := indent + strings.TrimLeft(insertion, "\r\n\t ")
 
-	out := append([]string{}, lines[:markerLine]...)
-	out = append(out, block)
-	out = append(out, lines[markerLine:]...)
+	wired := append([]string{}, lines[:markerLine]...)
+	wired = append(wired, block)
+	wired = append(wired, lines[markerLine:]...)
 
-	return os.WriteFile(path, []byte(strings.Join(out, "\n")), 0o644) //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
+	return []byte(strings.Join(wired, "\n")), true, nil
 }
 
 // addImport inserts importPath into path's import block if not already
@@ -475,28 +530,46 @@ func addImport(path, importPath string) error {
 // insertImportLine inserts spec (an import spec such as `"path"` or
 // `alias "path"`) above the closing paren of path's first import block,
 // then rewrites the file gofmt-formatted. present is the substring whose
-// presence means the import is already there. The formatting pass means a
-// wired import lands in sorted position instead of at the end of the block.
+// presence means the import is already there.
 func insertImportLine(path, spec, present string) error {
 	source, err := os.ReadFile(path) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
 
+	wired, changed, err := addImportToSource(source, spec, present)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+
+	if !changed {
+		return nil // already imported
+	}
+
+	return os.WriteFile(path, wired, 0o644) //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
+}
+
+// addImportToSource inserts spec above the closing paren of source's first
+// import block and gofmt-formats the result, so the wired import lands in
+// sorted position instead of at the end of the block. present is the substring
+// whose presence means the import is already there, in which case source comes
+// back unchanged with changed=false. A file with a single-line import has no
+// block to insert into and errors.
+func addImportToSource(source []byte, spec, present string) (out []byte, changed bool, err error) {
 	src := string(source)
 
 	if strings.Contains(src, present) {
-		return nil // already imported
+		return source, false, nil
 	}
 
 	openIdx := strings.Index(src, "import (")
 	if openIdx < 0 {
-		return fmt.Errorf("import block not found in %s", path)
+		return nil, false, errors.New("import block not found")
 	}
 
 	closeIdx := strings.Index(src[openIdx:], ")")
 	if closeIdx < 0 {
-		return fmt.Errorf("import block not closed in %s", path)
+		return nil, false, errors.New("import block not closed")
 	}
 
 	closeIdx += openIdx
@@ -508,14 +581,14 @@ func insertImportLine(path, spec, present string) error {
 		lineStart++
 	}
 
-	out := src[:lineStart] + "\t" + spec + "\n" + src[lineStart:]
+	inserted := src[:lineStart] + "\t" + spec + "\n" + src[lineStart:]
 
-	formatted, err := format.Source([]byte(out))
+	formatted, err := format.Source([]byte(inserted))
 	if err != nil {
-		return fmt.Errorf("format %s after import wiring: %w", path, err)
+		return nil, false, fmt.Errorf("format after import wiring: %w", err)
 	}
 
-	return os.WriteFile(path, formatted, 0o644) //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
+	return formatted, true, nil
 }
 
 // promoteBlankImport rewrites the underscore-blank form of an import into

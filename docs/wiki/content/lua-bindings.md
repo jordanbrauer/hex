@@ -409,6 +409,15 @@ app's own `app/provider`). When that marker is missing, the generator leaves
 `app/boot.go` untouched and prints the import and registration snippet
 instead.
 
+Wiring is preflighted before any file is written. A `app/boot.go` that carries
+the marker but cannot hold the wiring — a single-line `import "x"` with no
+import block, or the marker above a one-line
+`func Boot(...) error { ... }` — makes `hex make lua --provider` fail up front
+with a message saying nothing was written, so a rejected run never leaves a
+partial scaffold. Reshape `Boot` into the multi-line `Register(...)` form
+`hex init` scaffolds (or register the provider by hand) and rerun; `--dry-run`
+reports the same rejection without touching disk.
+
 ## REPL and scripts
 
 A provider that installs a module on the shared `lua` environment makes it
