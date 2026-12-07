@@ -135,6 +135,14 @@ func Raw(fn lua.LGFunction) FuncOption {
 	return func(f *Function) { f.raw = fn }
 }
 
+// IsRaw reports whether the function was installed with the Raw option rather
+// than a typed Handler. A raw function owns its own Lua stack behaviour, so the
+// generator can describe it only from explicit descriptor metadata: without
+// Params and Returns the generated stub has nothing to render. The framework
+// catalogue check uses this to reject such a function (gen/framework), and a
+// consumer application's own catalogue check can do the same.
+func (f *Function) IsRaw() bool { return f.raw != nil }
+
 // Record declares one auxiliary Teal record: the shape of a table a module
 // function accepts or returns, such as a query or a result row. Records are
 // declared on the module with Module.Record and rendered by `hex gen lua`

@@ -110,8 +110,9 @@ are tracked separately so each review stays bounded.
   discovery/management surface, and its scripts remain trusted repo-local
   code (decision-6).
 - Generated `.d.tl` files are committed artifacts and are never edited by hand: `just lua-check` and the CI docs/lint gate enforce
-  that. The generator catalog is still an explicit list; TASK-118 tracks
-  making drift checks catch untracked stubs and catalog gaps.
+  that, including untracked new stubs, and the `gen/framework` tests fail
+  when a descriptor-backed binding package is missing from the catalogue or a
+  raw function carries no stub metadata.
 - Deferred follow-ups are tracked, not implied: per-parameter/return prose
   (TASK-117), deriving Teal records from Go structs (TASK-121), generator
   ergonomics (TASK-119), and per-module enable/disable configuration

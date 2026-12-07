@@ -1,0 +1,4 @@
+This file is a catalogue-completeness fixture: its path matches the
+top-level `<pkg>/lua` binding layout, but it is a regular file rather than a
+package directory. The catalogue scan must skip it instead of reading it as a
+Go package.

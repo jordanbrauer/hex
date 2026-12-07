@@ -224,7 +224,7 @@ not apply to it, and it renders as `...: <type>` in the signature plus a
    ```bash
    myapp gen lua    # in an application: writes app-owned stubs from app/lua/catalog.go
    hex gen lua      # in the hex repo (hidden command): writes every framework stub
-   just lua-check   # in the hex repo: fails if a committed <pkg>.d.tl is stale
+   just lua-check   # in the hex repo: fails if a <pkg>.d.tl is stale or untracked
    ```
 
 ## The stubs come from a catalogue
@@ -234,6 +234,31 @@ entry per module, pairing a descriptor constructor with the stub's path. An
 entry with **no target is read-only**: it documents the module in the Lua
 reference but `gen lua` never writes it, because the stub is committed and
 embedded somewhere else.
+
+`just lua-check` compares `git status` for `*.d.tl` rather than `git diff`,
+so it also fails when generation writes a stub that is not tracked yet:
+cataloguing a new module creates `<pkg>/lua/<module>.d.tl`, and forgetting
+the `git add` fails the gate instead of slipping through. CI's `docs` job
+runs the same check (`git status --porcelain --untracked-files=all --
+'*.d.tl'`), so an untracked stub fails the build too. `man-check` keeps its
+`git diff` form: the manpage generator writes a fixed page set
+(`hex.1.md`, `hex.3.md`), so it has no untracked-new-page case.
+
+For the framework catalogue, two tests in `gen/framework` keep it complete —
+they run in `go test ./...`, so the CI `test` job covers them:
+
+- `TestCatalog_coversEveryDescriptorBackedBindingPackage` scans the
+  repository's top-level `<pkg>/lua` packages with `go/parser` and fails
+  when one declares `func New(...) *lua.Module` (or `*hexlua.Module`) but has
+  no entry in `gen/framework.Catalog()`. The module name is assumed to equal
+  the package directory, which holds for every framework binding today.
+- `TestCatalog_rawFunctionsDeclareStubMetadata` fails when a catalogued
+  module declares a `lua.Raw` function with neither `Params` nor `Returns`:
+  a raw function owns its Lua stack behaviour, so the generator has nothing
+  to render and the stub would silently claim the function takes no
+  arguments and returns nothing. `lua.Function.IsRaw` exposes that
+  distinction; declare `Params`/`Returns` on the descriptor (as
+  `db.transaction` does).
 
 Two catalogues exist:
 
@@ -322,8 +347,10 @@ print(greeting) -- greeting: string
 ```
 
 In the hex repository, cataloguing a binding and running `just lua` (or
-`hex gen lua`) replaces its stub, and `just lua-check` fails when a committed
-`<pkg>.d.tl` is stale. A scaffolded binding starts with a placeholder stub
+`hex gen lua`) replaces its stub; `just lua-check` fails when a
+`<pkg>.d.tl` is stale *or* untracked, and the `gen/framework` catalogue
+tests fail when a descriptor-backed binding package has no catalogue entry.
+A scaffolded binding starts with a placeholder stub
 that already carries the example function's signature, so the package builds
 and Teal type-checks immediately; regenerating it is what needs the catalogue
 entry, which `hex make lua` writes for you.

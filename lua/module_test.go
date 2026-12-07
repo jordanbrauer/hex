@@ -480,6 +480,26 @@ func TestModule_rawFunctionControlsTheStack(t *testing.T) {
 	}
 }
 
+func TestFunction_IsRaw_distinguishesRawAndTypedFunctions(t *testing.T) {
+	module := lua.NewModule("probe").
+		Func("typed", okHandler,
+			lua.Params(lua.Required("key", "string")),
+			lua.Returns("string", "string"),
+		).
+		Func("raw", nil, lua.Raw(func(*gopherlua.LState) int { return 0 }))
+
+	functions := module.Functions()
+	if len(functions) != 2 {
+		t.Fatalf("module has %d functions, want 2", len(functions))
+	}
+
+	for _, fn := range functions {
+		if want := fn.Name == "raw"; fn.IsRaw() != want {
+			t.Errorf("%s IsRaw = %t, want %t", fn.Name, fn.IsRaw(), want)
+		}
+	}
+}
+
 func TestCall_typedArgumentsAndDefaults(t *testing.T) {
 	env := lua.New()
 	t.Cleanup(func() { _ = env.Close() })

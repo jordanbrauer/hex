@@ -216,6 +216,10 @@ fmt-check:
     fi
 
 # Verify generated manpage markdown matches the command tree. Helper for lint.
+#
+# Only `git diff` is needed here: the generator writes a fixed page set
+# (hex.1.md and hex.3.md), so there is no untracked-new-page case to catch —
+# unlike lua-check, where a newly catalogued module creates a new stub file.
 [private]
 man-check:
     #!/usr/bin/env bash
@@ -231,15 +235,27 @@ man-check:
 # Verify generated Teal type stubs match their Lua module descriptors. Runs
 # before man-check because hex.3 renders from the same descriptors. Helper for
 # lint.
+#
+# Compared with git status rather than git diff on purpose: a newly catalogued
+# module generates a brand-new <pkg>/lua/<module>.d.tl, which git diff cannot
+# see. One porcelain status catches every case — untracked, modified, staged,
+# and deleted stubs — and prints a deterministic, sorted report. Gitignored
+# paths are out of scope: git status skips them, and a catalogue Target under
+# an ignored directory is a repository-layout bug rather than stub drift.
 [private]
 lua-check:
     #!/usr/bin/env bash
     set -euo pipefail
     go run ./cmd/hex gen lua
-    if ! git diff --quiet -- '*.d.tl'; then
-        echo "Generated Teal type stubs are stale."
-        echo "Run 'just lua' (or 'go run ./cmd/hex gen lua') and commit the regenerated <pkg>/lua/*.d.tl."
-        git diff -- '*.d.tl'
+    status=$(git status --porcelain --untracked-files=all -- '*.d.tl')
+    if [ -n "$status" ]; then
+        echo "Generated Teal type stubs are stale, untracked, or deleted."
+        echo "Run 'just lua' (or 'go run ./cmd/hex gen lua') and commit every"
+        echo "<pkg>/lua/*.d.tl it writes, including new files ('git add')."
+        echo
+        echo "$status"
+        echo
+        git diff HEAD -- '*.d.tl' || true
         exit 1
     fi
 
@@ -248,9 +264,9 @@ tidy:
     go mod tidy
 
 # Regenerate the Lua Teal type stubs from their module descriptors. Run this
-# after changing a module descriptor (cache/lua/lua.go, disk/lua/lua.go,
-# search/lua/lua.go today, every binding once TASK-104 lands); commit the
-# regenerated <pkg>/lua/<module>.d.tl.
+# after changing a module descriptor — every framework binding is catalogued in
+# gen/framework/catalog.go — and commit the regenerated
+# <pkg>/lua/<module>.d.tl, including new files.
 lua:
     go run ./cmd/hex gen lua
 
