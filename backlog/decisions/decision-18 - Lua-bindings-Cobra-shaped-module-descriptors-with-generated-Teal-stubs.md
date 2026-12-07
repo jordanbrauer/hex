@@ -65,15 +65,18 @@ Teal stubs are generated from it.**
 
 - **Exact metadata layout:** `module.md` + `docs/<func>.md` per package, or
   a single `docs.md` with sections. Must stay embedded and diff-friendly.
-- **Module naming:** keep `agent` for `ai` (documented) or rename to `ai`
-  with a compatibility alias; same question for any future mismatch.
+- ~~**Module naming:** keep `agent` for `ai` (documented) or rename it.~~
+  **Resolved (2026-12-06): rename to `require("ai")`** to match the package,
+  no compatibility alias (pre-1.0), with a migration note. Recorded on
+  TASK-104.
 - **Generator catalog:** an explicit slice of constructors in
   `cmd/hex/app/command/genlua` vs a registration hook; keep it explicit and
   reviewable.
-- **`site` shape:** it is an installer (`Install(env, blocks)`) exposing
-  `site.block` (and decision-14's `filter`/`action`), not a plain function
-  module — model it as a module with installer semantics rather than
-  special-casing it.
+- ~~**`site` shape:** it is an installer ... rather than special-casing it.~~
+  **Resolved:** `site/lua` is not empty today (it exposes `site.block` and
+  loads scripts); it migrates to the module shape in TASK-104 and gains its
+  stub in TASK-103. The decision-14 `filter`/`action` surface is tracked
+  separately: TASK-111 (Go registry) and TASK-112 (Lua bridge).
 - **Shared marshaller:** `lua/conv` should also absorb the recursive
   `luaToGoValue`/`godump` path in `lua/plugin/runtime.go`.
 - **ADR:** a new ADR supersedes ADR-0007's "no bindings" section (next free

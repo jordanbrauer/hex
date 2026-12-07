@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
-updated_date: '2026-12-07T01:15:00Z'
+updated_date: '2026-12-07T01:19:00Z'
 labels:
   - lua
   - breaking
@@ -33,3 +33,9 @@ Normalise semantics: every function returns the `(value, err)` tuple (`nil, mess
 - [ ] #4 Providers still install modules in Register and no-op cleanly when no shared lua environment is bound.
 - [ ] #5 ADR-0026 records the design and supersedes ADR-0007; AGENTS/add-hex-package guidance updated; gofmt/vet/race green.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Naming decided 2026-12-06: rename the Lua module from `agent` to `ai` to match the package, no compatibility alias (pre-1.0); include a migration line in the ADR/notes. site/lua keeps its current `block` surface under the new module shape; decision-14 filter/action lands via TASK-111 (Go) + TASK-112 (Lua bridge).
+<!-- SECTION:NOTES:END -->
