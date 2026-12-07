@@ -84,19 +84,19 @@ Type stub for the `config` Lua module installed by hex/lua/provider.
 
 ## db
 
-Type stub for the `db` Lua module installed by hex/db/provider. Read at REPL / hex-run startup so Teal typechecks require("db").
+Type stub for the `db` Lua module installed by hex/db/provider.
 
 `db.query`
 :   `function(sql: string, ...: any): ({{string:any}}, string)`
 
-`db.queryOne`
+`db.query_one`
 :   `function(sql: string, ...: any): ({string:any}, string)`
 
 `db.exec`
-:   `function(sql: string, ...: any): (Result, string)`
+:   `function(sql: string, ...: any): (exec_result, string)`
 
 `db.transaction`
-:   `function(function(Executor)): (boolean, string)`
+:   `function(callback: function(tx: db): any): (any, string)`
 
 ## disk
 
@@ -227,7 +227,7 @@ Type stub for the `search` Lua module installed by hex/search/lua/provider.
 
 # TYPES
 
-## Result
+## exec_result
 
 A table used by the `db` module.
 
@@ -236,19 +236,6 @@ A table used by the `db` module.
 
 `last_insert_id`
 :   `integer`
-
-## Executor
-
-A table used by the `db` module.
-
-`query`
-:   `function(sql: string, ...: any): ({{string:any}}, string)`
-
-`queryOne`
-:   `function(sql: string, ...: any): ({string:any}, string)`
-
-`exec`
-:   `function(sql: string, ...: any): (Result, string)`
 
 ## document
 

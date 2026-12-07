@@ -20,7 +20,7 @@ import (
 //	                   starting with "pri" (print, primary_db, ...)
 //
 //	db.q<TAB>         member access: get _G.db, list keys starting
-//	                   with "q" (query, queryOne).
+//	                   with "q" (query, query_one).
 //
 //	obj.a.b<TAB>      chained access: walk _G.obj.a, list keys.
 //

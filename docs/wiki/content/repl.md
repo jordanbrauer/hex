@@ -95,7 +95,7 @@ typed globals in Teal mode.
 | `log`     | `log.info(msg, attrs)`, `log.debug`, `log.warn`, `log.error`    |
 | `env`     | `env.current()`, `env.is_production()`, ...                     |
 | `events`  | `events.emit(name, payload)`                                    |
-| `db`      | `db.query`, `db.queryOne`, `db.exec`, `db.transaction`          |
+| `db`      | `db.query`, `db.query_one`, `db.exec`, `db.transaction`         |
 | `cache`   | `cache.get`, `cache.set(k, v, ttl?)`, `cache.increment`, ...    |
 | `queue`   | `queue.publish(topic, body)`                                    |
 
@@ -229,7 +229,7 @@ state's globals table.
 ```
 myapp(tl)> pri<TAB>          → print
 myapp(tl)> db.q<TAB>          → db.query
-myapp(tl)> db.q<TAB><TAB>     → db.queryOne  (cycles)
+myapp(tl)> db.q<TAB><TAB>     → db.query_one  (cycles)
 myapp(tl)> db.q<TAB><TAB><TAB> → db.query      (wraps)
 ```
 

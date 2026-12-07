@@ -92,41 +92,44 @@ func (p *Provider) Register(app provider.Application) error {
 		return p.db, nil
 	})
 
-	p.installLuaModule(app, binding)
-
-	return nil
+	return p.installLuaModule(app, binding)
 }
 
 // installLuaModule preloads the 'db' Lua module against the shared
 // *hex/lua.Environment if one is bound in the container. Silently
 // no-ops when Lua isn't wired — hex/db is usable without Lua.
 //
-// Resolution of the *sql.DB is deferred to the first require("db")
-// so we don't poison the singleton with the pre-Boot error (pi-7ag).
-func (p *Provider) installLuaModule(app provider.Application, dbBinding string) {
+// The module descriptor is built with zero bindings at Register time, which
+// is enough to register its generated Teal stub and to validate the
+// Lua-visible surface (Module.Validate). Resolution of the *sql.DB is
+// deferred to the first require("db"): Register runs before Boot, so
+// resolving here would cache the "not yet opened" error in the singleton's
+// factory (pi-7ag).
+func (p *Provider) installLuaModule(app provider.Application, dbBinding string) error {
 	env, err := container.Make[*hexlua.Environment](app, "lua")
 	if err != nil || env == nil {
-		return
+		return nil
 	}
 
-	bindings := &dblua.Bindings{}
+	module := dblua.New(dblua.Bindings{})
+	if err := module.Validate(); err != nil {
+		return err
+	}
 
-	env.SetType("db", dblua.TypeStub)
+	env.SetType(module.Name, module.Stub)
 
-	env.PreloadModule("db", func(L *glua.LState) int {
-		if bindings.DB == nil {
-			db, err := container.Make[*sql.DB](app, dbBinding)
-			if err != nil {
-				L.RaiseError("db/provider: resolve %q: %v", dbBinding, err)
+	env.PreloadModule(module.Name, func(L *glua.LState) int {
+		db, err := container.Make[*sql.DB](app, dbBinding)
+		if err != nil {
+			L.RaiseError("db/provider: resolve %q: %v", dbBinding, err)
 
-				return 0
-			}
-
-			bindings.DB = db
+			return 0
 		}
 
-		return bindings.Loader(L)
+		return dblua.New(dblua.Bindings{DB: db}).Loader()(L)
 	})
+
+	return nil
 }
 
 // Boot opens the connection, applies pragmas, and runs the Migrator.

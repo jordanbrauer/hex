@@ -1,0 +1,9 @@
+driver = "sqlite"
+dsn = ":memory:"
+pragmas = []
+
+[pool]
+max_open_conns = 1
+max_idle_conns = 1
+conn_max_lifetime = "1h"
+conn_max_idle_time = "10m"

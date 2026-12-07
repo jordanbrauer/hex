@@ -63,8 +63,9 @@ keeps `stringSlice`, `queryOne`, `isTranslated`. There is no escape hatch and
 no camelCase shim: `lua.Module.Validate` enforces the rule, `hex gen-lua`
 refuses to render a violating descriptor, and `Module.Install` refuses to
 install one, so the generated stub and the runtime module cannot disagree
-about the surface. The hand-written `db` module is the remaining exception
-until TASK-124 migrates it (`queryOne` → `query_one`).
+about the surface. The `db` module was the last hand-written binding;
+TASK-124 migrated it to the same descriptor shape (`queryOne` →
+`query_one`), so no module is exempt.
 
 Bindings remain thin adapters over the package's Go interface: they call the
 same `cache.Cache`, `disk.Disk`, `search.Index`, `i18n.Translator`, and so
