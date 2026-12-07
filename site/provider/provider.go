@@ -4,15 +4,25 @@
 // "site" config namespace, binds the build-pipeline hook registry as
 // "site.hooks", and binds the site and theme renderer into the container
 // ("site" for the *site.Site, "site.renderer" for the *render.Renderer). Boot
-// freezes the registry, builds the first snapshot — so Go filters an app
-// provider registered after this one are part of the very first build — mounts
-// the rendered routes, including the provider-owned GET /stats page, which
-// themes render through their "stats" template, the search index, the link
-// graph (GET /api/graph, the same payload `hex site build` writes as
-// graph.json), and theme assets on the hex/web server ("http"). 5xx responses
-// render the theme's "500" page when the theme ships one, and fall back to
-// echo's default error response when it does not. Shutdown closes the site's
-// search index.
+// freezes the registry, attaches the Lua block extension when a block registry
+// is bound ("site.blocks" — resolved at Boot, because site/lua/provider
+// registers after this provider), builds the first snapshot — so Go filters
+// and Lua filters/actions registered by providers after this one are part of
+// the very first build — mounts the rendered routes, including the
+// provider-owned GET /stats page, which themes render through their "stats"
+// template, the search index, the link graph (GET /api/graph, the same payload
+// `hex site build` writes as graph.json), and theme assets on the hex/web
+// server ("http"). 5xx responses render the theme's "500" page when the theme
+// ships one, and fall back to echo's default error response when it does not.
+// Shutdown closes the site's search index.
+//
+// Provider order: register site/provider **before** hex/site/lua/provider.
+// This provider's Register binds "site.hooks"; the Lua provider's Register
+// loads the app's scripts into that registry; Boot freezes it. A Lua provider
+// registered first would find no registry, and its site.filter/site.action
+// calls would report the missing binding. Block-only apps are unaffected —
+// "site.blocks" is a soft dependency, and a Go-only app keeps the default
+// empty registry.
 //
 // Lifecycle hooks: build.before/build.after and page.rendered fire during each
 // build (Boot and every Reload); serve.started runs once Boot has mounted the
@@ -199,12 +209,6 @@ func (p *Provider) Register(app provider.Application) error {
 		opts.Sections = append(opts.Sections, site.Section{Name: s.Name, Prefix: s.Prefix, Title: s.Title})
 	}
 
-	// Soft dependency: a bound Lua block registry (site/lua/provider)
-	// extends the markdown pipeline with :::block dispatch.
-	if blocks, err := container.Make[*lua.Blocks](app, "site.blocks"); err == nil {
-		opts.Extensions = append(opts.Extensions, blocks.Extension())
-	}
-
 	// Soft dependency: a bound search opener (driver chosen by its own
 	// config) wins; otherwise the site falls back to the memory driver.
 	if opener, err := container.Make[search.Opener](app, "search"); err == nil {
@@ -345,6 +349,15 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 	}
 
 	p.registry.Freeze()
+
+	// Soft dependency, resolved here rather than in Register: a bound Lua
+	// block registry (site/lua/provider) extends the markdown pipeline with
+	// :::block dispatch. site/lua/provider registers after this provider
+	// (its scripts need "site.hooks"), and every Register runs before any
+	// Boot, so the binding exists by now.
+	if blocks, err := container.Make[*lua.Blocks](app, "site.blocks"); err == nil {
+		p.siteOpts.Extensions = append(p.siteOpts.Extensions, blocks.Extension())
+	}
 
 	snap, err := p.newSnapshot(ctx)
 	if err != nil {

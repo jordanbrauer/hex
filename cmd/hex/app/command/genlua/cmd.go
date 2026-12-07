@@ -32,13 +32,13 @@ import (
 	"github.com/jordanbrauer/hex/lua"
 	queuelua "github.com/jordanbrauer/hex/queue/lua"
 	searchlua "github.com/jordanbrauer/hex/search/lua"
+	sitelua "github.com/jordanbrauer/hex/site/lua"
 )
 
 // catalog lists every Lua module whose Teal stub is generated from its
 // descriptor. It is deliberately explicit and reviewable: adding a
 // constructor here opts that module into generation and the lua-check drift
-// gate. Modules still on a hand-written stub (site today) join the catalog
-// when their descriptor migration lands (TASK-112).
+// gate.
 //
 // Each constructor is called with zero bindings. A descriptor must build its
 // full module tree without dereferencing a backend (decision-18), so that is
@@ -56,6 +56,7 @@ var catalog = []func() *lua.Module{
 	func() *lua.Module { return loglua.New(loglua.Bindings{}) },
 	func() *lua.Module { return queuelua.New(queuelua.Bindings{}) },
 	func() *lua.Module { return searchlua.New(searchlua.Bindings{}) },
+	func() *lua.Module { return sitelua.New(sitelua.Bindings{}) },
 }
 
 // New builds the hidden `hex gen-lua` command. It writes one Teal stub per

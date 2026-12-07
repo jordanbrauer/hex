@@ -238,6 +238,19 @@ Type stub for the `search` Lua module installed by hex/search/lua/provider.
 `search.search`
 :   `function(q: query): (results, string)`
 
+## site
+
+Type stub for the `site` Lua module installed by hex/site/lua/provider.
+
+`site.block`
+:   `function(name: string, fn: (function(ctx: any): string)): (boolean, string)`
+
+`site.filter`
+:   `function(name: string, fn: (function(value: any, context: any): any), priority: integer): (boolean, string)`
+
+`site.action`
+:   `function(name: string, fn: (function(context: any)), priority: integer): (boolean, string)`
+
 # TYPES
 
 ## ai_usage
@@ -330,6 +343,192 @@ A table used by the `search` module.
 
 `hits`
 :   `{hit}`
+
+## block_context
+
+A table used by the `site` module.
+
+`name`
+:   `string`
+
+`args`
+:   `string`
+
+`body`
+:   `string`
+
+## toc_item
+
+A table used by the `site` module.
+
+`level`
+:   `integer`
+
+`id`
+:   `string`
+
+`text`
+:   `string`
+
+## infobox_field
+
+A table used by the `site` module.
+
+`key`
+:   `string`
+
+`value`
+:   `any`
+
+## frontmatter
+
+A table used by the `site` module.
+
+`title`
+:   `string`
+
+`summary`
+:   `string`
+
+`aliases`
+:   `{string}`
+
+`tags`
+:   `{string}`
+
+`owner`
+:   `string`
+
+`verified_until`
+:   `string`
+
+`infobox`
+:   `{infobox_field}`
+
+`extra`
+:   `{string:any}`
+
+## page_section
+
+A table used by the `site` module.
+
+`name`
+:   `string`
+
+`prefix`
+:   `string`
+
+`title`
+:   `string`
+
+## page_meta
+
+A table used by the `site` module.
+
+`tags`
+:   `{string}`
+
+`aliases`
+:   `{string}`
+
+`owner`
+:   `string`
+
+`verified_until`
+:   `string`
+
+`infobox`
+:   `{infobox_field}`
+
+`extra`
+:   `{string:any}`
+
+## page_flags
+
+A table used by the `site` module.
+
+`draft`
+:   `boolean`
+
+## document
+
+A table used by the `site` module.
+
+`id`
+:   `string`
+
+`fields`
+:   `{string:string}`
+
+## entry_summary
+
+A table used by the `site` module.
+
+`slug`
+:   `string`
+
+`title`
+:   `string`
+
+`summary`
+:   `string`
+
+## site_info
+
+A table used by the `site` module.
+
+`title`
+:   `string`
+
+`description`
+:   `string`
+
+`github_url`
+:   `string`
+
+## page
+
+A table used by the `site` module.
+
+`slug`
+:   `string`
+
+`title`
+:   `string`
+
+`summary`
+:   `string`
+
+`source_path`
+:   `string`
+
+`section`
+:   `page_section`
+
+`meta`
+:   `page_meta`
+
+`flags`
+:   `page_flags`
+
+`html`
+:   `string | nil`
+
+`plaintext`
+:   `string | nil`
+
+`toc`
+:   `{toc_item} | nil`
+
+## site_context
+
+A table used by the `site` module.
+
+`info`
+:   `site_info`
+
+`entries`
+:   `{entry_summary}`
 
 # ENVIRONMENT
 

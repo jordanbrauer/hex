@@ -40,6 +40,15 @@ func buildSite(t *testing.T, blocks *lua.Blocks) (*site.Site, error) {
 	})
 }
 
+// installModule installs the site module against env for the given bindings.
+func installModule(t *testing.T, env *hexlua.Environment, b lua.Bindings) {
+	t.Helper()
+
+	if err := lua.New(b).Install(env); err != nil {
+		t.Fatalf("install site module: %v", err)
+	}
+}
+
 // luaBlocks loads the fixture Lua scripts into a fresh environment.
 func luaBlocks(t *testing.T) (*lua.Blocks, *hexlua.Environment) {
 	t.Helper()
@@ -48,7 +57,7 @@ func luaBlocks(t *testing.T) (*lua.Blocks, *hexlua.Environment) {
 	t.Cleanup(func() { _ = env.Close() })
 
 	blocks := lua.NewBlocks()
-	lua.Install(env, blocks)
+	installModule(t, env, lua.Bindings{Blocks: blocks})
 
 	if err := lua.LoadFS(env, sub(t, "scripts")); err != nil {
 		t.Fatalf("LoadFS: %v", err)
@@ -139,7 +148,7 @@ func TestLoadFS_namesScriptErrors(t *testing.T) {
 	t.Cleanup(func() { _ = env.Close() })
 
 	blocks := lua.NewBlocks()
-	lua.Install(env, blocks)
+	installModule(t, env, lua.Bindings{Blocks: blocks})
 
 	bad := fstest.MapFS{"broken.lua": {Data: []byte("this is not lua(")}}
 
@@ -154,7 +163,7 @@ func TestInstall_requiresSiteModuleViaRequire(t *testing.T) {
 	t.Cleanup(func() { _ = env.Close() })
 
 	blocks := lua.NewBlocks()
-	lua.Install(env, blocks)
+	installModule(t, env, lua.Bindings{Blocks: blocks})
 
 	err := env.ExecString(`
 		local site = require("site")

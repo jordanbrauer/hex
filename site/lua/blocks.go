@@ -1,11 +1,3 @@
-// Package lua adds Lua-scriptable content blocks to hex/site: markdown
-// \u003ccode\u003e:::name args … :::\u003c/code\u003e blocks dispatch to handlers registered from Lua
-// scripts (or from Go), and the handler's returned HTML replaces the block.
-//
-// Blocks render at build time, inside site.Build's single-goroutine render
-// pass — handlers are trusted code (the same posture as .hex/command/
-// plugins, ADR-0017/decision-6): returned HTML is injected verbatim, so a
-// script can emit markup the markdown pipeline would otherwise escape.
 package lua
 
 import (

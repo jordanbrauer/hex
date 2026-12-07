@@ -9,8 +9,7 @@ tags: [reference]
 The site engine exposes its build pipeline through one registry of
 **filters** and **actions**. A filter transforms a value and returns its
 replacement; an action observes a lifecycle point and returns nothing.
-Hooks come from Go today (Lua/Teal registration and the generated stubs
-land with the Lua bridge); both sides drive the same registry.
+Hooks come from Go or Lua, and both sides drive the same registry.
 
 Hooks run at **build and reload time only** — never per request. `hex
 site serve` builds once and rebuilds on watcher reloads; `hex site build`
@@ -46,6 +45,46 @@ Hook names outside the catalogue are rejected at registration
 (`hooks.ErrUnknownHook`), as is registering a filter as an action or the
 reverse (`hooks.ErrWrongKind`). Typed registration (`hooks.AddFilter`,
 `hooks.AddAction`) also checks the value and context types up front.
+
+## Registering a Lua hook
+
+Lua reaches the same registry through the `site` module, installed by
+`hex/site/lua/provider` from the app's script tree. Register
+`site/provider` **before** `hex/site/lua/provider`: the site provider binds
+`site.hooks` in Register, the Lua provider loads scripts (between Register
+and Boot), and Boot freezes the registry and builds. That ordering is what
+makes a script's filter part of the very first build.
+
+```lua
+local site = require("site")
+
+site.filter("markdown.html", function(html, page)
+  return (html:gsub("TODO", '<span class="todo">TODO</span>'))
+end, 20)
+
+site.action("build.after", function(ctx)
+  print("built " .. #ctx.entries .. " pages")
+end)
+```
+
+`site.block` (the `:::name` shortcode) needs no registry and keeps working
+on its own. `site.filter` and `site.action` return `(true, nil)` on success
+and `(nil, message)` for an unknown name, a wrong kind, a non-integer
+priority, or a missing `site.hooks` binding.
+
+Context tables are explicit, not reflected from Go structs: a `page` table
+(`slug`, `title`, `summary`, `source_path`, `section`, `meta`, `flags`, and
+`html`/`plaintext`/`toc` only for the hook that owns them) and a
+`site_context` table (`info`, `entries`). They are read-only by convention:
+a filter changes the corpus by returning a replacement value. The generated
+`site.d.tl` stub declares both records, so `hex(3)` documents them under
+**TYPES** next to the module's functions; the stub and the module docs
+(`site/lua/docs/`) are the reference for the exact fields.
+
+Teal callers type the callback the way the stub declares it —
+`function(value: any, context: any): any` for a filter,
+`function(context: any)` for an action, `function(ctx: any): string` for a
+block — and reach context fields through the documented table shapes.
 
 ## Catalogue
 
