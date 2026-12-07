@@ -46,12 +46,14 @@ jobs:
 
       # golangci-lint-action@v8 defaults to v2 binaries. The explicit
       # `version` pin keeps CI on the exact release contributors run
-      # locally via `just lint` (Homebrew currently ships v2.12.2);
+      # locally via `just lint` after `just lint-tool`. The pin must match
+      # the justfile's golangci_version — older releases cannot read newer
+      # Go export data (v2.12.2 fails on Go 1.27; v2.15.0 supports it).
       # bump both together when upgrading.
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v8
         with:
-          version: v2.12.2
+          version: v2.15.0
 
   # docs: the generated manpage markdown (docs/man/hex.{1,3}.md) must stay
   # in sync with the command tree, help files, and Lua type stubs. This is

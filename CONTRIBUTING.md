@@ -97,7 +97,10 @@ network-dependent example tests; if you must, gate them on
 - Go 1.26 or newer.
 - [`just`](https://github.com/casey/just) if you want the recipe
   convenience; the underlying commands are plain `go`.
-- [`golangci-lint`](https://golangci-lint.run) for `just lint`.
+- [`golangci-lint`](https://golangci-lint.run) for `just lint`. Install the
+  pinned version with `just lint-tool` (it matches CI). Newer Go toolchains
+  emit export data that older golangci-lint releases cannot read, so a stale
+  global binary fails for toolchain reasons rather than code reasons.
 - Node 22 for the wiki frontend recipes (`just frontend`,
   `just frontend-example`, `just docs-site`, `just example-site`).
   pnpm is the standard package manager; each frontend's `package.json`

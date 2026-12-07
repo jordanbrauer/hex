@@ -4,6 +4,12 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+# golangci-lint version used by CI and the `lint-tool` recipe. Keep this in
+# sync with .github/workflows/ci.yml — the pin exists so local and CI agree,
+# and because older releases cannot read the export data of newer Go
+# toolchains (v2.12.2 fails on Go 1.27; v2.15.0 supports it).
+golangci_version := "v2.15.0"
+
 # List available recipes.
 default:
     @just --list
@@ -176,6 +182,12 @@ vet:
 # Run golangci-lint, plus the format + generated-docs checks CI also gates on.
 lint: fmt-check man-check
     golangci-lint run ./...
+
+# Install the pinned golangci-lint (matches CI) into $(go env GOPATH)/bin.
+# Run this once after upgrading Go: older releases cannot decode the export
+# data of newer toolchains, so `just lint` fails for toolchain reasons.
+lint-tool:
+    go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{golangci_version}}
 
 # govulncheck is pinned here and run through `go run ...@version`, outside the
 # module graph: the tool is a dev/CI dependency, not something consumers of hex
