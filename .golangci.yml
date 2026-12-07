@@ -1,7 +1,9 @@
-# hex uses a deliberately loose linter set for now — enough to catch
-# real bugs without blocking existing code on style. Strictness gets
-# ratcheted up in follow-up passes; open a PR before adding a linter
-# that flags a large chunk of the tree.
+# hex runs a deliberately chosen linter set: bug-pattern detection plus
+# a small, tuned slice of idiom checks. Style linters are enabled only
+# where their findings were worth triaging in this tree; a linter that
+# mainly flags the repo's established conventions stays out (see the
+# dupl note below). Strictness gets ratcheted up in follow-up passes;
+# open a PR before adding a linter that flags a large chunk of the tree.
 #
 # golangci-lint v2 config format.
 
@@ -63,6 +65,46 @@ linters:
     - gocognit
     - funlen
     - maintidx
+    # gocritic's stable diagnostic + style checks catch correctness smells
+    # govet/staticcheck don't model (an append assigned to a different
+    # slice, a single-case type switch). The default check set is kept —
+    # enable-all reports 270 findings of micro-style, which is not what
+    # this ratchet is for — with one documented opt-out: captLocal reports
+    # 64 of the 68 raw findings against `L`, the gopher-lua convention
+    # every Lua binding here follows (the upstream package's API spells
+    # its *lua.LState parameter `L`). Renaming it would fight the wrapped
+    # library for zero readability gain.
+    - gocritic
+    # revive covers idiom rules no other enabled linter does: shadowing a
+    # builtin (`max`, `close`), Go-style identifier naming, and doc
+    # comments on exported symbols. Its defaults needed three adjustments
+    # because the findings are interface plumbing, published-API naming or
+    # a library idiom rather than defects:
+    #
+    # unused-parameter accounted for 111 of revive's 138 raw findings. The
+    # vast majority are interface-mandated signatures (Lua bindings, BDD
+    # steps, Bubble Tea methods, template funcs) where the parameter must
+    # stay to satisfy the type; the rest are helpers whose unused argument
+    # documents the call. Silencing it would mean 111 `_` renames for no
+    # signal. exported keeps its comment check (real gaps existed on the
+    # tui renderers and progress model) but drops its stutter check: it
+    # wants hash.HashPassword and site.SiteInfo renamed, which is a
+    # breaking public-API change for a naming preference.
+    # dot-imports allows gomega only — the dot import is that library's
+    # documented assertion idiom and those two hits were the only ones.
+    - revive
+
+  # dupl is deliberately not enabled (static-analysis audit row 5). At its
+  # upstream default of 150 tokens it reports one clone pair in this tree,
+  # and both sides are the same table-driven test in tui/markup — the
+  # repo's dominant test idiom, where identical table shapes are the point.
+  # At 100 tokens it reports 12 raw reports across five packages, ten of
+  # them table boilerplate in test files; the only production clone
+  # (lua/plugin's per-type flag dispatch) is a deliberate parallel shape.
+  # At 200 tokens it is silent repo-wide. Every threshold that produces
+  # "signal" here buys nolint churn instead, so it stays off. Revisit if a
+  # hand-found production clone suggests the tree is drifting; re-run at
+  # the default threshold first.
 
   exclusions:
     rules:
@@ -115,6 +157,29 @@ linters:
 
     maintidx:
       under: 20
+
+    gocritic:
+      disabled-checks:
+        # See the enable-list note above: `L` is gopher-lua's convention.
+        - captLocal
+
+    revive:
+      # A bare `rules:` list replaces revive's default set entirely, so
+      # start from the defaults and apply the three adjustments documented
+      # above.
+      enable-default-rules: true
+      rules:
+        - name: unused-parameter
+          disabled: true
+        - name: exported
+          arguments:
+            # Keep the exported-comment check; drop the stutter rename
+            # demands on published API names.
+            - disableStutteringCheck
+        - name: dot-imports
+          arguments:
+            - allowedPackages:
+                - github.com/onsi/gomega
 
     # gosec: no rule-level `includes`/`excludes`, no severity/confidence
     # filtering: each finding is either fixed or suppressed on its own line

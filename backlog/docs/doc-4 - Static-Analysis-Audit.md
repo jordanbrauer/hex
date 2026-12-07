@@ -14,8 +14,8 @@ audit of the repo's meta/tooling surface (see git log around
 
 ## What hex runs today
 
-`.golangci.yml` deliberately runs a **lenient** set of bug-pattern and
-maintainability linters:
+`.golangci.yml` deliberately runs a **lenient** set of bug-pattern,
+maintainability and idiom linters:
 
 - `govet` — official, compiler-adjacent bug detection
 - `staticcheck` — SA-rules: real bugs, dead code, performance
@@ -26,10 +26,23 @@ maintainability linters:
 - `gocognit` — cognitive complexity (nesting-weighted branch count)
 - `funlen` — raw function size (lines and statements)
 - `maintidx` — maintainability index (complexity + volume + comments)
+- `gocritic` — stable diagnostics + style checks; `captLocal` is opted
+  out because `L` is gopher-lua's convention across every Lua binding
+- `revive` — idiom rules (builtin shadowing, Go naming, exported doc
+  comments); `unused-parameter` is disabled and `exported`'s stutter
+  check is off, both documented inline with measured counts
 
-The last five landed with rows 3 and 4 below: every finding was either
-refactored (behaviour-preserving) or suppressed at its own line with a
-reason, so none of them carries rule-level or path-level exclusions.
+Each plan row below landed a slice of these (rows 3–5): every finding was
+fixed behaviour-preservingly or suppressed at its own line with a
+reason. Aside from the pre-existing `_test.go`/QF1011 text filter in
+`linters.exclusions` (an intentional exception for `var _ Interface =
+expr` assertions), no path- or module-level exclusions exist. The
+check-level opt-outs named above (plus `dot-imports`' gomega allowlist)
+are the only broad tuning this row adds, each justified by a measured
+false-positive rate in this tree rather than by preference.
+`dupl` was evaluated alongside `gocritic`/`revive` (row 5) and
+deliberately stays off — see the Duplication section.
+
 Complexity thresholds sit below the upstream defaults where that catches
 this tree's real outliers (`gocognit` 23) and above them where the
 defaults would flag every long test table (`funlen` 100 lines / 60
@@ -102,13 +115,21 @@ Bubble Tea `Update` switch remains suppressed, line-scoped.
 
 `revive` (modern `golint` replacement), `gocritic` (style + minor bug
 diagnostics, has auto-fix), `ireturn`, `unparam`, `unconvert`,
-`wastedassign`. None enabled today.
+`wastedassign`. `revive` and `gocritic` are enabled (row 5) with the
+check-level opt-outs listed above; the remaining tools are not enabled
+today.
 
 ### Duplication
 
 `dupl` — literal code-clone detection. No real Go equivalent existed
-before this; PHP has similar via PHPMD's copy-paste detector. Not
-enabled today.
+before this; PHP has similar via PHPMD's copy-paste detector. Evaluated
+in row 5 and **declined**: at the upstream default of 150 tokens it
+reports one clone pair in this tree, both sides the same table-driven
+test in `tui/markup` (identical table shapes are the point of this
+repo's dominant test idiom); at 100 tokens it reports 12 raw reports
+across five packages, ten of them table boilerplate in test files; at
+200 it is silent repo-wide. Revisit if a hand-found production clone
+suggests the tree is drifting, starting at the default threshold.
 
 ### Dependency vulnerability scanning
 
@@ -180,7 +201,7 @@ Ordered by cost/value, not urgency — nothing here is a fire.
 | 2 | Add `.github/workflows/codeql.yml` (default Go query pack, on-push + weekly cron) | Free for public repos; catches a bug class (taint/injection) nothing else here covers; most relevant given the Lua + file-generation surface | Done — push/PR to `main` + weekly cron, `github/codeql-action` v3 init → autobuild → analyze |
 | 3 | Revisit `.golangci.yml`'s lenient set — candidates: `gosec`, `errcheck` | Bug-pattern detection, not style; low false-positive risk relative to the style/complexity tools | Done — both enabled with inline rationale; real findings fixed (unchecked renders/close/flush, a skipped CLI shutdown, a missing rows.Err check, a private REPL history dir), intentional ones suppressed line-scoped with a reason. No rule-level or path-level exclusions |
 | 4 | Complexity linters (`gocognit`, `funlen`, `maintidx`) | Style/maintainability, not correctness; real hits exist (see list above) but no urgency; would need per-function `//nolint` triage for the outliers before enabling repo-wide | Done — all three enabled with inline thresholds; the TASK-11 leftovers plus the other outliers were refactored behaviour-preservingly (markup table rendering + style resolution, `config.Load`, site build/serve setup, `site.Build`, provider registration/mounting, generator scaffolding, Lua flag wiring, the search driver contract). Only inherently branchy surfaces are suppressed line-scoped (the Bubble Tea `Update` message switch). No rule-level or path-level exclusions |
-| 5 | Duplication (`dupl`) + broader idiom set (`revive`, `gocritic`) | Highest false-positive/bikeshed risk of the group; land last if at all | Deferred |
+| 5 | Duplication (`dupl`) + broader idiom set (`revive`, `gocritic`) | Highest false-positive/bikeshed risk of the group; land last if at all | Done — evaluated. `gocritic` enabled on its default stable check set with `captLocal` disabled (64 of 68 raw findings were the gopher-lua `L` convention; the other 4 were real and fixed: a single-case type switch, an append assigned to a different slice, two `unlambda` wrappers). `revive` enabled on its default rules minus `unused-parameter` (111 of 138 raw findings, mostly interface-mandated signatures) with `exported`'s stutter sub-check off (3 breaking public-API rename demands) and `dot-imports` allowing gomega (2 findings, that library's documented idiom); the remaining 22 findings were fixed — exported doc comments, `struct_`/`real_` renames, four builtin-shadow findings across three rename sites (`max` local, `max` parameter, `close` parameter). `dupl` declined: one test-table clone pair at the default 150 tokens, 12 raw reports (10 test boilerplate) at 100, silent at 200. Revisit dupl only if a hand-found production clone appears |
 
 Each row that gets picked up should follow the same pattern as the
 existing `.golangci.yml`: document *why* a check is included or

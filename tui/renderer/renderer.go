@@ -26,6 +26,7 @@ import (
 // Format represents an output format for command results.
 type Format string
 
+// Format* constants are the output formats ParseFormat understands.
 const (
 	FormatJSON  Format = "json"
 	FormatYAML  Format = "yaml"
@@ -104,6 +105,7 @@ type JSONRenderer struct {
 	writer io.Writer
 }
 
+// Render writes data to the writer as indented JSON.
 func (r *JSONRenderer) Render(data any) error {
 	b, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
@@ -115,6 +117,7 @@ func (r *JSONRenderer) Render(data any) error {
 	return err
 }
 
+// Format returns FormatJSON.
 func (r *JSONRenderer) Format() Format {
 	return FormatJSON
 }
@@ -124,6 +127,7 @@ type YAMLRenderer struct {
 	writer io.Writer
 }
 
+// Render writes data to the writer as YAML.
 func (r *YAMLRenderer) Render(data any) error {
 	b, err := yaml.Marshal(data)
 	if err != nil {
@@ -135,6 +139,7 @@ func (r *YAMLRenderer) Render(data any) error {
 	return err
 }
 
+// Format returns FormatYAML.
 func (r *YAMLRenderer) Format() Format {
 	return FormatYAML
 }
@@ -144,6 +149,7 @@ type TOMLRenderer struct {
 	writer io.Writer
 }
 
+// Render writes data to the writer as TOML.
 func (r *TOMLRenderer) Render(data any) error {
 	b, err := toml.Marshal(data)
 	if err != nil {
@@ -155,6 +161,7 @@ func (r *TOMLRenderer) Render(data any) error {
 	return err
 }
 
+// Format returns FormatTOML.
 func (r *TOMLRenderer) Format() Format {
 	return FormatTOML
 }
@@ -166,6 +173,7 @@ type CSVRenderer struct {
 	writer io.Writer
 }
 
+// Render flattens data into CSV rows, writing the header first.
 func (r *CSVRenderer) Render(data any) error {
 	// Normalize to JSON-friendly types via round-trip. UseNumber
 	// preserves numeric precision (avoids float64 conversion).
@@ -237,6 +245,7 @@ func (r *CSVRenderer) Render(data any) error {
 	return w.Error()
 }
 
+// Format returns FormatCSV.
 func (r *CSVRenderer) Format() Format {
 	return FormatCSV
 }
@@ -284,6 +293,8 @@ type TextRenderer struct {
 	format Format
 }
 
+// Render prefers a Templated, then Tabular, then fmt.Stringer
+// representation of data, writing the result as text.
 func (r *TextRenderer) Render(data any) error {
 	if t, ok := data.(Templated); ok {
 		tmpl := t.Template()
@@ -319,6 +330,7 @@ func (r *TextRenderer) Render(data any) error {
 	return err
 }
 
+// Format returns the format the renderer was created with.
 func (r *TextRenderer) Format() Format {
 	return r.format
 }

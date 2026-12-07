@@ -25,6 +25,7 @@
 package repl
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -311,8 +312,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.bannerShown = true
 	}
 
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	if msg, ok := msg.(tea.KeyMsg); ok {
 		// Any key that isn't Tab / Shift+Tab breaks a completion
 		// cycle. Reset once here so downstream cases don't have to
 		// remember.
@@ -351,7 +351,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			echo := m.renderPrompt() + m.styles.Input.Render(line)
 			m.echoes = append(m.echoes, echo)
 
-			cmds := append(initCmds, tea.Println(echo))
+			cmds := slices.Concat(initCmds, []tea.Cmd{tea.Println(echo)})
 
 			// Empty submits: in continuation mode, treat as "finish
 			// input as-is" (evaluate whatever's buffered). Outside

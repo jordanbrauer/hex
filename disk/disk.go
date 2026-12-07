@@ -120,6 +120,7 @@ type TempURLer interface {
 // filesystem permissions.
 type Visibility string
 
+// Visibility values accepted by drivers that expose per-file visibility.
 const (
 	VisibilityPublic  Visibility = "public"
 	VisibilityPrivate Visibility = "private"

@@ -480,13 +480,13 @@ func promoteBlankImport(file, importPath string) error {
 	}
 
 	blank := fmt.Sprintf(`_ %q`, importPath)
-	real_ := fmt.Sprintf(`%q`, importPath)
+	promoted := fmt.Sprintf(`%q`, importPath)
 
 	if !bytes.Contains(data, []byte(blank)) {
 		return nil // already promoted or never blank
 	}
 
-	out := bytes.ReplaceAll(data, []byte(blank), []byte(real_))
+	out := bytes.ReplaceAll(data, []byte(blank), []byte(promoted))
 
 	return os.WriteFile(file, out, 0o644) //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
 }

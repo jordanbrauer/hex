@@ -22,7 +22,7 @@ func opener(t *testing.T) search.Opener {
 }
 
 func TestMemory_satisfiesTheDriverContract(t *testing.T) {
-	searchtest.Contract(t, func(t *testing.T) search.Opener { return opener(t) })
+	searchtest.Contract(t, opener)
 }
 
 func TestMemory_tiesBreakByIDAscending(t *testing.T) {

@@ -86,11 +86,9 @@ var SharedFuncMap = template.FuncMap{
 		return "false"
 	},
 
-	// join wraps strings.Join for use in templates.
+	// join exposes strings.Join to templates.
 	//   {{ join .Scopes ", " }}
-	"join": func(elems []string, sep string) string {
-		return strings.Join(elems, sep)
-	},
+	"join": strings.Join,
 
 	// pad right-pads a string to the given width with spaces.
 	"pad": func(width int, s string) string {

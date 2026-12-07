@@ -107,12 +107,12 @@ func run(app *hex.App, all *bool, actionsFlag *string, flags *generator.Flags) f
 		}
 
 		pkg := generator.GoPackageName(name)
-		struct_ := generator.PascalCase(name)
+		structName := generator.PascalCase(name)
 
 		data := controllerData{
 			Package:     pkg,
-			Struct:      struct_,
-			Constructor: "New" + struct_,
+			Struct:      structName,
+			Constructor: "New" + structName,
 			Path:        "/" + pkg,
 			Variable:    generator.CamelCase(name),
 			Actions:     selected,

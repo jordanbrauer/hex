@@ -58,10 +58,12 @@ type Model struct {
 	progOpts     []tea.ProgramOption
 }
 
+// Init starts the spinner ticking.
 func (m Model) Init() tea.Cmd {
 	return m.spinner.Tick
 }
 
+// Update advances the bar on step messages and quits on ctrl+c or q.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
@@ -124,6 +126,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// View renders the progress bar and the current step label.
 func (m Model) View() string {
 	if m.done {
 		return ""

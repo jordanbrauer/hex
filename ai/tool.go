@@ -8,9 +8,12 @@ import (
 
 // Tool call and response types re-exported from fantasy.
 type (
-	ToolCall     = fantasy.ToolCall
+	// ToolCall is a model's request to invoke one tool.
+	ToolCall = fantasy.ToolCall
+	// ToolResponse is the result of a tool invocation.
 	ToolResponse = fantasy.ToolResponse
-	ToolInfo     = fantasy.ToolInfo
+	// ToolInfo describes a tool offered to the model.
+	ToolInfo = fantasy.ToolInfo
 )
 
 // NewTool constructs a typed agent tool. The input struct produces a

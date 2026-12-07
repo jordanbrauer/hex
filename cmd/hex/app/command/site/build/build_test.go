@@ -807,9 +807,9 @@ func pngSize(t *testing.T, path string) (int, int) {
 }
 
 // element returns the first block in page that opens with open and closes
-// with close, so assertions target that element rather than the same words
-// elsewhere on the page.
-func element(t *testing.T, page, open, close string) string {
+// with closeTag, so assertions target that element rather than the same
+// words elsewhere on the page.
+func element(t *testing.T, page, open, closeTag string) string {
 	t.Helper()
 
 	start := strings.Index(page, open)
@@ -817,12 +817,12 @@ func element(t *testing.T, page, open, close string) string {
 		t.Fatalf("page has no %q block", open)
 	}
 
-	end := strings.Index(page[start:], close)
+	end := strings.Index(page[start:], closeTag)
 	if end < 0 {
 		t.Fatalf("%q block is not closed", open)
 	}
 
-	return page[start : start+end+len(close)]
+	return page[start : start+end+len(closeTag)]
 }
 
 // breadcrumb returns the built page's breadcrumb nav block, so assertions

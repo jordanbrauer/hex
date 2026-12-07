@@ -230,12 +230,12 @@ func (r *Runner) dispatch(ctx context.Context, msg *queue.Message) error {
 		return nil
 	}
 
-	max := env.MaxAttempts
-	if max == 0 {
-		max = r.opts.MaxAttempts
+	maxAttempts := env.MaxAttempts
+	if maxAttempts == 0 {
+		maxAttempts = r.opts.MaxAttempts
 	}
 
-	if max > 0 && env.Attempt >= max {
+	if maxAttempts > 0 && env.Attempt >= maxAttempts {
 		hexlog.Error("jobs: exhausted retries", "name", env.Name, "attempt", env.Attempt, "error", err)
 		r.deadLetter(ctx, msg, env, err)
 
@@ -321,20 +321,20 @@ func (r *Runner) deadLetter(ctx context.Context, msg *queue.Message, env Envelop
 }
 
 // backoff returns the delay for the given attempt number.
-func backoff(attempt int, base, max time.Duration) time.Duration {
+func backoff(attempt int, base, maxDelay time.Duration) time.Duration {
 	if attempt < 1 {
 		attempt = 1
 	}
 
-	// base * 2^(attempt-1) — cap at max, guard against overflow.
+	// base * 2^(attempt-1) — cap at maxDelay, guard against overflow.
 	shift := attempt - 1
 	if shift > 30 {
-		return max
+		return maxDelay
 	}
 
 	d := time.Duration(float64(base) * math.Pow(2, float64(shift)))
-	if d < 0 || d > max {
-		return max
+	if d < 0 || d > maxDelay {
+		return maxDelay
 	}
 
 	return d
