@@ -1,12 +1,12 @@
 ---
 id: TASK-104
 title: >-
-  lua: migrate all bindings to module descriptors (tuple error convention,
-  ADR-0026)
+  lua: migrate the simple bindings to module descriptors (env, log, config,
+  events, queue)
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
-updated_date: '2026-12-07T18:39:00Z'
+updated_date: '2026-12-07T19:28:00Z'
 labels:
   - lua
   - breaking
@@ -15,24 +15,25 @@ dependencies:
   - TASK-102
   - TASK-103
   - TASK-115
+  - TASK-123
 ordinal: 104000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Decision-18 items 1/4/5. Port the remaining eight binding packages (env, log, events, queue, config, db, ai/agent, site) to the Cobra-shaped `New(bindings) *lua.Module` descriptor from the foundation ticket, replacing hand-written `Bindings`/`Loader`/`TypeStub` triples with the descriptor + generated stubs.
+Split out of the original all-bindings migration (2026-12-07). Port only env, log, config, events and queue to the decision-18 Cobra-shaped New(bindings) *lua.Module descriptor, replacing their hand-written Bindings/Loader/TypeStub triples. db is TASK-124, ai (agent -> ai) is TASK-125, and site is TASK-112 - do not touch them here.
 
-Normalise semantics: every function returns the `(value, err)` tuple (`nil, message` on error; multi-values become a table). This intentionally breaks `cache.get`'s 3-tuple, `db`'s `RaiseError`, and any bare-error returns — document the migration in the ticket notes and an ADR (0026) that supersedes ADR-0007's "no bindings" claim. Decide and apply the `agent` → `ai` module naming (alias or rename) and model `site` as an installer module (block, later filter/action from decision-14) instead of a special case. Keep per-provider registration (`module.Install(env)` in Register, soft no-op without a shared lua env).
+Normalise semantics to the uniform (value, err) tuple with a clean break (no shims; pre-1.0, no external users): errors become (nil, message), multi-values become a table. Record the old-to-new migration table in the ticket notes. Providers keep installing in Register and no-op cleanly without a shared lua environment. Add each module to the genlua catalog and commit generated stubs; no hand-written .d.tl. ADR-0026 (TASK-123) must exist first and is the design reference.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 All eight packages expose New(bindings) *lua.Module; no hand-written Loader/TypeStub triples or duplicate luaToGo remain.
-- [ ] #2 Lua-visible error handling is uniformly (value, err); multi-values are tables; the migration table (old → new) is in the ticket notes.
-- [ ] #3 ai module naming decided and applied; site modelled as an installer module with its current block API.
-- [ ] #4 Providers still install modules in Register and no-op cleanly when no shared lua environment is bound.
-- [ ] #5 ADR-0026 records the design and supersedes ADR-0007; AGENTS/add-hex-package guidance updated; gofmt/vet/race green.
+- [ ] #1 env/log/config/events/queue expose New(bindings) *lua.Module; no hand-written Loader/TypeStub triples or duplicate luaToGo remain in these packages.
+- [ ] #2 Every function uses (value, err) with no shims; multi-values are tables; the old-to-new migration table is in the ticket notes.
+- [ ] #3 Each module is in the genlua catalog with a generated stub; just lua-check clean; Teal type-check tests pass; hex.3 regenerated.
+- [ ] #4 Providers install at Register and no-op cleanly without a shared lua environment; black-box Lua tests cover each function and the error path.
+- [ ] #5 ADR-0026 linked; docs updated; gofmt/vet/race/examples/lint green.
 <!-- AC:END -->
 
 ## Implementation Notes

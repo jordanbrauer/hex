@@ -4,7 +4,7 @@ title: 'site/lua: filter/action bridge + generated stub (decision-14, module sha
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:19:00Z'
-updated_date: '2026-12-07T17:25:00Z'
+updated_date: '2026-12-07T19:28:00Z'
 labels:
   - lua
   - site
@@ -14,6 +14,7 @@ dependencies:
   - TASK-111
   - TASK-102
   - TASK-104
+  - TASK-123
 ordinal: 112000
 ---
 
