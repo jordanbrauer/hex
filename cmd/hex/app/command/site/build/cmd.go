@@ -97,8 +97,9 @@ type Options struct {
 }
 
 // Export renders opts.Dir's site into opts.Out. The same site.Build +
-// render.Renderer path as `hex site serve` runs, so static and served output
-// cannot drift.
+// render.Renderer path as `hex site serve` runs, so pages cannot drift; the
+// static export carries no hook registry, though — hooks are app-kernel state,
+// so they apply to in-process builds only.
 func Export(ctx context.Context, opts Options) error {
 	in, err := resolveExportInputs(opts)
 	if err != nil {

@@ -68,6 +68,20 @@ func contentFS(t *testing.T) fs.FS {
 func boot(t *testing.T, withSearch bool, withMCP bool, opts ...func(*provider.Provider)) (*stubWeb, *provider.Provider, *hex.App) {
 	t.Helper()
 
+	return bootWith(t, withSearch, withMCP, nil, opts...)
+}
+
+// bootWith is boot plus extra providers appended after the site provider, so
+// they can resolve "site.hooks" in Register and register before Boot.
+func bootWith(
+	t *testing.T,
+	withSearch bool,
+	withMCP bool,
+	extra []hexprovider.Service,
+	opts ...func(*provider.Provider),
+) (*stubWeb, *provider.Provider, *hex.App) {
+	t.Helper()
+
 	fixture, err := theme.FromDirectory(os.DirFS("testdata/theme"))
 	if err != nil {
 		t.Fatalf("fixture theme: %v", err)
@@ -117,6 +131,7 @@ func boot(t *testing.T, withSearch bool, withMCP bool, opts ...func(*provider.Pr
 	}
 
 	providers = append(providers, stub, p)
+	providers = append(providers, extra...)
 
 	kernel := hex.New()
 	if err := kernel.Register(providers...); err != nil {

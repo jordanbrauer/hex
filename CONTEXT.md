@@ -163,3 +163,15 @@ _Avoid_: Static file, resource
 **Layout** (site):
 A content tree's resolved theme and built-frontend (assets) directories. One resolution — `--theme`/`--assets` flag, then the content `site.toml`'s `theme`/`assets` keys, then the conventional sibling dirs — feeds both `hex site serve` and `hex site build`.
 _Avoid_: Config (the Layout is resolved paths, not the file), theme dir / assets dir (those are its parts)
+
+**Hook** (site):
+A build-pipeline extension point registered in the `site/hooks` registry — either a **filter** (receives a value plus context, returns a replacement) or an **action** (receives context, returns nothing). Hooks run at build and reload time, never per request, and the registry is frozen at Boot.
+_Avoid_: Plugin (the registry is the seam, not a plugin system), middleware (that's request-time), event (that's the Bus)
+
+**Filter** (site):
+A Hook that transforms a pipeline value — page inclusion, frontmatter, markdown source/HTML, TOC, plaintext, finalized page, site order, or a search document. Strict: an error fails the build.
+_Avoid_: Transformer, middleware
+
+**Action** (site):
+A Hook that performs a side effect at a lifecycle point (build.before/build.after, page.rendered, serve.started, site.reloaded). Tolerant: an error is logged and the build continues.
+_Avoid_: Listener (that's the events Bus), callback

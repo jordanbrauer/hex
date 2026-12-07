@@ -32,6 +32,7 @@ import (
 
 	"github.com/jordanbrauer/hex/content"
 	"github.com/jordanbrauer/hex/search"
+	"github.com/jordanbrauer/hex/site/hooks"
 )
 
 // Options configures a Build.
@@ -64,6 +65,12 @@ type Options struct {
 	// Now overrides the clock used for freshness stats; nil uses
 	// time.Now. Useful in tests.
 	Now func() time.Time
+
+	// Hooks is the build pipeline's action/filter registry. Nil (or an
+	// empty registry) skips every hook invocation on a zero-allocation
+	// fast path. site/provider supplies the "site.hooks" registry and
+	// freezes it before the first build.
+	Hooks *hooks.Registry
 }
 
 // Hit is one search result, enriched with its entry's display data.

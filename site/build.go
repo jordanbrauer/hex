@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"math"
 	"sort"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/jordanbrauer/hex/content"
 	"github.com/jordanbrauer/hex/search"
+	"github.com/jordanbrauer/hex/site/hooks"
 
 	// Default search driver for sites that do not inject one.
 	_ "github.com/jordanbrauer/hex/search/memory"
@@ -24,10 +26,17 @@ import (
 // [[wikilinks]] resolve correctly.
 //
 // The returned Site owns the search index it opened; call Close when done.
+//
+// When Options.Hooks carries registered hooks, Build invokes them at the
+// catalogue's documented points (decision-14): build.before, the per-page
+// render/finalize hooks, site.entries, search.document, and build.after. An
+// empty or nil registry leaves every invocation point on its fast path.
 func Build(ctx context.Context, opts Options) (*Site, error) {
 	if opts.Source == nil {
 		return nil, errors.New("site: Options.Source is required")
 	}
+
+	reg := opts.Hooks
 
 	now := time.Now
 	if opts.Now != nil {
@@ -36,6 +45,10 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 
 	resolver := NewResolver()
 	recorder := &LinkRecorder{}
+
+	if reg.HasActions(hooks.BuildBefore) {
+		hooks.Perform(reg, hooks.BuildBefore, hookSiteContext(opts.Info, opts.Sections, nil))
+	}
 
 	// Relative .md links resolve against the scanned corpus; the map is
 	// passed to the extension before Scan (which builds the pipeline) and
@@ -52,18 +65,27 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 		return nil, err
 	}
 
-	for _, p := range pages {
-		slugByPath[p.Path] = p.Slug
-	}
-
-	entries, err := decodeEntries(pages, opts.Sections, resolver)
+	entries, pages, err := decodeEntries(ctx, pages, opts.Sections, resolver, reg)
 	if err != nil {
 		return nil, err
 	}
 
+	for _, p := range pages {
+		slugByPath[p.Path] = p.Slug
+	}
+
 	// Phase 2: render each body individually so the recorder's wikilink
 	// outcomes attribute to the right page.
-	if err := renderEntries(ctx, &loader, pages, entries, recorder); err != nil {
+	if err := renderEntries(ctx, &loader, pages, entries, recorder, reg); err != nil {
+		return nil, err
+	}
+
+	sort.SliceStable(entries, func(i, j int) bool {
+		return strings.ToLower(entries[i].Title) < strings.ToLower(entries[j].Title)
+	})
+
+	entries, err = applySiteEntries(reg, opts, entries)
+	if err != nil {
 		return nil, err
 	}
 
@@ -74,17 +96,25 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 
 	invertBacklinks(entries, bySlug)
 
-	sort.SliceStable(entries, func(i, j int) bool {
-		return strings.ToLower(entries[i].Title) < strings.ToLower(entries[j].Title)
-	})
+	// The site-scoped context is only built when a site-scoped hook needs
+	// it, keeping the no-hooks build allocation-free.
+	var siteCtx hooks.SiteContext
+
+	if reg.HasFilters(hooks.SearchDocument) || reg.HasActions(hooks.BuildAfter) {
+		siteCtx = hookSiteContext(opts.Info, opts.Sections, entries)
+	}
 
 	tags, tagBySlug := buildTags(entries)
 	lexicon := buildLexicon(entries)
 	stats := buildStats(entries, tags, now())
 
-	index, err := buildIndex(ctx, opts, entries)
+	index, err := buildIndex(ctx, opts, entries, reg, siteCtx)
 	if err != nil {
 		return nil, err
+	}
+
+	if reg.HasActions(hooks.BuildAfter) {
+		hooks.Perform(reg, hooks.BuildAfter, siteCtx)
 	}
 
 	return &Site{
@@ -115,44 +145,123 @@ func buildExtensions(
 }
 
 // decodeEntries turns scanned pages into entries and seeds the wikilink
-// resolver with every title, slug and alias.
-func decodeEntries(pages []content.Page, sections []Section, resolver *Resolver) ([]*Entry, error) {
-	entries := make([]*Entry, len(pages))
+// resolver with every title, slug and alias. It runs the frontmatter filter
+// (which may replace a page's decoded meta) before the include filter decides
+// whether the page publishes, and drops excluded pages from both returned
+// slices in lockstep.
+func decodeEntries(
+	ctx context.Context,
+	pages []content.Page,
+	sections []Section,
+	resolver *Resolver,
+	reg *hooks.Registry,
+) ([]*Entry, []content.Page, error) {
+	entries := make([]*Entry, 0, len(pages))
+	kept := make([]content.Page, 0, len(pages))
 
-	for i, p := range pages {
+	for _, p := range pages {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+
 		meta, err := decodeFrontmatter(p)
 		if err != nil {
-			return nil, fmt.Errorf("site: %s: %w", p.Path, err)
+			return nil, nil, fmt.Errorf("site: %s: %w", p.Path, err)
+		}
+
+		section := sectionFor(p.Slug, sections)
+		title := titleFor(meta, p.Slug)
+
+		var pageCtx hooks.PageContext
+
+		if reg.HasFilters(hooks.EntryFrontmatter) || reg.HasFilters(hooks.EntryInclude) {
+			pageCtx = hooks.PageContext{Page: hooks.Page{
+				Slug:       p.Slug,
+				Title:      title,
+				Summary:    meta.Summary,
+				SourcePath: p.Path,
+				Section:    hookSection(section),
+				Meta:       hookFrontmatter(meta),
+				Flags:      hookFlags(meta),
+			}}
+		}
+
+		if reg.HasFilters(hooks.EntryFrontmatter) {
+			replacement, applyErr := hooks.Apply[hooks.Frontmatter](reg, hooks.EntryFrontmatter, pageCtx.Meta, pageCtx)
+			if applyErr != nil {
+				return nil, nil, applyErr
+			}
+
+			meta = frontmatterFromHook(replacement)
+			title = titleFor(meta, p.Slug)
+			pageCtx.Meta = replacement
+			pageCtx.Title = title
+			pageCtx.Summary = meta.Summary
+			pageCtx.Flags = hookFlags(meta)
+		}
+
+		include := true
+
+		if reg.HasFilters(hooks.EntryInclude) {
+			include, err = hooks.Apply[bool](reg, hooks.EntryInclude, true, pageCtx)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+
+		if !include {
+			continue
 		}
 
 		e := &Entry{
 			Slug:       p.Slug,
-			Title:      titleFor(meta, p.Slug),
+			Title:      title,
 			Summary:    meta.Summary,
-			Section:    sectionFor(p.Slug, sections),
+			Section:    section,
 			Meta:       meta,
+			Flags:      flagsFor(meta),
 			SourcePath: p.Path,
 		}
 
-		entries[i] = e
+		entries = append(entries, e)
+		kept = append(kept, p)
 		resolver.Add(e.Title, e.Slug, meta.Aliases)
 	}
 
-	return entries, nil
+	return entries, kept, nil
 }
 
 // renderEntries renders each body individually so the recorder's wikilink
-// outcomes attribute to the right page, and fills the derived per-entry
-// fields (text, TOC, word count, read time, infobox).
+// outcomes attribute to the right page, and runs the render-phase hooks: markdown.source
+// rewrites the body before parsing, markdown.html / page.toc / page.plaintext
+// filter the three independent artifacts, entry.finalized may replace a page's
+// identity, and page.rendered observes the finished page.
 func renderEntries(
 	ctx context.Context,
 	loader *content.Loader,
 	pages []content.Page,
 	entries []*Entry,
 	recorder *LinkRecorder,
+	reg *hooks.Registry,
 ) error {
 	for i, e := range entries {
 		recorder.Reset()
+
+		// markdown.source runs inside content's render, before goldmark
+		// parses the body (and before TOC/plaintext extraction).
+		if reg.HasFilters(hooks.MarkdownSource) {
+			pageCtx := hookPageContext(e)
+			loader.BodyTransform = func(_ content.Page, body []byte) ([]byte, error) {
+				out, applyErr := hooks.Apply[string](reg, hooks.MarkdownSource, string(body), pageCtx)
+				if applyErr != nil {
+					return nil, applyErr
+				}
+
+				return []byte(out), nil
+			}
+		} else {
+			loader.BodyTransform = nil
+		}
 
 		rendered, err := loader.Render(ctx, []content.Page{pages[i]})
 		if err != nil {
@@ -166,7 +275,12 @@ func renderEntries(
 		e.TOC = tocItems(p.TOC)
 		e.Outgoing = append([]string(nil), recorder.Outgoing...)
 		e.Missing = append([]string(nil), recorder.Missing...)
-		e.WordCount = len(strings.Fields(p.PlainText))
+
+		if err := applyRenderFilters(reg, e); err != nil {
+			return err
+		}
+
+		e.WordCount = len(strings.Fields(e.Text))
 
 		if e.WordCount > 0 {
 			e.ReadMinutes = int(math.Ceil(float64(e.WordCount) / 225))
@@ -175,15 +289,138 @@ func renderEntries(
 			}
 		}
 
+		if err := applyFinalized(reg, e); err != nil {
+			return err
+		}
+
 		e.Infobox = infoboxFields(e.Meta.Infobox, loader)
+
+		if reg.HasActions(hooks.PageRendered) {
+			pageCtx := hookPageContext(e)
+			pageCtx.HTML = string(e.HTML)
+			pageCtx.PlainText = e.Text
+			pageCtx.TOC = hookTOC(e.TOC)
+
+			hooks.Perform(reg, hooks.PageRendered, pageCtx)
+		}
 	}
 
 	return nil
 }
 
-// buildIndex opens the search index (memory driver by default) and adds
-// every entry.
-func buildIndex(ctx context.Context, opts Options, entries []*Entry) (search.Index, error) {
+// applyRenderFilters runs the three artifact filters. HTML, TOC and plaintext
+// are independent by design: TOC and plaintext derive from the AST, so a
+// markdown.html filter never silently changes them.
+func applyRenderFilters(reg *hooks.Registry, e *Entry) error {
+	if reg.HasFilters(hooks.MarkdownHTML) {
+		pageCtx := hookPageContext(e)
+		pageCtx.HTML = string(e.HTML)
+
+		html, err := hooks.Apply[string](reg, hooks.MarkdownHTML, string(e.HTML), pageCtx)
+		if err != nil {
+			return err
+		}
+
+		e.HTML = template.HTML(html) //nolint:gosec // G203: hooks are trusted plugin code (decision-6/14), like the markdown pipeline itself
+	}
+
+	if reg.HasFilters(hooks.PageTOC) {
+		pageCtx := hookPageContext(e)
+		pageCtx.TOC = hookTOC(e.TOC)
+
+		items, err := hooks.Apply[[]hooks.TOCItem](reg, hooks.PageTOC, pageCtx.TOC, pageCtx)
+		if err != nil {
+			return err
+		}
+
+		e.TOC = tocFromHook(items)
+	}
+
+	if reg.HasFilters(hooks.PagePlainText) {
+		pageCtx := hookPageContext(e)
+		pageCtx.PlainText = e.Text
+
+		text, err := hooks.Apply[string](reg, hooks.PagePlainText, e.Text, pageCtx)
+		if err != nil {
+			return err
+		}
+
+		e.Text = text
+	}
+
+	return nil
+}
+
+// applyFinalized runs entry.finalized and copies the replacement identity back
+// onto the entry. The slug is not replaceable: it is the page's URL identity
+// and the corpus' link/backlink key, so a filter that changes it fails the
+// build rather than silently orphaning links.
+func applyFinalized(reg *hooks.Registry, e *Entry) error {
+	if !reg.HasFilters(hooks.EntryFinalized) {
+		return nil
+	}
+
+	page, err := hooks.Apply[hooks.Page](reg, hooks.EntryFinalized, hookPage(e), hookPageContext(e))
+	if err != nil {
+		return err
+	}
+
+	if page.Slug != e.Slug {
+		return fmt.Errorf("site: entry.finalized changed the page slug %q to %q", e.Slug, page.Slug)
+	}
+
+	e.Title = page.Title
+	e.Summary = page.Summary
+	e.Meta = frontmatterFromHook(page.Meta)
+	e.Flags = flagsFromHook(page.Flags)
+
+	return nil
+}
+
+// applySiteEntries runs the site.entries filter, which returns the published
+// slug order (reorder and omit are allowed). Unknown or duplicate slugs fail
+// the build: an ordering hook can drop a page but cannot invent one.
+func applySiteEntries(reg *hooks.Registry, opts Options, entries []*Entry) ([]*Entry, error) {
+	if !reg.HasFilters(hooks.SiteEntries) {
+		return entries, nil
+	}
+
+	bySlug := make(map[string]*Entry, len(entries))
+	slugs := make([]string, len(entries))
+
+	for i, e := range entries {
+		bySlug[e.Slug] = e
+		slugs[i] = e.Slug
+	}
+
+	order, err := hooks.Apply[[]string](reg, hooks.SiteEntries, slugs, hookSiteContext(opts.Info, opts.Sections, entries))
+	if err != nil {
+		return nil, err
+	}
+
+	published := make([]*Entry, 0, len(order))
+	seen := make(map[string]struct{}, len(order))
+
+	for _, slug := range order {
+		e := bySlug[slug]
+		if e == nil {
+			return nil, fmt.Errorf("site: site.entries returned unknown slug %q", slug)
+		}
+
+		if _, dup := seen[slug]; dup {
+			return nil, fmt.Errorf("site: site.entries returned duplicate slug %q", slug)
+		}
+
+		seen[slug] = struct{}{}
+		published = append(published, e)
+	}
+
+	return published, nil
+}
+
+// buildIndex opens the search index (memory driver by default), runs the
+// search.document filter for every entry, and adds the resulting documents.
+func buildIndex(ctx context.Context, opts Options, entries []*Entry, reg *hooks.Registry, siteCtx hooks.SiteContext) (search.Index, error) {
 	opener := opts.Search
 	if opener == nil {
 		var err error
@@ -202,7 +439,7 @@ func buildIndex(ctx context.Context, opts Options, entries []*Entry) (search.Ind
 	docs := make([]search.Document, 0, len(entries))
 
 	for _, e := range entries {
-		docs = append(docs, search.Document{
+		doc := hooks.Document{
 			ID: e.Slug,
 			Fields: map[string]string{
 				"title":   e.Title,
@@ -211,7 +448,26 @@ func buildIndex(ctx context.Context, opts Options, entries []*Entry) (search.Ind
 				"summary": e.Summary,
 				"body":    e.Text,
 			},
-		})
+		}
+
+		if reg.HasFilters(hooks.SearchDocument) {
+			doc, err = hooks.Apply[hooks.Document](reg, hooks.SearchDocument, doc, siteCtx)
+			if err != nil {
+				_ = index.Close()
+
+				return nil, err
+			}
+
+			// The document ID is the entry slug Search uses to enrich
+			// a hit; changing it would silently drop results.
+			if doc.ID != e.Slug {
+				_ = index.Close()
+
+				return nil, fmt.Errorf("site: search.document changed the document ID %q to %q", e.Slug, doc.ID)
+			}
+		}
+
+		docs = append(docs, search.Document{ID: doc.ID, Fields: doc.Fields})
 	}
 
 	if len(docs) > 0 {

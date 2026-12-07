@@ -3,6 +3,7 @@ package content_test
 import (
 	"context"
 	"embed"
+	"errors"
 	"io/fs"
 	"strings"
 	"testing"
@@ -291,6 +292,47 @@ func TestLoader_callerSuppliedExtensionsParticipate(t *testing.T) {
 
 	if saw != len(pages) {
 		t.Errorf("extension transformer ran %d times for %d pages, want once per render", saw, len(pages))
+	}
+}
+
+func TestLoader_bodyTransformRewritesMarkdownBeforeParse(t *testing.T) {
+	ld := content.Loader{Source: sub(t, "site")}
+
+	ld.BodyTransform = func(p content.Page, body []byte) ([]byte, error) {
+		if p.Path != "entries/getting-started.md" {
+			return body, nil
+		}
+
+		return []byte(strings.ReplaceAll(string(body), "Welcome", "Howdy")), nil
+	}
+
+	pages := load(t, ld)
+	p := byPath(t, pages, "entries/getting-started.md")
+
+	// A parse-time rewrite reaches every derived artifact, not just the
+	// source string.
+	if !strings.Contains(string(p.HTML), "Howdy") || strings.Contains(string(p.HTML), "Welcome") {
+		t.Errorf("HTML not rendered from the transformed body: %.200q", p.HTML)
+	}
+
+	if !strings.Contains(p.PlainText, "Howdy") {
+		t.Errorf("PlainText not derived from the transformed body: %.200q", p.PlainText)
+	}
+}
+
+func TestLoader_bodyTransformErrorNamesThePage(t *testing.T) {
+	boom := errors.New("boom")
+
+	ld := content.Loader{Source: sub(t, "site")}
+	ld.BodyTransform = func(content.Page, []byte) ([]byte, error) { return nil, boom }
+
+	_, err := ld.Load(context.Background())
+	if !errors.Is(err, boom) {
+		t.Fatalf("Load error = %v, want the transform error", err)
+	}
+
+	if !strings.Contains(err.Error(), "transform") {
+		t.Errorf("Load error = %v, want the transform step named", err)
 	}
 }
 

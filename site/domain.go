@@ -39,6 +39,14 @@ type Frontmatter struct {
 	Extra         map[string]any
 }
 
+// Flags are page-state booleans derived from frontmatter. The engine derives
+// Draft from an author's "draft: true"; an entry.finalized hook may replace
+// the whole set.
+type Flags struct {
+	// Draft marks a page the author considers unpublished.
+	Draft bool
+}
+
 // Entry is one rendered, indexed page.
 type Entry struct {
 	// Slug is the page's URL, e.g. "/guides/getting-started".
@@ -55,6 +63,9 @@ type Entry struct {
 
 	// Meta is the decoded frontmatter.
 	Meta Frontmatter
+
+	// Flags are the derived page-state booleans.
+	Flags Flags
 
 	// SourcePath is the page's path within the content FS.
 	SourcePath string

@@ -1,15 +1,22 @@
 // Package provider is the default hex/site service provider.
 //
-// Register builds a site.Site from the consumer-supplied content FS and the
-// "site" config namespace, builds the theme renderer, and binds both into the
-// container ("site" for the *site.Site, "site.renderer" for the
-// *render.Renderer). Boot mounts the rendered routes — including the
-// provider-owned GET /stats page, which themes render through their "stats"
-// template — the search index, the link graph (GET /api/graph, the same
-// payload `hex site build` writes as graph.json), and theme assets on the
-// hex/web server ("http"). 5xx responses render the theme's "500" page when
-// the theme ships one, and fall back to echo's default error response when it
-// does not. Shutdown closes the site's search index.
+// Register wires a site.Site from the consumer-supplied content FS and the
+// "site" config namespace, binds the build-pipeline hook registry as
+// "site.hooks", and binds the site and theme renderer into the container
+// ("site" for the *site.Site, "site.renderer" for the *render.Renderer). Boot
+// freezes the registry, builds the first snapshot — so Go filters an app
+// provider registered after this one are part of the very first build — mounts
+// the rendered routes, including the provider-owned GET /stats page, which
+// themes render through their "stats" template, the search index, the link
+// graph (GET /api/graph, the same payload `hex site build` writes as
+// graph.json), and theme assets on the hex/web server ("http"). 5xx responses
+// render the theme's "500" page when the theme ships one, and fall back to
+// echo's default error response when it does not. Shutdown closes the site's
+// search index.
+//
+// Lifecycle hooks: build.before/build.after and page.rendered fire during each
+// build (Boot and every Reload); serve.started runs once Boot has mounted the
+// routes; site.reloaded runs after a successful reload swapped the snapshot in.
 //
 // A theme without a "stats" template leaves the /stats route answering 404
 // with the themed not-found page (never a 500), and names no stats node in the
@@ -51,6 +58,7 @@ import (
 	"github.com/jordanbrauer/hex/provider"
 	"github.com/jordanbrauer/hex/search"
 	"github.com/jordanbrauer/hex/site"
+	"github.com/jordanbrauer/hex/site/hooks"
 	"github.com/jordanbrauer/hex/site/lua"
 	"github.com/jordanbrauer/hex/site/render"
 	"github.com/jordanbrauer/hex/site/theme"
@@ -88,9 +96,12 @@ type Provider struct {
 	Assets *asset.Assets
 
 	// Binding is the container name for the *site.Site. Defaults to
-	// "site". The binding resolves once; a Reload replaces the served
-	// snapshot, so consumers that must follow reloads should call Site
-	// per use instead of caching the resolved value.
+	// "site". The binding resolves per call and follows a Reload, but a
+	// resolution before Bootstrap completes has no site to return and
+	// fails — Register defers the first build so app providers registered
+	// later can add Go hooks before it. A Reload retires the previous
+	// Site (closing its search index once in-flight requests finish), so
+	// consumers that keep a Site across reloads must resolve again.
 	Binding string
 
 	// HTTPBinding is the container name of the *web.Server to mount on.
@@ -103,6 +114,7 @@ type Provider struct {
 
 	mu         sync.RWMutex
 	current    *snapshot
+	registry   *hooks.Registry
 	siteOpts   site.Options
 	renderOpts render.Options
 }
@@ -199,6 +211,17 @@ func (p *Provider) Register(app provider.Application) error {
 		opts.Search = opener
 	}
 
+	// The build pipeline's hook registry. App providers registered after
+	// this one resolve it in their own Register and add Go filters/actions
+	// before Boot; Boot freezes it, so the first build only ever sees the
+	// hooks that existed when serving started.
+	registry := hooks.New()
+	opts.Hooks = registry
+
+	app.Singleton("site.hooks", func(*container.Container) (any, error) {
+		return registry, nil
+	})
+
 	th := p.Theme
 	if th == nil {
 		return errors.New("site/provider: Theme is required (supply your theme directory)")
@@ -213,28 +236,25 @@ func (p *Provider) Register(app provider.Application) error {
 		renderOpts.Asset = p.Assets.URL
 	}
 
+	p.registry = registry
 	p.siteOpts = opts
 	p.renderOpts = renderOpts
-
-	snap, err := p.newSnapshot(context.Background())
-	if err != nil {
-		return fmt.Errorf("site/provider: %w", err)
-	}
-
-	p.mu.Lock()
-	p.current = snap
-	p.mu.Unlock()
 
 	binding := p.Binding
 	if binding == "" {
 		binding = "site"
 	}
 
-	app.Singleton(binding, func(*container.Container) (any, error) {
-		return p.Site(), nil
+	app.Bind(binding, func(*container.Container) (any, error) {
+		built := p.Site()
+		if built == nil {
+			return nil, fmt.Errorf("site/provider: %q resolves after Bootstrap (the site is not built yet)", binding)
+		}
+
+		return built, nil
 	})
 
-	app.Singleton(binding+".renderer", func(*container.Container) (any, error) {
+	app.Bind(binding+".renderer", func(*container.Container) (any, error) {
 		snap, release, err := p.acquire()
 		if err != nil {
 			return nil, err
@@ -268,7 +288,11 @@ func (p *Provider) newSnapshot(ctx context.Context) (*snapshot, error) {
 // Reload rebuilds the site and renderer from the provider's source tree and
 // atomically swaps them in. On error the previous snapshot stays active and
 // keeps serving; callers (the CLI's content watcher) log the error and retry
-// on the next change.
+// on the next change. A successful swap runs the site.reloaded action against
+// the new snapshot.
+//
+// The registry froze at Boot, so a reload rebuilds through exactly the hooks
+// serving started with.
 //
 // The retired site's search index is closed only after requests that
 // acquired the old snapshot have released it, so in-flight responses keep
@@ -286,6 +310,10 @@ func (p *Provider) Reload(ctx context.Context) error {
 
 	if prev != nil {
 		_ = prev.site.Close()
+	}
+
+	if p.registry.HasActions(hooks.SiteReloaded) {
+		hooks.Perform(p.registry, hooks.SiteReloaded, next.site.HookContext())
 	}
 
 	return nil
@@ -306,8 +334,27 @@ func (p *Provider) acquire() (*snapshot, func(), error) {
 	return p.current, p.mu.RUnlock, nil
 }
 
-// Boot mounts the site's routes, search index, and assets on hex/web.
+// Boot freezes the hook registry, builds the first site and renderer, mounts
+// the site's routes, and runs the serve.started action. Building here — rather
+// than in Register — is what lets app providers registered after site/provider
+// add Go filters before the first build sees them; the freeze makes the set
+// immutable once serving starts.
 func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
+	if p.registry == nil {
+		p.registry = hooks.New()
+	}
+
+	p.registry.Freeze()
+
+	snap, err := p.newSnapshot(ctx)
+	if err != nil {
+		return fmt.Errorf("site/provider: %w", err)
+	}
+
+	p.mu.Lock()
+	p.current = snap
+	p.mu.Unlock()
+
 	httpBinding := p.HTTPBinding
 	if httpBinding == "" {
 		httpBinding = "http"
@@ -325,6 +372,10 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 	}
 
 	p.registerMCPTools(app)
+
+	if p.registry.HasActions(hooks.ServeStarted) {
+		hooks.Perform(p.registry, hooks.ServeStarted, snap.site.HookContext())
+	}
 
 	return nil
 }
@@ -536,10 +587,10 @@ func (p *Provider) Shutdown(ctx context.Context, app provider.Application) error
 	return site.Close()
 }
 
-// Site returns the currently served site (tests, advanced wiring). It moves
-// with a Reload; a previously returned Site is retired (its search index
-// closed) once the requests holding it finish, so do not cache it across
-// reloads.
+// Site returns the currently served site (tests, advanced wiring). It is nil
+// until Boot has built the first snapshot. It moves with a Reload; a
+// previously returned Site is retired (its search index closed) once the
+// requests holding it finish, so do not cache it across reloads.
 func (p *Provider) Site() *site.Site {
 	p.mu.RLock()
 	defer p.mu.RUnlock()

@@ -35,6 +35,12 @@ type Loader struct {
 	// Mark configures the markdown pipeline.
 	Mark Markdown
 
+	// BodyTransform, when set, rewrites a page's post-frontmatter
+	// markdown before Render parses it. It runs once per page per Render
+	// call; returning an error aborts the render. Nil leaves bodies
+	// untouched. Site hooks (markdown.source) plug in here.
+	BodyTransform func(p Page, body []byte) ([]byte, error)
+
 	md goldmark.Markdown // built lazily by Scan, reused by Render
 }
 
@@ -131,6 +137,15 @@ func (l *Loader) Render(ctx context.Context, pages []Page) ([]Page, error) {
 	for i := range pages {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+
+		if l.BodyTransform != nil {
+			body, err := l.BodyTransform(pages[i], pages[i].body)
+			if err != nil {
+				return nil, fmt.Errorf("content: transform %s: %w", pages[i].Path, err)
+			}
+
+			pages[i].body = body
 		}
 
 		if err := renderPage(l.md, &pages[i]); err != nil {
