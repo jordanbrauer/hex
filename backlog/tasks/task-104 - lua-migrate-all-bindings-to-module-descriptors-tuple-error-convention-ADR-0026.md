@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
-updated_date: '2026-12-07T17:25:00Z'
+updated_date: '2026-12-07T18:39:00Z'
 labels:
   - lua
   - breaking
@@ -38,5 +38,5 @@ Normalise semantics: every function returns the `(value, err)` tuple (`nil, mess
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Added dependency TASK-115 (2026-12-07): db/ai/queue option-table arguments should migrate to Call.Decode/conv.Decode when this lands, rather than carrying raw *lua.LTable plumbing. Tuple/error migration and ADR-0026 remain as described.
+Catalog coverage (2026-12-07): as each remaining module moves to a descriptor, add it to the genlua catalog so its stub is generated. Raw-only functions cannot be stubbed from metadata; TASK-118 covers catalog-completeness checks, TASK-119 covers generator ergonomics, and TASK-121 covers deriving Teal records from Go structs.
 <!-- SECTION:NOTES:END -->
