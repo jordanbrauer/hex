@@ -60,7 +60,7 @@ func TestNew_zeroBindingsBuildsSchemaWithoutAStore(t *testing.T) {
 		t.Errorf("module docs not populated: short=%q long=%q", module.Short, module.Long)
 	}
 
-	want := []string{"string", "int", "bool", "float", "duration", "stringSlice", "set", "has", "namespaces"}
+	want := []string{"string", "int", "bool", "float", "duration", "string_slice", "set", "has", "namespaces"}
 
 	funcs := module.Functions()
 	if len(funcs) != len(want) {
@@ -100,9 +100,9 @@ func TestConfig_readTypedValues(t *testing.T) {
 		if err3 ~= nil then error(err3) end
 		if debug ~= true then error("bool") end
 
-		local mirrors, err4 = c.stringSlice("app.mirrors")
+		local mirrors, err4 = c.string_slice("app.mirrors")
 		if err4 ~= nil then error(err4) end
-		if #mirrors ~= 3 or mirrors[1] ~= "a" or mirrors[3] ~= "c" then error("stringSlice") end
+		if #mirrors ~= 3 or mirrors[1] ~= "a" or mirrors[3] ~= "c" then error("string_slice") end
 
 		local timeout, err5 = c.duration("http.timeout")
 		if err5 ~= nil then error(err5) end
@@ -141,9 +141,9 @@ func TestConfig_missingKeysYieldZeroValues(t *testing.T) {
 		if err5 ~= nil then error(err5) end
 		if d ~= 0 then error("duration=" .. tostring(d)) end
 
-		local xs, err6 = c.stringSlice("no.such.key")
+		local xs, err6 = c.string_slice("no.such.key")
 		if err6 ~= nil then error(err6) end
-		if #xs ~= 0 then error("stringSlice len=" .. tostring(#xs)) end
+		if #xs ~= 0 then error("string_slice len=" .. tostring(#xs)) end
 	`, "config_missing.lua")
 	if err != nil {
 		t.Fatalf("Exec: %v", err)

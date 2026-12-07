@@ -281,6 +281,68 @@ func TestRender_isByteStableWithDocs(t *testing.T) {
 	}
 }
 
+// TestRender_rejectsNonSnakeCaseNames proves the generator, not just the
+// descriptor API, rejects camelCase Lua-visible names: Render calls
+// Module.Validate, so a binding cannot commit a stub whose surface disagrees
+// with the rest of the framework (ADR-0026).
+func TestRender_rejectsNonSnakeCaseNames(t *testing.T) {
+	stubDoc := func(m *lua.Module) *lua.Module {
+		m.StubDoc = "Type stub for the `probe` Lua module."
+
+		return m
+	}
+
+	tests := map[string]struct {
+		module *lua.Module
+		want   string
+	}{
+		"module name": {
+			module: stubDoc(lua.NewModule("stringUtils")),
+			want:   `module name "stringUtils"`,
+		},
+		"function": {
+			module: stubDoc(lua.NewModule("probe").Func("stringSlice", noop)),
+			want:   `"stringSlice"`,
+		},
+		"parameter": {
+			module: stubDoc(lua.NewModule("probe").Func("fetch", noop,
+				lua.Params(lua.Required("ttlSeconds", "number")))),
+			want: `"ttlSeconds"`,
+		},
+		"module field": {
+			module: stubDoc(lua.NewModule("probe").Field("readOnly", "boolean", true)),
+			want:   `"readOnly"`,
+		},
+		"record": {
+			module: stubDoc(lua.NewModule("probe").Record("QueryResult", "Doc.",
+				lua.RecordField{Name: "id", Type: "string"})),
+			want: `"QueryResult"`,
+		},
+		"record field": {
+			module: stubDoc(lua.NewModule("probe").Record("query_result", "Doc.",
+				lua.RecordField{Name: "lastInsertId", Type: "integer"})),
+			want: `"lastInsertId"`,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := genlua.Render(tt.module)
+			if err == nil {
+				t.Fatalf("Render accepted a camelCase %s", name)
+			}
+
+			if !strings.Contains(err.Error(), "is not snake_case") {
+				t.Errorf("error does not name the rule: %v", err)
+			}
+
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error %q does not identify %s", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestRender_rejectsIncompleteDescriptors(t *testing.T) {
 	noName := lua.NewModule("")
 	noName.StubDoc = "Type stub."

@@ -4,7 +4,7 @@
 - **Packages:** `hex/lua` (`Module`, `Function`, `Call`, `lua/conv`), the `hex/<pkg>/lua` binding packages, `cmd/hex` (`gen-lua`, `make lua`), package providers that install modules
 - **Supersedes:** ADR-0007's "no Go→Lua bindings" clause only; its runtime-only and plugin-convention decisions stand
 - **Related:** ADR-0017 (`hex/lua/plugin` discovery), decision-18 (design record), decision-14 (site hooks)
-- **Tracker:** milestone m-8; TASK-123 (this record); migrations TASK-104 (env/log/config/events/queue), TASK-124 (db), TASK-125 (ai), TASK-112 (site); follow-ups TASK-117, TASK-118, TASK-121
+- **Tracker:** milestone m-8; TASK-123 (this record); migrations TASK-104 (env/log/config/events/queue), TASK-124 (db), TASK-125 (ai), TASK-112 (site); follow-ups TASK-117, TASK-118, TASK-121; naming rule TASK-126
 
 ## Decision
 
@@ -48,6 +48,17 @@ with explicit argument/return metadata so the generated stub still
 describes the surface. Raw functions are the exception and carry a written
 reason.
 
+Every Lua-visible identifier is `snake_case`: the module name, function
+names, module field names, function parameter names, auxiliary record names
+and record field names. Go names stay idiomatic — the descriptor spells the
+Lua surface (`string_slice`, `query_one`, `is_translated`) while the handler
+keeps `stringSlice`, `queryOne`, `isTranslated`. There is no escape hatch and
+no camelCase shim: `lua.Module.Validate` enforces the rule, `hex gen-lua`
+refuses to render a violating descriptor, and `Module.Install` refuses to
+install one, so the generated stub and the runtime module cannot disagree
+about the surface. The hand-written `db` module is the remaining exception
+until TASK-124 migrates it (`queryOne` → `query_one`).
+
 Bindings remain thin adapters over the package's Go interface: they call the
 same `cache.Cache`, `disk.Disk`, `search.Index`, `i18n.Translator`, and so
 on that Go callers use. Domain logic is not reimplemented in Lua bindings.
@@ -81,10 +92,11 @@ are tracked separately so each review stays bounded.
 - Teal users and tooling get the complete scripting surface — signatures,
   docs and records — from the generated stubs, and `just lua-check` keeps
   the committed stubs honest.
-- The Lua-visible API changes once: the uniform `(value, err)` tuple and the
-  `agent` → `ai` module rename. The clean break was accepted while the
-  framework is pre-1.0; the migration tickets carry the old-to-new tables
-  and there are no shims.
+- The Lua-visible API changes once: the uniform `(value, err)` tuple, the
+  `agent` → `ai` module rename, and the snake_case naming rule (for example
+  `config.stringSlice` → `config.string_slice`). The clean break was accepted
+  while the framework is pre-1.0; the migration tickets carry the old-to-new
+  tables and there are no shims.
 - ADR-0007's "no bindings" clause is superseded; its runtime and plugin
   decisions remain in force. `hex/lua/plugin` continues to be the
   discovery/management surface, and its scripts remain trusted repo-local

@@ -23,3 +23,6 @@ providers and are available in a scaffolded application's own REPL
 Function signatures are given verbatim in Teal notation: `function(arg: type):
 return`. Every module follows the `(value, err)` convention: the second tuple
 element is an error message that is `nil` on success and non-`nil` on failure.
+Lua-visible identifiers — module, function, field, parameter and record names —
+are `snake_case` in descriptor-backed modules (`config.string_slice`); the Go
+names behind them stay idiomatic (ADR-0026).

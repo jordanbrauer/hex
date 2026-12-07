@@ -74,6 +74,33 @@ Two rules keep generation safe:
   `//go:embed`-ed, so they are diffable and syntax-highlighted instead of Go
   string literals.
 
+## Naming
+
+Lua-visible identifiers are `snake_case`; Go names stay idiomatic. The rule
+covers the module name, function names, module field names, parameter names,
+auxiliary record names and record field names — and the `docs/<fn>.md` file
+follows its function's Lua name (`docs/string_slice.md`):
+
+```go
+m := hexlua.NewModule("config")
+
+m.Func("string_slice", b.stringSlice, // Lua string_slice, Go stringSlice
+	hexlua.Params(hexlua.Required("key", "string")),
+	hexlua.Returns("{string}", "string"),
+)
+```
+
+```lua
+local mirrors, err = config.string_slice("app.mirrors")
+```
+
+The rule is part of the API (ADR-0026) and is enforced mechanically:
+`lua.Module.Validate` rejects a non-snake_case name, `hex gen-lua` fails
+instead of writing a stub for a violating descriptor, and `Module.Install`
+returns the same error when a provider installs one. There is no escape
+hatch, because no module needs one — a camelCase or PascalCase name is a
+descriptor bug, not a documented exception.
+
 ## The `(value, err)` convention
 
 Handlers return `(hexlua.Value, error)`. The module builder turns that into

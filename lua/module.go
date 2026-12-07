@@ -329,6 +329,11 @@ func (m *Module) Loader() lua.LGFunction {
 // a provider makes during Register:
 //
 //	module.Install(env)
+//
+// Install validates the descriptor first (Module.Validate): a Lua-visible
+// name that is not snake_case is a descriptor error and fails installation,
+// so the runtime module and its generated stub cannot disagree about the
+// surface (ADR-0026).
 func (m *Module) Install(env *Environment) error {
 	if m == nil {
 		return errors.New("lua: install module: nil module")
@@ -336,6 +341,10 @@ func (m *Module) Install(env *Environment) error {
 
 	if env == nil {
 		return fmt.Errorf("lua: install module %q: nil environment", m.Name)
+	}
+
+	if err := m.Validate(); err != nil {
+		return err
 	}
 
 	env.PreloadModule(m.Name, m.Loader())

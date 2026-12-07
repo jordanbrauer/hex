@@ -6,7 +6,7 @@
 //	local n, err    = config.int("db.pool.max_open")
 //	local dbg, err  = config.bool("app.debug")
 //	local t, err    = config.duration("http.timeout")   -- seconds (number)
-//	local xs, err   = config.stringSlice("app.mirrors")
+//	local xs, err   = config.string_slice("app.mirrors")
 //
 //	local ok, err = config.set("app.name", "reset from REPL")  -- runtime override
 //	local exists = config.has("some.key")
@@ -91,8 +91,8 @@ func New(b Bindings) *hexlua.Module {
 			hexlua.Params(hexlua.Required("key", "string")),
 			hexlua.Returns("number", "string"),
 		).
-		Func("stringSlice", b.stringSlice,
-			hexlua.Doc(hexlua.FuncDoc(docsFS, "stringSlice")),
+		Func("string_slice", b.stringSlice,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "string_slice")),
 			hexlua.Params(hexlua.Required("key", "string")),
 			hexlua.Returns("{string}", "string"),
 		).
@@ -203,7 +203,10 @@ func (b Bindings) duration(c *hexlua.Call) (hexlua.Value, error) {
 	return s.Duration(key).Seconds(), nil
 }
 
-// stringSlice: config.stringSlice(key) -> ({string}, err)
+// stringSlice: config.string_slice(key) -> ({string}, err)
+//
+// The Lua name is snake_case; the Go handler keeps its idiomatic name
+// (ADR-0026).
 func (b Bindings) stringSlice(c *hexlua.Call) (hexlua.Value, error) {
 	s, err := store(c, b.Store)
 	if err != nil {

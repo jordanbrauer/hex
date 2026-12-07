@@ -44,12 +44,13 @@ local record config
     duration: function(key: string): (number, string)
     --- Read `key` as a list of strings.
     ---
-    --- The result is a Lua array table, empty when the key is missing. The function
-    --- keeps its camelCase name (`stringSlice`) to match the Go API.
+    --- The result is a Lua array table, empty when the key is missing. The Lua name
+    --- is `string_slice`; the Go API it wraps is `config.Store.StringSlice`
+    --- (ADR-0026).
     ---@param key string
     ---@return {string}
     ---@return string
-    stringSlice: function(key: string): ({string}, string)
+    string_slice: function(key: string): ({string}, string)
     --- Write a runtime override for `key`.
     ---
     --- The value is converted from Lua with lua/conv, so scalars, tables, and arrays
