@@ -4,6 +4,7 @@ title: 'CI: site/frontend job + docs-site publishing path'
 status: To Do
 assignee: []
 created_date: '2026-12-06T19:21:00Z'
+updated_date: '2026-12-07T00:30:00Z'
 labels:
   - ci
   - site
@@ -25,3 +26,9 @@ Groom finding F24. TASK-69 is Done but its CI half never landed: `.github/workfl
 - [ ] #3 A documented publishing path exists (artifact/Pages) or the parked docs-site block is removed.
 - [ ] #4 ADR-0023, decision-11, justfile, AGENTS.md and docs/wiki/README no longer claim CI does something it does not.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Publishing decided 2026-12-06: release artifact only — CI builds the docs site on every push, the release workflow builds it and attaches a versioned archive (e.g. hex-docs-site-<tag>.tar.gz) to the GitHub Release. No GitHub Pages, no repo settings, no gh-pages branch; Pages can be added later without rework.
+<!-- SECTION:NOTES:END -->
