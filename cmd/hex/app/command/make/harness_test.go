@@ -328,8 +328,8 @@ func mustNotContain(t *testing.T, label, src string, unwanted ...string) {
 // mustWireAbove asserts insertion lands on a line strictly before the marker
 // line, i.e. the generator wired its registration above the marker rather than
 // below it or not at all. Marker detection mirrors generator.markerLineIndex:
-// the marker must be the first non-whitespace token on its line, so doc-comment
-// references to a marker in the same file do not count.
+// the marker must be the whole line once trimmed, so doc-comment prose that
+// mentions a marker in the same file does not count.
 func mustWireAbove(t *testing.T, label, src, insertion, marker string) {
 	t.Helper()
 
@@ -340,7 +340,7 @@ func mustWireAbove(t *testing.T, label, src, insertion, marker string) {
 			insertAt = i
 		}
 
-		if markerAt < 0 && strings.HasPrefix(strings.TrimLeft(line, " \t"), marker) {
+		if markerAt < 0 && strings.TrimSpace(line) == marker {
 			markerAt = i
 		}
 	}

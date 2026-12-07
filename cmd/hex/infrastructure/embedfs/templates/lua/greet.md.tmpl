@@ -1,0 +1,9 @@
+Return a greeting for `name`.
+
+`options` is an optional table: `punctuation` (a string, default `"!"`) is
+appended to the greeting. The table is decoded into a typed Go struct with
+`Call.OptDecode`, so an unknown key or a non-string value is an error rather
+than a silently ignored argument.
+
+Returns `(greeting, nil)` on success and `(nil, message)` when an argument is
+missing or has the wrong type.

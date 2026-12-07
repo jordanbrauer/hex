@@ -1,0 +1,91 @@
+// Package lua exposes {{.ModulePath}}/{{.Package}} to Lua scripts as the
+// "{{.Module}}" module.
+//
+//	local {{.Module}} = require("{{.Module}}")
+//
+//	local greeting, err = {{.Module}}.{{.Func}}("World")
+//	local polite, err = {{.Module}}.{{.Func}}("World", { punctuation = "." })
+//
+// Every function follows the module-wide (value, err) convention: the
+// result and nil on success, nil and a message on failure.
+package lua
+
+import (
+	"embed"
+
+	"github.com/jordanbrauer/hex/lua"
+)
+
+// TypeStub is the Teal .d.tl source describing the `{{.Module}}` module. It
+// is generated from the New descriptor by `hex gen-lua`: add this package to
+// the hex CLI's gen-lua catalog (a manual framework step), run `hex gen-lua`,
+// and commit the result — never edit the stub by hand.
+//
+//go:embed {{.Module}}.d.tl
+var TypeStub string
+
+//go:embed module.md
+var moduleMD string
+
+//go:embed docs/*.md
+var docsFS embed.FS
+
+// Bindings configures the `{{.Module}}` module. Add the values your handlers
+// need here — the backend, a logger, a config store — and keep New free of
+// dereferences so New(Bindings{}) can still describe the module for stub
+// generation.
+type Bindings struct {
+	// Prefix is prepended to every greeting. Defaults to "Hello".
+	Prefix string
+}
+
+// New returns the `{{.Module}}` module descriptor. It never runs a handler or
+// dereferences Bindings, so New(Bindings{}) is safe and yields the complete
+// module tree for schema and stub generation.
+func New(b Bindings) *lua.Module {
+	short, long := lua.ParseDoc(moduleMD)
+
+	m := lua.NewModule("{{.Module}}")
+	m.Short = short
+	m.Long = long
+	m.StubDoc = "Type stub for the `{{.Module}}` Lua module installed by {{.ModulePath}}/{{.Package}}/lua/provider."
+	m.Stub = TypeStub
+
+	return m.Func("{{.Func}}", b.{{.Func}},
+		lua.Doc(lua.FuncDoc(docsFS, "{{.Func}}")),
+		lua.Params(
+			lua.Required("name", "string"),
+			lua.Optional("options", "{{.OptionsType}}"),
+		),
+		lua.Returns("string", "string"),
+	)
+}
+
+// {{.FuncType}} is the typed options table {{.Func}} accepts. lua tags map
+// Lua keys to Go fields; omitted keys keep their defaults and unknown keys are
+// errors, so a typo in a script fails loudly instead of silently doing
+// nothing.
+type {{.FuncType}} struct {
+	// Punctuation is appended to the greeting. Defaults to "!".
+	Punctuation string `lua:"punctuation"`
+}
+
+// {{.Func}}: {{.Module}}.{{.Func}}(name, options?) -> (string, err)
+func (b Bindings) {{.Func}}(c *lua.Call) (lua.Value, error) {
+	name, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	opts := {{.FuncType}}{Punctuation: "!"}
+	if err := c.OptDecode(2, &opts); err != nil {
+		return nil, err
+	}
+
+	prefix := b.Prefix
+	if prefix == "" {
+		prefix = "Hello"
+	}
+
+	return prefix + ", " + name + opts.Punctuation, nil
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/format"
 	"io"
 	"io/fs"
 	"os"
@@ -311,6 +312,35 @@ func (s *Service) WireImport(path, importPath string, opts Options) (*Action, er
 	return &Action{Kind: "wire", Path: path, Detail: "import " + importPath}, nil
 }
 
+// WireImportAlias adds importPath to path's import block as
+// `alias "importPath"` when it is not already imported. The alias matters
+// when the imported package's name collides with one the file already uses
+// (two provider packages, say), so the generated registration compiles
+// without the developer hand-editing the import block. Returns a nil Action
+// when the import already exists.
+func (s *Service) WireImportAlias(path, alias, importPath string, opts Options) (*Action, error) {
+	source, err := os.ReadFile(path) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+
+	if bytes.Contains(source, []byte(`"`+importPath+`"`)) {
+		return nil, nil // already imported, aliased or not
+	}
+
+	detail := "import " + alias + " " + importPath
+
+	if opts.DryRun {
+		return &Action{Kind: "wire", Path: path, Detail: detail}, nil
+	}
+
+	if err := insertImportLine(path, alias+" "+fmt.Sprintf("%q", importPath), `"`+importPath+`"`); err != nil {
+		return nil, err
+	}
+
+	return &Action{Kind: "wire", Path: path, Detail: detail}, nil
+}
+
 // PromoteImport rewrites a blank import (`_ "x"`) in file to a real one.
 // Returns a nil Action when there was nothing to promote.
 func (s *Service) PromoteImport(file, importPath string, opts Options) (*Action, error) {
@@ -334,10 +364,10 @@ func (s *Service) PromoteImport(file, importPath string, opts Options) (*Action,
 	return &Action{Kind: "wire", Path: file, Detail: "promote import " + importPath}, nil
 }
 
-// Report writes actions to w: one JSON object when format == "json",
+// Report writes actions to w: one JSON object when output is "json",
 // otherwise one human-readable line per action.
-func Report(w io.Writer, actions []Action, dryRun bool, format string) error {
-	if format == "json" {
+func Report(w io.Writer, actions []Action, dryRun bool, output string) error {
+	if output == "json" {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 
@@ -386,16 +416,20 @@ func printAction(w io.Writer, a Action, dryRun bool) error {
 	return err
 }
 
-// markerLineIndex finds the first line whose first non-whitespace token
-// is marker, returning its index. Returns -1 when absent. The bare-line
-// requirement prevents false matches against doc-comment references to
-// the marker.
+// markerLineIndex finds the first line that is only marker once surrounding
+// whitespace is trimmed, returning its index. Returns -1 when absent. The
+// whole-line requirement prevents a prose mention of the marker (a doc
+// comment, say) from being mistaken for an insertion point; the returned
+// indent is the line's leading whitespace.
 func markerLineIndex(lines []string, marker string) (int, string) {
 	for i, line := range lines {
-		trimmed := strings.TrimLeft(line, " \t")
-		if strings.HasPrefix(trimmed, marker) {
-			return i, line[:len(line)-len(trimmed)]
+		if strings.TrimSpace(line) != marker {
+			continue
 		}
+
+		trimmed := strings.TrimLeft(line, " \t")
+
+		return i, line[:len(line)-len(trimmed)]
 	}
 
 	return -1, ""
@@ -432,9 +466,18 @@ func insertBeforeMarker(path, marker, insertion string) error {
 
 // addImport inserts importPath into path's import block if not already
 // present. Simple heuristic: locate the first `import (` line and the
-// next `)`; insert a tab-indented line above the closing paren. `go fmt`
-// cleans up the shape afterward.
+// next `)`; insert a tab-indented line above the closing paren. The file is
+// then gofmt-formatted so the import stays sorted.
 func addImport(path, importPath string) error {
+	return insertImportLine(path, fmt.Sprintf("%q", importPath), `"`+importPath+`"`)
+}
+
+// insertImportLine inserts spec (an import spec such as `"path"` or
+// `alias "path"`) above the closing paren of path's first import block,
+// then rewrites the file gofmt-formatted. present is the substring whose
+// presence means the import is already there. The formatting pass means a
+// wired import lands in sorted position instead of at the end of the block.
+func insertImportLine(path, spec, present string) error {
 	source, err := os.ReadFile(path) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
@@ -442,7 +485,7 @@ func addImport(path, importPath string) error {
 
 	src := string(source)
 
-	if strings.Contains(src, `"`+importPath+`"`) {
+	if strings.Contains(src, present) {
 		return nil // already imported
 	}
 
@@ -465,10 +508,14 @@ func addImport(path, importPath string) error {
 		lineStart++
 	}
 
-	line := "\t\"" + importPath + "\"\n"
-	out := src[:lineStart] + line + src[lineStart:]
+	out := src[:lineStart] + "\t" + spec + "\n" + src[lineStart:]
 
-	return os.WriteFile(path, []byte(out), 0o644) //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
+	formatted, err := format.Source([]byte(out))
+	if err != nil {
+		return fmt.Errorf("format %s after import wiring: %w", path, err)
+	}
+
+	return os.WriteFile(path, formatted, 0o644) //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
 }
 
 // promoteBlankImport rewrites the underscore-blank form of an import into

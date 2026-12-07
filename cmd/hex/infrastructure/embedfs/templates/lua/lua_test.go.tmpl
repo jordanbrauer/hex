@@ -1,0 +1,85 @@
+package lua_test
+
+import (
+	"testing"
+
+	"{{.ModulePath}}/{{.Package}}/lua"
+
+	hexlua "github.com/jordanbrauer/hex/lua"
+)
+
+// newEnv installs the `{{.Module}}` module on a fresh Lua environment.
+func newEnv(t *testing.T, bindings lua.Bindings) *hexlua.Environment {
+	t.Helper()
+
+	env := hexlua.New()
+	t.Cleanup(func() { _ = env.Close() })
+
+	if err := lua.New(bindings).Install(env); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+
+	return env
+}
+
+// TestNew_describesTheModuleWithoutBindings proves the zero-bindings
+// descriptor carries the metadata `hex gen-lua` renders.
+func TestNew_describesTheModuleWithoutBindings(t *testing.T) {
+	module := lua.New(lua.Bindings{})
+
+	if module.Name != "{{.Module}}" {
+		t.Fatalf("Name = %q, want {{.Module}}", module.Name)
+	}
+
+	if module.Short == "" || module.Long == "" {
+		t.Errorf("module docs not populated: short=%q long=%q", module.Short, module.Long)
+	}
+
+	found := false
+
+	for _, fn := range module.Functions() {
+		if fn.Name == "{{.Func}}" {
+			found = true
+		}
+	}
+
+	if !found {
+		t.Errorf("Functions does not include {{.Func}}: %v", module.Functions())
+	}
+
+	if module.Stub != lua.TypeStub {
+		t.Error("Stub does not match TypeStub")
+	}
+}
+
+// Test{{.FuncPascal}}_returnsTheValueAndErrorTuple drives the (value, err)
+// convention end to end through the Lua stack, including the typed options
+// table and both failure paths.
+func Test{{.FuncPascal}}_returnsTheValueAndErrorTuple(t *testing.T) {
+	env := newEnv(t, lua.Bindings{Prefix: "Hi"})
+
+	err := env.ExecString(`
+		local {{.Module}} = require("{{.Module}}")
+
+		local greeting, greetErr = {{.Module}}.{{.Func}}("World")
+		if greetErr ~= nil then error(greetErr) end
+		if greeting ~= "Hi, World!" then error("unexpected greeting: " .. tostring(greeting)) end
+
+		local polite, politeErr = {{.Module}}.{{.Func}}("World", { punctuation = "." })
+		if politeErr ~= nil then error(politeErr) end
+		if polite ~= "Hi, World." then error("unexpected greeting: " .. tostring(polite)) end
+
+		local missing, missingErr = {{.Module}}.{{.Func}}()
+		if missing ~= nil or missingErr == nil then
+			error("a missing name must return (nil, message)")
+		end
+
+		local _, typeErr = {{.Module}}.{{.Func}}("World", { punctuation = 1 })
+		if typeErr == nil then
+			error("a non-string punctuation must return (nil, message)")
+		end
+	`, "lua_test.go")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+}

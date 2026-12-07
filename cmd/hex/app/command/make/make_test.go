@@ -13,6 +13,7 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/command"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/controller"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/domain"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/lua"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/migration"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/provider"
 )
@@ -33,6 +34,7 @@ func generatorCommands() []generatorCommand {
 		{name: "command", args: []string{"greet"}, build: command.New},
 		{name: "controller", args: []string{"users"}, build: controller.New},
 		{name: "domain", args: []string{"user"}, build: domain.New},
+		{name: "lua", args: []string{"payment"}, build: lua.New},
 		{name: "migration", args: []string{"create_users_table"}, build: migration.New},
 		{name: "provider", args: []string{"payments"}, build: provider.New},
 	}

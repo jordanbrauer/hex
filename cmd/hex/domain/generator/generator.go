@@ -41,8 +41,8 @@ type WireSpec struct {
 // Blueprint describes one hex make generator: which files it renders
 // and where, and which existing files it wires new registrations into.
 // The built-in blueprints (provider, domain, adapter, controller,
-// command, migration) are defined by infrastructure/embedfs; a future
-// `hex make blueprint` could let consumers register their own via
+// command, migration, lua) are defined by infrastructure/embedfs; a
+// future `hex make blueprint` could let consumers register their own via
 // Repository.Store.
 type Blueprint struct {
 	ID          string

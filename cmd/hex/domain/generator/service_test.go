@@ -3,6 +3,7 @@ package generator_test
 import (
 	"encoding/json"
 	"errors"
+	"go/format"
 	"os"
 	"path/filepath"
 	"strings"
@@ -279,5 +280,159 @@ func TestReport_returnsWriterErrors(t *testing.T) {
 		if err := generator.Report(failingWriter{want}, actions, dryRun, "text"); !errors.Is(err, want) {
 			t.Errorf("Report(dryRun=%v) error = %v, want %v", dryRun, err, want)
 		}
+	}
+}
+
+// -- WireImportAlias: aliased import insertion -----------------------------
+
+// importFixture is a boot-like file whose import block already holds a
+// same-named package, the situation an aliased import exists to resolve.
+const importFixture = `package app
+
+import (
+	"example.com/demo/app/provider"
+)
+
+// Boot registers providers.
+func Boot() {}
+`
+
+// writeFixture writes src to a fresh temp file and returns its path.
+func writeFixture(t *testing.T, src string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "boot.go")
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+// TestWireImportAlias_insertsSortedAliasedImport proves the alias form lands
+// in the import block and that the rewritten file is gofmt-clean (the
+// insertion is sorted, not appended out of order).
+func TestWireImportAlias_insertsSortedAliasedImport(t *testing.T) {
+	path := writeFixture(t, importFixture)
+
+	act, err := newService().WireImportAlias(path, "paymentluaprovider",
+		"example.com/demo/aaa/lua/provider", generator.Options{})
+	if err != nil {
+		t.Fatalf("WireImportAlias: %v", err)
+	}
+
+	if act == nil || act.Kind != "wire" {
+		t.Fatalf("expected a wire action, got %+v", act)
+	}
+
+	got, err := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(got), `paymentluaprovider "example.com/demo/aaa/lua/provider"`) {
+		t.Errorf("wired file missing the aliased import:\n%s", got)
+	}
+
+	formatted, err := format.Source(got)
+	if err != nil {
+		t.Fatalf("wired file does not parse: %v", err)
+	}
+
+	if string(formatted) != string(got) {
+		t.Errorf("wired file is not gofmt-clean:\n%s\nwant:\n%s", got, formatted)
+	}
+}
+
+// TestWireImportAlias_idempotent proves re-running the same wiring is a
+// silent no-op rather than a duplicate import.
+func TestWireImportAlias_idempotent(t *testing.T) {
+	path := writeFixture(t, importFixture)
+	svc := newService()
+
+	if _, err := svc.WireImportAlias(path, "payments", "example.com/demo/payments/lua/provider", generator.Options{}); err != nil {
+		t.Fatalf("first WireImportAlias: %v", err)
+	}
+
+	first, _ := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself
+
+	act, err := svc.WireImportAlias(path, "payments", "example.com/demo/payments/lua/provider", generator.Options{})
+	if err != nil {
+		t.Fatalf("second WireImportAlias: %v", err)
+	}
+
+	if act != nil {
+		t.Errorf("second run action = %+v, want nil", act)
+	}
+
+	second, _ := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself
+	if string(first) != string(second) {
+		t.Errorf("second run rewrote the file:\n%s\nwant:\n%s", second, first)
+	}
+}
+
+// TestWireImportAlias_dryRunWritesNothing proves the dry-run path reports the
+// projected wiring without touching disk.
+func TestWireImportAlias_dryRunWritesNothing(t *testing.T) {
+	path := writeFixture(t, importFixture)
+
+	act, err := newService().WireImportAlias(path, "payments",
+		"example.com/demo/payments/lua/provider", generator.Options{DryRun: true})
+	if err != nil {
+		t.Fatalf("WireImportAlias: %v", err)
+	}
+
+	if act == nil || act.Kind != "wire" {
+		t.Fatalf("expected a wire action, got %+v", act)
+	}
+
+	got, _ := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself
+	if string(got) != importFixture {
+		t.Errorf("dry run rewrote the file:\n%s", got)
+	}
+}
+
+// -- WireMarker: bare-line contract ---------------------------------------
+
+// TestWireMarker_ignoresProseMarkerMention proves marker matching is
+// whole-line: a doc comment that starts with the marker text is prose, not an
+// insertion point, so wiring cannot splice code into a comment.
+func TestWireMarker_ignoresProseMarkerMention(t *testing.T) {
+	path := writeFixture(t, `package app
+
+// hex:providers live above; nothing to do here.
+func Boot() {}
+`)
+
+	_, err := newService().WireMarker(path, "// hex:providers", "&Payments{},", "added Payments", generator.Options{})
+	if err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("WireMarker = %v, want a marker-not-found error", err)
+	}
+}
+
+// TestWireMarker_matchesIndentedBareMarker proves leading indentation does not
+// stop a bare marker line from matching, and that the insertion keeps that
+// indentation.
+func TestWireMarker_matchesIndentedBareMarker(t *testing.T) {
+	path := writeFixture(t, `package app
+
+func Boot() error {
+	return register(
+		// hex:providers
+	)
+}
+`)
+
+	if _, err := newService().WireMarker(path, "// hex:providers", "&Payments{},", "added Payments", generator.Options{}); err != nil {
+		t.Fatalf("WireMarker: %v", err)
+	}
+
+	got, err := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(got), "\t\t&Payments{},\n\t\t// hex:providers") {
+		t.Errorf("insertion did not keep the marker's indentation:\n%s", got)
 	}
 }

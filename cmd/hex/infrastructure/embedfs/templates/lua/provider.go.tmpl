@@ -1,0 +1,29 @@
+// Package provider installs the `{{.Module}}` Lua module into hex's shared
+// Lua environment.
+package provider
+
+import (
+	"{{.ModulePath}}/{{.Package}}/lua"
+
+	"github.com/jordanbrauer/hex/container"
+	hexlua "github.com/jordanbrauer/hex/lua"
+	"github.com/jordanbrauer/hex/provider"
+)
+
+// Provider installs the `{{.Module}}` Lua module.
+type Provider struct {
+	provider.Base
+}
+
+// Register installs the module when the app bound a shared
+// *hex/lua.Environment under "lua" (hex/lua/provider's Lua provider does
+// that). Without one it is a silent no-op, so an app that never uses Lua still
+// boots.
+func (p *Provider) Register(app provider.Application) error {
+	env, err := container.Make[*hexlua.Environment](app, "lua")
+	if err != nil || env == nil {
+		return nil
+	}
+
+	return lua.New(lua.Bindings{}).Install(env)
+}

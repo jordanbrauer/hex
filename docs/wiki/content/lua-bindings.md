@@ -1,0 +1,242 @@
+---
+title: Lua bindings
+summary: "How a hex package exposes itself to Lua — module descriptors, typed arguments, the (value, err) tuple, and generated Teal stubs."
+tags: [reference]
+---
+
+# Lua bindings
+
+Every Lua-visible piece of a hex application is a **module descriptor**: one
+`New(bindings) *lua.Module` function per package, next to private handlers.
+The descriptor is the single source of truth for runtime registration, Teal
+typing, and the `hex(3)` manpage (decision-18).
+
+Scaffold one with:
+
+```bash
+hex make lua <package>            # module, docs, placeholder stub, test
+hex make lua <package> --provider # ...and a provider wired into app/boot.go
+```
+
+## Module shape
+
+A binding package lives under `hex/<pkg>/lua` (or `<pkg>/lua` in an
+application):
+
+```
+<pkg>/lua/
+  module.go     # New(bindings) *lua.Module plus private handlers
+  module.md     # module docs; first paragraph = short description
+  docs/<fn>.md  # one markdown file per function
+  <pkg>.d.tl    # generated Teal stub — never edit by hand
+  lua_test.go   # black-box tests through the Lua stack
+  provider/     # optional; installs the module (hex make lua --provider)
+```
+
+`module.go` follows the Cobra command package shape — a public `New` plus
+private per-function handlers:
+
+```go
+//go:embed <pkg>.d.tl
+var TypeStub string
+
+//go:embed module.md
+var moduleMD string
+
+//go:embed docs/*.md
+var docsFS embed.FS
+
+// New returns the module descriptor. It never dereferences Bindings, so
+// New(Bindings{}) describes the module for stub generation.
+func New(b Bindings) *hexlua.Module {
+	short, long := hexlua.ParseDoc(moduleMD)
+
+	m := hexlua.NewModule("cache")
+	m.Short = short
+	m.Long = long
+	m.StubDoc = "Type stub for the `cache` Lua module installed by hex/cache/provider."
+	m.Stub = TypeStub
+
+	return m.Func("get", b.get,
+		hexlua.Doc(hexlua.FuncDoc(docsFS, "get")),
+		hexlua.Params(hexlua.Required("key", "string")),
+		hexlua.Returns("string", "string"),
+	)
+}
+```
+
+Two rules keep generation safe:
+
+- **Construction is schema-only.** `New(Bindings{})` must not touch the
+  backend, open a connection, or run a handler. That is how `hex gen-lua`
+  describes a module without a live database or cache.
+- **Docs are real embedded files.** `module.md` and `docs/<fn>.md` are
+  `//go:embed`-ed, so they are diffable and syntax-highlighted instead of Go
+  string literals.
+
+## The `(value, err)` convention
+
+Handlers return `(hexlua.Value, error)`. The module builder turns that into
+Lua's tuple: `(value, nil)` on success, `(nil, message)` on failure.
+
+```go
+func (b Bindings) get(c *hexlua.Call) (hexlua.Value, error) {
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	value, hit, getErr := b.Backend.Get(b.ctx(), key)
+	if getErr != nil {
+		return nil, c.Errorf("%v", getErr)
+	}
+
+	if !hit {
+		return nil, nil // a miss is (nil, nil) — distinct from a broken backend
+	}
+
+	return value, nil
+}
+```
+
+Lua callers always read two results:
+
+```lua
+local value, err = cache.get("greeting")
+if err ~= nil then
+	error(err)
+end
+```
+
+Multiple logical return values travel in one table (`lua.Values`), and
+`c.Errorf` prefixes a handler error with the module-qualified function name.
+Use `lua.Raw` only when the tuple convention genuinely cannot express a
+function's stack behaviour.
+
+## Adding a function
+
+1. Write the handler as a method on `Bindings`. Read arguments through
+   `Call`'s typed accessors (`String`, `Int`, `Number`, `Bool`, `Table`,
+   `Decode`, and their `Opt*` siblings) and return `(value, err)`.
+2. Add `docs/<fn>.md` describing the arguments, returns, and failure cases.
+   Keep the first paragraph one line — it becomes the function's short
+   description.
+3. Register it in `New` with its schema: `hexlua.Doc(hexlua.FuncDoc(docsFS,
+   "<fn>"))`, `hexlua.Params(...)` and `hexlua.Returns(...)`. The parameter
+   names, types, and return types are what the Teal stub renders, so they are
+   part of the public API.
+4. Test it through the Lua stack in `lua_test.go` (a black-box `lua_test`
+   package): install the module on `hexlua.New()`, then call it from a
+   `require()`-ing script.
+5. Regenerate the stub and run the drift gate:
+
+   ```bash
+   hex gen-lua      # renders every cataloged module descriptor
+   just lua-check   # in the hex repo: fails if a committed <pkg>.d.tl is stale
+   ```
+
+### The gen-lua catalog is explicit
+
+`hex gen-lua` renders only the modules listed in the catalog at
+`cmd/hex/app/command/genlua/cmd.go`. Adding a module there is a **manual,
+reviewable step** — the scaffolder never patches the catalog for you, because
+the catalog is framework code and silently growing it would make the drift
+gate non-obvious.
+
+In the hex repository, cataloging a binding and running `just lua` (or
+`hex gen-lua`) replaces its stub, and `just lua-check` fails when a committed
+`<pkg>.d.tl` is stale. A scaffolded binding starts with a placeholder stub
+that already carries the example function's signature, so the package builds
+and Teal type-checks immediately; replacing that placeholder is what needs the
+catalog entry. In an application, the catalog entry is a change to the hex
+module the app depends on (or an upstream contribution), which is why the
+stub-generation step is documented as manual rather than wired into
+`hex make lua`.
+
+## Typed table arguments
+
+A Lua table argument can be decoded into a typed Go struct, so options do
+not arrive as a raw `*lua.LTable`:
+
+```go
+// Options is the typed table cache.set accepts.
+type Options struct {
+	TTLSeconds int  `lua:"ttl_seconds"`
+	ReadOnly   bool `lua:"read_only"`
+}
+
+func (b Bindings) set(c *hexlua.Call) (hexlua.Value, error) {
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	value, err := c.String(2)
+	if err != nil {
+		return nil, err
+	}
+
+	var opts Options
+	if err := c.OptDecode(3, &opts); err != nil {
+		return nil, err
+	}
+
+	if setErr := b.Backend.Set(b.ctx(), key, value, opts); setErr != nil {
+		return nil, c.Errorf("%v", setErr)
+	}
+
+	return true, nil
+}
+```
+
+```lua
+local ok, err = cache.set("greeting", "hi", { ttl_seconds = 60 })
+```
+
+`Call.Decode` (and its `OptDecode`/`DecodeWith` variants) uses `lua` struct
+tags with a case-insensitive field-name fallback, `lua:"-"` to skip a field,
+nested structs, slices/maps, and pointers-as-absent. Two behaviours are
+deliberate:
+
+- **Unknown keys are errors.** A typo in a script fails loudly. Pass
+  `conv.IgnoreUnknown()` to `DecodeWith`/`OptDecodeWith` when a table may
+  carry extra keys.
+- **No string↔number coercion.** A Lua string never becomes an integer field
+  and a number never becomes a string field; integer fields also reject
+  fractional values. Errors carry the field path, e.g.
+  `cache.set: argument #3: conv: decode: ttl_seconds: want integer, got string`.
+
+Teal record types are not generated from Go structs yet: a descriptor's
+`Param.Type` stays an explicit Teal type string (often `{string:any}`), while
+the Go side is fully typed.
+
+## Provider wiring
+
+`hex make lua <package> --provider` writes `<pkg>/lua/provider/provider.go`,
+which installs the module in `Register`:
+
+```go
+func (p *Provider) Register(app provider.Application) error {
+	env, err := container.Make[*hexlua.Environment](app, "lua")
+	if err != nil || env == nil {
+		return nil // no shared Lua environment: silent no-op
+	}
+
+	return <pkg>lua.New(<pkg>lua.Bindings{}).Install(env)
+}
+```
+
+The soft no-op matters: a hex app that never uses Lua still boots. The
+generator also registers the provider above the `// hex:providers` marker in
+`app/boot.go` with an aliased import (its package is `provider`, which would
+otherwise collide with the app's own `app/provider`). When that marker is
+missing, the generator leaves `app/boot.go` untouched and prints the import
+and registration snippet instead.
+
+## REPL and scripts
+
+A provider that installs a module on the shared `lua` environment makes it
+available to `require()` in the [REPL](repl.md) and in scripts run through
+the same environment. Generated Teal stubs are registered with
+`Environment.SetType`, so Teal mode type-checks `require("<module>")` against
+the descriptor.

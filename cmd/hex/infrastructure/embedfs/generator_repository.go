@@ -96,10 +96,22 @@ var blueprints = map[string]*generator.Blueprint{
 			{Template: "templates/migration.down.sql.tmpl", Target: "database/migrations/{{.Timestamp}}_{{.Name}}.down.sql"},
 		},
 	},
+	"lua": {
+		ID:          "lua",
+		Name:        "Lua binding package",
+		Description: "A decision-18 module descriptor, its embedded docs, a placeholder Teal stub, and a black-box test.",
+		Files: []generator.FileSpec{
+			{Template: "templates/lua/module.go.tmpl", Target: "{{.Package}}/lua/module.go"},
+			{Template: "templates/lua/module.md.tmpl", Target: "{{.Package}}/lua/module.md"},
+			{Template: "templates/lua/greet.md.tmpl", Target: "{{.Package}}/lua/docs/{{.Func}}.md"},
+			{Template: "templates/lua/stub.d.tl.tmpl", Target: "{{.Package}}/lua/{{.Module}}.d.tl"},
+			{Template: "templates/lua/lua_test.go.tmpl", Target: "{{.Package}}/lua/lua_test.go"},
+		},
+	},
 }
 
 // blueprintOrder fixes List's output order.
-var blueprintOrder = []string{"provider", "domain", "adapter", "controller", "command", "migration"}
+var blueprintOrder = []string{"provider", "domain", "adapter", "controller", "command", "migration", "lua"}
 
 // Repository implements generator.Repository over the embedded
 // templates tree. The built-in blueprint set is fixed at compile time —

@@ -428,6 +428,68 @@ hex make frontend --ts
 hex make frontend --dir=./apps/docs
 ```
 
+## hex make lua
+
+Scaffold a decision-18 Lua binding package for an existing hex package at
+`<package>/lua`.
+
+The generated module is Cobra-shaped: `module.go` exports
+`New(bindings) *lua.Module`, private handlers use the shared `(value, err)`
+convention, and module metadata lives in real embedded files (`module.md`,
+`docs/<func>.md`). The scaffold starts with one documented example function,
+`greet`, that shows typed arguments and a typed options table decoded with
+`Call.OptDecode`.
+
+Teal stubs are generated, never hand-written: the module must be added to the
+hex CLI's gen-lua catalog (`cmd/hex/app/command/genlua`) first — a manual
+framework step, because the scaffolder never edits the catalog — and then
+`hex gen-lua` writes `<package>/lua/<module>.d.tl` from the descriptor. In the
+hex repository `just lua` wraps that command and `just lua-check` fails on
+drift. A placeholder stub carrying the example function's signature is
+scaffolded so the package builds and Teal type-checks before that step.
+
+With `--provider`, the command also writes `<package>/lua/provider` — the
+module installed in `Register`, a silent no-op when no shared lua environment
+is bound — and registers it above `// hex:providers` in `app/boot.go`. When the
+marker is missing it prints the import and registration snippet instead of
+editing arbitrary Go.
+
+Usage:
+
+```
+hex make lua <package> [flags]
+```
+
+Options:
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+`--provider`
+:   also scaffold <package>/lua/provider and wire it into app/boot.go
+
+Examples:
+
+```sh
+# Scaffold payment/lua with the greet example and embedded docs
+hex make lua payment
+
+# Also scaffold payment/lua/provider and wire it into app/boot.go
+hex make lua payment --provider
+
+# Preview the files and marker wiring without touching disk
+hex make lua payment --provider --dry-run
+
+# Machine-readable output for tooling / agents
+hex make lua payment --provider --dry-run --format json
+```
+
 ## hex make migration
 
 Generate a timestamped migration pair at
