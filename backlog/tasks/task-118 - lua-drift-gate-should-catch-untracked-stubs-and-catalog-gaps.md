@@ -4,7 +4,7 @@ title: 'lua: drift gate should catch untracked stubs and catalog gaps'
 status: To Do
 assignee: []
 created_date: '2026-12-07T18:39:00Z'
-updated_date: '2026-12-07T18:39:00Z'
+updated_date: '2026-12-07T22:14:00Z'
 labels:
   - lua
   - tooling
@@ -28,3 +28,9 @@ Deferred notes from TASK-103/105. `just lua-check` regenerates and diffs, but li
 - [ ] #3 Tests cover both failure modes and the clean case; docs mention the new checks.
 - [ ] #4 No new dependencies; gofmt/vet/race green.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Scope note (2026-12-07): this check covers hex framework modules. Consumer apps get their own local catalog/stub path (TASK-119); do not assume every descriptor-backed package is in the framework catalog.
+<!-- SECTION:NOTES:END -->

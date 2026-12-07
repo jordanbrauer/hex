@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T18:39:00Z'
-updated_date: '2026-12-07T18:39:00Z'
+updated_date: '2026-12-07T22:14:00Z'
 labels:
   - lua
   - scaffolder
@@ -24,8 +24,8 @@ Deferred notes from TASK-105. Two small generator follow-ups: (1) project-local 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Project-local catalog support is either implemented safely or explicitly documented as framework-only, with the generator message updated to match.
-- [ ] #2 A single-line `app/boot.go` is either wired correctly or rejected before any files are written; no partial scaffold is left behind.
-- [ ] #3 Harness tests cover both shapes and the dry-run path.
+- [ ] #1 `hex make lua` scaffolds the app-local catalog/registration + stub-generation wiring (or an equivalent safe mechanism), and the generated project builds/tests with the module requiring correctly.
+- [ ] #2 The single-line `app/boot.go` shape is either wired correctly or rejected before any files are written; no partial scaffold is left behind.
+- [ ] #3 Harness tests cover consumer module registration, local stub generation, both boot.go shapes, and the dry-run path; docs show the end-to-end consumer flow.
 - [ ] #4 No new dependencies; gofmt/vet/race green.
 <!-- AC:END -->
