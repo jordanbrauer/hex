@@ -49,7 +49,10 @@ func Required(name, typ string) Param {
 	return Param{Name: name, Type: typ}
 }
 
-// Optional declares an optional function argument.
+// Optional declares an optional function argument. Generated Teal stubs
+// render it as a plain parameter — Teal function types have no
+// optional-argument syntax — but Lua and Teal callers may still omit trailing
+// arguments.
 func Optional(name, typ string) Param {
 	return Param{Name: name, Type: typ, Optional: true}
 }
@@ -119,8 +122,17 @@ type Module struct {
 	// Long is the full description of the module's behaviour.
 	Long string
 
+	// StubDoc is the one-line comment at the top of the module's
+	// generated Teal stub, describing what the module is and which
+	// provider installs it — e.g. "Type stub for the `cache` Lua module
+	// installed by hex/cache/provider." The `hex gen-lua` generator
+	// emits it and the hex(3) manpage uses it as the module description.
+	StubDoc string
+
 	// Stub is the module's Teal .d.tl source. Install registers it with
-	// Environment.SetType; an empty Stub registers no type.
+	// Environment.SetType; an empty Stub registers no type. Generated
+	// stubs are rendered from the function metadata by `hex gen-lua` and
+	// embedded from <pkg>/lua/<module>.d.tl.
 	Stub string
 
 	funcs []*Function

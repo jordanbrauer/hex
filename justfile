@@ -179,8 +179,9 @@ cover:
 vet:
     go vet ./...
 
-# Run golangci-lint, plus the format + generated-docs checks CI also gates on.
-lint: fmt-check man-check
+# Run golangci-lint, plus the format + generated-source checks CI also
+# gates on: generated Teal stubs, then the manpages that render from them.
+lint: fmt-check lua-check man-check
     golangci-lint run ./...
 
 # Install the pinned golangci-lint (matches CI) into $(go env GOPATH)/bin.
@@ -227,9 +228,29 @@ man-check:
         exit 1
     fi
 
+# Verify generated Teal type stubs match their Lua module descriptors. Runs
+# before man-check because hex.3 renders from those stubs. Helper for lint.
+[private]
+lua-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    go run ./cmd/hex gen-lua
+    if ! git diff --quiet -- '*.d.tl'; then
+        echo "Generated Teal type stubs are stale."
+        echo "Run 'just lua' (or 'go run ./cmd/hex gen-lua') and commit the regenerated <pkg>/lua/*.d.tl."
+        git diff -- '*.d.tl'
+        exit 1
+    fi
+
 # Tidy the module graph.
 tidy:
     go mod tidy
+
+# Regenerate the Lua Teal type stubs from their module descriptors. Run this
+# after changing a module descriptor (cache/lua/lua.go today, every binding
+# once TASK-104 lands); commit the regenerated <pkg>/lua/<module>.d.tl.
+lua:
+    go run ./cmd/hex gen-lua
 
 # Regenerate the manpage markdown sources and render them to roff with
 # pandoc. Requires pandoc on PATH. Generated: docs/man/hex.{1,3}.md;
@@ -243,7 +264,7 @@ man:
         echo "→ man/$base"; \
     done
 
-# Full pre-commit gate: lint (fmt-check + man-check + golangci-lint), vet, race tests and examples.
+# Full pre-commit gate: lint (fmt-check + lua-check + man-check + golangci-lint), vet, race tests and examples.
 check: lint vet race examples
 
 # Remove build/test artifacts.

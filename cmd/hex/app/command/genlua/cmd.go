@@ -1,0 +1,90 @@
+// Package genlua implements the hidden `hex gen-lua` command. It renders
+// each Lua module descriptor in the catalog to its package's Teal type stub
+// (<pkg>/lua/<module>.d.tl), so the descriptor is the single source of
+// truth for runtime registration, Teal typing, and the hex(3) manpage.
+//
+// The generated stubs are committed; `just lua-check` regenerates them and
+// fails on drift, the same way man-check guards docs/man.
+package genlua
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/spf13/cobra"
+
+	cachelua "github.com/jordanbrauer/hex/cache/lua"
+	"github.com/jordanbrauer/hex/lua"
+)
+
+// catalog lists every Lua module whose Teal stub is generated from its
+// descriptor. It is deliberately explicit and reviewable: adding a
+// constructor here opts that module into generation and the lua-check drift
+// gate. Modules still on a hand-written stub (everything but cache today)
+// join the catalog when their descriptor migration lands (TASK-104).
+//
+// Each constructor is called with zero bindings. A descriptor must build its
+// full module tree without dereferencing a backend (decision-18), so that is
+// safe — and it means generation never needs a live database, cache, or
+// application.
+var catalog = []func() *lua.Module{
+	func() *lua.Module { return cachelua.New(cachelua.Bindings{}) },
+}
+
+// New builds the hidden `hex gen-lua` command. It writes one Teal stub per
+// cataloged module, relative to the repository root, so `just lua` and the
+// lua-check drift gate run exactly the same code.
+func New() *cobra.Command {
+	var outDir string
+
+	cmd := &cobra.Command{
+		Use:    "gen-lua",
+		Short:  "Regenerate Lua Teal type stubs from module descriptors (internal)",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			root := outDir
+			if root == "" {
+				root = "."
+			}
+
+			for _, newModule := range catalog {
+				if err := writeStub(cmd, root, newModule()); err != nil {
+					return err
+				}
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&outDir, "out", "", "root directory for generated stubs (default the current directory)")
+
+	return cmd
+}
+
+// writeStub renders module and writes it to <root>/<module>/lua/<module>.d.tl.
+// A module's package directory is its name, matching every binding package
+// today (cache, db, queue, …); a module whose directory ever diverges gets a
+// target on its catalog entry instead of a special case here.
+func writeStub(cmd *cobra.Command, root string, module *lua.Module) error {
+	source, err := Render(module)
+	if err != nil {
+		return err
+	}
+
+	target := filepath.Join(root, module.Name, "lua", module.Name+".d.tl")
+
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // G301: generated Teal stubs are non-sensitive; 0755 is intended
+		return fmt.Errorf("mkdir %s: %w", filepath.Dir(target), err)
+	}
+
+	if err := os.WriteFile(target, []byte(source), 0o644); err != nil { //nolint:gosec // G306: generated Teal stubs are non-sensitive; 0644 is intended
+		return fmt.Errorf("write %s: %w", target, err)
+	}
+
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "→", target)
+
+	return nil
+}

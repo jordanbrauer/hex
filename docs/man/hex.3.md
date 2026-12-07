@@ -34,7 +34,7 @@ Type stub for the `cache` Lua module installed by hex/cache/provider.
 :   `function(key: string): (string, string)`
 
 `cache.set`
-:   `function(key: string, value: string, ttl_seconds?: number): (boolean, string)`
+:   `function(key: string, value: string, ttl_seconds: number): (boolean, string)`
 
 `cache.delete`
 :   `function(key: string): (boolean, string)`

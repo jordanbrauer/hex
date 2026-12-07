@@ -28,7 +28,9 @@ import (
 	hexlua "github.com/jordanbrauer/hex/lua"
 )
 
-// TypeStub is the Teal .d.tl source describing the `cache` module.
+// TypeStub is the Teal .d.tl source describing the `cache` module. It is
+// generated from the New descriptor by `hex gen-lua`: edit the descriptor
+// below, then run `just lua`, rather than editing the file by hand.
 //
 //go:embed cache.d.tl
 var TypeStub string
@@ -60,6 +62,7 @@ func New(b Bindings) *hexlua.Module {
 	m := hexlua.NewModule("cache")
 	m.Short = short
 	m.Long = long
+	m.StubDoc = "Type stub for the `cache` Lua module installed by hex/cache/provider."
 	m.Stub = TypeStub
 
 	return m.

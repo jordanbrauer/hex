@@ -135,6 +135,20 @@ token on its own line — Go docstrings do not qualify. Never delete
 markers from templates or scaffolded apps. Full contract:
 `.agents/skills/add-generator/references/markers.md`.
 
+### Generated Teal stubs
+
+A Lua module's Teal type stub (`<pkg>/lua/<module>.d.tl`) is generated
+from its descriptor: `hex gen-lua` calls the explicit catalog of
+`func() *lua.Module` constructors in
+`cmd/hex/app/command/genlua/cmd.go`, renders each module's
+`Params`/`Returns`/`StubDoc` metadata, and writes the file with a
+`DO NOT EDIT` header. Never hand-edit a generated stub — change the
+descriptor (`cache/lua/lua.go` today) and run `just lua`. `just
+lua-check` regenerates and fails on git diff, and hex(3) renders from
+the stubs, so stale stubs fail both gates. Adding a module to the
+catalog is what opts it into generation; a module keeps a hand-written
+stub only until its descriptor lands (TASK-104).
+
 ## Building and testing
 
 ```
@@ -153,16 +167,17 @@ just postgres-down  # stop the fixture and delete its volume
 just cover          # HTML coverage report
 just fmt            # gofmt -s -w .
 just vet            # go vet ./...
-just lint           # fmt-check + man-check (manpage drift) + golangci-lint
+just lint           # fmt-check + lua-check (Teal stub drift) + man-check (manpage drift) + golangci-lint
+just lua            # regenerate the generated Teal stubs (`hex gen-lua`)
 just vuln           # govulncheck ./... against vuln.go.dev (needs the network; CI: every push + PR)
 just check          # lint + vet + race + examples — the pre-commit gate
 just tidy           # go mod tidy
 just clean          # remove coverage + testcache
 ```
 
-`fmt-check` and `man-check` are `[private]` recipes — helpers folded
-into `lint`, not meant to be run standalone in normal workflow (though
-`just fmt-check` / `just man-check` still work directly).
+`fmt-check`, `lua-check` and `man-check` are `[private]` recipes — helpers
+folded into `lint`, not meant to be run standalone in normal workflow (though
+`just fmt-check` / `just lua-check` / `just man-check` still work directly).
 
 The frontend recipes (`frontend`, `frontend-example`, `frontend-watch`,
 `docs-site`, `example-site`) need Node 22. pnpm is the standard package
@@ -205,8 +220,10 @@ job in CI instead, over the root module only.
 
 Every PR must pass `just check` before merging. CI runs that gate plus
 the tagged vet, across eight jobs: `qa` (gofmt + vet + golangci-lint, and
-`go vet -tags=integration` for the tagged tree) and `docs` (manpage
-markdown must match the command tree) run in parallel with `build`;
+`go vet -tags=integration` for the tagged tree) and `docs` (generated
+Teal stubs must match their module descriptors, and manpage markdown must
+match the command tree — see `just lua-check` and `just man-check`) run in
+parallel with `build`;
 `docs-site` builds both wiki frontends and both sites with `just
 docs-site` and `just example-site`, failing if any promised artifact
 is missing (it publishes nothing — the release workflow attaches the

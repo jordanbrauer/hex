@@ -52,7 +52,10 @@ config) for a storage-style provider.
 
 If the package is scriptable, add `hex/<pkg>/lua/` bindings plus a
 `hex/<pkg>/lua/provider` that installs the module into the shared runtime
-during Register (see `cache/lua` for the pattern).
+during Register (see `cache/lua` for the pattern). The module's Teal stub is
+generated: add its `New(zeroBindings)` constructor to the catalog in
+`cmd/hex/app/command/genlua/cmd.go` and run `just lua` — do not hand-write
+`hex/<pkg>/lua/<module>.d.tl`.
 
 ## 6. Tests
 

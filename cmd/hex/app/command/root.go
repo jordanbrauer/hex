@@ -15,6 +15,7 @@ import (
 	luaprovider "github.com/jordanbrauer/hex/lua/provider"
 
 	"github.com/jordanbrauer/hex/cmd/hex/app/build"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/genlua"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/genman"
 	initcmd "github.com/jordanbrauer/hex/cmd/hex/app/command/init"
 	makegroup "github.com/jordanbrauer/hex/cmd/hex/app/command/make"
@@ -67,7 +68,7 @@ func Root(app *hex.App) *cobra.Command {
 	// gen-man introspects the tree above it was just given, so it's
 	// added last — by the time its RunE runs, root already has every
 	// other command (including gen-man itself) attached.
-	root.AddCommand(genman.New(root))
+	root.AddCommand(genlua.New(), genman.New(root))
 
 	loadCommandPlugins(root)
 

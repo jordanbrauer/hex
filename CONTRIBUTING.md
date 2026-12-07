@@ -47,16 +47,18 @@ just cover          # HTML coverage report at coverage.html
 just fmt            # gofmt -s -w .
 just fmt-check      # fail if anything would change
 just vet            # go vet ./...
-just lint           # golangci-lint (see .golangci.yml)
+just lint           # fmt-check + lua-check + man-check + golangci-lint (see .golangci.yml)
+just lua            # regenerate the generated Teal stubs (`hex gen-lua`)
 just vuln           # govulncheck ./... against vuln.go.dev (needs the network)
-just check          # lint (fmt-check + man-check + golangci-lint) + vet + race + examples — the pre-commit gate
+just check          # lint (fmt-check + lua-check + man-check + golangci-lint) + vet + race + examples — the pre-commit gate
 just tidy           # go mod tidy
 ```
 
 Every PR must pass `just check`. CI runs that gate plus
 `go vet -tags=integration ./...`, across eight jobs: `qa` (gofmt + vet +
-golangci-lint, and the tagged vet) and `docs` (manpage markdown must
-match the command tree — see `just man-check`) run in parallel with
+golangci-lint, and the tagged vet) and `docs` (generated Teal stubs must
+match their module descriptors, and manpage markdown must match the command
+tree — see `just lua-check` and `just man-check`) run in parallel with
 `build`; `docs-site` builds both wiki frontends and both sites with
 `just docs-site` and `just example-site`, failing if a promised
 artifact is missing (it publishes nothing; releases attach the

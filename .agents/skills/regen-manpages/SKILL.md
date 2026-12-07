@@ -39,6 +39,11 @@ local inspection — the roff is not committed.
 - Never hand-edit `docs/man/hex.1.md` or `hex.3.md`; the next
   `gen-man` run overwrites your edit and the drift check fails again.
   Fix the source (command help text or Teal stubs) instead.
+- hex.3 renders from the Teal stubs, and generated stubs
+  (`<pkg>/lua/<module>.d.tl`) come from their module descriptor. When
+  hex.3 drift traces to one of those stubs, run `just lua` first (or
+  `go run ./cmd/hex gen-lua`), then `gen-man` — `lua-check` guards the
+  same files one step earlier.
 - The generator is the hidden `hex gen-man` command
   (`cmd/hex/app/command/genman/`), which is why the fix always goes
   through `go run ./cmd/hex` — no separate tool.
