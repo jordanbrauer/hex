@@ -1,6 +1,6 @@
 module github.com/jordanbrauer/hex/examples/swapi
 
-go 1.26.5
+go 1.26.11
 
 require (
 	github.com/jordanbrauer/hex v0.0.0
