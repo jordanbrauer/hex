@@ -103,11 +103,40 @@ func Raw(fn lua.LGFunction) FuncOption {
 	return func(f *Function) { f.raw = fn }
 }
 
+// Record declares one auxiliary Teal record: the shape of a table a module
+// function accepts or returns, such as a query or a result row. Records are
+// declared on the module with Module.Record and rendered by `hex gen-lua`
+// alongside the module's own record, so function signatures can name them
+// (`{document}`, `query`, `results`).
+//
+// A Record is hand-declared metadata, like Param.Type: deriving records from
+// Go structs is deliberately not part of this API.
+type Record struct {
+	// Name is the Teal record name, e.g. "document".
+	Name string
+
+	// Doc is the record's markdown documentation.
+	Doc string
+
+	// Fields describes the record's fields, in declaration order.
+	Fields []RecordField
+}
+
+// RecordField is one field of an auxiliary Record: its Lua-visible name and
+// its Teal type.
+type RecordField struct {
+	// Name is the field's name.
+	Name string
+
+	// Type is the field's Teal type, e.g. "string" or "{string:string}".
+	Type string
+}
+
 // Module is the descriptor for one Lua module: a name, short and long
-// documentation, function metadata, and the Teal type stub describing the
-// Lua-visible surface. Binding packages expose their modules as
-// New(bindings) *Module; the descriptor is the single source of truth for
-// runtime registration and stub generation.
+// documentation, function metadata, auxiliary records, and the Teal type
+// stub describing the Lua-visible surface. Binding packages expose their
+// modules as New(bindings) *Module; the descriptor is the single source of
+// truth for runtime registration and stub generation.
 //
 // Constructing a Module never runs a handler or dereferences bindings, so
 // New(zeroBindings) is safe — the generator can describe a module from a
@@ -135,7 +164,8 @@ type Module struct {
 	// embedded from <pkg>/lua/<module>.d.tl.
 	Stub string
 
-	funcs []*Function
+	funcs   []*Function
+	records []*Record
 }
 
 // NewModule returns an empty Module named name. Modules are built with the
@@ -172,12 +202,42 @@ func (m *Module) Func(name string, handler Handler, opts ...FuncOption) *Module 
 	return m
 }
 
+// Record declares an auxiliary Teal record on the module and returns the
+// module for chaining. Function signatures reference the record by name:
+//
+//	module.Record("document", doc,
+//		lua.RecordField{Name: "id", Type: "string"},
+//		lua.RecordField{Name: "fields", Type: "{string:string}"},
+//	).
+//	Func("add", b.add, lua.Params(lua.Required("documents", "{document}")))
+//
+// Records render after the module's own record, so the stub's leading doc
+// comment stays the module description genman reads for hex(3).
+func (m *Module) Record(name, doc string, fields ...RecordField) *Module {
+	rec := &Record{Name: name, Doc: doc, Fields: make([]RecordField, len(fields))}
+	copy(rec.Fields, fields)
+
+	m.records = append(m.records, rec)
+
+	return m
+}
+
 // Functions returns a new slice holding the module's function
 // descriptors, in registration order. The descriptors themselves are
 // owned by the module and must not be mutated.
 func (m *Module) Functions() []*Function {
 	out := make([]*Function, len(m.funcs))
 	copy(out, m.funcs)
+
+	return out
+}
+
+// Records returns a new slice holding the module's auxiliary record
+// descriptors, in declaration order. The descriptors themselves are owned
+// by the module and must not be mutated.
+func (m *Module) Records() []*Record {
+	out := make([]*Record, len(m.records))
+	copy(out, m.records)
 
 	return out
 }

@@ -165,6 +165,43 @@ The tags are documentation only. The Teal compiler ignores comments and
 `hex(3)` renders signatures, so they add no type-checking behaviour; they
 keep the prose and type surface next to each field in the generated file.
 
+## Auxiliary records
+
+A function signature can name a table shape — `{document}`, `query`,
+`results` — by declaring that shape on the descriptor with
+`lua.Module.Record`. The generator renders each record **after** the
+module's own record, in declaration order, so the stub's leading comment
+block stays the module description `hex(3)` reads; `hex(3)` lists the
+records under **TYPES**:
+
+```go
+m.Record("document", hexlua.FuncDoc(docsFS, "document"),
+	hexlua.RecordField{Name: "id", Type: "string"},
+	hexlua.RecordField{Name: "fields", Type: "{string:string}"},
+)
+
+m.Func("add", b.add,
+	hexlua.Params(hexlua.Required("documents", "{document}")),
+	hexlua.Returns("integer", "string"),
+)
+```
+
+```teal
+local record document
+    id: string
+    fields: {string:string}
+end
+```
+
+The record's markdown `Doc` (read from `docs/<record>.md`, like a function's)
+becomes `---` prose above `local record`, and its field types participate in
+Teal type-checking exactly like the function signatures: passing
+`{id = 42}` where `{document}` is expected fails to compile.
+
+Records are hand-declared metadata, like `Param.Type`, and stay in sync with
+the `lua:"…"` tags the handler decodes into. Deriving them from Go structs is
+still a future gen-lua decision (TASK-121).
+
 ## Typed table arguments
 
 A Lua table argument can be decoded into a typed Go struct, so options do
@@ -219,8 +256,9 @@ deliberate:
   `cache.set: argument #3: conv: decode: ttl_seconds: want integer, got string`.
 
 Teal record types are not generated from Go structs yet: a descriptor's
-`Param.Type` stays an explicit Teal type string (often `{string:any}`), while
-the Go side is fully typed.
+`Param.Type` stays an explicit Teal type string (often `{string:any}`), and
+larger table shapes are declared as auxiliary records (see above), while the
+Go side is fully typed.
 
 ## Provider wiring
 

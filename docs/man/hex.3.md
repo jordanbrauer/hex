@@ -169,6 +169,22 @@ Type stub for the `queue` Lua module installed by hex/queue/provider.
 `queue.publish`
 :   `function(topic: string, body: string): (string, string)`
 
+## search
+
+Type stub for the `search` Lua module installed by hex/search/lua/provider.
+
+`search.add`
+:   `function(documents: {document}): (integer, string)`
+
+`search.update`
+:   `function(documents: {document}): (integer, string)`
+
+`search.delete`
+:   `function(ids: {string}): (boolean, string)`
+
+`search.search`
+:   `function(q: query): (results, string)`
+
 # TYPES
 
 ## Result
@@ -193,6 +209,61 @@ A table used by the `db` module.
 
 `exec`
 :   `function(sql: string, ...: any): (Result, string)`
+
+## document
+
+A table used by the `search` module.
+
+`id`
+:   `string`
+
+`fields`
+:   `{string:string}`
+
+## query
+
+A table used by the `search` module.
+
+`text`
+:   `string`
+
+`mode`
+:   `string`
+
+`limit`
+:   `integer`
+
+`offset`
+:   `integer`
+
+`fields`
+:   `{string}`
+
+`raw`
+:   `string`
+
+## hit
+
+A table used by the `search` module.
+
+`id`
+:   `string`
+
+`score`
+:   `number`
+
+`snippet`
+:   `string`
+
+## results
+
+A table used by the `search` module.
+
+`total`
+:   `integer`
+
+`hits`
+:   `{hit}`
 
 # ENVIRONMENT
 

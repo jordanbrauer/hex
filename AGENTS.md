@@ -141,9 +141,11 @@ A Lua module's Teal type stub (`<pkg>/lua/<module>.d.tl`) is generated
 from its descriptor: `hex gen-lua` calls the explicit catalog of
 `func() *lua.Module` constructors in
 `cmd/hex/app/command/genlua/cmd.go`, renders each module's
-`Params`/`Returns`/`StubDoc` metadata, and writes the file with a
-`DO NOT EDIT` header. Never hand-edit a generated stub — change the
-descriptor (`cache/lua/lua.go`, `disk/lua/lua.go`) and run `just lua`. `just
+`Params`/`Returns`/`Record`/`StubDoc` metadata (auxiliary `Record`
+declarations render after the module's own record), and writes the file
+with a `DO NOT EDIT` header. Never hand-edit a generated stub — change the
+descriptor (`cache/lua/lua.go`, `disk/lua/lua.go`, `search/lua/lua.go`) and
+run `just lua`. `just
 lua-check` regenerates and fails on git diff, and hex(3) renders from
 the stubs, so stale stubs fail both gates. Adding a module to the
 catalog is what opts it into generation; a module keeps a hand-written

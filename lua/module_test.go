@@ -251,6 +251,37 @@ func TestModule_schemaOnlyConstruction(t *testing.T) {
 	}
 }
 
+func TestModule_recordsAreExposedInDeclarationOrder(t *testing.T) {
+	module := lua.NewModule("probe").
+		Record("document", "One item.", lua.RecordField{Name: "id", Type: "string"}).
+		Record("results", "Outcome.", lua.RecordField{Name: "total", Type: "integer"})
+
+	records := module.Records()
+	if len(records) != 2 {
+		t.Fatalf("got %d records, want 2", len(records))
+	}
+
+	if records[0].Name != "document" || records[0].Doc != "One item." {
+		t.Errorf("record 0 = %+v, want document", records[0])
+	}
+
+	if len(records[0].Fields) != 1 || records[0].Fields[0].Name != "id" || records[0].Fields[0].Type != "string" {
+		t.Errorf("document fields = %+v", records[0].Fields)
+	}
+
+	if records[1].Name != "results" {
+		t.Errorf("record 1 = %q, want results", records[1].Name)
+	}
+
+	// Records() returns a copy: dropping an entry in it must not affect the
+	// module's own declaration list.
+	records[0] = nil
+
+	if again := module.Records(); len(again) != 2 || again[0] == nil {
+		t.Errorf("Records() handed out the module's own slice: %+v", again)
+	}
+}
+
 func TestModule_installRegistersFunctionsAndStub(t *testing.T) {
 	bindings := &probeBindings{dep: &probeDep{value: "pong"}}
 	module := newProbeModule(bindings)
