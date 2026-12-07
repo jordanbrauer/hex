@@ -19,8 +19,9 @@ jobs:
       - uses: actions/checkout@v5
 
       # go-version-file reads the exact version from go.mod (e.g.
-      # 1.26.5), avoiding "1.26" resolving to some cached older
-      # patch that go.mod's directive rejects.
+      # 1.26.11), avoiding "1.26" resolving to some cached older
+      # patch that go.mod's directive rejects. The patch level matters:
+      # govulncheck flags stdlib advisories fixed in later 1.26 patches.
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -259,8 +260,16 @@ jobs:
       - name: govulncheck
         run: |
           for attempt in 1 2 3; do
-            if just vuln; then
+            if out=$(just vuln 2>&1); then
+              printf '%s\n' "$out"
               exit 0
+            fi
+            printf '%s\n' "$out"
+            # A real finding is not transient: fail immediately instead of
+            # spending three attempts on the same advisory list. Only retry
+            # when the failure looks like a module-download/type-check error.
+            if printf '%s\n' "$out" | grep -qE 'Vulnerability #|vulnerabilities from'; then
+              exit 1
             fi
             echo "govulncheck attempt ${attempt} failed; retrying in 10s..." >&2
             sleep 10

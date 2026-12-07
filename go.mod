@@ -1,6 +1,6 @@
 module github.com/jordanbrauer/hex
 
-go 1.26.5
+go 1.26.11
 
 require (
 	charm.land/fantasy v0.35.2
