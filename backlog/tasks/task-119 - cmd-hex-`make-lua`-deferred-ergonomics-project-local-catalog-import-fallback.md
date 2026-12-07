@@ -4,7 +4,7 @@ title: 'hex/gen: reusable generators and `<bin> gen man|lua` commands'
 status: To Do
 assignee: []
 created_date: '2026-12-07T18:39:00Z'
-updated_date: '2026-12-07T22:31:00Z'
+updated_date: '2026-12-07T22:43:00Z'
 labels:
   - lua
   - scaffolder
@@ -27,10 +27,11 @@ Split from the original TASK-119 (2026-12-07). Build the reusable generation lay
 - [ ] #3 gen-man walks the passed root tree and gen-lua uses the passed catalogue/entries; no repo-root globbing or hardcoded hex paths remain in the library.
 - [ ] #4 Refactor preserves current outputs byte-for-byte (`hex.1`, `hex.3`) and tests cover a generic app tree/catalogue plus the hidden/visible option.
 - [ ] #5 No new dependencies; gofmt/vet/race/examples/lua-check/lint green.
+- [ ] #6 `gen-man` is renamed to `gen man` (and `gen-lua` to `gen lua`) with no alias; every internal reference is updated: justfile (`man`, `lua`, `check`), CI workflows, AGENTS/CONTRIBUTING, the regen-manpages/manpage skill, and generated manpages (`hex.1`).
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Open question (2026-12-07): the catalogue so far is a generation/docs catalogue (descriptors + output paths). Runtime installation remains provider-driven because descriptors are schema-only (New(zeroBindings)); making the catalogue authoritative for runtime would mean holding provider constructors/bindings, more like boot.go than a descriptor list. Decide whether to keep it generation-only or introduce an explicit install catalogue later.
+Command move (2026-12-07): `hex gen-man` becomes hidden `hex gen man`; `gen-lua` becomes `hex gen lua`. No compatibility alias. TASK-119 owns the command tree + all internal reference updates; TASK-129 owns consumer app command visibility.
 <!-- SECTION:NOTES:END -->
