@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jordanbrauer/hex"
+	"github.com/jordanbrauer/hex/asset"
 	configprovider "github.com/jordanbrauer/hex/config/provider"
 	"github.com/jordanbrauer/hex/container"
 	hexlog "github.com/jordanbrauer/hex/log"
@@ -28,7 +29,9 @@ import (
 	mcpprovider "github.com/jordanbrauer/hex/mcp/provider"
 	hexprovider "github.com/jordanbrauer/hex/provider"
 	searchprovider "github.com/jordanbrauer/hex/search/provider"
+	"github.com/jordanbrauer/hex/site"
 	siteprovider "github.com/jordanbrauer/hex/site/provider"
+	"github.com/jordanbrauer/hex/site/theme"
 	webprovider "github.com/jordanbrauer/hex/web/provider"
 
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/sitecfg"
@@ -143,17 +146,63 @@ type Options struct {
 // Serve boots the site application described by opts and blocks until
 // SIGINT or SIGTERM, then shuts the kernel down.
 func Serve(ctx context.Context, opts Options) error {
+	in, err := resolveServeInputs(opts)
+	if err != nil {
+		return err
+	}
+
+	siteProvider := &siteprovider.Provider{Source: in.source, Theme: in.brand, Assets: in.assets}
+
+	kernel, err := bootSite(ctx, opts, in, siteProvider)
+	if err != nil {
+		return err
+	}
+
+	defer shutdown(kernel)
+
+	sig, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	logServing(opts, in)
+
+	if err := logMCP(kernel, opts); err != nil {
+		return err
+	}
+
+	if opts.Watch {
+		defer startWatcher(sig, opts.Dir, siteProvider)()
+	}
+
+	<-sig.Done()
+	hexlog.Info("site: shutdown signalled")
+
+	return nil
+}
+
+// serveInputs is the resolved site description Serve boots the kernel from.
+type serveInputs struct {
+	source   fs.FS
+	title    string
+	sections []site.Section
+	layout   sitecfg.Layout
+	brand    theme.Theme
+	assets   *asset.Assets
+}
+
+// resolveServeInputs loads site.toml, sections, theme, assets and layout, and
+// fills in the defaults a flagless serve relies on.
+func resolveServeInputs(opts Options) (*serveInputs, error) {
 	dir := opts.Dir
 
 	source := os.DirFS(dir)
 
 	if _, err := fs.Stat(source, "."); err != nil {
-		return fmt.Errorf("site serve: content directory %q: %w", dir, err)
+		return nil, fmt.Errorf("site serve: content directory %q: %w", dir, err)
 	}
 
 	siteFile, err := sitecfg.LoadSiteFile(dir)
 	if err != nil {
-		return fmt.Errorf("site serve: %w", err)
+		return nil, fmt.Errorf("site serve: %w", err)
 	}
 
 	title := opts.Title
@@ -167,31 +216,40 @@ func Serve(ctx context.Context, opts Options) error {
 
 	sections, err := sitecfg.ResolveSections(siteFile, source)
 	if err != nil {
-		return fmt.Errorf("site serve: scan %q: %w", dir, err)
+		return nil, fmt.Errorf("site serve: scan %q: %w", dir, err)
 	}
 
 	layout := sitecfg.ResolveLayout(dir, siteFile, opts.ThemeDir, opts.AssetsDir)
 
 	brand, err := sitecfg.LoadTheme(layout.Theme)
 	if err != nil {
-		return fmt.Errorf("site serve: %w", err)
+		return nil, fmt.Errorf("site serve: %w", err)
 	}
 
 	// Serve the theme's static assets plus the project's built frontend
 	// when it has one (dev mode is no-cache).
 	assets, err := sitecfg.LoadAssets(brand, opts.Dev, layout.Assets)
 	if err != nil {
-		return fmt.Errorf("site serve: %w", err)
+		return nil, fmt.Errorf("site serve: %w", err)
 	}
 
+	return &serveInputs{
+		source:   source,
+		title:    title,
+		sections: sections,
+		layout:   layout,
+		brand:    brand,
+		assets:   assets,
+	}, nil
+}
+
+// bootSite registers and bootstraps the in-process site kernel: config,
+// search, optional mcp, site, web — in that order.
+func bootSite(ctx context.Context, opts Options, in *serveInputs, siteProvider *siteprovider.Provider) (*hex.App, error) {
 	cfg := memFS{
-		"site.toml":   []byte(sitecfg.SiteConfig(title, opts.Dev, sections)),
+		"site.toml":   []byte(sitecfg.SiteConfig(in.title, opts.Dev, in.sections)),
 		"server.toml": []byte(sitecfg.ServerConfig(opts.Addr)),
 	}
-
-	kernel := hex.New()
-
-	siteProvider := &siteprovider.Provider{Source: source, Theme: brand, Assets: assets}
 
 	// Embedded provider defaults, lowest priority first.
 	sources := []fs.FS{
@@ -226,66 +284,72 @@ func Serve(ctx context.Context, opts Options) error {
 		&configprovider.Provider{Sources: sources},
 	}, providers...)
 
+	kernel := hex.New()
+
 	if err := kernel.Register(providers...); err != nil {
-		return fmt.Errorf("site serve: register providers: %w", err)
+		return nil, fmt.Errorf("site serve: register providers: %w", err)
 	}
 
 	if err := kernel.Bootstrap(ctx); err != nil {
-		return fmt.Errorf("site serve: bootstrap: %w", err)
+		return nil, fmt.Errorf("site serve: bootstrap: %w", err)
 	}
 
-	defer shutdown(kernel)
+	return kernel, nil
+}
 
-	sig, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
+// logServing records the resolved site description.
+func logServing(opts Options, in *serveInputs) {
 	logArgs := []any{
-		"dir", dir, "addr", opts.Addr, "title", title, "sections", len(sections), "theme", layout.Theme,
+		"dir", opts.Dir, "addr", opts.Addr, "title", in.title, "sections", len(in.sections), "theme", in.layout.Theme,
 	}
 
-	if layout.Assets != "" {
-		logArgs = append(logArgs, "assets", layout.Assets)
+	if in.layout.Assets != "" {
+		logArgs = append(logArgs, "assets", in.layout.Assets)
 	}
 
 	hexlog.Info("site: serving", logArgs...)
+}
 
-	if opts.MCP {
-		server, err := container.Make[*mcp.Server](kernel, "mcp")
-		if err != nil {
-			return fmt.Errorf("site serve: resolve mcp server: %w", err)
-		}
-
-		hexlog.Info("site: MCP endpoint exposed",
-			"addr", opts.Addr, "path", server.Path())
+// logMCP records the exposed MCP endpoint, when there is one.
+func logMCP(kernel *hex.App, opts Options) error {
+	if !opts.MCP {
+		return nil
 	}
 
-	if opts.Watch {
-		var wg sync.WaitGroup
-
-		hexlog.Info("site: watching for content changes",
-			"dir", dir, "interval", watchInterval, "debounce", watchDebounce)
-
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
-			watch(sig, dir, func(ctx context.Context) (int, error) {
-				if err := siteProvider.Reload(ctx); err != nil {
-					return 0, err
-				}
-
-				return len(siteProvider.Site().Entries()), nil
-			})
-		}()
-
-		defer wg.Wait()
+	server, err := container.Make[*mcp.Server](kernel, "mcp")
+	if err != nil {
+		return fmt.Errorf("site serve: resolve mcp server: %w", err)
 	}
 
-	<-sig.Done()
-	hexlog.Info("site: shutdown signalled")
+	hexlog.Info("site: MCP endpoint exposed",
+		"addr", opts.Addr, "path", server.Path())
 
 	return nil
+}
+
+// startWatcher runs the content watcher until sig is cancelled. The returned
+// function waits for the watcher goroutine to exit.
+func startWatcher(sig context.Context, dir string, siteProvider *siteprovider.Provider) func() {
+	var wg sync.WaitGroup
+
+	hexlog.Info("site: watching for content changes",
+		"dir", dir, "interval", watchInterval, "debounce", watchDebounce)
+
+	wg.Add(1)
+
+	go func() {
+		defer wg.Done()
+
+		watch(sig, dir, func(ctx context.Context) (int, error) {
+			if err := siteProvider.Reload(ctx); err != nil {
+				return 0, err
+			}
+
+			return len(siteProvider.Site().Entries()), nil
+		})
+	}()
+
+	return wg.Wait
 }
 
 // shutdown drains the kernel with a bounded context.

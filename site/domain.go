@@ -320,7 +320,20 @@ func (s Stats) MakeFreshnessBar(width int) FreshnessBar {
 		return FreshnessBar{}
 	}
 
-	cells := make([]int, 3)
+	cells := apportionCells(counts, width, total)
+	bumpEmptyBuckets(counts, cells)
+
+	return FreshnessBar{
+		Verified:   segmentBar(cells[0]),
+		Expired:    segmentBar(cells[1]),
+		Unverified: segmentBar(cells[2]),
+	}
+}
+
+// apportionCells distributes width cells across counts proportionally, then
+// hands leftover cells to the largest buckets until the bar is full.
+func apportionCells(counts []int, width, total int) []int {
+	cells := make([]int, len(counts))
 	used := 0
 
 	for i, c := range counts {
@@ -340,35 +353,38 @@ func (s Stats) MakeFreshnessBar(width int) FreshnessBar {
 		used++
 	}
 
+	return cells
+}
+
+// bumpEmptyBuckets gives a non-empty bucket that rounded to zero cells one
+// cell, taken from the largest bucket so the total never exceeds width.
+func bumpEmptyBuckets(counts, cells []int) {
 	for i, c := range counts {
-		if c > 0 && cells[i] == 0 {
-			largest := 0
-			for j := range cells {
-				if cells[j] > cells[largest] {
-					largest = j
-				}
-			}
-
-			if cells[largest] > 1 {
-				cells[largest]--
-				cells[i]++
-			}
-		}
-	}
-
-	segment := func(n int) string {
-		if n <= 0 {
-			return ""
+		if c == 0 || cells[i] > 0 {
+			continue
 		}
 
-		return "╺" + strings.Repeat("━", n-1)
+		largest := 0
+		for j := range cells {
+			if cells[j] > cells[largest] {
+				largest = j
+			}
+		}
+
+		if cells[largest] > 1 {
+			cells[largest]--
+			cells[i]++
+		}
+	}
+}
+
+// segmentBar renders one freshness segment of n cells.
+func segmentBar(n int) string {
+	if n <= 0 {
+		return ""
 	}
 
-	return FreshnessBar{
-		Verified:   segment(cells[0]),
-		Expired:    segment(cells[1]),
-		Unverified: segment(cells[2]),
-	}
+	return "╺" + strings.Repeat("━", n-1)
 }
 
 // Slugify lowercases, trims, and hyphenates a display string into a URL

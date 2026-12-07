@@ -16,8 +16,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jordanbrauer/hex"
+	"github.com/jordanbrauer/hex/content"
 	"github.com/jordanbrauer/hex/site"
 	"github.com/jordanbrauer/hex/site/render"
+	"github.com/jordanbrauer/hex/site/theme"
 
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/sitecfg"
 )
@@ -98,54 +100,20 @@ type Options struct {
 // render.Renderer path as `hex site serve` runs, so static and served output
 // cannot drift.
 func Export(ctx context.Context, opts Options) error {
-	dir, out := opts.Dir, opts.Out
-
-	source := os.DirFS(dir)
-
-	if _, err := os.Stat(dir); err != nil {
-		return fmt.Errorf("site build: content directory %q: %w", dir, err)
-	}
-
-	siteFile, err := sitecfg.LoadSiteFile(dir)
+	in, err := resolveExportInputs(opts)
 	if err != nil {
-		return fmt.Errorf("site build: %w", err)
+		return err
 	}
 
-	title := opts.Title
-	if title == "" && siteFile != nil {
-		title = siteFile.Title
-	}
-
-	if title == "" {
-		title = sitecfg.Humanize(filepath.Base(filepath.Clean(dir)))
-	}
-
-	sections, err := sitecfg.ResolveSections(siteFile, source)
-	if err != nil {
-		return fmt.Errorf("site build: scan %q: %w", dir, err)
-	}
-
-	layout := sitecfg.ResolveLayout(dir, siteFile, opts.ThemeDir, opts.AssetsDir)
-
-	brand, err := sitecfg.LoadTheme(layout.Theme)
-	if err != nil {
-		return fmt.Errorf("site build: %w", err)
-	}
-
-	var indexBudget int
-	if siteFile != nil {
-		indexBudget = siteFile.Search.IndexBudget
-	}
-
-	if err := safeOutputDir(out); err != nil {
+	if err := safeOutputDir(opts.Out); err != nil {
 		return err
 	}
 
 	built, err := site.Build(ctx, site.Options{
-		Source:   source,
-		Sections: sections,
-		Info:     site.SiteInfo{Title: title},
-		Mark:     sitecfg.MarkdownPipeline(siteFile),
+		Source:   in.source,
+		Sections: in.sections,
+		Info:     site.SiteInfo{Title: in.title},
+		Mark:     in.mark,
 	})
 	if err != nil {
 		return fmt.Errorf("site build: %w", err)
@@ -154,20 +122,20 @@ func Export(ctx context.Context, opts Options) error {
 	defer func() { _ = built.Close() }()
 
 	r, err := render.New(built, render.Options{
-		Theme:       brand,
+		Theme:       in.brand,
 		StaticURLs:  true, // exported pages live at <slug>/index.html
-		IndexBudget: indexBudget,
+		IndexBudget: in.indexBudget,
 	})
 	if err != nil {
 		return fmt.Errorf("site build: %w", err)
 	}
 
-	if err := os.RemoveAll(out); err != nil {
-		return fmt.Errorf("site build: clear %q: %w", out, err)
+	if err := os.RemoveAll(opts.Out); err != nil {
+		return fmt.Errorf("site build: clear %q: %w", opts.Out, err)
 	}
 
 	write := func(rel string, fn func(io.Writer) error) error {
-		return writeFile(out, rel, fn)
+		return writeFile(opts.Out, rel, fn)
 	}
 
 	if err := write("index.html", r.Index); err != nil {
@@ -178,39 +146,16 @@ func Export(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	for _, e := range built.Entries() {
-		entry := e
-		if err := write(path.Join(entry.Slug, "index.html"), func(w io.Writer) error {
-			return r.Entry(w, entry)
-		}); err != nil {
-			return err
-		}
-	}
-
-	for _, sec := range built.Sections() {
-		section := sec
-		if section.Prefix == "/" || section.Prefix == "" {
-			continue // the root fallback is index.html itself
-		}
-
-		if err := write(path.Join(section.Prefix, "index.html"), func(w io.Writer) error {
-			return r.Section(w, section)
-		}); err != nil {
-			return err
-		}
-	}
-
-	if err := write("tags/index.html", r.Tags); err != nil {
+	if err := writeEntries(write, built, r); err != nil {
 		return err
 	}
 
-	for _, tag := range built.Tags() {
-		t := site.Tag{Display: tag.Display, Slug: tag.Slug}
-		if err := write(path.Join("tag", t.Slug, "index.html"), func(w io.Writer) error {
-			return r.Tag(w, t)
-		}); err != nil {
-			return err
-		}
+	if err := writeSections(write, built, r); err != nil {
+		return err
+	}
+
+	if err := writeTags(write, built, r); err != nil {
+		return err
 	}
 
 	if err := write("lexicon/index.html", r.Lexicon); err != nil {
@@ -225,50 +170,168 @@ func Export(ctx context.Context, opts Options) error {
 		}
 	}
 
-	if err := write("search-index.json", func(w io.Writer) error {
-		body, err := r.SearchIndexJSON()
-		if err != nil {
-			return err
-		}
-
-		_, err = w.Write(body)
-
-		return err
-	}); err != nil {
+	if err := writeJSON(write, "search-index.json", r.SearchIndexJSON); err != nil {
 		return err
 	}
 
-	if err := write("graph.json", func(w io.Writer) error {
-		body, err := r.GraphJSON()
-		if err != nil {
-			return err
-		}
-
-		_, err = w.Write(body)
-
-		return err
-	}); err != nil {
+	if err := writeJSON(write, "graph.json", r.GraphJSON); err != nil {
 		return err
 	}
 
 	if err := write("search/index.html", func(w io.Writer) error {
-		return staticSearchPage(w, title)
+		return staticSearchPage(w, in.title)
 	}); err != nil {
 		return err
 	}
 
+	return writeAssets(opts.Out, in)
+}
+
+// writeFunc writes one rendered artifact to rel under the output directory.
+type writeFunc func(rel string, fn func(io.Writer) error) error
+
+// exportInputs is the resolved site description Export renders from.
+type exportInputs struct {
+	source      fs.FS
+	title       string
+	sections    []site.Section
+	brand       theme.Theme
+	layout      sitecfg.Layout
+	mark        content.Markdown
+	indexBudget int
+}
+
+// resolveExportInputs loads site.toml, sections, theme and layout, and fills
+// in the defaults a flagless build relies on.
+func resolveExportInputs(opts Options) (*exportInputs, error) {
+	dir := opts.Dir
+
+	source := os.DirFS(dir)
+
+	if _, err := os.Stat(dir); err != nil {
+		return nil, fmt.Errorf("site build: content directory %q: %w", dir, err)
+	}
+
+	siteFile, err := sitecfg.LoadSiteFile(dir)
+	if err != nil {
+		return nil, fmt.Errorf("site build: %w", err)
+	}
+
+	title := opts.Title
+	if title == "" && siteFile != nil {
+		title = siteFile.Title
+	}
+
+	if title == "" {
+		title = sitecfg.Humanize(filepath.Base(filepath.Clean(dir)))
+	}
+
+	sections, err := sitecfg.ResolveSections(siteFile, source)
+	if err != nil {
+		return nil, fmt.Errorf("site build: scan %q: %w", dir, err)
+	}
+
+	layout := sitecfg.ResolveLayout(dir, siteFile, opts.ThemeDir, opts.AssetsDir)
+
+	brand, err := sitecfg.LoadTheme(layout.Theme)
+	if err != nil {
+		return nil, fmt.Errorf("site build: %w", err)
+	}
+
+	in := &exportInputs{
+		source:   source,
+		title:    title,
+		sections: sections,
+		brand:    brand,
+		layout:   layout,
+		mark:     sitecfg.MarkdownPipeline(siteFile),
+	}
+
+	if siteFile != nil {
+		in.indexBudget = siteFile.Search.IndexBudget
+	}
+
+	return in, nil
+}
+
+// writeEntries writes one index.html per entry page.
+func writeEntries(write writeFunc, built *site.Site, r *render.Renderer) error {
+	for _, entry := range built.Entries() {
+		if err := write(path.Join(entry.Slug, "index.html"), func(w io.Writer) error {
+			return r.Entry(w, entry)
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// writeSections writes one index.html per section landing page. The root
+// fallback is index.html itself, so it is skipped.
+func writeSections(write writeFunc, built *site.Site, r *render.Renderer) error {
+	for _, section := range built.Sections() {
+		if section.Prefix == "/" || section.Prefix == "" {
+			continue
+		}
+
+		if err := write(path.Join(section.Prefix, "index.html"), func(w io.Writer) error {
+			return r.Section(w, section)
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// writeTags writes the tag index and one page per tag.
+func writeTags(write writeFunc, built *site.Site, r *render.Renderer) error {
+	if err := write("tags/index.html", r.Tags); err != nil {
+		return err
+	}
+
+	for _, tag := range built.Tags() {
+		t := site.Tag{Display: tag.Display, Slug: tag.Slug}
+		if err := write(path.Join("tag", t.Slug, "index.html"), func(w io.Writer) error {
+			return r.Tag(w, t)
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// writeJSON writes a JSON payload produced on demand.
+func writeJSON(write writeFunc, rel string, encode func() ([]byte, error)) error {
+	return write(rel, func(w io.Writer) error {
+		body, err := encode()
+		if err != nil {
+			return err
+		}
+
+		_, err = w.Write(body)
+
+		return err
+	})
+}
+
+// writeAssets copies the theme's static assets and the project's built
+// frontend, when it has one, into out/assets.
+func writeAssets(out string, in *exportInputs) error {
 	// Theme static assets (css/js the theme ships as source, e.g. code
 	// highlighting styles). A project's built frontend is copied alongside
 	// them — resolved from --assets, site.toml, or the sibling public/ dir
 	// — since hex builds no frontend itself.
-	if themeAssets := brand.Assets(); themeAssets != nil {
+	if themeAssets := in.brand.Assets(); themeAssets != nil {
 		if err := copyFS(themeAssets, filepath.Join(out, "assets")); err != nil {
 			return err
 		}
 	}
 
-	if layout.Assets != "" {
-		if err := copyFS(os.DirFS(layout.Assets), filepath.Join(out, "assets")); err != nil {
+	if in.layout.Assets != "" {
+		if err := copyFS(os.DirFS(in.layout.Assets), filepath.Join(out, "assets")); err != nil {
 			return err
 		}
 	}

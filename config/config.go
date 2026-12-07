@@ -133,20 +133,8 @@ type Store struct {
 // namespace and applied at the end. Missing files (empty source, no
 // user dir, no .env) are not errors.
 func Load(cfg Config) (*Store, error) {
-	if cfg.EnvFile != "" {
-		// Load the env-specific overlay FIRST so its values populate
-		// os.Environ before the base .env fills gaps. godotenv does
-		// not overwrite values already set, so this yields the
-		// desired precedence: OS env > .env.<env> > .env.
-		if cfg.Environment != "" {
-			if err := loadEnvFile(cfg.EnvFile + "." + cfg.Environment); err != nil {
-				return nil, err
-			}
-		}
-
-		if err := loadEnvFile(cfg.EnvFile); err != nil {
-			return nil, err
-		}
+	if err := applyEnvFiles(cfg); err != nil {
+		return nil, err
 	}
 
 	envBindings, err := loadEnvMap(cfg)
@@ -159,17 +147,64 @@ func Load(cfg Config) (*Store, error) {
 		return nil, fmt.Errorf("config: expand user dir: %w", err)
 	}
 
-	s := &Store{namespaces: make(map[string]*viper.Viper)}
+	found, err := discoverNamespaces(cfg)
+	if err != nil {
+		return nil, err
+	}
 
+	s := &Store{namespaces: make(map[string]*viper.Viper, len(found.order))}
+
+	for _, name := range found.order {
+		v, err := loadNamespaceLayers(found.files[name], userDir, envBindings[name])
+		if err != nil {
+			return nil, fmt.Errorf("config: load %s: %w", name, err)
+		}
+
+		s.namespaces[name] = v
+	}
+
+	if err := s.attachSchemas(cfg); err != nil {
+		return nil, err
+	}
+
+	return s, nil
+}
+
+// applyEnvFiles loads the env-specific overlay before the base .env.
+// godotenv does not overwrite values already set, so this yields the desired
+// precedence: OS env > .env.<env> > .env.
+func applyEnvFiles(cfg Config) error {
+	if cfg.EnvFile == "" {
+		return nil
+	}
+
+	if cfg.Environment != "" {
+		if err := loadEnvFile(cfg.EnvFile + "." + cfg.Environment); err != nil {
+			return err
+		}
+	}
+
+	return loadEnvFile(cfg.EnvFile)
+}
+
+// namespaceSources collects the TOML files that contribute to each namespace.
+// order preserves first-seen order across sources so iteration is
+// deterministic even though the map is not.
+type namespaceSources struct {
+	order []string
+	files map[string][]namespaceSource
+}
+
+// discoverNamespaces walks every configured source in order and records the
+// .toml files each namespace draws from. A missing source directory is not an
+// error.
+func discoverNamespaces(cfg Config) (*namespaceSources, error) {
 	sourcesDir := cfg.SourcesDir
 	if sourcesDir == "" {
 		sourcesDir = "."
 	}
 
-	// discoveredNamespaces preserves first-seen order across sources so
-	// iteration is deterministic even though the map is not.
-	discoveredNamespaces := []string{}
-	namespaceFiles := map[string][]namespaceSource{}
+	found := &namespaceSources{files: map[string][]namespaceSource{}}
 
 	for srcIdx, src := range cfg.Sources {
 		if src == nil {
@@ -191,11 +226,11 @@ func Load(cfg Config) (*Store, error) {
 			}
 
 			name := strings.TrimSuffix(entry.Name(), ".toml")
-			if _, seen := namespaceFiles[name]; !seen {
-				discoveredNamespaces = append(discoveredNamespaces, name)
+			if _, seen := found.files[name]; !seen {
+				found.order = append(found.order, name)
 			}
 
-			namespaceFiles[name] = append(namespaceFiles[name], namespaceSource{
+			found.files[name] = append(found.files[name], namespaceSource{
 				source:   src,
 				dir:      sourcesDir,
 				filename: entry.Name(),
@@ -203,20 +238,7 @@ func Load(cfg Config) (*Store, error) {
 		}
 	}
 
-	for _, name := range discoveredNamespaces {
-		v, err := loadNamespaceLayers(namespaceFiles[name], userDir, envBindings[name])
-		if err != nil {
-			return nil, fmt.Errorf("config: load %s: %w", name, err)
-		}
-
-		s.namespaces[name] = v
-	}
-
-	if err := s.attachSchemas(cfg); err != nil {
-		return nil, err
-	}
-
-	return s, nil
+	return found, nil
 }
 
 // namespaceSource describes one contributor to a namespace's values.

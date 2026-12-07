@@ -504,6 +504,45 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 		return tuirepl.Result{Output: strings.TrimRight(outBuf.String(), "\n")}
 	}
 
+	modes := replModes(appName, defaultMode)
+
+	model := tuirepl.New(tuirepl.Options{
+		Banner:       banner,
+		Evaluator:    evaluator,
+		Completer:    Completer(env),
+		Modes:        modes,
+		HistoryLimit: 1000,
+	})
+
+	// Load persisted history from disk. Failure is silent — first
+	// run has no file, and a corrupt file isn't worth crashing the
+	// REPL over.
+	if hist := LoadHistory(appName); len(hist) > 0 {
+		model = model.SetHistory(hist)
+	}
+
+	// Inline mode (no alt-screen): the model only renders the input
+	// line via View, and pushes everything else into the terminal's
+	// scrollback via tea.Println. This keeps native scroll, mouse
+	// selection, and shell history working without hijacking them.
+	prog := tea.NewProgram(model)
+
+	finalModel, err := prog.Run()
+
+	// Persist whatever history the final model accumulated. Save on
+	// error too — the user's typing shouldn't vanish because their
+	// script threw. Failure to save is again silent (best-effort).
+	if fm, ok := finalModel.(tuirepl.Model); ok {
+		_ = SaveHistory(appName, fm.History())
+	}
+
+	return err
+}
+
+// replModes returns the three REPL modes in default-first order: the first
+// entry is what the user started with, and what Backspace-at-empty returns
+// them to. Ordering the rest only affects display.
+func replModes(appName string, defaultMode Mode) []tuirepl.Mode {
 	tealMode := tuirepl.Mode{
 		Name:               "teal",
 		Activator:          't',
@@ -543,37 +582,7 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 		modes = []tuirepl.Mode{tealMode, luaMode, fennelMode}
 	}
 
-	model := tuirepl.New(tuirepl.Options{
-		Banner:       banner,
-		Evaluator:    evaluator,
-		Completer:    Completer(env),
-		Modes:        modes,
-		HistoryLimit: 1000,
-	})
-
-	// Load persisted history from disk. Failure is silent — first
-	// run has no file, and a corrupt file isn't worth crashing the
-	// REPL over.
-	if hist := LoadHistory(appName); len(hist) > 0 {
-		model = model.SetHistory(hist)
-	}
-
-	// Inline mode (no alt-screen): the model only renders the input
-	// line via View, and pushes everything else into the terminal's
-	// scrollback via tea.Println. This keeps native scroll, mouse
-	// selection, and shell history working without hijacking them.
-	prog := tea.NewProgram(model)
-
-	finalModel, err := prog.Run()
-
-	// Persist whatever history the final model accumulated. Save on
-	// error too — the user's typing shouldn't vanish because their
-	// script threw. Failure to save is again silent (best-effort).
-	if fm, ok := finalModel.(tuirepl.Model); ok {
-		_ = SaveHistory(appName, fm.History())
-	}
-
-	return err
+	return modes
 }
 
 // historyPath returns the on-disk location of the REPL history file

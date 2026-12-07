@@ -11,6 +11,13 @@ import (
 	"github.com/jordanbrauer/hex/search"
 )
 
+// indexFactory opens a fresh search index per call. The variant that seeds
+// test documents is built on top of it inside Contract.
+type indexFactory func(t *testing.T) search.Index
+
+// searchFunc runs one query and fails the test when the driver errors.
+type searchFunc func(t *testing.T, ix search.Index, q search.Query) *search.Results
+
 // Contract runs the driver-independent guarantees every hex/search
 // driver must uphold. newOpener must return a fresh, empty Opener per
 // call.
@@ -63,6 +70,14 @@ func Contract(t *testing.T, newOpener func(t *testing.T) search.Opener) {
 		return res
 	}
 
+	contractMatching(t, seeded, searchText)
+	contractLifecycle(t, seeded, searchText)
+	contractSchema(t, open, newOpener, schema)
+	contractBoundaries(t, seeded, searchText)
+}
+
+// contractMatching covers the query modes and ranking weights.
+func contractMatching(t *testing.T, seeded indexFactory, searchText searchFunc) {
 	t.Run("no match is not an error", func(t *testing.T) {
 		res := searchText(t, seeded(t), search.Query{Text: "zzzunfindable"})
 
@@ -105,7 +120,11 @@ func Contract(t *testing.T, newOpener func(t *testing.T) search.Opener) {
 			t.Errorf("hits = %+v, want c first (title-weighted)", res.Hits)
 		}
 	})
+}
 
+// contractLifecycle covers document mutation: update, delete, and rejecting a
+// duplicate add.
+func contractLifecycle(t *testing.T, seeded indexFactory, searchText searchFunc) {
 	t.Run("update replaces by ID", func(t *testing.T) {
 		ix := seeded(t)
 
@@ -145,7 +164,10 @@ func Contract(t *testing.T, newOpener func(t *testing.T) search.Opener) {
 			t.Error("duplicate Add = nil error, want rejection (use Update)")
 		}
 	})
+}
 
+// contractSchema covers strict versus tolerated unknown fields.
+func contractSchema(t *testing.T, open indexFactory, newOpener func(t *testing.T) search.Opener, schema search.Schema) {
 	t.Run("unknown fields are ignored by default", func(t *testing.T) {
 		ix := open(t)
 
@@ -177,7 +199,11 @@ func Contract(t *testing.T, newOpener func(t *testing.T) search.Opener) {
 			t.Error("Add with unknown field under Strict = nil error, want rejection")
 		}
 	})
+}
 
+// contractBoundaries covers pagination, field restriction, snippets, and the
+// empty query.
+func contractBoundaries(t *testing.T, seeded indexFactory, searchText searchFunc) {
 	t.Run("limit offset and total", func(t *testing.T) {
 		ix := seeded(t)
 

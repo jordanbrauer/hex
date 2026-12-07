@@ -377,6 +377,19 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 
 	index := read("index.html")
 
+	assertExampleIndexIdentity(t, index)
+	assertExampleEntryFeatures(t, read("guides/getting-started/index.html"))
+	assertExampleSectionLayouts(t, read)
+
+	assertExampleBreadcrumbs(t, read)
+	assertExampleStats(t, read)
+}
+
+// assertExampleIndexIdentity checks the example's site identity and branding
+// survived the build.
+func assertExampleIndexIdentity(t *testing.T, index string) {
+	t.Helper()
+
 	for _, want := range []string{
 		"<title>hex wiki demo</title>", // site identity from site.toml
 		"◆ hex wiki demo",              // brand header override
@@ -387,18 +400,27 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 			t.Errorf("example index missing %q", want)
 		}
 	}
+}
 
-	// Content features survive the pipeline.
-	entry := read("guides/getting-started/index.html")
+// assertExampleEntryFeatures checks the content pipeline features survive.
+func assertExampleEntryFeatures(t *testing.T, entry string) {
+	t.Helper()
+
 	for _, want := range []string{`class="infobox `, `class="callout callout--tip"`, `href="/guides/theming"`} {
 		if !strings.Contains(entry, want) {
 			t.Errorf("example entry missing %q", want)
 		}
 	}
+}
 
-	// Per-section layouts: the theme branches on .Entry.Section.Name, so
-	// guides get the framed guide header and a numbered outline while other
-	// sections keep the reference header and the bullet outline.
+// assertExampleSectionLayouts checks the per-section layouts: the theme
+// branches on .Entry.Section.Name, so guides get the framed guide header and
+// a numbered outline while other sections keep the reference header and the
+// bullet outline.
+func assertExampleSectionLayouts(t *testing.T, read func(string) string) {
+	t.Helper()
+
+	entry := read("guides/getting-started/index.html")
 	if !strings.Contains(entry, `data-entry-layout="guide"`) {
 		t.Error("guides entry missing the guide layout marker")
 	}
@@ -438,10 +460,14 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 			t.Errorf("entry renders another section's layout: found %q", unwanted)
 		}
 	}
+}
 
-	// Entry pages carry a Home › Section › Page breadcrumb trail built from
-	// the view data the renderer already passes (.Entry.Section + .Entry).
-	trail := breadcrumb(t, entry)
+// assertExampleBreadcrumbs checks the Home › Section › Page trails on entry,
+// section, tag and root-fallback pages.
+func assertExampleBreadcrumbs(t *testing.T, read func(string) string) {
+	t.Helper()
+
+	trail := breadcrumb(t, read("guides/getting-started/index.html"))
 	for _, want := range []string{
 		`href="/">Home</a>`,
 		`href="/guides/">Guides</a>`,
@@ -480,14 +506,21 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 			t.Errorf("example root-level entry breadcrumb missing %q", want)
 		}
 	}
+}
 
-	if !strings.Contains(concept, "verify--expired") {
+// assertExampleStats checks the reader-facing maintenance signals on the index
+// and the provider-owned /stats detail page.
+func assertExampleStats(t *testing.T, read func(string) string) {
+	t.Helper()
+
+	if !strings.Contains(read("concepts/service-provider/index.html"), "verify--expired") {
 		t.Error("expired verification pill missing on the service-provider entry")
 	}
 
 	// The index surfaces the reader-facing maintenance signals (freshness at a
 	// glance) and links to the provider-owned detail page; empty signal rows
 	// stay hidden. The demo corpus has owners and verification but no red links.
+	index := read("index.html")
 	for _, want := range []string{
 		`data-stats-freshness`,
 		"1 verified · 1 expired · 2 unverified",
@@ -554,8 +587,18 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 		t.Fatalf("index.html: %v", err)
 	}
 
-	// Every link goes through the asset helper, so the hrefs are the
-	// /assets/ URLs the build copies the files to.
+	assertFaviconLinks(t, string(index))
+	assertFaviconPNGSizes(t, out)
+
+	assertFaviconICOContainer(t, out)
+	assertManifest(t, out)
+}
+
+// assertFaviconLinks checks every icon link goes through the asset helper, so
+// the hrefs are the /assets/ URLs the build copies the files to.
+func assertFaviconLinks(t *testing.T, index string) {
+	t.Helper()
+
 	for _, want := range []string{
 		`<link rel="icon" href="/assets/favicon.ico"`,
 		`<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">`,
@@ -563,12 +606,17 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 		`<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">`,
 		`<link rel="manifest" href="/assets/manifest.webmanifest">`,
 	} {
-		if !strings.Contains(string(index), want) {
+		if !strings.Contains(index, want) {
 			t.Errorf("docs index missing %q", want)
 		}
 	}
+}
 
-	// PNG dimensions match the sizes the head advertises.
+// assertFaviconPNGSizes checks PNG dimensions match the sizes the head
+// advertises.
+func assertFaviconPNGSizes(t *testing.T, out string) {
+	t.Helper()
+
 	for name, size := range map[string]int{
 		"favicon-32x32.png":    32,
 		"favicon-192x192.png":  192,
@@ -580,6 +628,12 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 			t.Errorf("%s is %dx%d, want %dx%d", name, width, height, size, size)
 		}
 	}
+}
+
+// assertFaviconICOContainer checks the .ico is a three-image container of 16,
+// 32 and 48 px PNG payloads.
+func assertFaviconICOContainer(t *testing.T, out string) {
+	t.Helper()
 
 	// The .ico is a three-image container of 16, 32 and 48 px PNG payloads.
 	ico, err := os.ReadFile(filepath.Join(out, "assets", "favicon.ico")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
@@ -616,6 +670,12 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 			t.Errorf("favicon.ico image %d is not a PNG payload", i)
 		}
 	}
+}
+
+// assertManifest checks the web manifest is valid JSON, carries the install
+// metadata, and points at icons that exist beside it.
+func assertManifest(t *testing.T, out string) {
+	t.Helper()
 
 	// The manifest must be valid JSON, carry the install metadata, and point
 	// at icons that exist beside it.

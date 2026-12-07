@@ -185,58 +185,79 @@ func applyDecoration(s lipgloss.Style, name string) lipgloss.Style {
 }
 
 // styleFromElement builds a lipgloss.Style delta from an XML start element,
-// composing onto the provided base style.
+// composing onto the provided base style. Unknown tags pass the base style
+// through unchanged.
 func styleFromElement(base lipgloss.Style, el xml.StartElement) lipgloss.Style {
 	tag := el.Name.Local
-	s := base
 
 	// Decoration tags: <bold>, <italic>, etc.
 	if decorationTags[tag] {
-		return applyDecoration(s, tag)
+		return applyDecoration(base, tag)
 	}
 
-	// <fg color="...">
-	if tag == "fg" {
-		for _, attr := range el.Attr {
-			if attr.Name.Local == "color" {
-				s = s.Foreground(resolveColor(attr.Value))
+	switch tag {
+	case "fg":
+		return styleFromColorTag(base, el, false)
+	case "bg":
+		return styleFromColorTag(base, el, true)
+	case "ansi":
+		return styleFromANSI(base, el)
+	default:
+		return base
+	}
+}
+
+// styleFromColorTag applies <fg color="..."> / <bg color="...">. A repeated
+// color attribute follows XML's last-wins rule, matching the original loop.
+func styleFromColorTag(base lipgloss.Style, el xml.StartElement, background bool) lipgloss.Style {
+	color, ok := lastColorAttribute(el)
+	if !ok {
+		return base
+	}
+
+	if background {
+		return base.Background(resolveColor(color))
+	}
+
+	return base.Foreground(resolveColor(color))
+}
+
+// lastColorAttribute returns the last color="..." attribute on el.
+func lastColorAttribute(el xml.StartElement) (string, bool) {
+	var (
+		value string
+		found bool
+	)
+
+	for _, attr := range el.Attr {
+		if attr.Name.Local == "color" {
+			value, found = attr.Value, true
+		}
+	}
+
+	return value, found
+}
+
+// styleFromANSI applies <ansi bold="true" fg="red" bg="#fff" ...>: fg/bg set
+// colours, any other attribute is treated as a decoration toggle when truthy.
+func styleFromANSI(base lipgloss.Style, el xml.StartElement) lipgloss.Style {
+	s := base
+
+	for _, attr := range el.Attr {
+		switch attr.Name.Local {
+		case "fg":
+			s = s.Foreground(resolveColor(attr.Value))
+		case "bg":
+			s = s.Background(resolveColor(attr.Value))
+		default:
+			// Treat as decoration if value is "true" or the attr has no
+			// meaningful value.
+			if decorationTags[attr.Name.Local] && isTruthy(attr.Value) {
+				s = applyDecoration(s, attr.Name.Local)
 			}
 		}
-
-		return s
 	}
 
-	// <bg color="...">
-	if tag == "bg" {
-		for _, attr := range el.Attr {
-			if attr.Name.Local == "color" {
-				s = s.Background(resolveColor(attr.Value))
-			}
-		}
-
-		return s
-	}
-
-	// <ansi bold="true" fg="red" bg="#fff" ...>
-	if tag == "ansi" {
-		for _, attr := range el.Attr {
-			switch attr.Name.Local {
-			case "fg":
-				s = s.Foreground(resolveColor(attr.Value))
-			case "bg":
-				s = s.Background(resolveColor(attr.Value))
-			default:
-				// Treat as decoration if value is "true" or attr has no meaningful value.
-				if decorationTags[attr.Name.Local] && isTruthy(attr.Value) {
-					s = applyDecoration(s, attr.Name.Local)
-				}
-			}
-		}
-
-		return s
-	}
-
-	// Unknown tag — return base unchanged (text passes through).
 	return s
 }
 

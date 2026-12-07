@@ -139,6 +139,22 @@ func New(fsys fs.FS, opts ...Option) (*Engine, error) {
 		root = root.Funcs(cfg.funcs)
 	}
 
+	if err := parseTemplates(fsys, scanDir, root, cfg.exts); err != nil {
+		return nil, err
+	}
+
+	return &Engine{
+		tmpl: root,
+		fsys: fsys,
+		dir:  scanDir,
+		exts: cfg.exts,
+	}, nil
+}
+
+// parseTemplates walks fsys under scanDir and parses every matching template
+// into root. A scan root that does not exist is not an error: it yields an
+// engine with no templates.
+func parseTemplates(fsys fs.FS, scanDir string, root *template.Template, exts map[string]Preprocessor) error {
 	err := fs.WalkDir(fsys, scanDir, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -148,54 +164,55 @@ func New(fsys fs.FS, opts ...Option) (*Engine, error) {
 			return nil
 		}
 
-		ext, preprocessor, ok := matchExtension(p, cfg.exts)
-		if !ok {
+		return parseTemplateFile(fsys, scanDir, root, exts, p)
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	return nil
+}
+
+// parseTemplateFile parses one template file into root, running its
+// preprocessor when the extension has one. A preprocessor that returns an
+// empty string skips the file; templates are named by their path relative to
+// the scan root, minus the extension.
+func parseTemplateFile(fsys fs.FS, scanDir string, root *template.Template, exts map[string]Preprocessor, p string) error {
+	ext, preprocessor, ok := matchExtension(p, exts)
+	if !ok {
+		return nil
+	}
+
+	data, err := fs.ReadFile(fsys, p)
+	if err != nil {
+		return fmt.Errorf("view: read %s: %w", p, err)
+	}
+
+	rel := strings.TrimPrefix(p, scanDir)
+	rel = strings.TrimPrefix(rel, "/")
+
+	name := strings.TrimSuffix(rel, ext)
+
+	source := string(data)
+
+	if preprocessor != nil {
+		converted, ppErr := preprocessor(name, data)
+		if ppErr != nil {
+			return fmt.Errorf("view: preprocess %s: %w", p, ppErr)
+		}
+
+		if converted == "" {
 			return nil
 		}
 
-		data, readErr := fs.ReadFile(fsys, p)
-		if readErr != nil {
-			return fmt.Errorf("view: read %s: %w", p, readErr)
-		}
-
-		rel := strings.TrimPrefix(p, scanDir)
-		rel = strings.TrimPrefix(rel, "/")
-
-		name := strings.TrimSuffix(rel, ext)
-
-		source := string(data)
-
-		if preprocessor != nil {
-			converted, ppErr := preprocessor(name, data)
-			if ppErr != nil {
-				return fmt.Errorf("view: preprocess %s: %w", p, ppErr)
-			}
-
-			if converted == "" {
-				return nil
-			}
-
-			source = converted
-		}
-
-		if _, parseErr := root.New(name).Parse(source); parseErr != nil {
-			return fmt.Errorf("view: parse %s: %w", p, parseErr)
-		}
-
-		return nil
-	})
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
+		source = converted
 	}
 
-	return &Engine{
-		tmpl: root,
-		fsys: fsys,
-		dir:  scanDir,
-		exts: cfg.exts,
-	}, nil
+	if _, parseErr := root.New(name).Parse(source); parseErr != nil {
+		return fmt.Errorf("view: parse %s: %w", p, parseErr)
+	}
+
+	return nil
 }
 
 // matchExtension picks the longest matching extension from exts for

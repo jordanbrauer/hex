@@ -37,19 +37,13 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 	resolver := NewResolver()
 	recorder := &LinkRecorder{}
 
-	wdExts := make([]goldmark.Extender, 0, 4)
-	wdExts = append(wdExts, Wikilinks(resolver, recorder), Callouts())
-
 	// Relative .md links resolve against the scanned corpus; the map is
 	// passed to the extension before Scan (which builds the pipeline) and
 	// populated after it (the transformer reads it at render time).
 	slugByPath := map[string]string{}
 
-	wdExts = append(wdExts, MDLinkRewrite(slugByPath))
-	wdExts = append(wdExts, opts.Extensions...)
-
 	loader := content.Loader{Source: opts.Source, Mark: opts.Mark}
-	loader.Mark.Extensions = append(loader.Mark.Extensions, wdExts...)
+	loader.Mark.Extensions = append(loader.Mark.Extensions, buildExtensions(resolver, recorder, slugByPath, opts.Extensions)...)
 
 	// Phase 1: frontmatter only, so the resolver can be seeded before any
 	// body renders (the window content's two-phase API provides).
@@ -62,56 +56,15 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 		slugByPath[p.Path] = p.Slug
 	}
 
-	entries := make([]*Entry, len(pages))
-
-	for i, p := range pages {
-		meta, err := decodeFrontmatter(p)
-		if err != nil {
-			return nil, fmt.Errorf("site: %s: %w", p.Path, err)
-		}
-
-		e := &Entry{
-			Slug:       p.Slug,
-			Title:      titleFor(meta, p.Slug),
-			Summary:    meta.Summary,
-			Section:    sectionFor(p.Slug, opts.Sections),
-			Meta:       meta,
-			SourcePath: p.Path,
-		}
-
-		entries[i] = e
-		resolver.Add(e.Title, e.Slug, meta.Aliases)
+	entries, err := decodeEntries(pages, opts.Sections, resolver)
+	if err != nil {
+		return nil, err
 	}
 
 	// Phase 2: render each body individually so the recorder's wikilink
 	// outcomes attribute to the right page.
-	for i := range entries {
-		e := entries[i]
-
-		recorder.Reset()
-
-		rendered, err := loader.Render(ctx, []content.Page{pages[i]})
-		if err != nil {
-			return nil, err
-		}
-
-		p := rendered[0]
-
-		e.HTML = p.HTML
-		e.Text = p.PlainText
-		e.TOC = tocItems(p.TOC)
-		e.Outgoing = append([]string(nil), recorder.Outgoing...)
-		e.Missing = append([]string(nil), recorder.Missing...)
-		e.WordCount = len(strings.Fields(p.PlainText))
-
-		if e.WordCount > 0 {
-			e.ReadMinutes = int(math.Ceil(float64(e.WordCount) / 225))
-			if e.ReadMinutes < 1 {
-				e.ReadMinutes = 1
-			}
-		}
-
-		e.Infobox = infoboxFields(e.Meta.Infobox, &loader)
+	if err := renderEntries(ctx, &loader, pages, entries, recorder); err != nil {
+		return nil, err
 	}
 
 	bySlug := make(map[string]*Entry, len(entries))
@@ -145,6 +98,87 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 		stats:     stats,
 		index:     index,
 	}, nil
+}
+
+// buildExtensions returns the markdown extensions that resolve wikilinks,
+// callouts and relative .md links against the scanned corpus.
+func buildExtensions(
+	resolver *Resolver,
+	recorder *LinkRecorder,
+	slugByPath map[string]string,
+	extra []goldmark.Extender,
+) []goldmark.Extender {
+	exts := make([]goldmark.Extender, 0, 3+len(extra))
+	exts = append(exts, Wikilinks(resolver, recorder), Callouts(), MDLinkRewrite(slugByPath))
+
+	return append(exts, extra...)
+}
+
+// decodeEntries turns scanned pages into entries and seeds the wikilink
+// resolver with every title, slug and alias.
+func decodeEntries(pages []content.Page, sections []Section, resolver *Resolver) ([]*Entry, error) {
+	entries := make([]*Entry, len(pages))
+
+	for i, p := range pages {
+		meta, err := decodeFrontmatter(p)
+		if err != nil {
+			return nil, fmt.Errorf("site: %s: %w", p.Path, err)
+		}
+
+		e := &Entry{
+			Slug:       p.Slug,
+			Title:      titleFor(meta, p.Slug),
+			Summary:    meta.Summary,
+			Section:    sectionFor(p.Slug, sections),
+			Meta:       meta,
+			SourcePath: p.Path,
+		}
+
+		entries[i] = e
+		resolver.Add(e.Title, e.Slug, meta.Aliases)
+	}
+
+	return entries, nil
+}
+
+// renderEntries renders each body individually so the recorder's wikilink
+// outcomes attribute to the right page, and fills the derived per-entry
+// fields (text, TOC, word count, read time, infobox).
+func renderEntries(
+	ctx context.Context,
+	loader *content.Loader,
+	pages []content.Page,
+	entries []*Entry,
+	recorder *LinkRecorder,
+) error {
+	for i, e := range entries {
+		recorder.Reset()
+
+		rendered, err := loader.Render(ctx, []content.Page{pages[i]})
+		if err != nil {
+			return err
+		}
+
+		p := rendered[0]
+
+		e.HTML = p.HTML
+		e.Text = p.PlainText
+		e.TOC = tocItems(p.TOC)
+		e.Outgoing = append([]string(nil), recorder.Outgoing...)
+		e.Missing = append([]string(nil), recorder.Missing...)
+		e.WordCount = len(strings.Fields(p.PlainText))
+
+		if e.WordCount > 0 {
+			e.ReadMinutes = int(math.Ceil(float64(e.WordCount) / 225))
+			if e.ReadMinutes < 1 {
+				e.ReadMinutes = 1
+			}
+		}
+
+		e.Infobox = infoboxFields(e.Meta.Infobox, loader)
+	}
+
+	return nil
 }
 
 // buildIndex opens the search index (memory driver by default) and adds

@@ -557,7 +557,39 @@ func (p *Provider) Site() *site.Site {
 func (p *Provider) mount(srv *web.Server) {
 	e := srv.Echo()
 
-	html := func(fn func(*snapshot, echo.Context) error) echo.HandlerFunc {
+	html := p.htmlHandler()
+
+	e.GET("/", html(func(s *snapshot, c echo.Context) error { return s.renderer.Index(c.Response()) }))
+	e.GET("/search", html(searchHandler))
+	e.GET("/tags", html(func(s *snapshot, c echo.Context) error { return s.renderer.Tags(c.Response()) }))
+	e.GET("/tag/:slug", html(func(s *snapshot, c echo.Context) error {
+		slug := c.Param("slug")
+
+		return s.renderer.Tag(c.Response(), site.Tag{Display: humanize(slug), Slug: slug})
+	}))
+	e.GET("/lexicon", html(func(s *snapshot, c echo.Context) error { return s.renderer.Lexicon(c.Response()) }))
+
+	// The provider-owned stats page. A theme without the template gets the
+	// themed not-found page (the route still exists), never a render error.
+	e.GET(render.StatsSlug, html(statsHandler))
+
+	p.mountJSONRoutes(e)
+
+	if p.Assets != nil {
+		e.GET(p.Assets.Prefix()+"*", echo.WrapHandler(p.Assets.Handler()))
+		e.HEAD(p.Assets.Prefix()+"*", echo.WrapHandler(p.Assets.Handler()))
+	}
+
+	// Entries and section landing pages share the catch-all: sections must
+	// resolve against the live snapshot, not the boot-time list, so an edit
+	// lands without a restart. Exact routes above win over the wildcard.
+	e.GET("/*", html(catchAllHandler))
+}
+
+// htmlHandler wraps a snapshot-scoped handler with the per-request acquire /
+// release and the no-cache HTML headers every page shares.
+func (p *Provider) htmlHandler() func(func(*snapshot, echo.Context) error) echo.HandlerFunc {
+	return func(fn func(*snapshot, echo.Context) error) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			snap, release, err := p.acquire()
 			if err != nil {
@@ -571,72 +603,86 @@ func (p *Provider) mount(srv *web.Server) {
 			return fn(snap, c)
 		}
 	}
+}
 
-	e.GET("/", html(func(s *snapshot, c echo.Context) error { return s.renderer.Index(c.Response()) }))
-	e.GET("/search", html(func(s *snapshot, c echo.Context) error {
-		query := c.QueryParam("q")
+// searchHandler renders the search page, or just the results fragment for
+// htmx requests.
+func searchHandler(s *snapshot, c echo.Context) error {
+	query := c.QueryParam("q")
 
-		hits, err := s.site.Search(c.Request().Context(), query, 25)
-		if err != nil {
-			return err
-		}
+	hits, err := s.site.Search(c.Request().Context(), query, 25)
+	if err != nil {
+		return err
+	}
 
-		if c.Request().Header.Get("HX-Request") != "" {
-			return s.renderer.SearchFragment(c.Response(), query, hits)
-		}
+	if c.Request().Header.Get("HX-Request") != "" {
+		return s.renderer.SearchFragment(c.Response(), query, hits)
+	}
 
-		return s.renderer.Search(c.Response(), query, hits)
-	}))
+	return s.renderer.Search(c.Response(), query, hits)
+}
 
-	e.GET("/tags", html(func(s *snapshot, c echo.Context) error { return s.renderer.Tags(c.Response()) }))
-	e.GET("/tag/:slug", html(func(s *snapshot, c echo.Context) error {
-		slug := c.Param("slug")
+// statsHandler renders the provider-owned stats page, falling back to the
+// themed not-found page when the theme has no stats template.
+func statsHandler(s *snapshot, c echo.Context) error {
+	if !s.renderer.HasPage(render.StatsPage) {
+		c.Response().WriteHeader(http.StatusNotFound)
 
-		return s.renderer.Tag(c.Response(), site.Tag{Display: humanize(slug), Slug: slug})
-	}))
+		return s.renderer.NotFound(c.Response())
+	}
 
-	e.GET("/lexicon", html(func(s *snapshot, c echo.Context) error { return s.renderer.Lexicon(c.Response()) }))
+	return s.renderer.Stats(c.Response())
+}
 
-	// The provider-owned stats page. A theme without the template gets the
-	// themed not-found page (the route still exists), never a render error.
-	e.GET(render.StatsSlug, html(func(s *snapshot, c echo.Context) error {
-		if !s.renderer.HasPage(render.StatsPage) {
-			c.Response().WriteHeader(http.StatusNotFound)
+// catchAllHandler resolves entry and section landing pages against the live
+// snapshot, so an edit lands without a restart.
+func catchAllHandler(s *snapshot, c echo.Context) error {
+	slug := "/" + strings.TrimPrefix(c.Param("*"), "/")
 
-			return s.renderer.NotFound(c.Response())
-		}
+	if entry := s.site.Entry(slug); entry != nil {
+		c.Response().WriteHeader(http.StatusOK)
 
-		return s.renderer.Stats(c.Response())
-	}))
+		return s.renderer.Entry(c.Response(), entry)
+	}
 
-	e.GET("/search-index.json", func(c echo.Context) error {
-		snap, release, err := p.acquire()
-		if err != nil {
-			return err
-		}
-		defer release()
+	if sec, ok := sectionByPrefix(s.site.Sections(), slug); ok {
+		c.Response().WriteHeader(http.StatusOK)
 
-		body, err := snap.renderer.SearchIndexJSON()
-		if err != nil {
-			return err
-		}
+		return s.renderer.Section(c.Response(), sec)
+	}
 
-		c.Response().Header().Set("Cache-Control", "no-cache")
+	c.Response().WriteHeader(http.StatusNotFound)
 
-		return c.Blob(http.StatusOK, "application/json", body)
+	return s.renderer.NotFound(c.Response())
+}
+
+// mountJSONRoutes mounts the no-cache JSON endpoints. Both read the live
+// snapshot so a reload swaps the payload without re-mounting.
+func (p *Provider) mountJSONRoutes(e *echo.Echo) {
+	// The search index the client-side search page loads.
+	p.serveJSON(e, "/search-index.json", func(s *snapshot) ([]byte, error) {
+		return s.renderer.SearchIndexJSON()
 	})
 
 	// The link graph: the same payload `hex site build` writes as
 	// graph.json, from the same encoder (render.Renderer.GraphJSON, which
 	// adds the provider-owned stats route when the theme renders it).
-	e.GET("/api/graph", func(c echo.Context) error {
+	p.serveJSON(e, "/api/graph", func(s *snapshot) ([]byte, error) {
+		return s.renderer.GraphJSON()
+	})
+}
+
+// serveJSON mounts a no-cache JSON endpoint whose body is encoded from the
+// live snapshot.
+func (p *Provider) serveJSON(e *echo.Echo, route string, encode func(*snapshot) ([]byte, error)) {
+	e.GET(route, func(c echo.Context) error {
 		snap, release, err := p.acquire()
 		if err != nil {
 			return err
 		}
 		defer release()
 
-		body, err := snap.renderer.GraphJSON()
+		body, err := encode(snap)
 		if err != nil {
 			return err
 		}
@@ -645,34 +691,6 @@ func (p *Provider) mount(srv *web.Server) {
 
 		return c.Blob(http.StatusOK, "application/json", body)
 	})
-
-	if p.Assets != nil {
-		e.GET(p.Assets.Prefix()+"*", echo.WrapHandler(p.Assets.Handler()))
-		e.HEAD(p.Assets.Prefix()+"*", echo.WrapHandler(p.Assets.Handler()))
-	}
-
-	// Entries and section landing pages share the catch-all: sections must
-	// resolve against the live snapshot, not the boot-time list, so an edit
-	// lands without a restart. Exact routes above win over the wildcard.
-	e.GET("/*", html(func(s *snapshot, c echo.Context) error {
-		slug := "/" + strings.TrimPrefix(c.Param("*"), "/")
-
-		if entry := s.site.Entry(slug); entry != nil {
-			c.Response().WriteHeader(http.StatusOK)
-
-			return s.renderer.Entry(c.Response(), entry)
-		}
-
-		if sec, ok := sectionByPrefix(s.site.Sections(), slug); ok {
-			c.Response().WriteHeader(http.StatusOK)
-
-			return s.renderer.Section(c.Response(), sec)
-		}
-
-		c.Response().WriteHeader(http.StatusNotFound)
-
-		return s.renderer.NotFound(c.Response())
-	}))
 }
 
 // sectionByPrefix resolves a section landing path ("/guides/") against the

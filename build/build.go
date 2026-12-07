@@ -82,30 +82,46 @@ func resolve() {
 		}
 	}
 
-	info, ok := debug.ReadBuildInfo()
-	if ok {
-		if resolvedVersion == "" && info.Main.Version != "" && info.Main.Version != "(devel)" {
-			resolvedVersion = info.Main.Version
-		}
-
-		for _, s := range info.Settings {
-			switch s.Key {
-			case "vcs.revision":
-				if resolvedCommit == "" {
-					resolvedCommit = s.Value
-				}
-			case "vcs.time":
-				if resolvedTime.IsZero() {
-					if t, err := time.Parse(time.RFC3339, s.Value); err == nil {
-						resolvedTime = t
-					}
-				}
-			case "vcs.modified":
-				vcsModified = s.Value == "true"
-			}
-		}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		applyBuildInfo(info)
 	}
 
+	fillFallbacks()
+}
+
+// applyBuildInfo fills anything ldflags left unset from the compiled module's
+// build info.
+func applyBuildInfo(info *debug.BuildInfo) {
+	if resolvedVersion == "" && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		resolvedVersion = info.Main.Version
+	}
+
+	for _, setting := range info.Settings {
+		applyBuildSetting(setting)
+	}
+}
+
+// applyBuildSetting copies one debug.BuildInfo setting into the matching
+// package var, leaving ldflags-supplied values alone.
+func applyBuildSetting(setting debug.BuildSetting) {
+	switch setting.Key {
+	case "vcs.revision":
+		if resolvedCommit == "" {
+			resolvedCommit = setting.Value
+		}
+	case "vcs.time":
+		if resolvedTime.IsZero() {
+			if t, err := time.Parse(time.RFC3339, setting.Value); err == nil {
+				resolvedTime = t
+			}
+		}
+	case "vcs.modified":
+		vcsModified = setting.Value == "true"
+	}
+}
+
+// fillFallbacks substitutes the placeholder values for anything still unset.
+func fillFallbacks() {
 	if resolvedVersion == "" {
 		resolvedVersion = UnknownVersion
 	}

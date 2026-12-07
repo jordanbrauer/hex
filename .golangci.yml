@@ -32,6 +32,37 @@ linters:
     # decision) rather than left implicit, and check-blank stays off so
     # those don't re-report.
     - errcheck
+    # Complexity metrics. These are maintainability signals, not bug
+    # detection, so the thresholds are deliberately set to catch real
+    # outliers instead of every long table-driven test:
+    #
+    # gocognit weights nesting by depth, which is a better signal than a
+    # raw cyclomatic count. 23 sits one below the lowest outlier this
+    # pass cleaned up (tui/markup's styleFromElement at 24, a TASK-11
+    # leftover), so the ratchet guards every function that was
+    # refactored here. Just below it sit ordinary table-driven tests,
+    # flat option plumbing and a handful of low-twenties helpers left
+    # alone (content's Loader.Scan is exactly at 23 — the next branch
+    # trips it, which is the ratchet doing its job). Flagging that band
+    # would buy nolint noise, not signal.
+    #
+    # funlen guards raw size: 100 lines / 60 statements is where a Go
+    # function stops being reviewable in one pass. Upstream's defaults
+    # (60/40) flag more than 30 functions in this tree, overwhelmingly
+    # test tables and constructors.
+    #
+    # maintidx combines complexity, volume and comment density into a
+    # maintainability index. 20 is upstream's default; this tree's lowest
+    # score is 21 (the suppressed Bubble Tea Update switch) and everything
+    # else is 29 or above, so the floor only trips on a genuinely tangled
+    # function.
+    #
+    # As with gosec, each finding is either refactored or suppressed at
+    # its own line with a reason; there are no rule-level or path-level
+    # exclusions.
+    - gocognit
+    - funlen
+    - maintidx
 
   exclusions:
     rules:
@@ -74,6 +105,16 @@ linters:
       # `node.(*calloutNode)` style assertions are safe because the
       # node kind -> renderer registration pins the concrete type.
       check-type-assertions: false
+
+    gocognit:
+      min-complexity: 23
+
+    funlen:
+      lines: 100
+      statements: 60
+
+    maintidx:
+      under: 20
 
     gosec:
       # No rule-level `excludes`, no severity/confidence filtering: each

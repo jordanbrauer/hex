@@ -70,35 +70,11 @@ func (tb *tableBuilder) writeCell(raw, styled string) {
 // render measures column widths across all rows, then produces the
 // aligned table output.
 func (tb *tableBuilder) render() string {
-	if len(tb.rows) == 0 {
+	widths := measureColumns(tb.rows)
+	if len(widths) == 0 {
 		return ""
 	}
 
-	// Determine the maximum number of columns.
-	maxCols := 0
-	for _, row := range tb.rows {
-		if len(row.cells) > maxCols {
-			maxCols = len(row.cells)
-		}
-	}
-
-	if maxCols == 0 {
-		return ""
-	}
-
-	// Measure column widths using the raw (unstyled) text.
-	widths := make([]int, maxCols)
-
-	for _, row := range tb.rows {
-		for i, cell := range row.cells {
-			w := runewidth.StringWidth(cell.raw)
-			if w > widths[i] {
-				widths[i] = w
-			}
-		}
-	}
-
-	// Render rows with padding.
 	var buf strings.Builder
 
 	for ri, row := range tb.rows {
@@ -106,33 +82,65 @@ func (tb *tableBuilder) render() string {
 			buf.WriteByte('\n')
 		}
 
+		tb.writeRow(&buf, row, widths)
+	}
+
+	return buf.String()
+}
+
+// measureColumns returns the display width of every column, measured from
+// the raw (unstyled) cell text. The result is empty when there is nothing to
+// render.
+func measureColumns(rows []tableRow) []int {
+	maxCols := 0
+
+	for _, row := range rows {
+		if len(row.cells) > maxCols {
+			maxCols = len(row.cells)
+		}
+	}
+
+	if maxCols == 0 {
+		return nil
+	}
+
+	widths := make([]int, maxCols)
+
+	for _, row := range rows {
 		for i, cell := range row.cells {
-			if i > 0 {
-				buf.WriteString(strings.Repeat(" ", tb.padding))
-			}
-
-			styled := cell.styled
-
-			// Apply bold to header cells, preserving nested styling.
-			if cell.isHeader {
-				styled = lipgloss.NewStyle().Bold(true).Render(cell.styled)
-			}
-
-			// Pad to column width. We pad with spaces after the styled
-			// text, compensating for the difference between the display
-			// width (raw) and the actual string length.
-			rawWidth := runewidth.StringWidth(cell.raw)
-			pad := widths[i] - rawWidth
-
-			buf.WriteString(styled)
-
-			if i < len(row.cells)-1 && pad > 0 {
-				buf.WriteString(strings.Repeat(" ", pad))
+			if w := runewidth.StringWidth(cell.raw); w > widths[i] {
+				widths[i] = w
 			}
 		}
 	}
 
-	return buf.String()
+	return widths
+}
+
+// writeRow renders one row's cells with column padding and bold headers.
+func (tb *tableBuilder) writeRow(buf *strings.Builder, row tableRow, widths []int) {
+	for i, cell := range row.cells {
+		if i > 0 {
+			buf.WriteString(strings.Repeat(" ", tb.padding))
+		}
+
+		styled := cell.styled
+
+		// Apply bold to header cells, preserving nested styling.
+		if cell.isHeader {
+			styled = lipgloss.NewStyle().Bold(true).Render(cell.styled)
+		}
+
+		buf.WriteString(styled)
+
+		// Pad to column width. We pad with spaces after the styled text,
+		// compensating for the difference between the display width (raw)
+		// and the actual string length.
+		pad := widths[i] - runewidth.StringWidth(cell.raw)
+		if i < len(row.cells)-1 && pad > 0 {
+			buf.WriteString(strings.Repeat(" ", pad))
+		}
+	}
 }
 
 // isTableStructuralWhitespace returns true for whitespace-only CharData

@@ -68,49 +68,7 @@ func New(app *hex.App) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root, _, err := generator.ProjectRoot()
-			if err != nil {
-				return err
-			}
-
-			confDir := filepath.Join(root, "config")
-
-			opts, err := flags.Options()
-			if err != nil {
-				return err
-			}
-
-			svc, err := generator.Resolve(app)
-			if err != nil {
-				return err
-			}
-
-			var actions []generator.Action
-
-			names := args
-			if all {
-				names = publishableNames()
-			}
-
-			for _, name := range names {
-				src, ok := publishables[name]
-				if !ok {
-					return fmt.Errorf("unknown component %q (known: %s)", name, strings.Join(publishableNames(), ", "))
-				}
-
-				acts, err := svc.PublishAll(src, ".toml", confDir, opts)
-				if err != nil {
-					return fmt.Errorf("publish %s: %w", name, err)
-				}
-
-				if len(acts) == 0 {
-					acts = []generator.Action{{Kind: "skip", Path: name, Detail: "no files to publish"}}
-				}
-
-				actions = append(actions, acts...)
-			}
-
-			return generator.Report(cmd.OutOrStdout(), actions, opts.DryRun, flags.Format)
+			return runPublish(cmd, args, app, &flags, all)
 		},
 	}
 
@@ -118,6 +76,65 @@ func New(app *hex.App) *cobra.Command {
 	cmd.Flags().BoolVar(&all, "all", false, "publish every framework component")
 
 	return cmd
+}
+
+// runPublish copies each named component's embedded config files into the
+// project's config/ directory and reports the actions taken.
+func runPublish(cmd *cobra.Command, args []string, app *hex.App, flags *generator.Flags, all bool) error {
+	root, _, err := generator.ProjectRoot()
+	if err != nil {
+		return err
+	}
+
+	confDir := filepath.Join(root, "config")
+
+	opts, err := flags.Options()
+	if err != nil {
+		return err
+	}
+
+	svc, err := generator.Resolve(app)
+	if err != nil {
+		return err
+	}
+
+	names := args
+	if all {
+		names = publishableNames()
+	}
+
+	var actions []generator.Action
+
+	for _, name := range names {
+		acts, err := publishComponent(svc, name, confDir, opts)
+		if err != nil {
+			return err
+		}
+
+		actions = append(actions, acts...)
+	}
+
+	return generator.Report(cmd.OutOrStdout(), actions, opts.DryRun, flags.Format)
+}
+
+// publishComponent publishes one component's configs, reporting a skip action
+// when the component ships no files.
+func publishComponent(svc *generator.Service, name, confDir string, opts generator.Options) ([]generator.Action, error) {
+	src, ok := publishables[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown component %q (known: %s)", name, strings.Join(publishableNames(), ", "))
+	}
+
+	acts, err := svc.PublishAll(src, ".toml", confDir, opts)
+	if err != nil {
+		return nil, fmt.Errorf("publish %s: %w", name, err)
+	}
+
+	if len(acts) == 0 {
+		acts = []generator.Action{{Kind: "skip", Path: name, Detail: "no files to publish"}}
+	}
+
+	return acts, nil
 }
 
 // publishableNames returns the sorted list of publishable component

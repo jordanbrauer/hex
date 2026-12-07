@@ -14,7 +14,8 @@ audit of the repo's meta/tooling surface (see git log around
 
 ## What hex runs today
 
-`.golangci.yml` deliberately runs a **lenient** 5-linter set:
+`.golangci.yml` deliberately runs a **lenient** set of bug-pattern and
+maintainability linters:
 
 - `govet` — official, compiler-adjacent bug detection
 - `staticcheck` — SA-rules: real bugs, dead code, performance
@@ -22,10 +23,17 @@ audit of the repo's meta/tooling surface (see git log around
 - `gosec` — security-flavoured bug patterns (file modes, path
   traversal, SQL built by formatting, weak randomness)
 - `errcheck` — error returns dropped on the floor
+- `gocognit` — cognitive complexity (nesting-weighted branch count)
+- `funlen` — raw function size (lines and statements)
+- `maintidx` — maintainability index (complexity + volume + comments)
 
-The last two landed with row 3 below: every finding was either fixed
-or suppressed at its own line with a reason, so neither linter carries
-rule-level or path-level exclusions.
+The last five landed with rows 3 and 4 below: every finding was either
+refactored (behaviour-preserving) or suppressed at its own line with a
+reason, so none of them carries rule-level or path-level exclusions.
+Complexity thresholds sit below the upstream defaults where that catches
+this tree's real outliers (`gocognit` 23) and above them where the
+defaults would flag every long test table (`funlen` 100 lines / 60
+statements); the rationale lives inline in `.golangci.yml`.
 
 This is intentional (see the comment at the top of `.golangci.yml`):
 enough to catch real bugs without blocking existing code on style,
@@ -72,7 +80,8 @@ PHP-CS-Fixer + Rector all through one runner.
 | `funlen` | Raw function length (lines/statements) |
 | `nestif` | Flags deeply nested `if` chains specifically |
 
-None of these are enabled today. A one-off run against the repo
+`gocognit`, `maintidx` and `funlen` are enabled today (row 4); the
+remaining tools here are not. A one-off run against the repo before that
 (`gocyclo`/`gocognit`/`maintidx`/`funlen`, thresholds 12/15/-/80 lines)
 surfaced, notably:
 
@@ -84,8 +93,10 @@ surfaced, notably:
   `config/`, `lua/repl/`, `httpx/`
 
 This isn't a judgment that those functions are wrong — some (a large
-`Update` switch, a markup parser) are inherently branchy — but it's a
-concrete list to start from if/when the linter set gets stricter.
+`Update` switch, a markup parser) are inherently branchy — but it was a
+concrete list to start from when the linter set got stricter. Row 4's
+pass refactored all of them below the configured thresholds; only the
+Bubble Tea `Update` switch remains suppressed, line-scoped.
 
 ### Style/idiom enforcement (PHP-CS-Fixer / Psalm's stricter checks equivalent)
 
@@ -168,7 +179,7 @@ Ordered by cost/value, not urgency — nothing here is a fire.
 | 1 | Add `govulncheck` as a `just` recipe + CI step | Cheap, zero config, orthogonal to everything else, highest signal-to-noise of anything on this list | Done — `just vuln` + the `vuln` job in `ci.yml`; govulncheck pinned in the justfile, run outside go.mod |
 | 2 | Add `.github/workflows/codeql.yml` (default Go query pack, on-push + weekly cron) | Free for public repos; catches a bug class (taint/injection) nothing else here covers; most relevant given the Lua + file-generation surface | Done — push/PR to `main` + weekly cron, `github/codeql-action` v3 init → autobuild → analyze |
 | 3 | Revisit `.golangci.yml`'s lenient set — candidates: `gosec`, `errcheck` | Bug-pattern detection, not style; low false-positive risk relative to the style/complexity tools | Done — both enabled with inline rationale; real findings fixed (unchecked renders/close/flush, a skipped CLI shutdown, a missing rows.Err check, a private REPL history dir), intentional ones suppressed line-scoped with a reason. No rule-level or path-level exclusions |
-| 4 | Complexity linters (`gocognit`, `funlen`, `maintidx`) | Style/maintainability, not correctness; real hits exist (see list above) but no urgency; would need per-function `//nolint` triage for the outliers before enabling repo-wide | Deferred |
+| 4 | Complexity linters (`gocognit`, `funlen`, `maintidx`) | Style/maintainability, not correctness; real hits exist (see list above) but no urgency; would need per-function `//nolint` triage for the outliers before enabling repo-wide | Done — all three enabled with inline thresholds; the TASK-11 leftovers plus the other outliers were refactored behaviour-preservingly (markup table rendering + style resolution, `config.Load`, site build/serve setup, `site.Build`, provider registration/mounting, generator scaffolding, Lua flag wiring, the search driver contract). Only inherently branchy surfaces are suppressed line-scoped (the Bubble Tea `Update` message switch). No rule-level or path-level exclusions |
 | 5 | Duplication (`dupl`) + broader idiom set (`revive`, `gocritic`) | Highest false-positive/bikeshed risk of the group; land last if at all | Deferred |
 
 Each row that gets picked up should follow the same pattern as the

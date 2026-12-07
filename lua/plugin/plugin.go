@@ -73,65 +73,80 @@ func (f FlagConfig) hasShort() bool     { return strings.TrimSpace(f.Short) != "
 func (f FlagConfig) isArray() bool      { return strings.HasSuffix(f.Type, "[]") }
 func (f FlagConfig) scalarType() string { return strings.TrimSuffix(f.Type, "[]") }
 
-// Register adds the flag described by f to flags under name.
+// Register adds the flag described by f to flags under name. The type is
+// dispatched first, then the scalar/slice variant, then whether a shorthand
+// was declared.
 func (f FlagConfig) Register(name string, flags *pflag.FlagSet) {
 	switch f.scalarType() {
 	case "string", "str":
-		if f.isArray() {
-			dv := toStringSlice(f.Value)
-			if f.hasShort() {
-				flags.StringSliceP(name, f.Short, dv, f.Usage)
-			} else {
-				flags.StringSlice(name, dv, f.Usage)
-			}
-
-			return
-		}
-
-		dv, _ := f.Value.(string)
-		if f.hasShort() {
-			flags.StringP(name, f.Short, dv, f.Usage)
-		} else {
-			flags.String(name, dv, f.Usage)
-		}
-
+		f.registerString(name, flags)
 	case "boolean", "bool":
-		if f.isArray() {
-			dv := toBoolSlice(f.Value)
-			if f.hasShort() {
-				flags.BoolSliceP(name, f.Short, dv, f.Usage)
-			} else {
-				flags.BoolSlice(name, dv, f.Usage)
-			}
-
-			return
-		}
-
-		dv, _ := f.Value.(bool)
-		if f.hasShort() {
-			flags.BoolP(name, f.Short, dv, f.Usage)
-		} else {
-			flags.Bool(name, dv, f.Usage)
-		}
-
+		f.registerBool(name, flags)
 	case "number":
-		if f.isArray() {
-			dv := toFloat64Slice(f.Value)
-			if f.hasShort() {
-				flags.Float64SliceP(name, f.Short, dv, f.Usage)
-			} else {
-				flags.Float64Slice(name, dv, f.Usage)
-			}
+		f.registerNumber(name, flags)
+	}
+}
 
-			return
-		}
-
-		dv := toFloat64(f.Value)
+// registerString registers a string or string-slice flag.
+func (f FlagConfig) registerString(name string, flags *pflag.FlagSet) {
+	if f.isArray() {
+		dv := toStringSlice(f.Value)
 		if f.hasShort() {
-			flags.Float64P(name, f.Short, dv, f.Usage)
+			flags.StringSliceP(name, f.Short, dv, f.Usage)
 		} else {
-			flags.Float64(name, dv, f.Usage)
+			flags.StringSlice(name, dv, f.Usage)
 		}
+
+		return
+	}
+
+	dv, _ := f.Value.(string)
+	if f.hasShort() {
+		flags.StringP(name, f.Short, dv, f.Usage)
+	} else {
+		flags.String(name, dv, f.Usage)
+	}
+}
+
+// registerBool registers a bool or bool-slice flag.
+func (f FlagConfig) registerBool(name string, flags *pflag.FlagSet) {
+	if f.isArray() {
+		dv := toBoolSlice(f.Value)
+		if f.hasShort() {
+			flags.BoolSliceP(name, f.Short, dv, f.Usage)
+		} else {
+			flags.BoolSlice(name, dv, f.Usage)
+		}
+
+		return
+	}
+
+	dv, _ := f.Value.(bool)
+	if f.hasShort() {
+		flags.BoolP(name, f.Short, dv, f.Usage)
+	} else {
+		flags.Bool(name, dv, f.Usage)
+	}
+}
+
+// registerNumber registers a float64 or float64-slice flag.
+func (f FlagConfig) registerNumber(name string, flags *pflag.FlagSet) {
+	if f.isArray() {
+		dv := toFloat64Slice(f.Value)
+		if f.hasShort() {
+			flags.Float64SliceP(name, f.Short, dv, f.Usage)
+		} else {
+			flags.Float64Slice(name, dv, f.Usage)
+		}
+
+		return
+	}
+
+	dv := toFloat64(f.Value)
+	if f.hasShort() {
+		flags.Float64P(name, f.Short, dv, f.Usage)
+	} else {
+		flags.Float64(name, dv, f.Usage)
 	}
 }
 

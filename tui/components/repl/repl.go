@@ -291,6 +291,8 @@ func (m Model) Init() tea.Cmd {
 // Update handles messages: key presses (submit, history navigation,
 // exit) and forwards the rest to the textinput. Never mutates fields
 // via pointer-only builders — everything is copy-safe.
+//
+//nolint:gocognit,funlen // Bubble Tea's message protocol: one flat case per msg kind (keys, paste, window size, mouse) — the switch is the API surface, not tangled logic.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Emit the banner on the first Update, once we know the program
 	// is running. Doing this here (rather than Init) means the tests

@@ -120,20 +120,7 @@ type Provider struct {
 // Register selects the configured factory, constructs the agent, and
 // installs everything into the container + hex/ai default.
 func (p *Provider) Register(app provider.Application) error {
-	binding := p.Binding
-	if binding == "" {
-		binding = "ai"
-	}
-
-	providerBinding := p.ProviderBinding
-	if providerBinding == "" {
-		providerBinding = "ai.provider"
-	}
-
-	ns := p.Namespace
-	if ns == "" {
-		ns = "ai"
-	}
+	binding, providerBinding, registryBinding := p.bindingNames()
 
 	if p.Factories == nil {
 		return errors.New("ai/provider: Factories map is empty (import at least one hex/ai/<name> subpackage)")
@@ -144,60 +131,12 @@ func (p *Provider) Register(app provider.Application) error {
 		return fmt.Errorf("ai/provider: resolve config: %w", err)
 	}
 
-	name := store.String(ns + ".provider")
-	if name == "" {
-		return fmt.Errorf("ai/provider: %s.provider is unset", ns)
-	}
-
-	factory, ok := p.Factories[name]
-	if !ok {
-		return fmt.Errorf("ai/provider: no factory registered for %q (known: %v)", name, factoryNames(p.Factories))
-	}
-
-	ctx := context.Background()
-
-	fantasyProvider, err := factory(ctx, store)
+	resolved, err := p.resolveModel(store)
 	if err != nil {
-		return fmt.Errorf("ai/provider: factory %q: %w", name, err)
+		return err
 	}
 
-	modelID := store.String(ns + ".model")
-	if modelID == "" {
-		return fmt.Errorf("ai/provider: %s.model is unset", ns)
-	}
-
-	model, err := fantasyProvider.LanguageModel(ctx, modelID)
-	if err != nil {
-		return fmt.Errorf("ai/provider: language model %q: %w", modelID, err)
-	}
-
-	// Resolve the tool registry. If the consumer supplied one, honour
-	// it; otherwise build a memory registry from Tools (which may be
-	// empty).
-	registry := p.Registry
-	if registry == nil {
-		registry = ai.NewToolRegistry(p.Tools...)
-	}
-
-	p.registry = registry
-
-	opts := make([]fantasy.AgentOption, 0, 6+len(p.AgentOptions))
-
-	if sp := store.String(ns + ".system_prompt"); sp != "" {
-		opts = append(opts, ai.WithSystemPrompt(sp))
-	}
-
-	tools := registry.All()
-	if len(tools) > 0 {
-		opts = append(opts, ai.WithTools(tools...))
-	}
-
-	opts = append(opts, settingsOptions(store, ns)...)
-
-	// Applied last so consumer options override config-derived ones.
-	opts = append(opts, p.AgentOptions...)
-
-	agent := ai.NewAgent(model, opts...)
+	agent, tools := p.buildAgent(store, resolved)
 
 	if p.Configure != nil {
 		if err := p.Configure(agent); err != nil {
@@ -206,10 +145,131 @@ func (p *Provider) Register(app provider.Application) error {
 	}
 
 	p.agent = agent
-	p.provider = fantasyProvider
+	p.provider = resolved.provider
 
 	ai.SetDefault(agent)
 
+	p.bind(app, binding, providerBinding, registryBinding)
+
+	hexlog.Info("ai/provider: ready",
+		hexlog.String("provider", resolved.name),
+		hexlog.String("model", resolved.modelID),
+		hexlog.Int("tools", len(tools)),
+	)
+
+	return nil
+}
+
+// bindingNames returns the container names Register binds, applying the
+// documented defaults.
+func (p *Provider) bindingNames() (binding, providerBinding, registryBinding string) {
+	binding = p.Binding
+	if binding == "" {
+		binding = "ai"
+	}
+
+	providerBinding = p.ProviderBinding
+	if providerBinding == "" {
+		providerBinding = "ai.provider"
+	}
+
+	registryBinding = p.RegistryBinding
+	if registryBinding == "" {
+		registryBinding = "ai.tools"
+	}
+
+	return binding, providerBinding, registryBinding
+}
+
+// namespace returns the config namespace the provider reads, defaulting to
+// "ai".
+func (p *Provider) namespace() string {
+	if p.Namespace == "" {
+		return "ai"
+	}
+
+	return p.Namespace
+}
+
+// resolvedAI is the provider + model pair the config points at.
+type resolvedAI struct {
+	name     string
+	provider fantasy.Provider
+	model    ai.LanguageModel
+	modelID  string
+}
+
+// resolveModel picks the configured factory, builds the provider, and loads
+// the language model named by <namespace>.model.
+func (p *Provider) resolveModel(store *config.Store) (*resolvedAI, error) {
+	ns := p.namespace()
+
+	name := store.String(ns + ".provider")
+	if name == "" {
+		return nil, fmt.Errorf("ai/provider: %s.provider is unset", ns)
+	}
+
+	factory, ok := p.Factories[name]
+	if !ok {
+		return nil, fmt.Errorf("ai/provider: no factory registered for %q (known: %v)", name, factoryNames(p.Factories))
+	}
+
+	ctx := context.Background()
+
+	provider, err := factory(ctx, store)
+	if err != nil {
+		return nil, fmt.Errorf("ai/provider: factory %q: %w", name, err)
+	}
+
+	modelID := store.String(ns + ".model")
+	if modelID == "" {
+		return nil, fmt.Errorf("ai/provider: %s.model is unset", ns)
+	}
+
+	model, err := provider.LanguageModel(ctx, modelID)
+	if err != nil {
+		return nil, fmt.Errorf("ai/provider: language model %q: %w", modelID, err)
+	}
+
+	return &resolvedAI{name: name, provider: provider, model: model, modelID: modelID}, nil
+}
+
+// buildAgent assembles the agent from the resolved model, the tool registry
+// and the config-derived options. Consumer options are applied last so they
+// win.
+func (p *Provider) buildAgent(store *config.Store, resolved *resolvedAI) (ai.Agent, []ai.Tool) {
+	// Resolve the tool registry. If the consumer supplied one, honour it;
+	// otherwise build a memory registry from Tools (which may be empty).
+	registry := p.Registry
+	if registry == nil {
+		registry = ai.NewToolRegistry(p.Tools...)
+	}
+
+	p.registry = registry
+
+	tools := registry.All()
+
+	ns := p.namespace()
+
+	opts := make([]fantasy.AgentOption, 0, 6+len(p.AgentOptions))
+
+	if sp := store.String(ns + ".system_prompt"); sp != "" {
+		opts = append(opts, ai.WithSystemPrompt(sp))
+	}
+
+	if len(tools) > 0 {
+		opts = append(opts, ai.WithTools(tools...))
+	}
+
+	opts = append(opts, settingsOptions(store, ns)...)
+	opts = append(opts, p.AgentOptions...)
+
+	return ai.NewAgent(resolved.model, opts...), tools
+}
+
+// bind registers the agent, provider and registry singletons under the
+// resolved binding names.
+func (p *Provider) bind(app provider.Application, binding, providerBinding, registryBinding string) {
 	app.Singleton(binding, func(*container.Container) (any, error) {
 		return p.agent, nil
 	})
@@ -218,22 +278,9 @@ func (p *Provider) Register(app provider.Application) error {
 		return p.provider, nil
 	})
 
-	registryBinding := p.RegistryBinding
-	if registryBinding == "" {
-		registryBinding = "ai.tools"
-	}
-
 	app.Singleton(registryBinding, func(*container.Container) (any, error) {
 		return p.registry, nil
 	})
-
-	hexlog.Info("ai/provider: ready",
-		hexlog.String("provider", name),
-		hexlog.String("model", modelID),
-		hexlog.Int("tools", len(tools)),
-	)
-
-	return nil
 }
 
 // Shutdown clears the package-level default so tests / repeated

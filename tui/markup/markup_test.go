@@ -628,6 +628,23 @@ func TestParse_resolvesAttributeStyles(t *testing.T) {
 			input: `<fg color="red" color="blue">x</fg>`,
 			want:  "\x1b[34mx\x1b[0m",
 		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			NewWithT(t).Expect(markup.Parse(tt.input)).To(Equal(tt.want))
+		})
+	}
+}
+
+// TestParse_rendersBadgeTags covers the <tag> badge separately from the
+// attribute-style tags: the badge owns its palette and padding.
+func TestParse_rendersBadgeTags(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
 		{
 			name:  "badge with an info color",
 			input: `<tag color="info">Live</tag>`,

@@ -104,90 +104,33 @@ func flagsFn(cmd *cobra.Command) glua.LGFunction {
 			},
 			"get_boolean": func(l *glua.LState) int {
 				v, err := cmd.Flags().GetBool(l.CheckString(1))
-				if err != nil {
-					l.Push(glua.LNil)
 
-					return 1
-				}
-
-				l.Push(glua.LBool(v))
-
-				return 1
+				return pushBool(l, v, err)
 			},
 			"get_boolean_arr": func(l *glua.LState) int {
 				v, err := cmd.Flags().GetBoolSlice(l.CheckString(1))
-				if err != nil {
-					l.Push(glua.LNil)
 
-					return 1
-				}
-
-				out := l.NewTable()
-				for _, b := range v {
-					out.Append(glua.LBool(b))
-				}
-
-				l.Push(out)
-
-				return 1
+				return pushBoolSlice(l, v, err)
 			},
 			"get_string": func(l *glua.LState) int {
 				v, err := cmd.Flags().GetString(l.CheckString(1))
-				if err != nil {
-					l.Push(glua.LNil)
 
-					return 1
-				}
-
-				l.Push(glua.LString(v))
-
-				return 1
+				return pushString(l, v, err)
 			},
 			"get_string_arr": func(l *glua.LState) int {
 				v, err := cmd.Flags().GetStringSlice(l.CheckString(1))
-				if err != nil {
-					l.Push(glua.LNil)
 
-					return 1
-				}
-
-				out := l.NewTable()
-				for _, s := range v {
-					out.Append(glua.LString(s))
-				}
-
-				l.Push(out)
-
-				return 1
+				return pushStringSlice(l, v, err)
 			},
 			"get_number": func(l *glua.LState) int {
 				v, err := cmd.Flags().GetFloat64(l.CheckString(1))
-				if err != nil {
-					l.Push(glua.LNil)
 
-					return 1
-				}
-
-				l.Push(glua.LNumber(v))
-
-				return 1
+				return pushNumber(l, v, err)
 			},
 			"get_number_arr": func(l *glua.LState) int {
 				v, err := cmd.Flags().GetFloat64Slice(l.CheckString(1))
-				if err != nil {
-					l.Push(glua.LNil)
 
-					return 1
-				}
-
-				out := l.NewTable()
-				for _, n := range v {
-					out.Append(glua.LNumber(n))
-				}
-
-				l.Push(out)
-
-				return 1
+				return pushNumberSlice(l, v, err)
 			},
 		})
 
@@ -195,6 +138,102 @@ func flagsFn(cmd *cobra.Command) glua.LGFunction {
 
 		return 1
 	}
+}
+
+// pushBool pushes v, or nil when the flag lookup failed.
+func pushBool(l *glua.LState, v bool, err error) int {
+	if err != nil {
+		l.Push(glua.LNil)
+
+		return 1
+	}
+
+	l.Push(glua.LBool(v))
+
+	return 1
+}
+
+// pushBoolSlice pushes a Lua table of booleans, or nil when the flag lookup
+// failed.
+func pushBoolSlice(l *glua.LState, v []bool, err error) int {
+	if err != nil {
+		l.Push(glua.LNil)
+
+		return 1
+	}
+
+	out := l.NewTable()
+	for _, b := range v {
+		out.Append(glua.LBool(b))
+	}
+
+	l.Push(out)
+
+	return 1
+}
+
+// pushString pushes v, or nil when the flag lookup failed.
+func pushString(l *glua.LState, v string, err error) int {
+	if err != nil {
+		l.Push(glua.LNil)
+
+		return 1
+	}
+
+	l.Push(glua.LString(v))
+
+	return 1
+}
+
+// pushStringSlice pushes a Lua table of strings, or nil when the flag lookup
+// failed.
+func pushStringSlice(l *glua.LState, v []string, err error) int {
+	if err != nil {
+		l.Push(glua.LNil)
+
+		return 1
+	}
+
+	out := l.NewTable()
+	for _, s := range v {
+		out.Append(glua.LString(s))
+	}
+
+	l.Push(out)
+
+	return 1
+}
+
+// pushNumber pushes v, or nil when the flag lookup failed.
+func pushNumber(l *glua.LState, v float64, err error) int {
+	if err != nil {
+		l.Push(glua.LNil)
+
+		return 1
+	}
+
+	l.Push(glua.LNumber(v))
+
+	return 1
+}
+
+// pushNumberSlice pushes a Lua table of numbers, or nil when the flag lookup
+// failed.
+func pushNumberSlice(l *glua.LState, v []float64, err error) int {
+	if err != nil {
+		l.Push(glua.LNil)
+
+		return 1
+	}
+
+	out := l.NewTable()
+	for _, n := range v {
+		out.Append(glua.LNumber(n))
+	}
+
+	l.Push(out)
+
+	return 1
 }
 
 var dumper = godump.NewDumper(godump.WithoutHeader())

@@ -48,11 +48,7 @@ func watch(ctx context.Context, dir string, reload func(context.Context) (int, e
 	ticker := time.NewTicker(watchInterval)
 	defer ticker.Stop()
 
-	var (
-		pending     = map[string]struct{}{}
-		firstChange time.Time
-		lastChange  time.Time
-	)
+	state := &watcher{pending: map[string]struct{}{}}
 
 	for {
 		select {
@@ -66,32 +62,14 @@ func watch(ctx context.Context, dir string, reload func(context.Context) (int, e
 				continue
 			}
 
-			changed := changedFiles(prev, cur)
-			if len(changed) > 0 {
-				if len(pending) == 0 {
-					firstChange = now
-				}
-
-				lastChange = now
-
-				for path := range changed {
-					pending[path] = struct{}{}
-				}
-			}
-
+			state.add(changedFiles(prev, cur), now)
 			prev = cur
 
-			if len(pending) == 0 {
+			if !state.ready(now) {
 				continue
 			}
 
-			settled := now.Sub(lastChange) >= watchDebounce
-			if !settled && now.Sub(firstChange) < watchMaxWait {
-				continue
-			}
-
-			files := len(pending)
-			pending = map[string]struct{}{}
+			files := state.take()
 
 			entries, err := reload(ctx)
 			if err != nil {
@@ -107,6 +85,51 @@ func watch(ctx context.Context, dir string, reload func(context.Context) (int, e
 			hexlog.Info("site: rebuilt", "files", files, "entries", entries)
 		}
 	}
+}
+
+// watcher tracks pending file changes between polls so an editor save burst
+// debounces into one rebuild.
+type watcher struct {
+	pending     map[string]struct{}
+	firstChange time.Time
+	lastChange  time.Time
+}
+
+// add folds one poll's changed files into the pending set.
+func (w *watcher) add(changed map[string]struct{}, now time.Time) {
+	if len(changed) == 0 {
+		return
+	}
+
+	if len(w.pending) == 0 {
+		w.firstChange = now
+	}
+
+	w.lastChange = now
+
+	for path := range changed {
+		w.pending[path] = struct{}{}
+	}
+}
+
+// ready reports whether the pending changes have settled, or the burst has
+// outlived watchMaxWait and must rebuild anyway. An empty set is never ready.
+func (w *watcher) ready(now time.Time) bool {
+	if len(w.pending) == 0 {
+		return false
+	}
+
+	settled := now.Sub(w.lastChange) >= watchDebounce
+
+	return settled || now.Sub(w.firstChange) >= watchMaxWait
+}
+
+// take drains the pending set and returns how many files changed.
+func (w *watcher) take() int {
+	files := len(w.pending)
+	w.pending = map[string]struct{}{}
+
+	return files
 }
 
 // scanContent fingerprints every markdown file under dir, matching the set

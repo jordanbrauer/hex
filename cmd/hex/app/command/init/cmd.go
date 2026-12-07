@@ -171,30 +171,9 @@ func githubSlug(modulePath string) (owner, repo string, ok bool) {
 
 // New builds the `hex init [name]` command.
 func New(app *hex.App) *cobra.Command {
-	var (
-		modulePath    string
-		dialect       string
-		cache         bool
-		cron          bool
-		web           bool
-		queue         string
-		telemetry     string
-		policy        bool
-		i18nFlag      bool
-		featureflag   bool
-		aiFlag        string
-		frontend      string
-		styling       string
-		interactivity string
-		templating    string
-		testing       string
-		editorconfig  bool
-		lint          bool
-		goreleaser    bool
-		githubActions bool
-		yes           bool
-		flags         generator.Flags
-	)
+	f := &resolveFlags{}
+
+	var flags generator.Flags
 
 	cmd := &cobra.Command{
 		Use:     "init [name]",
@@ -203,84 +182,73 @@ func New(app *hex.App) *cobra.Command {
 		Example: example,
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := resolveInitConfig(args, resolveFlags{
-				module:        modulePath,
-				dialect:       dialect,
-				cache:         cache,
-				cron:          cron,
-				web:           web,
-				queue:         queue,
-				telemetry:     telemetry,
-				policy:        policy,
-				i18n:          i18nFlag,
-				featureflag:   featureflag,
-				ai:            aiFlag,
-				frontend:      frontend,
-				styling:       styling,
-				interactivity: interactivity,
-				templating:    templating,
-				testing:       testing,
-				editorconfig:  editorconfig,
-				lint:          lint,
-				goreleaser:    goreleaser,
-				githubActions: githubActions,
-				yes:           yes,
-			})
-			if err != nil {
-				return err
-			}
-
-			opts, err := flags.Options()
-			if err != nil {
-				return err
-			}
-
-			svc, err := generator.Resolve(app)
-			if err != nil {
-				return err
-			}
-
-			actions, err := scaffold(cmd.Context(), svc, cfg, opts)
-			if err != nil {
-				return err
-			}
-
-			if err := generator.Report(cmd.OutOrStdout(), actions, opts.DryRun, flags.Format); err != nil {
-				return err
-			}
-
-			if flags.Format != "json" && !opts.DryRun {
-				printInitSuccess(cmd, cfg)
-			}
-
-			return nil
+			return runInit(cmd, args, app, *f, &flags)
 		},
 	}
 
-	cmd.Flags().StringVar(&modulePath, "module", "", "Go module path (default: github.com/<user>/<name>)")
-	cmd.Flags().StringVar(&dialect, "db", "sqlite", "database dialect: sqlite, postgres, none")
-	cmd.Flags().BoolVar(&cache, "cache", false, "scaffold a cache provider (memory backend)")
-	cmd.Flags().BoolVar(&cron, "cron", false, "scaffold a cron scheduler provider")
-	cmd.Flags().BoolVar(&web, "web", false, "scaffold a web (echo) server provider")
-	cmd.Flags().StringVar(&queue, "queue", "none", "queue backend: memory or none")
-	cmd.Flags().StringVar(&telemetry, "telemetry", "none", "telemetry exporter: stdout, otlp, none")
-	cmd.Flags().BoolVar(&policy, "policy", false, "scaffold a policy (Casbin) provider")
-	cmd.Flags().BoolVar(&i18nFlag, "i18n", false, "scaffold an i18n (gotext) provider")
-	cmd.Flags().BoolVar(&featureflag, "featureflag", false, "scaffold a featureflag (GOFF) provider")
-	cmd.Flags().StringVar(&aiFlag, "ai", "none", "AI provider: openai, anthropic, none")
-	cmd.Flags().StringVar(&frontend, "frontend", "none", "frontend stack: js (no build), ts (Vite), none (default)")
-	cmd.Flags().StringVar(&styling, "styling", "tailwind", "frontend styling: tailwind")
-	cmd.Flags().StringVar(&interactivity, "interactivity", "alpine-htmx", "frontend interactivity: alpine-htmx")
-	cmd.Flags().StringVar(&templating, "templating", "gohtml", "frontend templating: gohtml")
-	cmd.Flags().StringVar(&testing, "testing", "vitest", "frontend testing: vitest")
-	cmd.Flags().BoolVar(&editorconfig, "editorconfig", true, "scaffold an .editorconfig")
-	cmd.Flags().BoolVar(&lint, "lint", true, "scaffold a .golangci.yml lint config")
-	cmd.Flags().BoolVar(&goreleaser, "goreleaser", true, "scaffold a .goreleaser.yaml release config")
-	cmd.Flags().BoolVar(&githubActions, "github", false, "scaffold a GitHub Actions release workflow (implies --goreleaser)")
-	cmd.Flags().BoolVar(&yes, "yes", false, "skip interactive prompts, use flag defaults")
-	generator.AddFlags(cmd, &flags)
+	bindInitFlags(cmd, f, &flags)
 
 	return cmd
+}
+
+// runInit resolves the flag values and interactive prompts into an initConfig,
+// scaffolds the tree, and reports the actions taken.
+func runInit(cmd *cobra.Command, args []string, app *hex.App, f resolveFlags, flags *generator.Flags) error {
+	cfg, err := resolveInitConfig(args, f)
+	if err != nil {
+		return err
+	}
+
+	opts, err := flags.Options()
+	if err != nil {
+		return err
+	}
+
+	svc, err := generator.Resolve(app)
+	if err != nil {
+		return err
+	}
+
+	actions, err := scaffold(cmd.Context(), svc, cfg, opts)
+	if err != nil {
+		return err
+	}
+
+	if err := generator.Report(cmd.OutOrStdout(), actions, opts.DryRun, flags.Format); err != nil {
+		return err
+	}
+
+	if flags.Format != "json" && !opts.DryRun {
+		printInitSuccess(cmd, cfg)
+	}
+
+	return nil
+}
+
+// bindInitFlags registers the init command's flags against f.
+func bindInitFlags(cmd *cobra.Command, f *resolveFlags, flags *generator.Flags) {
+	cmd.Flags().StringVar(&f.module, "module", "", "Go module path (default: github.com/<user>/<name>)")
+	cmd.Flags().StringVar(&f.dialect, "db", "sqlite", "database dialect: sqlite, postgres, none")
+	cmd.Flags().BoolVar(&f.cache, "cache", false, "scaffold a cache provider (memory backend)")
+	cmd.Flags().BoolVar(&f.cron, "cron", false, "scaffold a cron scheduler provider")
+	cmd.Flags().BoolVar(&f.web, "web", false, "scaffold a web (echo) server provider")
+	cmd.Flags().StringVar(&f.queue, "queue", "none", "queue backend: memory or none")
+	cmd.Flags().StringVar(&f.telemetry, "telemetry", "none", "telemetry exporter: stdout, otlp, none")
+	cmd.Flags().BoolVar(&f.policy, "policy", false, "scaffold a policy (Casbin) provider")
+	cmd.Flags().BoolVar(&f.i18n, "i18n", false, "scaffold an i18n (gotext) provider")
+	cmd.Flags().BoolVar(&f.featureflag, "featureflag", false, "scaffold a featureflag (GOFF) provider")
+	cmd.Flags().StringVar(&f.ai, "ai", "none", "AI provider: openai, anthropic, none")
+	cmd.Flags().StringVar(&f.frontend, "frontend", "none", "frontend stack: js (no build), ts (Vite), none (default)")
+	cmd.Flags().StringVar(&f.styling, "styling", "tailwind", "frontend styling: tailwind")
+	cmd.Flags().StringVar(&f.interactivity, "interactivity", "alpine-htmx", "frontend interactivity: alpine-htmx")
+	cmd.Flags().StringVar(&f.templating, "templating", "gohtml", "frontend templating: gohtml")
+	cmd.Flags().StringVar(&f.testing, "testing", "vitest", "frontend testing: vitest")
+	cmd.Flags().BoolVar(&f.editorconfig, "editorconfig", true, "scaffold an .editorconfig")
+	cmd.Flags().BoolVar(&f.lint, "lint", true, "scaffold a .golangci.yml lint config")
+	cmd.Flags().BoolVar(&f.goreleaser, "goreleaser", true, "scaffold a .goreleaser.yaml release config")
+	cmd.Flags().BoolVar(&f.githubActions, "github", false, "scaffold a GitHub Actions release workflow (implies --goreleaser)")
+	cmd.Flags().BoolVar(&f.yes, "yes", false, "skip interactive prompts, use flag defaults")
+	generator.AddFlags(cmd, flags)
 }
 
 // resolveFlags carries flag values from New into resolveInitConfig
@@ -389,72 +357,10 @@ func resolveInitConfig(args []string, f resolveFlags) (initConfig, error) {
 // runInitPrompts asks the user to confirm the module path, binary name,
 // and which components to enable via huh.
 func runInitPrompts(cfg *initConfig) error {
-	// Multi-select for optional components. Start with whatever flags
-	// were set as pre-selected.
-	extras := []string{}
-	if cfg.Cache {
-		extras = append(extras, "cache")
-	}
-
-	if cfg.Cron {
-		extras = append(extras, "cron")
-	}
-
-	if cfg.Web {
-		extras = append(extras, "web")
-	}
-
-	if cfg.HasQueue() {
-		extras = append(extras, "queue")
-	}
-
-	if cfg.HasTelemetry() {
-		extras = append(extras, "telemetry")
-	}
-
-	if cfg.Policy {
-		extras = append(extras, "policy")
-	}
-
-	if cfg.I18n {
-		extras = append(extras, "i18n")
-	}
-
-	if cfg.Featureflag {
-		extras = append(extras, "featureflag")
-	}
-
-	if cfg.HasAI() {
-		extras = append(extras, "ai")
-	}
-
-	if cfg.HasFrontend() {
-		if cfg.FrontendTS() {
-			extras = append(extras, "frontend-ts")
-		} else {
-			extras = append(extras, "frontend-js")
-		}
-	}
-
-	// Developer tooling defaults to on (editorconfig, lint, goreleaser);
-	// github actions defaults to off. Pre-select from whatever the
-	// flags resolved to.
-	tooling := []string{}
-	if cfg.Editorconfig {
-		tooling = append(tooling, "editorconfig")
-	}
-
-	if cfg.Lint {
-		tooling = append(tooling, "lint")
-	}
-
-	if cfg.Goreleaser {
-		tooling = append(tooling, "goreleaser")
-	}
-
-	if cfg.GithubActions {
-		tooling = append(tooling, "github")
-	}
+	// Multi-selects start with whatever the flags already enabled
+	// pre-selected.
+	extras := cfg.preselectedExtras()
+	tooling := cfg.preselectedTooling()
 
 	form := huh.NewForm(
 		huh.NewGroup(
@@ -529,6 +435,64 @@ func runInitPrompts(cfg *initConfig) error {
 	applyTooling(cfg, tooling)
 
 	return nil
+}
+
+// preselectedExtras lists the framework components the flags enabled, in
+// multi-select order.
+func (c initConfig) preselectedExtras() []string {
+	var extras []string
+
+	for _, extra := range []struct {
+		enabled bool
+		name    string
+	}{
+		{c.Cache, "cache"},
+		{c.Cron, "cron"},
+		{c.Web, "web"},
+		{c.HasQueue(), "queue"},
+		{c.HasTelemetry(), "telemetry"},
+		{c.Policy, "policy"},
+		{c.I18n, "i18n"},
+		{c.Featureflag, "featureflag"},
+		{c.HasAI(), "ai"},
+	} {
+		if extra.enabled {
+			extras = append(extras, extra.name)
+		}
+	}
+
+	if !c.HasFrontend() {
+		return extras
+	}
+
+	if c.FrontendTS() {
+		return append(extras, "frontend-ts")
+	}
+
+	return append(extras, "frontend-js")
+}
+
+// preselectedTooling lists the developer-tooling files the flags enabled.
+// Defaults come from the flag defaults: editorconfig, lint and goreleaser on;
+// github actions off.
+func (c initConfig) preselectedTooling() []string {
+	var tooling []string
+
+	for _, tool := range []struct {
+		enabled bool
+		name    string
+	}{
+		{c.Editorconfig, "editorconfig"},
+		{c.Lint, "lint"},
+		{c.Goreleaser, "goreleaser"},
+		{c.GithubActions, "github"},
+	} {
+		if tool.enabled {
+			tooling = append(tooling, tool.name)
+		}
+	}
+
+	return tooling
 }
 
 // applyExtras flips the cfg booleans / strings based on the multi-select
@@ -689,60 +653,46 @@ func scaffold(ctx context.Context, svc *generator.Service, cfg initConfig, opts 
 		files = append(files, databaseFiles(cfg)...)
 	}
 
-	if cfg.Cache {
-		files = append(files, componentFiles("cache", cfg)...)
-	}
-
-	if cfg.Cron {
-		files = append(files, componentFiles("cron", cfg)...)
-	}
-
-	if cfg.Web {
-		files = append(files, componentFiles("web", cfg)...)
-	}
-
-	if cfg.HasQueue() {
-		files = append(files, componentFiles("queue", cfg)...)
-	}
-
-	if cfg.HasTelemetry() {
-		files = append(files, componentFiles("telemetry", cfg)...)
-	}
-
-	if cfg.Policy {
-		files = append(files, componentFiles("policy", cfg)...)
-	}
-
-	if cfg.I18n {
-		files = append(files, componentFiles("i18n", cfg)...)
-	}
-
-	if cfg.Featureflag {
-		files = append(files, componentFiles("featureflag", cfg)...)
-	}
-
-	if cfg.HasAI() {
-		files = append(files, componentFiles("ai", cfg)...)
+	for _, component := range []struct {
+		enabled bool
+		name    string
+	}{
+		{cfg.Cache, "cache"},
+		{cfg.Cron, "cron"},
+		{cfg.Web, "web"},
+		{cfg.HasQueue(), "queue"},
+		{cfg.HasTelemetry(), "telemetry"},
+		{cfg.Policy, "policy"},
+		{cfg.I18n, "i18n"},
+		{cfg.Featureflag, "featureflag"},
+		{cfg.HasAI(), "ai"},
+	} {
+		if component.enabled {
+			files = append(files, componentFiles(component.name, cfg)...)
+		}
 	}
 
 	if cfg.HasFrontend() {
 		files = append(files, frontendFiles(cfg)...)
 	}
 
-	if cfg.Editorconfig {
-		files = append(files, fileSpec{"templates/init/editorconfig.tmpl", filepath.Join(cfg.Directory, ".editorconfig")})
-	}
-
-	if cfg.Lint {
-		files = append(files, fileSpec{"templates/init/golangci.yml.tmpl", filepath.Join(cfg.Directory, ".golangci.yml")})
-	}
-
-	if cfg.Goreleaser {
-		files = append(files, fileSpec{"templates/init/goreleaser.yaml.tmpl", filepath.Join(cfg.Directory, ".goreleaser.yaml")})
-	}
-
-	if cfg.HasGithubActions() {
-		files = append(files, fileSpec{"templates/init/github/release.yml.tmpl", filepath.Join(cfg.Directory, ".github", "workflows", "release.yml")})
+	for _, tool := range []struct {
+		enabled  bool
+		template string
+		target   string
+	}{
+		{cfg.Editorconfig, "templates/init/editorconfig.tmpl", ".editorconfig"},
+		{cfg.Lint, "templates/init/golangci.yml.tmpl", ".golangci.yml"},
+		{cfg.Goreleaser, "templates/init/goreleaser.yaml.tmpl", ".goreleaser.yaml"},
+		{
+			cfg.HasGithubActions(),
+			"templates/init/github/release.yml.tmpl",
+			filepath.Join(".github", "workflows", "release.yml"),
+		},
+	} {
+		if tool.enabled {
+			files = append(files, fileSpec{tool.template, filepath.Join(cfg.Directory, tool.target)})
+		}
 	}
 
 	for _, f := range files {
@@ -761,31 +711,40 @@ func scaffold(ctx context.Context, svc *generator.Service, cfg initConfig, opts 
 		return actions, err
 	}
 
-	// Empty directories worth committing.
-	dirs := []string{
-		filepath.Join(cfg.Directory, "domain"),
-		filepath.Join(cfg.Directory, "infrastructure"),
-		filepath.Join(cfg.Directory, "lib"),
-	}
+	dirActions, err := ensureEmptyDirs(svc, cfg.Directory, opts)
+	actions = append(actions, dirActions...)
 
-	for _, d := range dirs {
-		if act, err := svc.Mkdirp(d, opts); err != nil {
-			return actions, err
-		} else if act != nil {
-			actions = append(actions, *act)
-		}
+	return actions, err
+}
 
-		keep := filepath.Join(d, ".gitkeep")
-		if _, err := os.Stat(keep); err == nil {
-			continue
-		}
+// ensureEmptyDirs creates the empty scaffold directories worth committing,
+// each with a .gitkeep file unless one already exists.
+func ensureEmptyDirs(svc *generator.Service, root string, opts generator.Options) ([]generator.Action, error) {
+	var actions []generator.Action
 
-		act, err := svc.WriteRaw(keep, []byte{}, opts)
+	for _, name := range []string{"domain", "infrastructure", "lib"} {
+		dir := filepath.Join(root, name)
+
+		act, err := svc.Mkdirp(dir, opts)
 		if err != nil {
 			return actions, err
 		}
 
-		actions = append(actions, act)
+		if act != nil {
+			actions = append(actions, *act)
+		}
+
+		keep := filepath.Join(dir, ".gitkeep")
+		if _, err := os.Stat(keep); err == nil {
+			continue
+		}
+
+		entry, err := svc.WriteRaw(keep, []byte{}, opts)
+		if err != nil {
+			return actions, err
+		}
+
+		actions = append(actions, entry)
 	}
 
 	return actions, nil
