@@ -21,5 +21,5 @@ providers and are available in a scaffolded application's own REPL
 (`<appname> repl`) and scripts, once the corresponding provider is registered.
 
 Function signatures are given verbatim in Teal notation: `function(arg: type):
-return`. A trailing `string` return is, by hex convention, an error message that
-is empty on success.
+return`. Every module follows the `(value, err)` convention: the second tuple
+element is an error message that is `nil` on success and non-`nil` on failure.

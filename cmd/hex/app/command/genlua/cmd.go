@@ -21,18 +21,23 @@ import (
 	"github.com/spf13/cobra"
 
 	cachelua "github.com/jordanbrauer/hex/cache/lua"
+	configlua "github.com/jordanbrauer/hex/config/lua"
 	disklua "github.com/jordanbrauer/hex/disk/lua"
+	envlua "github.com/jordanbrauer/hex/env/lua"
+	eventslua "github.com/jordanbrauer/hex/events/lua"
 	i18nlua "github.com/jordanbrauer/hex/i18n/lua"
+	loglua "github.com/jordanbrauer/hex/log/lua"
 	"github.com/jordanbrauer/hex/lua"
+	queuelua "github.com/jordanbrauer/hex/queue/lua"
 	searchlua "github.com/jordanbrauer/hex/search/lua"
 )
 
 // catalog lists every Lua module whose Teal stub is generated from its
 // descriptor. It is deliberately explicit and reviewable: adding a
 // constructor here opts that module into generation and the lua-check drift
-// gate. Modules still on a hand-written stub (everything but cache, disk,
-// i18n and search today) join the catalog when their descriptor migration
-// lands (TASK-104).
+// gate. Modules still on a hand-written stub (db, ai and site today) join the
+// catalog when their descriptor migration lands (TASK-124, TASK-125,
+// TASK-112).
 //
 // Each constructor is called with zero bindings. A descriptor must build its
 // full module tree without dereferencing a backend (decision-18), so that is
@@ -40,8 +45,13 @@ import (
 // application.
 var catalog = []func() *lua.Module{
 	func() *lua.Module { return cachelua.New(cachelua.Bindings{}) },
+	func() *lua.Module { return configlua.New(configlua.Bindings{}) },
 	func() *lua.Module { return disklua.New(disklua.Bindings{}) },
+	func() *lua.Module { return envlua.New(envlua.Bindings{}) },
+	func() *lua.Module { return eventslua.New(eventslua.Bindings{}) },
 	func() *lua.Module { return i18nlua.New(i18nlua.Bindings{}) },
+	func() *lua.Module { return loglua.New(loglua.Bindings{}) },
+	func() *lua.Module { return queuelua.New(queuelua.Bindings{}) },
 	func() *lua.Module { return searchlua.New(searchlua.Bindings{}) },
 }
 

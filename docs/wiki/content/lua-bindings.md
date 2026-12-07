@@ -9,7 +9,7 @@ tags: [reference]
 Every Lua-visible piece of a hex application is a **module descriptor**: one
 `New(bindings) *lua.Module` function per package, next to private handlers.
 The descriptor is the single source of truth for runtime registration, Teal
-typing, and the `hex(3)` manpage (decision-18).
+typing, and the `hex(3)` manpage (decision-18, recorded as ADR-0026 in `docs/adr/`).
 
 Scaffold one with:
 
@@ -165,6 +165,39 @@ The tags are documentation only. The Teal compiler ignores comments and
 `hex(3)` renders signatures, so they add no type-checking behaviour; they
 keep the prose and type surface next to each field in the generated file.
 
+## Module fields
+
+A module can expose a constant next to its functions with
+`lua.Module.Field` — the Lua-visible counterpart of a Go struct field rather
+than a method. A field carries its Lua-visible name, its Teal type, and the Go
+value the loader converts with `lua/conv`:
+
+```go
+m := hexlua.NewModule("env")
+m.Field("name", "string", string(b.Environment))
+m.Func("current", b.current,
+	hexlua.Params(),
+	hexlua.Returns("string", "string"),
+)
+```
+
+```teal
+local record env
+    name: string
+    current: function(): (string, string)
+end
+```
+
+Declared fields render **before** the functions, in declaration order, and
+`Loader` sets each one on the module table, so `env.name` needs no call. The
+value is read from `Bindings` when `New` builds the descriptor — static
+metadata, which is what keeps `New(Bindings{})` safe for `hex gen-lua`. A
+value `lua/conv` cannot represent is a descriptor bug: requiring the module
+raises a Lua error naming the module and field.
+
+Use a field for data (`env.name`); use a function when the value is computed,
+fallible, or needs arguments.
+
 ## Auxiliary records
 
 A function signature can name a table shape — `{document}`, `query`,
@@ -277,11 +310,14 @@ func (p *Provider) Register(app provider.Application) error {
 ```
 
 The soft no-op matters: a hex app that never uses Lua still boots. The
-generator also registers the provider above the `// hex:providers` marker in
-`app/boot.go` with an aliased import (its package is `provider`, which would
-otherwise collide with the app's own `app/provider`). When that marker is
-missing, the generator leaves `app/boot.go` untouched and prints the import
-and registration snippet instead.
+foundational modules — `config`, `env`, `events` and `log` — are installed by
+`hex/lua/provider` (with `config` a silent no-op until a `*config.Store` is
+bound); `queue` is installed by `hex/queue/provider` when a shared environment
+exists. The generator also registers the provider above the `// hex:providers`
+marker in `app/boot.go` with an aliased import (its package is `provider`,
+which would otherwise collide with the app's own `app/provider`). When that
+marker is missing, the generator leaves `app/boot.go` untouched and prints the
+import and registration snippet instead.
 
 ## REPL and scripts
 

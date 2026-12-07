@@ -1,150 +1,271 @@
-// Package lua exposes hex/config to Lua scripts as the "config"
-// module.
+// Package lua exposes hex/config to Lua scripts as the "config" module.
 //
 //	local config = require("config")
 //
-//	local port = config.string("server.address")
-//	local n    = config.int("db.pool.max_open")
-//	local dbg  = config.bool("app.debug")
-//	local t    = config.duration("http.timeout")   -- returns seconds (number)
-//	local xs   = config.stringSlice("app.mirrors")
+//	local port, err = config.string("server.address")
+//	local n, err    = config.int("db.pool.max_open")
+//	local dbg, err  = config.bool("app.debug")
+//	local t, err    = config.duration("http.timeout")   -- seconds (number)
+//	local xs, err   = config.stringSlice("app.mirrors")
 //
-//	config.set("app.name", "reset from REPL")     -- runtime override
+//	local ok, err = config.set("app.name", "reset from REPL")  -- runtime override
 //	local exists = config.has("some.key")
 //
 //	for _, ns in ipairs(config.namespaces()) do
 //	    print(ns)
 //	end
 //
-// The `duration` helper returns the value as seconds (Lua number).
-// Convert to milliseconds by multiplying by 1000 if needed.
+// The `duration` helper returns the value as seconds (Lua number). Convert to
+// milliseconds by multiplying by 1000 if needed.
 //
-// Errors return (nil, "message"). config.set surfaces validation
-// failures against the CUE schema when applicable.
+// Every function follows the module-wide (value, err) convention recorded in
+// ADR-0026: the result and nil on success, nil and a message on failure.
+// Getters fail only when the module has no store configured; a missing key is
+// not an error — it yields the zero value, exactly as the Go API does.
+// config.set surfaces conversion and CUE-schema validation failures.
 package lua
 
 import (
-	_ "embed"
-	"fmt"
-
-	glua "github.com/yuin/gopher-lua"
+	"embed"
 
 	"github.com/jordanbrauer/hex/config"
-	"github.com/jordanbrauer/hex/lua/conv"
+	hexlua "github.com/jordanbrauer/hex/lua"
 )
 
-// TypeStub is the Teal .d.tl source describing the `config` module.
+// TypeStub is the Teal .d.tl source describing the `config` module. It is
+// generated from the New descriptor by `hex gen-lua`: edit the descriptor
+// below, then run `just lua`, rather than editing the file by hand.
 //
 //go:embed config.d.tl
 var TypeStub string
 
+//go:embed module.md
+var moduleMD string
+
+//go:embed docs/*.md
+var docsFS embed.FS
+
 // Bindings configures the 'config' module.
 type Bindings struct {
-	// Store is the config store to read/write. Required.
+	// Store is the config store to read/write. Required at call time, not
+	// at construction time — New(Bindings{}) builds the descriptor for
+	// stub generation without a store.
 	Store *config.Store
 }
 
-// Loader is the gopher-lua LGFunction registered against
-// env.PreloadModule("config", b.Loader).
-func (b *Bindings) Loader(L *glua.LState) int {
-	mod := L.SetFuncs(L.NewTable(), map[string]glua.LGFunction{
-		"string":      b.luaString,
-		"int":         b.luaInt,
-		"bool":        b.luaBool,
-		"float":       b.luaFloat,
-		"duration":    b.luaDuration,
-		"stringSlice": b.luaStringSlice,
-		"set":         b.luaSet,
-		"has":         b.luaHas,
-		"namespaces":  b.luaNamespaces,
-	})
-	L.Push(mod)
+// New returns the `config` module descriptor. It never dereferences Bindings
+// or runs a handler, so New(Bindings{}) is safe and yields the complete
+// module tree for schema and stub generation.
+func New(b Bindings) *hexlua.Module {
+	short, long := hexlua.ParseDoc(moduleMD)
 
-	return 1
+	m := hexlua.NewModule("config")
+	m.Short = short
+	m.Long = long
+	m.StubDoc = "Type stub for the `config` Lua module installed by hex/lua/provider."
+	m.Stub = TypeStub
+
+	return m.
+		Func("string", b.string,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "string")),
+			hexlua.Params(hexlua.Required("key", "string")),
+			hexlua.Returns("string", "string"),
+		).
+		Func("int", b.int,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "int")),
+			hexlua.Params(hexlua.Required("key", "string")),
+			hexlua.Returns("integer", "string"),
+		).
+		Func("bool", b.bool,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "bool")),
+			hexlua.Params(hexlua.Required("key", "string")),
+			hexlua.Returns("boolean", "string"),
+		).
+		Func("float", b.float,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "float")),
+			hexlua.Params(hexlua.Required("key", "string")),
+			hexlua.Returns("number", "string"),
+		).
+		Func("duration", b.duration,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "duration")),
+			hexlua.Params(hexlua.Required("key", "string")),
+			hexlua.Returns("number", "string"),
+		).
+		Func("stringSlice", b.stringSlice,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "stringSlice")),
+			hexlua.Params(hexlua.Required("key", "string")),
+			hexlua.Returns("{string}", "string"),
+		).
+		Func("set", b.set,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "set")),
+			hexlua.Params(
+				hexlua.Required("key", "string"),
+				hexlua.Required("value", "any"),
+			),
+			hexlua.Returns("boolean", "string"),
+		).
+		Func("has", b.has,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "has")),
+			hexlua.Params(hexlua.Required("key", "string")),
+			hexlua.Returns("boolean", "string"),
+		).
+		Func("namespaces", b.namespaces,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "namespaces")),
+			hexlua.Returns("{string}", "string"),
+		)
 }
 
-func (b *Bindings) luaString(L *glua.LState) int {
-	L.Push(glua.LString(b.Store.String(L.CheckString(1))))
-
-	return 1
-}
-
-func (b *Bindings) luaInt(L *glua.LState) int {
-	L.Push(glua.LNumber(b.Store.Int(L.CheckString(1))))
-
-	return 1
-}
-
-func (b *Bindings) luaBool(L *glua.LState) int {
-	L.Push(glua.LBool(b.Store.Bool(L.CheckString(1))))
-
-	return 1
-}
-
-func (b *Bindings) luaFloat(L *glua.LState) int {
-	L.Push(glua.LNumber(b.Store.Float64(L.CheckString(1))))
-
-	return 1
-}
-
-// luaDuration returns the duration as seconds (Lua number). Callers
-// converting to nanoseconds or milliseconds do the arithmetic in
-// Lua — keeps the surface small.
-func (b *Bindings) luaDuration(L *glua.LState) int {
-	d := b.Store.Duration(L.CheckString(1))
-	L.Push(glua.LNumber(d.Seconds()))
-
-	return 1
-}
-
-func (b *Bindings) luaStringSlice(L *glua.LState) int {
-	tbl := L.NewTable()
-	for i, v := range b.Store.StringSlice(L.CheckString(1)) {
-		tbl.RawSetInt(i+1, glua.LString(v))
-	}
-	L.Push(tbl)
-
-	return 1
-}
-
-// luaSet writes a runtime override. Returns (true, nil) on success
-// or (nil, err) on conversion / validation / write failure.
-func (b *Bindings) luaSet(L *glua.LState) int {
-	key := L.CheckString(1)
-
-	value, convErr := conv.ToGo(L.Get(2))
-	if convErr != nil {
-		L.Push(glua.LNil)
-		L.Push(glua.LString(fmt.Sprintf("config.set: %v", convErr)))
-
-		return 2
+// store returns the configured store, or a script error naming the missing
+// binding.
+func store(c *hexlua.Call, s *config.Store) (*config.Store, error) {
+	if s == nil {
+		return nil, c.Errorf("no store configured")
 	}
 
-	if err := b.Store.Set(key, value); err != nil {
-		L.Push(glua.LNil)
-		L.Push(glua.LString(fmt.Sprintf("config.set: %v", err)))
-
-		return 2
-	}
-
-	L.Push(glua.LBool(true))
-	L.Push(glua.LNil)
-
-	return 2
+	return s, nil
 }
 
-func (b *Bindings) luaHas(L *glua.LState) int {
-	L.Push(glua.LBool(b.Store.Has(L.CheckString(1))))
+// string: config.string(key) -> (string, err)
+func (b Bindings) string(c *hexlua.Call) (hexlua.Value, error) {
+	s, err := store(c, b.Store)
+	if err != nil {
+		return nil, err
+	}
 
-	return 1
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.String(key), nil
 }
 
-func (b *Bindings) luaNamespaces(L *glua.LState) int {
-	tbl := L.NewTable()
-	for i, ns := range b.Store.Namespaces() {
-		tbl.RawSetInt(i+1, glua.LString(ns))
+// int: config.int(key) -> (integer, err)
+func (b Bindings) int(c *hexlua.Call) (hexlua.Value, error) {
+	s, err := store(c, b.Store)
+	if err != nil {
+		return nil, err
 	}
-	L.Push(tbl)
 
-	return 1
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.Int(key), nil
+}
+
+// bool: config.bool(key) -> (boolean, err)
+func (b Bindings) bool(c *hexlua.Call) (hexlua.Value, error) {
+	s, err := store(c, b.Store)
+	if err != nil {
+		return nil, err
+	}
+
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.Bool(key), nil
+}
+
+// float: config.float(key) -> (number, err)
+func (b Bindings) float(c *hexlua.Call) (hexlua.Value, error) {
+	s, err := store(c, b.Store)
+	if err != nil {
+		return nil, err
+	}
+
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.Float64(key), nil
+}
+
+// duration: config.duration(key) -> (number, err)
+//
+// Returns seconds: converting to milliseconds or nanoseconds is arithmetic the
+// script does, which keeps the surface small.
+func (b Bindings) duration(c *hexlua.Call) (hexlua.Value, error) {
+	s, err := store(c, b.Store)
+	if err != nil {
+		return nil, err
+	}
+
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.Duration(key).Seconds(), nil
+}
+
+// stringSlice: config.stringSlice(key) -> ({string}, err)
+func (b Bindings) stringSlice(c *hexlua.Call) (hexlua.Value, error) {
+	s, err := store(c, b.Store)
+	if err != nil {
+		return nil, err
+	}
+
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.StringSlice(key), nil
+}
+
+// set: config.set(key, value) -> (boolean, err)
+//
+// Writes a runtime override; conversion and CUE-schema validation failures
+// are returned as the tuple's error.
+func (b Bindings) set(c *hexlua.Call) (hexlua.Value, error) {
+	s, err := store(c, b.Store)
+	if err != nil {
+		return nil, err
+	}
+
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	value, err := c.Value(2)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.Set(key, value); err != nil {
+		return nil, c.Errorf("%v", err)
+	}
+
+	return true, nil
+}
+
+// has: config.has(key) -> (boolean, err)
+func (b Bindings) has(c *hexlua.Call) (hexlua.Value, error) {
+	s, err := store(c, b.Store)
+	if err != nil {
+		return nil, err
+	}
+
+	key, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.Has(key), nil
+}
+
+// namespaces: config.namespaces() -> ({string}, err)
+func (b Bindings) namespaces(c *hexlua.Call) (hexlua.Value, error) {
+	s, err := store(c, b.Store)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.Namespaces(), nil
 }

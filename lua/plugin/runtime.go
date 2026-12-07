@@ -19,7 +19,7 @@ import (
 // plugin entrypoint executes. Consumer apps use this to add bindings
 // hex already ships for other Lua consumers, e.g.:
 //
-//	plugin.WithModule("config", (&configlua.Bindings{Store: store}).Loader)
+//	plugin.WithModule("config", configlua.New(configlua.Bindings{Store: store}).Loader())
 type RuntimeOption func(*hexlua.Environment)
 
 // WithModule preloads an additional require()-able module for every
@@ -40,7 +40,10 @@ func NewRuntimeExecutor(opts ...RuntimeOption) Executor {
 		defer func() { _ = env.Close() }()
 
 		env.PreloadModule("disk", diskLoader)
-		env.PreloadModule("log", (&loglua.Bindings{}).Loader)
+
+		if err := loglua.New(loglua.Bindings{}).Install(env); err != nil {
+			return err
+		}
 
 		setArgv(env, args)
 		setCmd(env, cmd)

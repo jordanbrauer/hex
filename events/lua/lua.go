@@ -1,94 +1,101 @@
-// Package lua exposes hex/events to Lua scripts as the "events"
-// module.
+// Package lua exposes hex/events to Lua scripts as the "events" module.
 //
 //	local events = require("events")
 //
-//	events.emit("user.created", { id = 1, name = "alice" })
-//	events.emit("app.ready")   -- no payload
+//	local ok, err = events.emit("user.created", { id = 1, name = "alice" })
+//	local ok, err = events.emit("app.ready")   -- no payload
 //
-// v1 is emit-only. Subscribing from Lua ("events.on(...)") is a
-// follow-up: cross-goroutine callbacks into an LState need careful
-// serialisation (the LState is not thread-safe), and the REPL /
-// scripting use cases don't need it yet. Go-side subscribers
-// registered via app.On see Lua-emitted events immediately.
+// v1 is emit-only. Subscribing from Lua ("events.on(...)") is a follow-up:
+// cross-goroutine callbacks into an LState need careful serialisation (the
+// LState is not thread-safe), and the REPL / scripting use cases don't need
+// it yet. Go-side subscribers registered via app.On see Lua-emitted events
+// immediately.
+//
+// Every function follows the module-wide (value, err) convention recorded in
+// ADR-0026: `true` and nil on success, nil and a message on failure. The
+// payload, when supplied, is converted with lua/conv so Go subscribers see
+// idiomatic maps and slices.
 package lua
 
 import (
-	_ "embed"
-	"fmt"
+	"embed"
 
-	glua "github.com/yuin/gopher-lua"
-
-	"github.com/jordanbrauer/hex/lua/conv"
+	hexlua "github.com/jordanbrauer/hex/lua"
 )
 
-// TypeStub is the Teal .d.tl source describing the `events` module.
+// TypeStub is the Teal .d.tl source describing the `events` module. It is
+// generated from the New descriptor by `hex gen-lua`: edit the descriptor
+// below, then run `just lua`, rather than editing the file by hand.
 //
 //go:embed events.d.tl
 var TypeStub string
 
-// Emitter is the small surface events.Bus (and *hex.App) expose to
-// this module. Any type with Emit(event, data ...any) error works.
+//go:embed module.md
+var moduleMD string
+
+//go:embed docs/*.md
+var docsFS embed.FS
+
+// Emitter is the small surface events.Bus (and *hex.App) expose to this
+// module. Any type with Emit(event, data ...any) error works.
 type Emitter interface {
 	Emit(event string, data ...any) error
 }
 
 // Bindings configures the 'events' module.
 type Bindings struct {
-	// Emitter is the target for events.emit(). Required. Typically
-	// *hex.App itself (which delegates to its *events.Bus).
+	// Emitter is the target for events.emit(). Required at call time, not
+	// at construction time — New(Bindings{}) builds the descriptor for stub
+	// generation without an emitter. Typically *hex.App itself, which
+	// delegates to its *events.Bus.
 	Emitter Emitter
 }
 
-// Loader is the gopher-lua LGFunction registered against
-// env.PreloadModule("events", b.Loader).
-func (b *Bindings) Loader(L *glua.LState) int {
-	mod := L.SetFuncs(L.NewTable(), map[string]glua.LGFunction{
-		"emit": b.luaEmit,
-	})
-	L.Push(mod)
+// New returns the `events` module descriptor. It never dereferences Bindings
+// or runs a handler, so New(Bindings{}) is safe and yields the complete
+// module tree for schema and stub generation.
+func New(b Bindings) *hexlua.Module {
+	short, long := hexlua.ParseDoc(moduleMD)
 
-	return 1
+	m := hexlua.NewModule("events")
+	m.Short = short
+	m.Long = long
+	m.StubDoc = "Type stub for the `events` Lua module installed by hex/lua/provider."
+	m.Stub = TypeStub
+
+	return m.Func("emit", b.emit,
+		hexlua.Doc(hexlua.FuncDoc(docsFS, "emit")),
+		hexlua.Params(
+			hexlua.Required("name", "string"),
+			hexlua.Optional("payload", "any"),
+		),
+		hexlua.Returns("boolean", "string"),
+	)
 }
 
-// luaEmit: events.emit(name, payload?) -> (true, nil) | (nil, err)
+// emit: events.emit(name, payload?) -> (boolean, err)
 //
-// The payload, when supplied, is passed to Go-side subscribers as
-// the first vararg to their Subscriber(data ...any) function.
-// Lua tables are converted to map[string]any / []any recursively so
-// subscribers see idiomatic Go data.
-func (b *Bindings) luaEmit(L *glua.LState) int {
+// The payload, when supplied, is passed to Go-side subscribers as the first
+// vararg to their Subscriber(data ...any) function. Lua tables are converted
+// to map[string]any / []any recursively so subscribers see idiomatic Go data.
+func (b Bindings) emit(c *hexlua.Call) (hexlua.Value, error) {
 	if b.Emitter == nil {
-		L.Push(glua.LNil)
-		L.Push(glua.LString("events.emit: no emitter configured"))
-
-		return 2
+		return nil, c.Errorf("no emitter configured")
 	}
 
-	name := L.CheckString(1)
-
-	var payload any
-	if L.GetTop() >= 2 {
-		value, convErr := conv.ToGo(L.Get(2))
-		if convErr != nil {
-			L.Push(glua.LNil)
-			L.Push(glua.LString(fmt.Sprintf("events.emit: %v", convErr)))
-
-			return 2
-		}
-
-		payload = value
+	name, err := c.String(1)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := b.Emitter.Emit(name, payload); err != nil {
-		L.Push(glua.LNil)
-		L.Push(glua.LString(fmt.Sprintf("events.emit: %v", err)))
-
-		return 2
+	payload, err := c.Value(2)
+	if err != nil {
+		return nil, err
 	}
 
-	L.Push(glua.LBool(true))
-	L.Push(glua.LNil)
+	if emitErr := b.Emitter.Emit(name, payload); emitErr != nil {
+		return nil, c.Errorf("%v", emitErr)
+	}
 
-	return 2
+	return true, nil
 }

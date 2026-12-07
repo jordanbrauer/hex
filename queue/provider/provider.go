@@ -10,8 +10,6 @@ package provider
 import (
 	"context"
 
-	glua "github.com/yuin/gopher-lua"
-
 	"github.com/jordanbrauer/hex/container"
 	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/provider"
@@ -57,7 +55,7 @@ func (p *Provider) Register(app provider.Application) error {
 	return nil
 }
 
-// installLuaModule preloads the 'queue' Lua module against the
+// installLuaModule installs the 'queue' Lua module against the
 // shared *hex/lua.Environment when one is bound. Silent no-op
 // otherwise — hex/queue is usable without Lua.
 func (p *Provider) installLuaModule(app provider.Application) {
@@ -66,13 +64,7 @@ func (p *Provider) installLuaModule(app provider.Application) {
 		return
 	}
 
-	bindings := &queuelua.Bindings{Queue: p.q}
-
-	env.SetType("queue", queuelua.TypeStub)
-
-	env.PreloadModule("queue", func(L *glua.LState) int {
-		return bindings.Loader(L)
-	})
+	_ = queuelua.New(queuelua.Bindings{Queue: p.q}).Install(env)
 }
 
 // Shutdown closes the queue (drains subscribers, waits for in-flight

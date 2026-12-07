@@ -122,6 +122,27 @@ type Record struct {
 	Fields []RecordField
 }
 
+// Field is a non-function member of a module table: a named value the module
+// exposes next to its functions, such as env.name. Type is the field's Teal
+// type and Value is the Go value Loader converts with lua/conv.
+//
+// A Field is static module metadata, not a function: it is declared on the
+// descriptor with Module.Field, rendered into the generated stub as
+// `name: type`, and set on the module table when the module is required.
+// Because Value is descriptor input, a value lua/conv cannot represent is a
+// programming error and raises a Lua error at require time.
+type Field struct {
+	// Name is the field's name in the module table.
+	Name string
+
+	// Type is the field's Teal type, e.g. "string".
+	Type string
+
+	// Value is the Go value the loader pushes under Name. It is converted
+	// with lua/conv, so scalars, slices and maps are all valid.
+	Value any
+}
+
 // RecordField is one field of an auxiliary Record: its Lua-visible name and
 // its Teal type.
 type RecordField struct {
@@ -166,6 +187,7 @@ type Module struct {
 
 	funcs   []*Function
 	records []*Record
+	fields  []*Field
 }
 
 // NewModule returns an empty Module named name. Modules are built with the
@@ -202,6 +224,21 @@ func (m *Module) Func(name string, handler Handler, opts ...FuncOption) *Module 
 	return m
 }
 
+// Field declares a non-function module member and returns the module for
+// chaining. Fields render before the functions in the generated stub, in
+// declaration order, and Loader sets each one on the module table:
+//
+//	module.Field("name", "string", string(b.Environment)).
+//	Func("current", b.current, lua.Returns("string", "string"))
+//
+// This is how a module exposes a constant next to its functions (env.name) —
+// the Lua-visible counterpart of a Go struct field rather than a method.
+func (m *Module) Field(name, typ string, value any) *Module {
+	m.fields = append(m.fields, &Field{Name: name, Type: typ, Value: value})
+
+	return m
+}
+
 // Record declares an auxiliary Teal record on the module and returns the
 // module for chaining. Function signatures reference the record by name:
 //
@@ -232,6 +269,16 @@ func (m *Module) Functions() []*Function {
 	return out
 }
 
+// Fields returns a new slice holding the module's non-function member
+// descriptors, in declaration order. The descriptors themselves are owned
+// by the module and must not be mutated.
+func (m *Module) Fields() []*Field {
+	out := make([]*Field, len(m.fields))
+	copy(out, m.fields)
+
+	return out
+}
+
 // Records returns a new slice holding the module's auxiliary record
 // descriptors, in declaration order. The descriptors themselves are owned
 // by the module and must not be mutated.
@@ -245,6 +292,11 @@ func (m *Module) Records() []*Record {
 // Loader returns the preload loader that installs the module table. It is
 // the gopher-lua half of Install, exposed for consumers that manage their
 // own Environment registration.
+//
+// The loader sets the module's declared Fields and functions on a fresh
+// table. A Field whose Value lua/conv cannot represent raises a Lua error
+// naming the module and field, since descriptor metadata is programming
+// input rather than script input.
 func (m *Module) Loader() lua.LGFunction {
 	funcs := make(map[string]lua.LGFunction, len(m.funcs))
 
@@ -252,8 +304,20 @@ func (m *Module) Loader() lua.LGFunction {
 		funcs[fn.Name] = m.bind(fn)
 	}
 
+	fields := m.Fields()
+
 	return func(L *lua.LState) int {
 		mod := L.SetFuncs(L.NewTable(), funcs)
+
+		for _, field := range fields {
+			lv, err := conv.ToLua(L, field.Value)
+			if err != nil {
+				L.RaiseError("lua: module %q field %q: %v", m.Name, field.Name, err)
+			}
+
+			L.SetField(mod, field.Name, lv)
+		}
+
 		L.Push(mod)
 
 		return 1

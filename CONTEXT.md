@@ -125,8 +125,12 @@ An isolated Lua VM (`*lua.LState`) that compiles and executes scripts. hex/lua p
 _Avoid_: VM (implementation detail), Sandbox (implies stronger isolation guarantees than we make).
 
 **Module** (Lua):
-The Cobra-shaped descriptor of one Lua module's surface: name, short/long docs, functions with argument/return schema metadata, auxiliary Teal record declarations for the table shapes those functions accept and return, and the Teal type stub. Binding packages expose one as `New(bindings) *lua.Module` and providers install it. Distinct from a **Provider** (framework lifecycle) even when a provider installs the module.
+The Cobra-shaped descriptor of one Lua module's surface: name, short/long docs, non-function fields (`env.name`), functions with argument/return schema metadata, auxiliary Teal record declarations for the table shapes those functions accept and return, and the Teal type stub. Binding packages expose one as `New(bindings) *lua.Module` and providers install it. Distinct from a **Provider** (framework lifecycle) even when a provider installs the module.
 _Avoid_: Bridge, Binder, Registry.
+
+**Field** (Lua):
+A non-function member of a Lua module table, declared with `lua.Module.Field`: a Lua-visible name, its Teal type, and the Go value the loader converts with `lua/conv`. `env.name` is the canonical example. Static metadata, not a **Function** — it takes no arguments and cannot fail.
+_Avoid_: Property, Attribute, Constant (all used elsewhere for different concepts).
 
 **Decode** (Lua):
 The typed table→Go direction: `conv.Decode`/`Call.Decode` bind a Lua table into a struct, map, slice or pointer using `lua` tags, a case-insensitive field-name fallback and strict unknown-key checking, with path-aware errors. Distinct from `conv.ToGo`, which is untyped (tables become `map[string]any`/`[]any`).

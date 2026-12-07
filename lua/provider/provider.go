@@ -10,12 +10,16 @@
 //	env.SetGlobal("build_version", "v1.2.3")
 //
 // As a foundational convenience, this provider also installs the
-// 'config' and 'log' Lua modules automatically — both are
-// always-available in a hex app, so binding them here avoids
+// 'config', 'env', 'events' and 'log' Lua modules automatically — all
+// four are always-available in a hex app, so binding them here avoids
 // forcing every scaffold to wire dedicated bridge providers for
-// them. Other services (db, cache, queue, events, ai, ...) are
+// them. Other services (db, cache, queue, ai, ...) are
 // optional; their own providers install their Lua modules when
 // they see a shared env in the container.
+//
+// Each module is a hex/lua descriptor installed with module.Install(env)
+// (ADR-0026), so the runtime table, the Teal type stub and the hex(3)
+// section all derive from one source.
 //
 // Register order: hex/config/provider first (its "config" binding
 // is resolved here), then hex/log/provider, then this provider.
@@ -27,8 +31,6 @@ import (
 	"context"
 	"embed"
 	"io/fs"
-
-	glua "github.com/yuin/gopher-lua"
 
 	"github.com/jordanbrauer/hex/config"
 	configlua "github.com/jordanbrauer/hex/config/lua"
@@ -71,8 +73,8 @@ type Provider struct {
 	env *hexlua.Environment
 }
 
-// Register builds the environment, binds it into the container, and
-// preloads the foundational `config` and `log` Lua modules.
+// Register builds the environment, binds it into the container, and installs
+// the foundational `config`, `env`, `events` and `log` Lua modules.
 func (p *Provider) Register(app provider.Application) error {
 	binding := p.Binding
 	if binding == "" {
@@ -85,71 +87,54 @@ func (p *Provider) Register(app provider.Application) error {
 		return p.env, nil
 	})
 
-	p.installConfigModule(app)
-	p.installLogModule()
-	p.installEnvModule(app)
-	p.installEventsModule(app)
+	if err := p.installConfigModule(app); err != nil {
+		return err
+	}
 
-	return nil
+	if err := p.installLogModule(); err != nil {
+		return err
+	}
+
+	if err := p.installEnvModule(app); err != nil {
+		return err
+	}
+
+	return p.installEventsModule(app)
 }
 
-// installConfigModule preloads the 'config' Lua module against the
+// installConfigModule installs the 'config' Lua module against the
 // shared env. The *config.Store must already be bound in the
 // container — the scaffolder registers hex/config/provider before
 // this one. Silent no-op when the binding is missing, so that a
 // test that only wants hex/lua without hex/config still works.
-func (p *Provider) installConfigModule(app provider.Application) {
+func (p *Provider) installConfigModule(app provider.Application) error {
 	store, err := container.Make[*config.Store](app, "config")
 	if err != nil || store == nil {
-		return
+		return nil
 	}
 
-	bindings := &configlua.Bindings{Store: store}
-
-	p.env.SetType("config", configlua.TypeStub)
-
-	p.env.PreloadModule("config", func(L *glua.LState) int {
-		return bindings.Loader(L)
-	})
+	return configlua.New(configlua.Bindings{Store: store}).Install(p.env)
 }
 
-// installEnvModule preloads the 'env' Lua module. The current
+// installEnvModule installs the 'env' Lua module. The current
 // environment is captured from app.Environment() at install time.
-func (p *Provider) installEnvModule(app provider.Application) {
-	bindings := &envlua.Bindings{Environment: app.Environment()}
-
-	p.env.SetType("env", envlua.TypeStub)
-
-	p.env.PreloadModule("env", func(L *glua.LState) int {
-		return bindings.Loader(L)
-	})
+func (p *Provider) installEnvModule(app provider.Application) error {
+	return envlua.New(envlua.Bindings{Environment: app.Environment()}).Install(p.env)
 }
 
-// installEventsModule preloads the 'events' Lua module. Uses the
+// installEventsModule installs the 'events' Lua module. Uses the
 // provider.Application itself as the emitter — it forwards to the
 // app's events.Bus, so Lua-emitted events reach Go subscribers
 // registered via app.On.
-func (p *Provider) installEventsModule(app provider.Application) {
-	bindings := &eventslua.Bindings{Emitter: app}
-
-	p.env.SetType("events", eventslua.TypeStub)
-
-	p.env.PreloadModule("events", func(L *glua.LState) int {
-		return bindings.Loader(L)
-	})
+func (p *Provider) installEventsModule(app provider.Application) error {
+	return eventslua.New(eventslua.Bindings{Emitter: app}).Install(p.env)
 }
 
-// installLogModule preloads the 'log' Lua module. hex/log delegates
+// installLogModule installs the 'log' Lua module. hex/log delegates
 // to slog.Default at call time, so no container lookup is needed —
 // the module is stateless.
-func (p *Provider) installLogModule() {
-	bindings := &loglua.Bindings{}
-
-	p.env.SetType("log", loglua.TypeStub)
-
-	p.env.PreloadModule("log", func(L *glua.LState) int {
-		return bindings.Loader(L)
-	})
+func (p *Provider) installLogModule() error {
+	return loglua.New(loglua.Bindings{}).Install(p.env)
 }
 
 // Shutdown closes the shared Lua environment.

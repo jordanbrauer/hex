@@ -7,13 +7,14 @@
 // bindings they need. Those live in consumer apps.
 //
 // Binding packages under hex/<pkg>/lua describe their Lua surface with the
-// Module, Function and Call descriptors in this package: NewModule sets
-// the module up, Func attaches handlers with argument/return metadata, and
-// Install registers it on an Environment. Handlers return (Value, error);
-// the builder emits Lua's (value, err) tuple. lua/conv marshals values in
-// both directions, and Call.Decode/OptDecode bind a table argument into a
-// typed Go struct (lua tags, strict unknown keys, path-aware errors) so an
-// options table arrives as a typed value instead of a *lua.LTable.
+// Module, Function and Call descriptors in this package (ADR-0026): NewModule
+// sets the module up, Field declares a non-function member such as env.name,
+// Func attaches handlers with argument/return metadata, and Install registers
+// the module on an Environment. Handlers return (Value, error); the builder
+// emits Lua's (value, err) tuple. lua/conv marshals values in both directions,
+// and Call.Decode/OptDecode bind a table argument into a typed Go struct (lua
+// tags, strict unknown keys, path-aware errors) so an options table arrives as
+// a typed value instead of a *lua.LTable.
 //
 // Compilation is separated from execution so scripts can be compiled once
 // and run many times against many environments — the typical pattern

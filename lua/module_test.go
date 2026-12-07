@@ -282,6 +282,86 @@ func TestModule_recordsAreExposedInDeclarationOrder(t *testing.T) {
 	}
 }
 
+func TestModule_fieldsAreExposedInDeclarationOrder(t *testing.T) {
+	module := lua.NewModule("probe").
+		Field("name", "string", "production").
+		Field("retries", "integer", 3)
+
+	fields := module.Fields()
+	if len(fields) != 2 {
+		t.Fatalf("got %d fields, want 2", len(fields))
+	}
+
+	if fields[0].Name != "name" || fields[0].Type != "string" || fields[0].Value != "production" {
+		t.Errorf("field 0 = %+v", fields[0])
+	}
+
+	if fields[1].Name != "retries" || fields[1].Type != "integer" || fields[1].Value != 3 {
+		t.Errorf("field 1 = %+v", fields[1])
+	}
+
+	// Fields() returns a copy: replacing an entry in it must not affect the
+	// module's own declaration list.
+	fields[0] = nil
+
+	if again := module.Fields(); len(again) != 2 || again[0] == nil {
+		t.Errorf("Fields() handed out the module's own slice: %+v", again)
+	}
+}
+
+func TestModule_installSetsFieldsOnTheModuleTable(t *testing.T) {
+	module := lua.NewModule("probe").
+		Field("name", "string", "production").
+		Field("limits", "table", map[string]any{"max": 10}).
+		Func("echo", func(*lua.Call) (lua.Value, error) { return "ok", nil })
+
+	env := lua.New()
+	t.Cleanup(func() { _ = env.Close() })
+
+	if err := module.Install(env); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+
+	err := env.ExecString(`
+		local probe = require("probe")
+
+		if probe.name ~= "production" then error("name=" .. tostring(probe.name)) end
+		if probe.limits.max ~= 10 then error("max=" .. tostring(probe.limits.max)) end
+
+		local v, err = probe.echo()
+		if err ~= nil then error(err) end
+		if v ~= "ok" then error("v=" .. tostring(v)) end
+	`, "probe_fields.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+}
+
+func TestModule_installReportsAnUnconvertibleField(t *testing.T) {
+	// A channel has no Lua representation, so the loader raises a ScriptError
+	// at require time naming the module and field.
+	module := lua.NewModule("probe").
+		Field("bad", "any", make(chan int)).
+		Func("ping", func(*lua.Call) (lua.Value, error) { return "pong", nil })
+
+	env := lua.New()
+	t.Cleanup(func() { _ = env.Close() })
+
+	if err := module.Install(env); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+
+	// pcall keeps the raised error in the script rather than in the test.
+	err := env.ExecString(`
+		local ok, err = pcall(function() return require("probe") end)
+		if ok then error("require accepted an unconvertible field") end
+		if not string.find(err, "probe", 1, true) then error("unexpected message: " .. tostring(err)) end
+	`, "probe_bad_field.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+}
+
 func TestModule_installRegistersFunctionsAndStub(t *testing.T) {
 	bindings := &probeBindings{dep: &probeDep{value: "pong"}}
 	module := newProbeModule(bindings)

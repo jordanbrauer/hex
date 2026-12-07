@@ -21,8 +21,8 @@ providers and are available in a scaffolded application's own REPL
 (`<appname> repl`) and scripts, once the corresponding provider is registered.
 
 Function signatures are given verbatim in Teal notation: `function(arg: type):
-return`. A trailing `string` return is, by hex convention, an error message that
-is empty on success.
+return`. Every module follows the `(value, err)` convention: the second tuple
+element is an error message that is `nil` on success and non-`nil` on failure.
 
 # MODULES
 
@@ -53,31 +53,31 @@ Type stub for the `cache` Lua module installed by hex/cache/provider.
 Type stub for the `config` Lua module installed by hex/lua/provider.
 
 `config.string`
-:   `function(key: string): string`
+:   `function(key: string): (string, string)`
 
 `config.int`
-:   `function(key: string): integer`
+:   `function(key: string): (integer, string)`
 
 `config.bool`
-:   `function(key: string): boolean`
+:   `function(key: string): (boolean, string)`
 
 `config.float`
-:   `function(key: string): number`
+:   `function(key: string): (number, string)`
 
 `config.duration`
-:   `function(key: string): number`
+:   `function(key: string): (number, string)`
 
 `config.stringSlice`
-:   `function(key: string): {string}`
+:   `function(key: string): ({string}, string)`
 
 `config.set`
 :   `function(key: string, value: any): (boolean, string)`
 
 `config.has`
-:   `function(key: string): boolean`
+:   `function(key: string): (boolean, string)`
 
 `config.namespaces`
-:   `function(): {string}`
+:   `function(): ({string}, string)`
 
 ## db
 
@@ -128,16 +128,16 @@ Type stub for the `env` Lua module installed by hex/lua/provider.
 :   `string`
 
 `env.current`
-:   `function(): string`
+:   `function(): (string, string)`
 
 `env.is_development`
-:   `function(): boolean`
+:   `function(): (boolean, string)`
 
 `env.is_test`
-:   `function(): boolean`
+:   `function(): (boolean, string)`
 
 `env.is_production`
-:   `function(): boolean`
+:   `function(): (boolean, string)`
 
 ## events
 
@@ -188,16 +188,16 @@ Type stub for the `i18n` Lua module installed by hex/i18n/provider.
 Type stub for the `log` Lua module installed by hex/lua/provider.
 
 `log.debug`
-:   `function(msg: string, attrs: {string:any})`
+:   `function(msg: string, attrs: {string:any}): (boolean, string)`
 
 `log.info`
-:   `function(msg: string, attrs: {string:any})`
+:   `function(msg: string, attrs: {string:any}): (boolean, string)`
 
 `log.warn`
-:   `function(msg: string, attrs: {string:any})`
+:   `function(msg: string, attrs: {string:any}): (boolean, string)`
 
 `log.error`
-:   `function(msg: string, attrs: {string:any})`
+:   `function(msg: string, attrs: {string:any}): (boolean, string)`
 
 ## queue
 
