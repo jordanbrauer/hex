@@ -27,10 +27,10 @@ object (for example a `search.Index`) ship a small `lua/provider`
 subprovider instead of widening the main provider's contract.
 
 `hex gen-lua` renders each descriptor into a `DO NOT EDIT` `.d.tl` stub
-containing function signatures, LuaDoc prose and `---@param`/`---@return`
-tags, and auxiliary records; `just lua-check` fails on drift, and `hex(3)`
-continues to be generated from the same stubs. No hand-written stubs are
-kept for descriptor-backed modules.
+containing function signatures, LuaDoc prose and
+`---@param`/`---@vararg`/`---@return` tags, and auxiliary records;
+`just lua-check` fails on drift, and `hex(3)` continues to be generated from
+the same stubs. No hand-written stubs are kept for descriptor-backed modules.
 
 Values move through `hex/lua/conv` in both directions, and
 `Call.Decode`/`OptDecode` bind a Lua table argument into a typed Go struct
@@ -41,6 +41,13 @@ multiple logical values travel in one table. The migration made a clean
 break from the old inconsistent shapes — no compatibility shims, since the
 framework is pre-1.0 — with the old-to-new mapping recorded on the migration
 tickets.
+
+A function may also declare a trailing variadic tail with `lua.Variadic`
+(default Teal type `any`). The stub renders it as `...: <type>` with a
+`---@vararg <type>` tag, and handlers consume it with `Call.Args` or
+`Call.ArgValues` instead of hand-rolled `GetTop`/`Get` loops. Because the tail
+is declared on the descriptor rather than inferred from the handler, the
+runtime module and its stub keep describing the same surface.
 
 Where typed function metadata cannot express a shape (the `db` transaction
 callback/table being the known case), a module may use `lua.Raw` together

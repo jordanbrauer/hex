@@ -3,6 +3,7 @@ package lua
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jordanbrauer/hex/lua/conv"
 
@@ -74,6 +75,17 @@ type Function struct {
 	// Returns lists the Teal types of the function's (value, err) tuple.
 	Returns []string
 
+	// VariadicType is the Teal type of the function's trailing `...`
+	// arguments, e.g. "integer". An empty type means the function takes
+	// no trailing arguments. Set it with the Variadic option; a variadic
+	// function's generated stub ends its parameter list with
+	// `...: <type>` and carries a `---@vararg <type>` tag.
+	//
+	// VariadicType is a Teal type string, like Param.Type, not a
+	// Lua-visible identifier: Module.Validate applies the snake_case rule
+	// to names only.
+	VariadicType string
+
 	handler Handler
 	raw     lua.LGFunction
 }
@@ -94,6 +106,26 @@ func Params(params ...Param) FuncOption {
 // Returns sets the Teal types of a function's (value, err) tuple.
 func Returns(types ...string) FuncOption {
 	return func(f *Function) { f.Returns = types }
+}
+
+// Variadic declares that the function accepts trailing arguments after its
+// fixed Params — the Lua `...` tail. The optional type is the Teal type every
+// trailing argument must have and defaults to "any":
+//
+//	lua.Params(lua.Required("sql", "string")), lua.Variadic()
+//	lua.Params(lua.Required("base", "integer")), lua.Variadic("integer")
+//
+// A generated stub renders the tail as `...: <type>` and tags it with
+// `---@vararg <type>`. Handlers read the arguments with Call.Args or
+// Call.ArgValues. At most one type is read; a blank type falls back to "any".
+func Variadic(types ...string) FuncOption {
+	return func(f *Function) {
+		f.VariadicType = "any"
+
+		if len(types) > 0 && strings.TrimSpace(types[0]) != "" {
+			f.VariadicType = types[0]
+		}
+	}
 }
 
 // Raw installs a raw gopher-lua function in place of a typed Handler. Use

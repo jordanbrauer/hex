@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 // luaNamePattern matches the identifiers the Lua-visible surface may use:
@@ -26,8 +27,11 @@ var luaNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$`)
 // generator and the runtime reject the same descriptors. All violations are
 // reported together, each naming the offending identifier.
 //
-// Validate checks naming only; the generator has separate checks for missing
-// names and types.
+// Validate checks the Lua-visible names plus the one variadic type rule; the
+// generator has separate checks for missing names and types. A function's
+// variadic type is a Teal type string rather than a Lua-visible identifier, so
+// the snake_case rule does not apply to it; a declared-but-blank type is still
+// a descriptor error.
 func (m *Module) Validate() error {
 	if m == nil {
 		return errors.New("lua: validate nil module")
@@ -54,6 +58,10 @@ func (m *Module) Validate() error {
 
 		for _, param := range fn.Params {
 			check(fmt.Sprintf("module %q function %q parameter", m.Name, fn.Name), param.Name)
+		}
+
+		if fn.VariadicType != "" && strings.TrimSpace(fn.VariadicType) == "" {
+			errs = append(errs, fmt.Errorf("lua: module %q function %q variadic type is blank", m.Name, fn.Name))
 		}
 	}
 

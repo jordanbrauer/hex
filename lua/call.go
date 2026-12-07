@@ -36,6 +36,72 @@ func (c *Call) NumArgs() int { return c.L.GetTop() }
 // Arg returns argument n as a raw Lua value. Absent arguments are LNil.
 func (c *Call) Arg(n int) lua.LValue { return c.L.Get(n) }
 
+// Args returns the arguments from index from to the end of the call, in call
+// order. It is how a variadic handler consumes its `...` tail without a
+// hand-rolled GetTop/Get loop:
+//
+//	func (b Bindings) join(c *lua.Call) (lua.Value, error) {
+//		prefix, err := c.String(1)
+//		if err != nil {
+//			return nil, err
+//		}
+//
+//		parts := []string{prefix}
+//
+//		for _, arg := range c.Args(2) {
+//			parts = append(parts, arg.String())
+//		}
+//
+//		return strings.Join(parts, ","), nil
+//	}
+//
+// An index below 1 is treated as 1. A call with fewer than from arguments
+// yields an empty slice, so a variadic function that was passed no tail needs
+// no length guard; arguments the caller passed explicitly as nil are included
+// as LNil, exactly as the caller wrote them.
+func (c *Call) Args(from int) []lua.LValue {
+	if from < 1 {
+		from = 1
+	}
+
+	top := c.L.GetTop()
+	if top < from {
+		return []lua.LValue{}
+	}
+
+	out := make([]lua.LValue, 0, top-from+1)
+
+	for i := from; i <= top; i++ {
+		out = append(out, c.L.Get(i))
+	}
+
+	return out
+}
+
+// ArgValues converts the arguments from index from to the end with lua/conv,
+// the variadic counterpart of Value: a table arrives as map[string]any or
+// []any and scalars as bool, int64, float64 or string. An argument conv cannot
+// represent is an error naming its position.
+func (c *Call) ArgValues(from int) ([]any, error) {
+	if from < 1 {
+		from = 1
+	}
+
+	args := c.Args(from)
+	out := make([]any, len(args))
+
+	for i, arg := range args {
+		value, err := conv.ToGo(arg)
+		if err != nil {
+			return nil, fmt.Errorf("%s: argument #%d: %w", c.fn, from+i, err)
+		}
+
+		out[i] = value
+	}
+
+	return out, nil
+}
+
 // String returns argument n as a Go string. Lua strings and numbers are
 // accepted; a number is rendered with Lua's number-to-string rules, the
 // same coercion gopher-lua's CheckString applies.

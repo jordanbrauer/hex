@@ -251,6 +251,29 @@ func TestModule_schemaOnlyConstruction(t *testing.T) {
 	}
 }
 
+func TestModule_exposesVariadicMetadata(t *testing.T) {
+	module := lua.NewModule("probe").
+		Func("tail_any", okHandler, lua.Variadic()).
+		Func("tail_blank", okHandler, lua.Variadic("   ")).
+		Func("tail_many", okHandler, lua.Variadic("integer", "string")).
+		Func("tail_typed", okHandler, lua.Variadic("integer")).
+		Func("fixed", okHandler, lua.Params(lua.Required("key", "string")))
+
+	want := map[string]string{
+		"tail_any":   "any",
+		"tail_blank": "any",
+		"tail_many":  "integer",
+		"tail_typed": "integer",
+		"fixed":      "",
+	}
+
+	for _, fn := range module.Functions() {
+		if got := fn.VariadicType; got != want[fn.Name] {
+			t.Errorf("%s VariadicType = %q, want %q", fn.Name, got, want[fn.Name])
+		}
+	}
+}
+
 func TestModule_recordsAreExposedInDeclarationOrder(t *testing.T) {
 	module := lua.NewModule("probe").
 		Record("document", "One item.", lua.RecordField{Name: "id", Type: "string"}).

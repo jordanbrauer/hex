@@ -52,20 +52,23 @@ func TestGenMan_skipsCommentLinesInsideRecords(t *testing.T) {
 
 	page := string(data)
 
-	// The module section must hold exactly the signature: the doc prose and
-	// LuaDoc tags above it are comments, including the colon-bearing line
+	// The module section must hold exactly the signatures: the doc prose and
+	// LuaDoc tags above them are comments, including the colon-bearing line
 	// that a field-shaped parse would split into `--- Returns `(value` and
-	// `err)` on either side of the colon.
-	want := "## probe\n\n" +
-		"Type stub for the `probe` Lua module installed by hex/probe/provider.\n\n" +
-		"`probe.get`\n:   `function(key: string): (string, string)`\n\n" +
-		"# ENVIRONMENT"
-
-	if !strings.Contains(page, want) {
-		t.Errorf("hex.3 does not render the probe module as signatures only:\n%s", page)
+	// `err)` on either side of the colon, and the `...: any` vararg tail that
+	// must survive verbatim.
+	wants := []string{
+		"`probe.get`\n:   `function(key: string): (string, string)`\n\n",
+		"`probe.query`\n:   `function(sql: string, ...: any): ({{string:any}}, string)`\n\n",
 	}
 
-	if got := strings.Count(page, "`probe."); got != 1 {
-		t.Errorf("hex.3 has %d probe fields, want exactly one (the get signature):\n%s", got, page)
+	for _, want := range wants {
+		if !strings.Contains(page, want) {
+			t.Errorf("hex.3 does not render the probe module as signatures only:\n%s", page)
+		}
+	}
+
+	if got := strings.Count(page, "`probe."); got != 2 {
+		t.Errorf("hex.3 has %d probe fields, want exactly two (the get and query signatures):\n%s", got, page)
 	}
 }

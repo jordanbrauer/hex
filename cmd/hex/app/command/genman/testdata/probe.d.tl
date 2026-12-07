@@ -10,6 +10,14 @@ local record probe
     ---@return string
     ---@return string
     get: function(key: string): (string, string)
+    --- Fetch every row matching `sql`, binding the trailing arguments.
+    ---
+    --- The `...` tail is typed any, so the signature keeps its vararg.
+    ---@param sql string
+    ---@vararg any
+    ---@return {{string:any}}
+    ---@return string
+    query: function(sql: string, ...: any): ({{string:any}}, string)
 end
 
 return probe

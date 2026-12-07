@@ -1,6 +1,7 @@
 package lua_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/jordanbrauer/hex/lua"
@@ -208,6 +209,132 @@ func TestCall_decodeWithIgnoreUnknown(t *testing.T) {
 		if err2 ~= nil then error("err2=" .. tostring(err2)) end
 		if given ~= "bob" then error("given=" .. tostring(given)) end
 	`, "decode_lenient.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+}
+
+// tailBindings exercises Call.Args and Call.ArgValues, the accessors a
+// variadic handler uses to consume its trailing arguments.
+type tailBindings struct{}
+
+// join reads the fixed prefix, then every argument after it through Args.
+func (b *tailBindings) join(c *lua.Call) (lua.Value, error) {
+	prefix, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	parts := []string{prefix}
+
+	for _, arg := range c.Args(2) {
+		parts = append(parts, arg.String())
+	}
+
+	return strings.Join(parts, ","), nil
+}
+
+// count reports how many arguments the call supplied from index 1.
+func (b *tailBindings) count(c *lua.Call) (lua.Value, error) {
+	return int64(len(c.Args(1))), nil
+}
+
+// all reads from index 0, which Args clamps to 1.
+func (b *tailBindings) all(c *lua.Call) (lua.Value, error) {
+	return int64(len(c.Args(0))), nil
+}
+
+// convert turns the converted tail into one table result.
+func (b *tailBindings) convert(c *lua.Call) (lua.Value, error) {
+	args, err := c.ArgValues(1)
+	if err != nil {
+		return nil, err
+	}
+
+	return lua.Values(args), nil
+}
+
+// newTailModule is the stand-in binding package's New(bindings): each
+// function declares a variadic tail so the metadata matches the runtime.
+func newTailModule() *lua.Module {
+	b := &tailBindings{}
+
+	return lua.NewModule("tail").
+		Func("join", b.join,
+			lua.Params(lua.Required("prefix", "string")),
+			lua.Variadic("string"),
+			lua.Returns("string", "string"),
+		).
+		Func("count", b.count, lua.Variadic(), lua.Returns("integer", "string")).
+		Func("all", b.all, lua.Variadic(), lua.Returns("integer", "string")).
+		Func("convert", b.convert, lua.Variadic(), lua.Returns("table", "string"))
+}
+
+func TestCall_argsReadsTheVariadicTail(t *testing.T) {
+	env := lua.New()
+	t.Cleanup(func() { _ = env.Close() })
+
+	if err := newTailModule().Install(env); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+
+	err := env.ExecString(`
+		local tail = require("tail")
+
+		-- A fixed argument plus a tail: Args(2) starts after the prefix.
+		local joined, err = tail.join("a", "b", "c")
+		if err ~= nil then error("err=" .. tostring(err)) end
+		if joined ~= "a,b,c" then error("joined=" .. tostring(joined)) end
+
+		-- No tail at all is an empty slice, not an error.
+		local alone, err2 = tail.join("a")
+		if err2 ~= nil then error("err2=" .. tostring(err2)) end
+		if alone ~= "a" then error("alone=" .. tostring(alone)) end
+
+		-- An index below 1 is treated as 1.
+		local clamped, err5 = tail.all("x", "y")
+		if err5 ~= nil then error("err5=" .. tostring(err5)) end
+		if clamped ~= 2 then error("clamped=" .. tostring(clamped)) end
+
+		-- A caller-supplied nil is still an argument.
+		local withNil, err4 = tail.count(nil)
+		if err4 ~= nil then error("err4=" .. tostring(err4)) end
+		if withNil ~= 1 then error("withNil=" .. tostring(withNil)) end
+	`, "tail_args.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+}
+
+func TestCall_argValuesConvertsTheVariadicTail(t *testing.T) {
+	env := lua.New()
+	t.Cleanup(func() { _ = env.Close() })
+
+	if err := newTailModule().Install(env); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+
+	err := env.ExecString(`
+		local tail = require("tail")
+
+		local values, err = tail.convert(1, "two", true, { nested = { "x" } })
+		if err ~= nil then error("err=" .. tostring(err)) end
+		if values[1] ~= 1 or values[2] ~= "two" or values[3] ~= true then
+			error("scalars=" .. tostring(values[1]) .. "," .. tostring(values[2]))
+		end
+		if values[4].nested[1] ~= "x" then error("table not converted") end
+
+		-- A value lua/conv cannot represent names the failing position.
+		local _, cerr = tail.convert(1, function() end)
+		if cerr ~= "tail.convert: argument #2: conv: unsupported Lua type function" then
+			error("cerr=" .. tostring(cerr))
+		end
+
+		-- A caller-supplied nil converts to a nil entry, like Value(1).
+		local nilTail, nerr = tail.convert(nil)
+		if nerr ~= nil then error("nerr=" .. tostring(nerr)) end
+		if nilTail[1] ~= nil then error("nil tail kept a value") end
+	`, "tail_values.lua")
 	if err != nil {
 		t.Fatalf("Exec: %v", err)
 	}

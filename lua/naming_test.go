@@ -26,6 +26,7 @@ func TestModule_validateAcceptsSnakeCaseNames(t *testing.T) {
 		).
 		Func("string_slice", okHandler,
 			lua.Params(lua.Required("query_one", "string")),
+			lua.Variadic("document_result"),
 			lua.Returns("{string}", "string"),
 		).
 		Record("document_result", "One result.",
@@ -123,6 +124,32 @@ func TestModule_validateReportsEveryViolation(t *testing.T) {
 	for _, want := range []string{`"fetchOne"`, `"ttlSeconds"`, `"QueryResult"`, `"lastInsertId"`} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not mention %s", err, want)
+		}
+	}
+}
+
+// TestModule_validateRejectsBlankVariadicType pins the one type check
+// Validate owns: the variadic type is a Teal type string, not a Lua-visible
+// identifier, so snake_case does not apply to it — but a declared tail with no
+// type is still a descriptor bug.
+func TestModule_validateRejectsBlankVariadicType(t *testing.T) {
+	module := lua.NewModule("probe").Func("tail", okHandler,
+		func(f *lua.Function) { f.VariadicType = "  " })
+
+	err := module.Validate()
+	if err == nil {
+		t.Fatal("Validate accepted a blank variadic type")
+	}
+
+	if !strings.Contains(err.Error(), "variadic type is blank") {
+		t.Errorf("error does not name the problem: %v", err)
+	}
+
+	// The same descriptor with a real Teal type validates, including type
+	// strings that are not snake_case identifiers.
+	for _, typ := range []string{"any", "{string}", "document_result", "Result"} {
+		if err := lua.NewModule("probe").Func("tail", okHandler, lua.Variadic(typ)).Validate(); err != nil {
+			t.Errorf("Validate rejected variadic type %q: %v", typ, err)
 		}
 	}
 }

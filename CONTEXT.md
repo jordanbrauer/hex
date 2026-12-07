@@ -132,6 +132,10 @@ _Avoid_: Bridge, Binder, Registry.
 A non-function member of a Lua module table, declared with `lua.Module.Field`: a Lua-visible name, its Teal type, and the Go value the loader converts with `lua/conv`. `env.name` is the canonical example. Static metadata, not a **Function** — it takes no arguments and cannot fail.
 _Avoid_: Property, Attribute, Constant (all used elsewhere for different concepts).
 
+**Variadic** (Lua):
+A function's trailing Lua `...` arguments, declared with `lua.Variadic` and a Teal type that defaults to `any`. Rendered as `...: <type>` in the generated stub; handlers read the tail with `Call.Args`/`Call.ArgValues`. Not a **Param** (a fixed, named argument), and not a table convention like `lua.Values`.
+_Avoid_: Rest parameter, spread (Lua and Teal call the runtime value the vararg).
+
 **Decode** (Lua):
 The typed table→Go direction: `conv.Decode`/`Call.Decode` bind a Lua table into a struct, map, slice or pointer using `lua` tags, a case-insensitive field-name fallback and strict unknown-key checking, with path-aware errors. Distinct from `conv.ToGo`, which is untyped (tables become `map[string]any`/`[]any`).
 _Avoid_: Unmarshal, Mapper (implies an external mapper library, which decision-18 rejects).

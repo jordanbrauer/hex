@@ -140,6 +140,64 @@ Multiple logical return values travel in one table (`lua.Values`), and
 Use `lua.Raw` only when the tuple convention genuinely cannot express a
 function's stack behaviour.
 
+## Variadic arguments
+
+A function can declare trailing arguments — Lua's `...` — with
+`hexlua.Variadic`. The type is a Teal type string, like `Param.Type`, and
+defaults to `any`:
+
+```go
+m.Func("query", b.query,
+	hexlua.Params(hexlua.Required("sql", "string")),
+	hexlua.Variadic(),           // ...: any
+	hexlua.Returns("table", "string"),
+)
+
+m.Func("sum", b.sum,
+	hexlua.Params(hexlua.Required("base", "integer")),
+	hexlua.Variadic("integer"),  // ...: integer
+	hexlua.Returns("integer", "string"),
+)
+```
+
+```teal
+local record probe
+    query: function(sql: string, ...: any): (table, string)
+    sum: function(base: integer, ...: integer): (integer, string)
+end
+```
+
+Handlers read the tail with `Call.Args(from)`, which returns the raw
+`lua.LValue`s from `from` to the end, or `Call.ArgValues(from)`, which
+converts that tail with `lua/conv` (tables become `map[string]any`/`[]any`)
+and names the failing position on error:
+
+```go
+func (b Bindings) sum(c *hexlua.Call) (hexlua.Value, error) {
+	base, err := c.Int(1)
+	if err != nil {
+		return nil, err
+	}
+
+	tail, err := c.ArgValues(2)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, value := range tail {
+		base += value.(int64)
+	}
+
+	return base, nil
+}
+```
+
+An index below 1 is treated as 1, and a call with no tail yields an empty
+slice, so no `GetTop`/`Get` loop or length guard is needed. The variadic type
+is a Teal type string, not a Lua-visible identifier: the snake_case rule does
+not apply to it, and it renders as `...: <type>` in the signature plus a
+`---@vararg <type>` LuaDoc tag above it.
+
 ## Adding a function
 
 1. Write the handler as a method on `Bindings`. Read arguments through
@@ -184,9 +242,11 @@ stub-generation step is documented as manual rather than wired into
 
 A generated record repeats the descriptor metadata as comments: each
 function's `docs/<fn>.md` markdown as `---` prose, followed by LuaDoc tags —
-`---@param <name> <type>` per parameter and `---@return <type>` per return
-entry. Optional parameters get the same tag, because Teal has no
-optional-argument syntax to advertise.
+`---@param <name> <type>` per parameter, `---@vararg <type>` for a variadic
+tail, and `---@return <type>` per return entry. Optional parameters get the
+same tag, because Teal has no optional-argument syntax to advertise.
+`---@vararg` is LuaLS's tag for the `...` tail; `---@param ... <type>` is an
+equivalent form the generator does not emit.
 
 The tags are documentation only. The Teal compiler ignores comments and
 `hex(3)` renders signatures, so they add no type-checking behaviour; they
