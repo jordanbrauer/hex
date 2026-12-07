@@ -4,7 +4,7 @@ title: 'site/lua: filter/action bridge + generated stub (decision-14, module sha
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:19:00Z'
-updated_date: '2026-12-07T01:19:00Z'
+updated_date: '2026-12-07T17:25:00Z'
 labels:
   - lua
   - site
@@ -31,3 +31,9 @@ Lua half of decision-14, on top of TASK-111 (Go hooks registry) and the decision
 - [ ] #4 Hex gen-lua emits the site stub; no hand-written .d.tl remains; docs/man regenerated.
 - [ ] #5 Depends on TASK-111 (Go registry) and TASK-102/TASK-104 (module shape); no new dependencies.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+TASK-115 (2026-12-07) gives table->struct decoding for arguments. Hooks receive explicit Lua context tables (page/site); decide at pickup whether the bridge uses lua.Module decoders or keeps hand-built context tables, but keep the documented shape identical to decision-14.
+<!-- SECTION:NOTES:END -->

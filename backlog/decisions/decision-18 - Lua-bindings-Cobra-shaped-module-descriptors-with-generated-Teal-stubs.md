@@ -85,6 +85,17 @@ Teal stubs are generated from it.**
   `go:generate`/`DO NOT EDIT` convention; `hex gen-lua` follows the
   `gen-man` model (in-binary generator, CI diff), with a header added.
 
+
+## Addendum (2026-12-07)
+
+Table/struct arguments are part of the binding layer, not a reason to adopt
+an external mapper. `lua/conv` gains a dependency-free reflection decoder
+(TASK-115) with `lua:"name"` tags, case-insensitive fallback, strict unknown
+fields by default, pointers as absent, and path-aware errors. Callers use
+`Call.Decode`/`OptDecode`; descriptors keep explicit `Param.Type` Teal
+strings for now — deriving Teal records from Go structs remains a future
+gen-lua decision (TASK-105 notes).
+
 ## Consequences
 
 - Binding code shrinks to domain logic plus a descriptor; stubs, `SetType`

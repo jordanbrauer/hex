@@ -4,7 +4,7 @@ title: 'lua: decode Lua tables into Go structs (typed table/struct args)'
 status: To Do
 assignee: []
 created_date: '2026-12-07T17:21:00Z'
-updated_date: '2026-12-07T17:21:00Z'
+updated_date: '2026-12-07T17:25:00Z'
 labels:
   - lua
   - feature
@@ -36,3 +36,9 @@ Keep it black-box tested and dependency-free; this decoder should be what TASK-1
 - [ ] #4 No new module dependencies; the decoder is exported API with full docstrings and does not change existing Handlers.
 - [ ] #5 gofmt clean, go vet, go test -race ./..., just examples, GOTOOLCHAIN=go1.26.11 just lint green; docs mention the struct-argument pattern.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Defaults chosen at pickup (2026-12-07): tag `lua`, case-insensitive field-name fallback, `-` skips, unknown fields are an error by default with an explicit IgnoreUnknown option; pointer fields mean "absent"; integer fields accept Lua numbers only when integral and in range (no implicit string->number coercion); errors carry the field path. API suggestion: conv.Decode(lv, out) strict plus conv.DecodeWith(lv, out, conv.IgnoreUnknown()) (or equivalent), and Call.Decode/OptDecode wrappers. Struct-decoding does not generate Teal records; Param.Type stays explicit.
+<!-- SECTION:NOTES:END -->

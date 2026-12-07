@@ -4,7 +4,7 @@ title: 'disk: Lua bindings'
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
-updated_date: '2026-12-07T01:15:00Z'
+updated_date: '2026-12-07T17:25:00Z'
 labels:
   - lua
   - feature
@@ -27,3 +27,9 @@ Milestone "Lua API parity": add Lua bindings for hex/disk in the decision-18 mod
 - [ ] #3 Black-box Lua tests cover each function and the error path; Teal type-check test passes.
 - [ ] #4 wrapped-libraries/AGENTS/docs updated only if the surface changes them.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+TASK-115 (2026-12-07) adds Call.Decode/conv.Decode for table arguments; use it for any options tables rather than raw LTable plumbing. Teal record types for those structs are still written explicitly (Param.Type).
+<!-- SECTION:NOTES:END -->

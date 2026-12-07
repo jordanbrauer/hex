@@ -4,7 +4,7 @@ title: 'cmd/hex: `hex make lua` scaffolding + bindings docs page'
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
-updated_date: '2026-12-07T01:20:00Z'
+updated_date: '2026-12-07T17:25:00Z'
 labels:
   - lua
   - scaffolder
@@ -36,5 +36,5 @@ Also add a `docs/wiki/content` bindings page: how modules are shaped, how to add
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Generator fidelity is part of the contract (2026-12-06): it must follow `.agents/skills/add-generator/SKILL.md` — Blueprint + WireSpec where wiring is marker-based, templates under `cmd/hex/infrastructure/embedfs/templates/`, temp-project harness tests, --dry-run/--format report, force semantics — not a one-off script. It depends on TASK-102/103 so the scaffold encodes the final module/stub shape rather than guessing. Wiring is explicit: scaffold `<pkg>/lua/provider` when asked; insert above `// hex:providers` only in projects that have the marker; otherwise print the install snippet.
+Scaffolding follow-up (2026-12-07): TASK-115 adds struct decoding for table arguments; the generated module example and the bindings docs page should demonstrate one typed options struct via Call.Decode. Auto-generated Teal records from Go structs remain out of scope; Param.Type stays explicit.
 <!-- SECTION:NOTES:END -->

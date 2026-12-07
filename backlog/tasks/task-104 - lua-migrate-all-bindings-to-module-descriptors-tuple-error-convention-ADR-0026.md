@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
-updated_date: '2026-12-07T01:19:00Z'
+updated_date: '2026-12-07T17:25:00Z'
 labels:
   - lua
   - breaking
@@ -14,6 +14,7 @@ milestone: m-8
 dependencies:
   - TASK-102
   - TASK-103
+  - TASK-115
 ordinal: 104000
 ---
 
@@ -37,5 +38,5 @@ Normalise semantics: every function returns the `(value, err)` tuple (`nil, mess
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Naming decided 2026-12-06: rename the Lua module from `agent` to `ai` to match the package, no compatibility alias (pre-1.0); include a migration line in the ADR/notes. site/lua keeps its current `block` surface under the new module shape; decision-14 filter/action lands via TASK-111 (Go) + TASK-112 (Lua bridge).
+Added dependency TASK-115 (2026-12-07): db/ai/queue option-table arguments should migrate to Call.Decode/conv.Decode when this lands, rather than carrying raw *lua.LTable plumbing. Tuple/error migration and ADR-0026 remain as described.
 <!-- SECTION:NOTES:END -->
