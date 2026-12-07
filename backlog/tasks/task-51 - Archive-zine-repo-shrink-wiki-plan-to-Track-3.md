@@ -4,7 +4,7 @@ title: Archive the zine repo and remove its obsolete engine docs
 status: To Do
 assignee: []
 created_date: '2026-12-05T01:07:00Z'
-updated_date: '2026-12-06T19:22:00Z'
+updated_date: '2026-12-07T16:07:00Z'
 labels:
   - chore
   - wiki
@@ -23,5 +23,5 @@ Maintainer action (decision-8 retired Track 3, so the old "shrink wiki/plan to T
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-In-repo portion done: doc-5 marked landed, doc-1 scope table updated (hex/wiki landed), README package matrix + dogfood note, AGENTS.md layout. REMAINING (needs maintainer): archive the ../zine GitHub repo (gh repo archive jordanbrauer/zine) — external, irreversible action, not taken here; and trim wiki/plan/ to Track 3 only in that repo.
+Verified 2026-12-07: repo jordanbrauer/zine is archived (isArchived true); root engine.md, provider-boot.md and theme.md are gone; no hex file references ../zine. Remaining acceptance item: docs/hex-module.md is still present. Finishing it needs unarchive -> delete -> rearchive, since archived repos are read-only. Owner action.
 <!-- SECTION:NOTES:END -->

@@ -4,7 +4,7 @@ title: Adopt the maintained Joker/jade fork when published
 status: To Do
 assignee: []
 created_date: '2026-12-05T17:10:00Z'
-updated_date: '2026-12-06T19:21:00Z'
+updated_date: '2026-12-07T16:07:00Z'
 labels:
   - feature
   - wiki
@@ -24,5 +24,5 @@ The maintainer forked github.com/Joker/jade to fix the v1.1.3 codegen bugs that 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Groom 2026-12-06: parked (icebox) — blocked on publishing the maintained Joker/jade fork. Trigger: fork published/versioned. Before starting: swap go.mod, verify loops compile, convert docs/wiki/theme + examples/wiki/theme (the engine ships no theme now), add a loop-bearing jade test in site/render.
+Verified 2026-12-07: jordanbrauer/jade exists as a fork of Joker/jade, but its last push is 2023-12-25 and the visible commits are upstream merges only - no commits fixing the v1.1.3 each/ref bugs. Trigger not evidenced; stays parked until the maintained fork (or branch) with the fixes is confirmed.
 <!-- SECTION:NOTES:END -->
