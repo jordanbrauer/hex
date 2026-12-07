@@ -4,11 +4,13 @@ title: 'i18n: Lua bindings'
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
+updated_date: '2026-12-07T01:15:00Z'
 labels:
   - lua
   - feature
 milestone: m-8
-dependencies: []
+dependencies:
+  - TASK-103
 ordinal: 108000
 ---
 

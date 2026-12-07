@@ -6,11 +6,14 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
+updated_date: '2026-12-07T01:15:00Z'
 labels:
   - lua
   - breaking
 milestone: m-8
-dependencies: []
+dependencies:
+  - TASK-102
+  - TASK-103
 ordinal: 104000
 ---
 

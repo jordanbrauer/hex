@@ -4,12 +4,15 @@ title: 'cmd/hex: `hex make lua` scaffolding + bindings docs page'
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
+updated_date: '2026-12-07T01:15:00Z'
 labels:
   - lua
   - scaffolder
   - docs
 milestone: m-8
-dependencies: []
+dependencies:
+  - TASK-102
+  - TASK-103
 ordinal: 105000
 ---
 
