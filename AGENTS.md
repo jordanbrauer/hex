@@ -166,11 +166,24 @@ into `lint`, not meant to be run standalone in normal workflow (though
 
 The frontend recipes (`frontend`, `frontend-example`, `frontend-watch`,
 `docs-site`, `example-site`) need Node 22. pnpm is the standard package
-manager: `docs/wiki/package.json` and `examples/wiki/package.json` pin it
-via `packageManager`, so Node's bundled corepack provisions the exact
-version (`corepack enable` once, or use `corepack pnpm`). Their
-`pnpm-lock.yaml` files are committed; build recipes install
-`--frozen-lockfile`.
+manager: every frontend (`docs/wiki`, `examples/wiki`, and
+`examples/swapi`, which has its own `install-fe`/`build-fe` recipes)
+pins it via `packageManager`, so Node's bundled corepack provisions the
+exact version (`corepack enable` once, or use `corepack pnpm`). Their
+`pnpm-lock.yaml` files are committed, and the root build recipes
+(`frontend`, `frontend-example`) install with `--frozen-lockfile`;
+`frontend-watch` installs mutably so it can update the lockfile.
+
+Dependabot (`.github/dependabot.yml`) keeps the module graph, the
+Actions and all three frontend lockfiles current: weekly gomod entries
+(root, `examples/swapi`, `examples/bare-hex-app`), a weekly
+github-actions entry, and weekly npm entries for `docs/wiki`,
+`examples/wiki` and `examples/swapi`. GitHub has no separate pnpm
+ecosystem — the npm entries read each project's committed
+`pnpm-lock.yaml` by directory detection. Frontend minor/patch bumps are
+grouped into one PR per project (majors stay separate), like the gomod
+`go-dependencies` group. Dependabot only schedules on the default
+branch, so a config change produces PRs only after it lands on `main`.
 
 `db/postgres` is covered by an integration suite, not the unit run. The
 tests live in `//go:build integration` files, so `just test`, `just race`,

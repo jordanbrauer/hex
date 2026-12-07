@@ -28,6 +28,48 @@ updates:
     schedule:
       interval: weekly
 
+  # The three frontends are pnpm projects: docs/wiki, examples/wiki and
+  # examples/swapi each commit a pnpm-lock.yaml, and Dependabot detects
+  # that lockfile from the directory. There is no separate pnpm
+  # ecosystem, so these entries use `npm` — the ecosystem name GitHub
+  # requires for pnpm projects. Grouped like the gomod entry: routine
+  # minor/patch bumps arrive as one PR per project, majors stay separate.
+  #
+  # Dependabot only schedules against the default branch, so these
+  # entries produce no PRs until they are merged to `main`.
+  - package-ecosystem: npm
+    directory: /docs/wiki
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      frontend-dependencies:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: /examples/wiki
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      frontend-dependencies:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: /examples/swapi
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      frontend-dependencies:
+        update-types:
+          - minor
+          - patch
+
   # Keep the Actions pinned in ci.yml / codeql.yml / release.yml current.
   - package-ecosystem: github-actions
     directory: /

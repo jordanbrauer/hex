@@ -103,7 +103,11 @@ network-dependent example tests; if you must, gate them on
   pnpm is the standard package manager; each frontend's `package.json`
   pins it via `packageManager`, so Node's bundled corepack provisions the
   exact version — run `corepack enable` once (or prefix commands with
-  `corepack pnpm`).
+  `corepack pnpm`). Dependabot covers those lockfiles too: the weekly npm
+  entries for `docs/wiki`, `examples/wiki` and `examples/swapi` read each
+  committed `pnpm-lock.yaml` (there is no pnpm ecosystem) and group
+  minor/patch bumps into one PR. It only runs against the default branch,
+  so new entries show up as PRs after merge.
 - A Docker-compatible runtime with Compose v2 for the optional
   `db/postgres` integration suite (`just postgres-up`).
 
