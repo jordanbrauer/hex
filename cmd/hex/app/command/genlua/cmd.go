@@ -20,6 +20,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	ailua "github.com/jordanbrauer/hex/ai/lua"
 	cachelua "github.com/jordanbrauer/hex/cache/lua"
 	configlua "github.com/jordanbrauer/hex/config/lua"
 	dblua "github.com/jordanbrauer/hex/db/lua"
@@ -36,14 +37,15 @@ import (
 // catalog lists every Lua module whose Teal stub is generated from its
 // descriptor. It is deliberately explicit and reviewable: adding a
 // constructor here opts that module into generation and the lua-check drift
-// gate. Modules still on a hand-written stub (ai and site today) join the
-// catalog when their descriptor migration lands (TASK-125, TASK-112).
+// gate. Modules still on a hand-written stub (site today) join the catalog
+// when their descriptor migration lands (TASK-112).
 //
 // Each constructor is called with zero bindings. A descriptor must build its
 // full module tree without dereferencing a backend (decision-18), so that is
 // safe — and it means generation never needs a live database, cache, or
 // application.
 var catalog = []func() *lua.Module{
+	func() *lua.Module { return ailua.New(ailua.Bindings{}) },
 	func() *lua.Module { return cachelua.New(cachelua.Bindings{}) },
 	func() *lua.Module { return configlua.New(configlua.Bindings{}) },
 	func() *lua.Module { return dblua.New(dblua.Bindings{}) },

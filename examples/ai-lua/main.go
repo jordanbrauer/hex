@@ -2,8 +2,8 @@
 // Lua + AI/Lua service providers wired, then executes a Lua script
 // from stdin (or the argument given).
 //
-// The script has the 'agent' module preloaded. It can call agent.ask,
-// agent.tools, agent.forget and print the results.
+// The script has the 'ai' module preloaded. It can call ai.ask,
+// ai.tools, ai.forget and print the results.
 //
 // Usage:
 //

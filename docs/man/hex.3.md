@@ -29,6 +29,19 @@ names behind them stay idiomatic (ADR-0026).
 
 # MODULES
 
+## ai
+
+Type stub for the `ai` Lua module installed by hex/ai/lua/provider.
+
+`ai.ask`
+:   `function(conversation_id: string, text: string, opts: {string:any}): (ai_response, string)`
+
+`ai.tools`
+:   `function(): ({string}, string)`
+
+`ai.forget`
+:   `function(conversation_id: string): (boolean, string)`
+
 ## cache
 
 Type stub for the `cache` Lua module installed by hex/cache/provider.
@@ -226,6 +239,32 @@ Type stub for the `search` Lua module installed by hex/search/lua/provider.
 :   `function(q: query): (results, string)`
 
 # TYPES
+
+## ai_usage
+
+A table used by the `ai` module.
+
+`input_tokens`
+:   `integer`
+
+`output_tokens`
+:   `integer`
+
+`total_tokens`
+:   `integer`
+
+## ai_response
+
+A table used by the `ai` module.
+
+`text`
+:   `string`
+
+`usage`
+:   `ai_usage`
+
+`steps`
+:   `integer`
 
 ## exec_result
 

@@ -1,5 +1,5 @@
-// Package provider is the service provider that installs the hex/ai
-// 'agent' Lua module into the shared hex/lua environment.
+// Package provider is the service provider that installs the hex/ai `ai` Lua
+// module into the shared hex/lua environment.
 //
 // Add to app/boot.go AFTER both hex/ai/provider (binds "ai") and
 // hex/lua/provider (binds "lua"):
@@ -10,13 +10,13 @@
 //	provider.AI(),         // hex/ai/provider
 //	provider.LuaAI(),      // this package — bridges the two
 //
-// Register order: Lua and AI must both have Registered before this
-// provider's Register runs (both bindings must exist in the container).
+// Register order: hex/ai/provider must have Registered before this
+// provider's Register runs, because the "ai" agent binding has to exist.
+// A missing "lua" environment is a silent no-op instead, so an application
+// can register this provider unconditionally.
 package provider
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"sync"
 
@@ -27,7 +27,7 @@ import (
 	"github.com/jordanbrauer/hex/provider"
 )
 
-// Provider wires the 'agent' Lua module into hex/lua's shared env.
+// Provider wires the `ai` Lua module into hex/lua's shared env.
 type Provider struct {
 	provider.Base
 
@@ -45,11 +45,13 @@ type Provider struct {
 	RegistryBinding string
 
 	// ModuleName is the Lua module name registered via
-	// env.PreloadModule. Defaults to "agent". Change when the
-	// consumer wants to expose multiple agents under distinct names.
+	// env.PreloadModule. Defaults to "ai". Change when the consumer
+	// wants to expose multiple agents under distinct names; the name
+	// must be snake_case, because the descriptor validates its
+	// Lua-visible surface (ADR-0026).
 	ModuleName string
 
-	// Registry is a fallback exposed to Lua via agent.tools() when the
+	// Registry is a fallback exposed to Lua via ai.tools() when the
 	// container has no RegistryBinding. Typical usage relies on the
 	// container-bound registry from hex/ai/provider; this field is
 	// only useful when wiring the Lua module without the standard AI
@@ -57,7 +59,7 @@ type Provider struct {
 	Registry ai.ToolRegistry
 
 	// Store persists conversation history keyed by the first argument
-	// to agent.ask. Optional; when nil each call is single-turn.
+	// to ai.ask. Optional; when nil each call is single-turn.
 	// hex/ai ships only ai.NewMemoryConversationStore, whose history is
 	// process-local (lost on restart, not shared across instances);
 	// supply any ai.ConversationStore to change that. Persistent
@@ -65,18 +67,25 @@ type Provider struct {
 	Store ai.ConversationStore
 
 	// Mutex is locked around every Generate call so concurrent
-	// agent.ask invocations from event handlers do not race on the
+	// ai.ask invocations from event handlers do not race on the
 	// shared *lua.LState. When nil, the provider allocates its own
 	// mutex — this is the correct default for event-bus dispatched
 	// scripts (see PLAT-3545).
 	Mutex *sync.Mutex
 }
 
-// Register resolves both bindings and installs the module.
+// Register resolves the agent and registry, builds the `ai` module descriptor,
+// and installs it against the shared *hex/lua.Environment. Without a bound Lua
+// environment it silently no-ops — hex/ai is usable without Lua.
 func (p *Provider) Register(app provider.Application) error {
 	luaBinding := p.LuaBinding
 	if luaBinding == "" {
 		luaBinding = "lua"
+	}
+
+	env, err := container.Make[*hexlua.Environment](app, luaBinding)
+	if err != nil || env == nil {
+		return nil
 	}
 
 	agentBinding := p.AgentBinding
@@ -84,28 +93,14 @@ func (p *Provider) Register(app provider.Application) error {
 		agentBinding = "ai"
 	}
 
-	moduleName := p.ModuleName
-	if moduleName == "" {
-		moduleName = "agent"
+	agent, err := container.Make[ai.Agent](app, agentBinding)
+	if err != nil {
+		return fmt.Errorf("ai/lua/provider: resolve %q: %w", agentBinding, err)
 	}
 
 	registryBinding := p.RegistryBinding
 	if registryBinding == "" {
 		registryBinding = "ai.tools"
-	}
-
-	env, err := container.Make[*hexlua.Environment](app, luaBinding)
-	if err != nil {
-		return fmt.Errorf("ai/lua/provider: resolve %q: %w", luaBinding, err)
-	}
-
-	if env == nil {
-		return errors.New("ai/lua/provider: hex/lua environment is nil (register hex/lua/provider first)")
-	}
-
-	agent, err := container.Make[ai.Agent](app, agentBinding)
-	if err != nil {
-		return fmt.Errorf("ai/lua/provider: resolve %q: %w", agentBinding, err)
 	}
 
 	registry := p.Registry
@@ -118,14 +113,23 @@ func (p *Provider) Register(app provider.Application) error {
 		mu = &sync.Mutex{}
 	}
 
-	bindings := &ailua.Bindings{
+	module := ailua.New(ailua.Bindings{
 		Agent:    agent,
 		Registry: registry,
 		Store:    p.Store,
 		Mutex:    mu,
+	})
+
+	moduleName := p.ModuleName
+	if moduleName == "" {
+		moduleName = "ai"
 	}
 
-	env.PreloadModule(moduleName, bindings.Loader)
+	module.Name = moduleName
+
+	if err := module.Install(env); err != nil {
+		return fmt.Errorf("ai/lua/provider: %w", err)
+	}
 
 	return nil
 }
@@ -134,6 +138,3 @@ func (p *Provider) Register(app provider.Application) error {
 // the shared Lua env is closed by hex/lua/provider; conversation store
 // cleanup is the store's own concern.
 var _ provider.Service = (*Provider)(nil)
-
-// Silence unused-import in test scaffolds that may not exercise ctx.
-var _ = context.Background

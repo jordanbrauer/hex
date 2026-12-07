@@ -1,139 +1,189 @@
-// Package lua exposes hex/ai's default agent to Lua scripts via a
-// gopher-lua module named "agent".
+// Package lua exposes hex/ai's default agent to Lua scripts as the "ai"
+// module.
 //
-// The module is loaded by a service provider that resolves the shared
-// *hex/lua.Environment from the container (bound by hex/lua/provider),
-// resolves the default ai.Agent, and calls env.PreloadModule("agent",
-// ...). Consumers add the provider to their boot.go alongside the base
-// Lua provider:
+// The module is a lua.Module descriptor (ADR-0026): its runtime table, Teal
+// type stub and hex(3) section all derive from one New call.
+// hex/ai/lua/provider installs it against the shared *hex/lua.Environment in
+// Register; consumers wiring it manually use New(bindings).Loader() or
+// New(bindings).Install(env).
 //
-//	provider.Lua(),        // hex/lua/provider
-//	provider.LuaAI(),      // hex/ai/lua/provider — this package
+//	local ai = require("ai")
 //
-// After boot, any Lua script running in the environment can:
+//	-- One prompt, no conversation history:
+//	local response, err = ai.ask("session-1", "Summarise this incident.")
 //
-//	local agent = require("agent")
-//
-//	-- Simple ask, no conversation history:
-//	local response, err = agent.ask("session-1", "Summarise this incident.")
-//
-//	-- With options — subset of tools, temperature, max tokens:
-//	local response, err = agent.ask(thread_ts, event.text, {
+//	-- With options: a tool subset, temperature and an output budget.
+//	local response, err = ai.ask(thread_ts, event.text, {
 //	    tools       = { "get_incident", "post_slack" },
 //	    temperature = 0.3,
 //	    max_tokens  = 500,
 //	})
 //
-//	-- Introspection:
-//	for _, name in ipairs(agent.tools()) do
-//	    print("available:", name)
-//	end
+//	-- Introspection and cleanup:
+//	local names, err = ai.tools()
+//	local ok, err = ai.forget(thread_ts)
 //
-//	-- Reset a conversation:
-//	agent.forget(thread_ts)
+// Response tables carry the assistant's `text`, its `usage` (`input_tokens`,
+// `output_tokens`, `total_tokens`) and `steps`.
 //
-// Response tables include:
+// Every function follows the module-wide (value, err) convention: the result
+// and nil on success, nil and a message on failure. A conversation-store write
+// failure does not break that convention — the module logs a warning and still
+// returns the answer, because the model already answered.
 //
-//	response.text         string        -- flattened assistant text
-//	response.usage.input_tokens        int
-//	response.usage.output_tokens       int
-//	response.usage.total_tokens        int
-//	response.model        string        -- (best-effort from steps)
-//
-// Errors return (nil, "message").
-//
-// Concurrency:
-//
-//	*lua.LState is not thread-safe. When multiple goroutines may call
-//	agent.ask() against the same environment (event bus handlers,
-//	web request handlers, etc.), pass Bindings.Mutex so this package
-//	guards the Generate call. See PLAT-3545 notes.
+// Concurrency: *lua.LState is not thread-safe. When multiple goroutines may
+// call ai.ask through the same environment (event bus handlers, web request
+// handlers), pass Bindings.Mutex so the module guards the Generate call.
 package lua
 
 import (
 	"context"
-	"fmt"
+	"embed"
 	"sync"
 
 	"charm.land/fantasy"
-	glua "github.com/yuin/gopher-lua"
 
 	"github.com/jordanbrauer/hex/ai"
+	hexlog "github.com/jordanbrauer/hex/log"
+	hexlua "github.com/jordanbrauer/hex/lua"
+	"github.com/jordanbrauer/hex/lua/conv"
 )
 
-// Bindings configures the 'agent' module. Constructed and installed by
-// hex/ai/lua/provider; callers who want to wire the module manually
-// (outside the provider lifecycle) build one directly and call Loader.
+// typeStub is the generated Teal .d.tl source describing the `ai` module. It
+// is rendered from the New descriptor by `hex gen-lua`: edit the descriptor
+// below, then run `just lua`, rather than editing the file by hand.
+//
+//go:embed ai.d.tl
+var typeStub string
+
+//go:embed module.md
+var moduleMD string
+
+//go:embed docs/*.md
+var docsFS embed.FS
+
+// Bindings configures the `ai` module.
 type Bindings struct {
-	// Agent is the fantasy.Agent to call. Required.
+	// Agent is the fantasy.Agent to call. Required at call time, not at
+	// construction time — New(Bindings{}) builds the descriptor for schema
+	// and stub generation without an agent.
 	Agent ai.Agent
 
-	// Registry is consulted for tool introspection (agent.tools()) and
-	// for validating ActiveTools passed from Lua. Optional; when nil
+	// Registry is consulted for tool introspection (ai.tools()) and
+	// documents the names ai.ask's tools option accepts. Optional; when nil
 	// the module trusts whatever tool names Lua supplies.
 	Registry ai.ToolRegistry
 
-	// Store persists multi-turn conversation history keyed by the
-	// first argument to agent.ask. Optional; when nil each call is a
-	// fresh single-turn interaction (Prompt only, no Messages).
-	// hex/ai ships only the in-process ai.NewMemoryConversationStore,
-	// so with it history is lost on restart and not shared across
-	// instances; any ai.ConversationStore implementation can be
-	// supplied instead (persistent drivers are tracked as TASK-95).
+	// Store persists multi-turn conversation history keyed by the first
+	// argument to ai.ask. Optional; when nil each call is a fresh
+	// single-turn interaction (Prompt only, no Messages).
+	// hex/ai ships only the in-process ai.NewMemoryConversationStore, so
+	// with it history is lost on restart and not shared across instances;
+	// any ai.ConversationStore implementation can be supplied instead
+	// (persistent drivers are tracked as TASK-95).
 	Store ai.ConversationStore
 
-	// Mutex, when non-nil, is locked around every Generate call. Use
-	// this to serialise concurrent agent.ask invocations that share
-	// the same *lua.LState (event bus subscribers, web handlers).
+	// Mutex, when non-nil, is locked around every Generate call. Use this
+	// to serialise concurrent ai.ask invocations that share the same
+	// *lua.LState (event bus subscribers, web handlers).
 	Mutex *sync.Mutex
 
-	// Context, when non-nil, is used for every agent call. Defaults
-	// to context.Background(). Consumers who need per-call ctx (e.g.
-	// from an HTTP request) install a fresh Bindings per request or
-	// stash the ctx in the LState registry themselves.
+	// Context, when non-nil, is used for every agent call and for the
+	// conversation store. Defaults to context.Background(). Consumers who
+	// need per-call ctx (e.g. from an HTTP request) install a fresh
+	// Bindings per request or stash the ctx in the LState registry
+	// themselves.
 	Context context.Context
 }
 
-// Loader is the gopher-lua LGFunction registered against
-// env.PreloadModule("agent", b.Loader).
-func (b *Bindings) Loader(L *glua.LState) int {
-	mod := L.SetFuncs(L.NewTable(), map[string]glua.LGFunction{
-		"ask":    b.luaAsk,
-		"tools":  b.luaTools,
-		"forget": b.luaForget,
-	})
-	L.Push(mod)
-
-	return 1
+// askOptions is the typed shape of ai.ask's optional third argument. Every
+// field is a pointer so an absent key leaves the corresponding ai.Call field
+// nil — the agent's own default applies — rather than zeroing it.
+type askOptions struct {
+	Temperature *float64 `lua:"temperature"`
+	TopP        *float64 `lua:"top_p"`
+	MaxTokens   *int64   `lua:"max_tokens"`
+	Tools       []string `lua:"tools"`
 }
 
-// luaAsk: agent.ask(conversation_id, text, opts?) -> table, err
-func (b *Bindings) luaAsk(L *glua.LState) int {
+// New returns the `ai` module descriptor. It never dereferences Bindings or
+// runs a handler, so New(Bindings{}) is safe and yields the complete module
+// tree for schema and stub generation.
+func New(b Bindings) *hexlua.Module {
+	short, long := hexlua.ParseDoc(moduleMD)
+
+	m := hexlua.NewModule("ai")
+	m.Short = short
+	m.Long = long
+	m.StubDoc = "Type stub for the `ai` Lua module installed by hex/ai/lua/provider."
+	m.Stub = typeStub
+
+	m.Record("ai_usage", hexlua.FuncDoc(docsFS, "ai_usage"),
+		hexlua.RecordField{Name: "input_tokens", Type: "integer"},
+		hexlua.RecordField{Name: "output_tokens", Type: "integer"},
+		hexlua.RecordField{Name: "total_tokens", Type: "integer"},
+	).Record("ai_response", hexlua.FuncDoc(docsFS, "ai_response"),
+		hexlua.RecordField{Name: "text", Type: "string"},
+		hexlua.RecordField{Name: "usage", Type: "ai_usage"},
+		hexlua.RecordField{Name: "steps", Type: "integer"},
+	)
+
+	return m.
+		Func("ask", b.ask,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "ask")),
+			hexlua.Params(
+				hexlua.Required("conversation_id", "string"),
+				hexlua.Required("text", "string"),
+				hexlua.Optional("opts", "{string:any}"),
+			),
+			hexlua.Returns("ai_response", "string"),
+		).
+		Func("tools", b.tools,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "tools")),
+			hexlua.Returns("{string}", "string"),
+		).
+		Func("forget", b.forget,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "forget")),
+			hexlua.Params(hexlua.Required("conversation_id", "string")),
+			hexlua.Returns("boolean", "string"),
+		)
+}
+
+// ask: ai.ask(conversation_id, text, opts?) -> (ai_response, err)
+func (b Bindings) ask(c *hexlua.Call) (hexlua.Value, error) {
 	if b.Agent == nil {
-		return pushError(L, "agent.ask: no agent configured")
+		return nil, c.Errorf("no agent configured")
 	}
 
-	convID := L.CheckString(1)
-	text := L.CheckString(2)
+	convID, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	text, err := c.String(2)
+	if err != nil {
+		return nil, err
+	}
 
 	call := ai.Call{Prompt: text}
 
-	if L.GetTop() >= 3 {
-		if opts, ok := L.Get(3).(*glua.LTable); ok {
-			applyOptsToCall(&call, opts)
-		}
+	var opts askOptions
+	if err := c.OptDecodeWith(3, &opts, conv.IgnoreUnknown()); err != nil {
+		return nil, err
 	}
 
-	ctx := b.Context
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	call.Temperature = opts.Temperature
+	call.TopP = opts.TopP
+	call.MaxOutputTokens = opts.MaxTokens
+	call.ActiveTools = opts.Tools
 
-	// Prepend prior history if a store is configured.
+	ctx := b.ctx()
+
+	// Prepend prior history when a store is configured.
 	if b.Store != nil {
-		history, err := b.Store.Load(ctx, convID)
-		if err != nil {
-			return pushError(L, fmt.Sprintf("agent.ask: load history: %v", err))
+		history, loadErr := b.Store.Load(ctx, convID)
+		if loadErr != nil {
+			return nil, c.Errorf("load history: %v", loadErr)
 		}
 
 		call.Messages = history
@@ -146,129 +196,81 @@ func (b *Bindings) luaAsk(L *glua.LState) int {
 
 	result, err := b.Agent.Generate(ctx, call)
 	if err != nil {
-		return pushError(L, fmt.Sprintf("agent.ask: %v", err))
+		return nil, c.Errorf("%v", err)
 	}
 
 	if b.Store != nil {
 		updated := appendTurn(call.Messages, text, result)
 		if saveErr := b.Store.Save(ctx, convID, updated); saveErr != nil {
-			// History save failure is not fatal — the model already
-			// answered. Surface via error but keep the response
-			// available for the caller by returning them BOTH.
-			L.Push(marshalResult(L, result))
-			L.Push(glua.LString(fmt.Sprintf("agent.ask: save history: %v", saveErr)))
-
-			return 2
+			// The model already answered, so a failed save must not
+			// discard the response. Under the (value, err) convention a
+			// non-nil error would replace the value with nil, so the
+			// failure is reported as a warning instead.
+			hexlog.Warn("ai.ask: save history",
+				"conversation_id", convID, "error", saveErr)
 		}
 	}
 
-	L.Push(marshalResult(L, result))
-	L.Push(glua.LNil)
-
-	return 2
+	return marshalResult(result), nil
 }
 
-// luaTools: agent.tools() -> {name, name, ...}
-func (b *Bindings) luaTools(L *glua.LState) int {
-	tbl := L.NewTable()
-
+// tools: ai.tools() -> ({name, name, ...}, err)
+func (b Bindings) tools(c *hexlua.Call) (hexlua.Value, error) {
 	if b.Registry == nil {
-		L.Push(tbl)
-
-		return 1
+		return []string{}, nil
 	}
 
-	for i, name := range b.Registry.Names() {
-		tbl.RawSetInt(i+1, glua.LString(name))
-	}
-
-	L.Push(tbl)
-
-	return 1
+	return b.Registry.Names(), nil
 }
 
-// luaForget: agent.forget(conversation_id) -> err | nil
-func (b *Bindings) luaForget(L *glua.LState) int {
+// forget: ai.forget(conversation_id) -> (true, err)
+func (b Bindings) forget(c *hexlua.Call) (hexlua.Value, error) {
+	id, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	// No store means no history to drop; ConversationStore.Delete also
+	// treats a missing conversation as success.
 	if b.Store == nil {
-		L.Push(glua.LNil)
-
-		return 1
+		return true, nil
 	}
 
-	id := L.CheckString(1)
-
-	ctx := b.Context
-	if ctx == nil {
-		ctx = context.Background()
+	if err := b.Store.Delete(b.ctx(), id); err != nil {
+		return nil, c.Errorf("%v", err)
 	}
 
-	if err := b.Store.Delete(ctx, id); err != nil {
-		L.Push(glua.LString(fmt.Sprintf("agent.forget: %v", err)))
-
-		return 1
-	}
-
-	L.Push(glua.LNil)
-
-	return 1
+	return true, nil
 }
 
-// applyOptsToCall reads the options table Lua passes to agent.ask and
-// threads recognised fields into the Call. Unknown keys are ignored so
-// scripts can carry extra metadata without upsetting the module.
-func applyOptsToCall(call *ai.Call, opts *glua.LTable) {
-	if v := opts.RawGetString("temperature"); v.Type() == glua.LTNumber {
-		f := float64(v.(glua.LNumber))
-		call.Temperature = &f
+// ctx returns the context to use for an agent or store call, defaulting to
+// context.Background when Bindings.Context is nil.
+func (b Bindings) ctx() context.Context {
+	if b.Context != nil {
+		return b.Context
 	}
 
-	if v := opts.RawGetString("top_p"); v.Type() == glua.LTNumber {
-		f := float64(v.(glua.LNumber))
-		call.TopP = &f
-	}
-
-	if v := opts.RawGetString("max_tokens"); v.Type() == glua.LTNumber {
-		n := int64(v.(glua.LNumber))
-		call.MaxOutputTokens = &n
-	}
-
-	if v := opts.RawGetString("tools"); v.Type() == glua.LTTable {
-		var names []string
-
-		v.(*glua.LTable).ForEach(func(_, val glua.LValue) {
-			if s, ok := val.(glua.LString); ok {
-				names = append(names, string(s))
-			}
-		})
-
-		call.ActiveTools = names
-	}
+	return context.Background()
 }
 
-// marshalResult flattens a fantasy.AgentResult into a Lua table with the
-// fields Lua scripts actually need. Steps are omitted from the top
-// level — a caller who wants the raw trace can extend Bindings with a
-// custom marshaller.
-func marshalResult(L *glua.LState, result *ai.Result) *glua.LTable {
-	tbl := L.NewTable()
-
-	tbl.RawSetString("text", glua.LString(result.Response.Content.Text()))
-
-	usage := L.NewTable()
-	usage.RawSetString("input_tokens", glua.LNumber(result.TotalUsage.InputTokens))
-	usage.RawSetString("output_tokens", glua.LNumber(result.TotalUsage.OutputTokens))
-	usage.RawSetString("total_tokens", glua.LNumber(result.TotalUsage.TotalTokens))
-	tbl.RawSetString("usage", usage)
-
-	// Steps count as a diagnostic aid.
-	tbl.RawSetString("steps", glua.LNumber(len(result.Steps)))
-
-	return tbl
+// marshalResult flattens an ai.Result into the Lua-visible ai_response table:
+// the assistant's text, token usage and step count. Only the number of steps
+// crosses the boundary; the raw per-step trace stays in Go.
+func marshalResult(result *ai.Result) map[string]any {
+	return map[string]any{
+		"text": result.Response.Content.Text(),
+		"usage": map[string]any{
+			"input_tokens":  result.TotalUsage.InputTokens,
+			"output_tokens": result.TotalUsage.OutputTokens,
+			"total_tokens":  result.TotalUsage.TotalTokens,
+		},
+		"steps": len(result.Steps),
+	}
 }
 
 // appendTurn builds the new history slice: prior messages, the user's
-// current turn as a user message, and the assistant's response(s)
-// derived from the final step's content.
+// current turn as a user message, and the assistant's response derived from
+// the final step's content.
 func appendTurn(history []ai.Message, userText string, result *ai.Result) []ai.Message {
 	msgs := make([]ai.Message, 0, len(history)+2)
 	msgs = append(msgs, history...)
@@ -290,13 +292,4 @@ func appendTurn(history []ai.Message, userText string, result *ai.Result) []ai.M
 	}
 
 	return msgs
-}
-
-// pushError pushes (nil, "message") on the Lua stack and returns 2 so
-// module functions can return early with a single call.
-func pushError(L *glua.LState, msg string) int {
-	L.Push(glua.LNil)
-	L.Push(glua.LString(msg))
-
-	return 2
 }

@@ -17,7 +17,7 @@ AI_PROVIDER=anthropic AI_MODEL=claude-3-5-sonnet-20241022 \
 
 # Read the script from stdin.
 OPENAI_API_KEY=sk-... echo '
-    local a = require("agent")
+    local a = require("ai")
     local r, err = a.ask("s", "Say hi in one word.")
     print(err or r.text)
 ' | go run .
@@ -31,19 +31,22 @@ LOG_LEVEL=debug OPENAI_API_KEY=sk-... go run . ask.lua
 - **`ask.lua`** — single call, prints response + usage stats.
 - **`chat.lua`** — demonstrates multi-turn call shape (no store wired
   in this demo, so history isn't persisted between runs).
-- **`tools.lua`** — introspects `agent.tools()`; empty here because
+- **`tools.lua`** — introspects `ai.tools()`; empty here because
   the demo doesn't register any.
 
 ## Lua module surface
 
+The module is `ai`; the pre-1.0 rename from `agent` (TASK-125) has no alias.
+Every function returns the `(value, err)` tuple described in ADR-0026.
+
 ```lua
-local agent = require("agent")
+local ai = require("ai")
 
 -- Basic ask.
-local response, err = agent.ask("conversation_id", "prompt")
+local response, err = ai.ask("conversation_id", "prompt")
 
 -- With options.
-local response, err = agent.ask("conversation_id", "prompt", {
+local response, err = ai.ask("conversation_id", "prompt", {
     tools        = { "tool_name", ... },   -- filter agent's registered tools
     temperature  = 0.7,
     max_tokens   = 500,
@@ -58,11 +61,11 @@ local response, err = agent.ask("conversation_id", "prompt", {
 --   response.usage.total_tokens         int
 --   response.steps        int   (number of agent steps taken)
 
--- Introspect the tool registry.
-local names = agent.tools()  -- table of strings
+-- Introspect the tool registry (sorted names; empty when none are wired).
+local names = ai.tools()
 
--- Clear a conversation's history.
-agent.forget("conversation_id")
+-- Clear a conversation's history (true when it is gone).
+local ok = ai.forget("conversation_id")
 ```
 
 ## Wiring in your own app
@@ -84,12 +87,13 @@ kernel.Register(
 )
 ```
 
-The AI/Lua provider resolves both `"lua"` and `"ai"` from the
-container, so registration order only matters in that `hex/lua/provider`
-and `hex/ai/provider` must both register before `hex/ai/lua/provider`.
-Any third-party provider that adds Lua modules or globals does the
-same thing — resolve `"lua"`, call `env.PreloadModule` /
-`env.SetGlobal` in its own Register.
+The AI/Lua provider resolves `"ai"` from the container, so
+`hex/ai/provider` must register before `hex/ai/lua/provider`. Without a
+shared `"lua"` environment it silently no-ops — which also means a
+forgotten `hex/lua/provider` leaves `require("ai")` failing with no
+startup error, so wire both. Any third-party provider that adds Lua
+modules or globals does the same thing — resolve `"lua"`, call
+`env.PreloadModule` / `env.SetGlobal` in its own Register.
 
 The `Store` above is in-process memory: history is lost when the
 process exits and is not shared between instances. Any

@@ -1,7 +1,7 @@
 -- Single-turn ask against the default agent.
-local agent = require("agent")
+local ai = require("ai")
 
-local response, err = agent.ask("demo-session", "Write a haiku about queues.")
+local response, err = ai.ask("demo-session", "Write a haiku about queues.")
 if err ~= nil then
     error(err)
 end

@@ -3,10 +3,10 @@
 -- script only demonstrates that the API accepts a conversation id and
 -- returns coherent single-turn output. See the provider docs for
 -- persistence.
-local agent = require("agent")
+local ai = require("ai")
 
 local function ask(text)
-    local response, err = agent.ask("chat-1", text, {
+    local response, err = ai.ask("chat-1", text, {
         temperature = 0.4,
         max_tokens = 200,
     })

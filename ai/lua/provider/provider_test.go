@@ -2,6 +2,7 @@ package provider_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"charm.land/fantasy"
@@ -63,21 +64,17 @@ func (r *recorderAgent) Stream(context.Context, ai.StreamCall) (*ai.Result, erro
 	return nil, nil
 }
 
-func TestProvider_endToEndBoot(t *testing.T) {
-	agent := &recorderAgent{}
-	registry := ai.NewToolRegistry(
-		ai.NewTool("noop", "does nothing",
-			func(_ context.Context, _ struct{}, _ ai.ToolCall) (ai.ToolResponse, error) {
-				return ai.ToolResponse{}, nil
-			}),
-	)
+// boot registers the Lua, agent and LuaAI providers and returns the kernel's
+// shared Lua environment.
+func boot(t *testing.T, luaAI *ailuaprovider.Provider, agent ai.Agent, registry ai.ToolRegistry) *hexlua.Environment {
+	t.Helper()
 
 	kernel := hex.New()
 
 	err := kernel.Register(
 		&luaprovider.Provider{},
 		&injectAgent{Agent: agent, Registry: registry},
-		&ailuaprovider.Provider{},
+		luaAI,
 	)
 	if err != nil {
 		t.Fatalf("Register: %v", err)
@@ -89,7 +86,6 @@ func TestProvider_endToEndBoot(t *testing.T) {
 
 	t.Cleanup(func() { _ = kernel.Shutdown(context.Background()) })
 
-	// Resolve the env and prove that agent.ask + agent.tools() work.
 	envAny, err := kernel.Make("lua")
 	if err != nil {
 		t.Fatalf("Make lua: %v", err)
@@ -100,15 +96,30 @@ func TestProvider_endToEndBoot(t *testing.T) {
 		t.Fatalf("lua binding = %T, want *hexlua.Environment", envAny)
 	}
 
-	err = env.ExecString(`
-		local agent = require("agent")
+	return env
+}
 
-		local tools = agent.tools()
+func TestProvider_installsTheAIModuleByDefault(t *testing.T) {
+	agent := &recorderAgent{}
+	registry := ai.NewToolRegistry(
+		ai.NewTool("noop", "does nothing",
+			func(_ context.Context, _ struct{}, _ ai.ToolCall) (ai.ToolResponse, error) {
+				return ai.ToolResponse{}, nil
+			}),
+	)
+
+	env := boot(t, &ailuaprovider.Provider{}, agent, registry)
+
+	err := env.ExecString(`
+		local ai = require("ai")
+
+		local tools, toolsErr = ai.tools()
+		if toolsErr ~= nil then error(toolsErr) end
 		if #tools ~= 1 or tools[1] ~= "noop" then
 			error("bad tools: " .. table.concat(tools, ","))
 		end
 
-		local response, err = agent.ask("session-x", "ping")
+		local response, err = ai.ask("session-x", "ping")
 		if err ~= nil then error(err) end
 
 		if response.text ~= "ack: ping" then
@@ -121,5 +132,73 @@ func TestProvider_endToEndBoot(t *testing.T) {
 
 	if len(agent.calls) != 1 {
 		t.Fatalf("agent calls = %d, want 1", len(agent.calls))
+	}
+}
+
+func TestProvider_doesNotRegisterTheLegacyAgentModule(t *testing.T) {
+	env := boot(t, &ailuaprovider.Provider{}, &recorderAgent{}, nil)
+
+	if err := env.ExecString(`require("agent")`, "legacy.lua"); err == nil {
+		t.Fatal(`the provider still registers "agent"; the module was renamed to "ai" with no alias`)
+	}
+}
+
+func TestProvider_honoursTheConfiguredModuleName(t *testing.T) {
+	env := boot(t, &ailuaprovider.Provider{ModuleName: "assistant"}, &recorderAgent{}, nil)
+
+	err := env.ExecString(`
+		local assistant = require("assistant")
+
+		local response, err = assistant.ask("s", "ping")
+		if err ~= nil then error(err) end
+		if response.text ~= "ack: ping" then
+			error("bad text: " .. response.text)
+		end
+
+		if pcall(require, "ai") then error("the default name should not be registered") end
+	`, "module_name_test.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+}
+
+func TestProvider_noOpsWithoutASharedLuaEnvironment(t *testing.T) {
+	kernel := hex.New()
+
+	if err := kernel.Register(&ailuaprovider.Provider{}); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	// Providers register during Bootstrap, so that is where the missing
+	// lua binding must turn into a silent no-op rather than an error.
+	if err := kernel.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap without hex/lua/provider = %v, want a silent no-op", err)
+	}
+
+	t.Cleanup(func() { _ = kernel.Shutdown(context.Background()) })
+
+	if _, err := kernel.Make("lua"); err == nil {
+		t.Fatal("a lua environment was bound; the provider must not bind one")
+	}
+}
+
+func TestProvider_requiresARegisteredAgentWithLua(t *testing.T) {
+	kernel := hex.New()
+
+	err := kernel.Register(
+		&luaprovider.Provider{},
+		&ailuaprovider.Provider{},
+	)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	err = kernel.Bootstrap(context.Background())
+	if err == nil {
+		t.Fatal("Bootstrap succeeded without an ai.Agent binding")
+	}
+
+	if !strings.Contains(err.Error(), `resolve "ai"`) {
+		t.Errorf("error does not name the missing agent binding: %v", err)
 	}
 }

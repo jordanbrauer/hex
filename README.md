@@ -178,7 +178,7 @@ Runnable example apps under [`examples/`](./examples):
   demo of the site engine.
 - [`examples/ai-lua`](./examples/ai-lua) — a minimal app that boots
   `hex/ai` + `hex/lua` and executes Lua scripts that call an LLM through
-  the `agent` module.
+  the `ai` module.
 
 ## Documentation
 

@@ -1,7 +1,7 @@
 # ADR 0025 — hex/ai wraps charm.land/fantasy
 
 - **Status:** Accepted
-- **Packages:** `hex/ai` (aliases, default agent, tools, registry, conversation store), `hex/ai/anthropic` + `hex/ai/openai` (provider factories), `hex/ai/provider` (service provider + embedded config), `hex/ai/lua` + `hex/ai/lua/provider` (the Lua `agent` module)
+- **Packages:** `hex/ai` (aliases, default agent, tools, registry, conversation store), `hex/ai/anthropic` + `hex/ai/openai` (provider factories), `hex/ai/provider` (service provider + embedded config), `hex/ai/lua` + `hex/ai/lua/provider` (the Lua `ai` module)
 - **Related:** ADR-0002 (single module), ADR-0007 (`hex/lua` runtime), ADR-0021 (`hex/mcp` names `hex/ai` as related)
 - **Tracker:** milestone m-0, TASK-82 (TASK-91 wired `ai.settings` into the provider; TASK-95 tracks persistent `ConversationStore` drivers)
 
@@ -139,14 +139,18 @@ narrows to a subset with fantasy's `Call.ActiveTools`.
 
 ### Lua surface: `hex/ai/lua` + `hex/ai/lua/provider`
 
-`hex/ai/lua` exposes the default agent to Lua as the module `agent`,
-installed by `hex/ai/lua/provider` through
-`env.PreloadModule("agent", …)` on the shared `hex/lua.Environment`:
+`hex/ai/lua` exposes the default agent to Lua as the module `ai`, installed
+by `hex/ai/lua/provider` through the module descriptor ADR-0026 defines
+(`module.Install(env)` on the shared `hex/lua.Environment`):
+
+> TASK-125 renamed the module from `agent` to `ai` and moved the binding onto
+> the ADR-0026 descriptor and `(value, err)` tuple convention. There is no
+> `agent` alias; the examples here use the current names.
 
 ```lua
-local agent = require("agent")
+local ai = require("ai")
 
-local response, err = agent.ask(conversation_id, text, {
+local response, err = ai.ask(conversation_id, text, {
     tools       = { "get_incident" }, -- ActiveTools subset
     temperature = 0.3,
     top_p       = 0.9,
@@ -154,21 +158,21 @@ local response, err = agent.ask(conversation_id, text, {
 })
 -- response = { text = "...", usage = { input_tokens = …, output_tokens = …, total_tokens = … }, steps = n }
 
-agent.tools()              -- sorted tool names from the registry
-agent.forget(conv_id)      -- drop stored history
+local names = ai.tools()       -- sorted tool names from the registry
+local ok = ai.forget(conv_id)  -- drop stored history; true on success
 ```
 
-`agent.ask` loads history from the configured `ConversationStore`,
-generates, and appends the user turn plus the assistant's flattened text
-back to the store. A history-save failure still returns the response —
-with the error as the second return value — because the model already
-answered. The module is created in the provider's `Register` — installing
-a module is a binding-time concern, not I/O — and the provider allocates a
-mutex around `Generate` by default, because a `*lua.LState` is not safe
-for concurrent use by event-bus or HTTP handlers. The Lua provider ships
-no `ConversationStore` of its own: with the default wiring each
-`agent.ask` is single-turn, and multi-turn history only exists when the
-consumer supplies `Store`.
+`ai.ask` loads history from the configured `ConversationStore`, generates, and
+appends the user turn plus the assistant's flattened text back to the store. A
+history-save failure logs a warning through `hex/log` and still returns the
+response — the model already answered, and the `(value, err)` convention never
+returns a value together with an error. The module is created in the
+provider's `Register` — installing a module is a binding-time concern, not I/O
+— and the provider allocates a mutex around `Generate` by default, because a
+`*lua.LState` is not safe for concurrent use by event-bus or HTTP handlers.
+The Lua provider ships no `ConversationStore` of its own: with the default
+wiring each `ai.ask` is single-turn, and multi-turn history only exists when
+the consumer supplies `Store`.
 
 ### Escape hatch
 
