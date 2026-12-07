@@ -23,7 +23,7 @@ func newEnv(t *testing.T, bindings lua.Bindings) *hexlua.Environment {
 }
 
 // TestNew_describesTheModuleWithoutBindings proves the zero-bindings
-// descriptor carries the metadata `hex gen-lua` renders.
+// descriptor carries the metadata `hex gen lua` renders.
 func TestNew_describesTheModuleWithoutBindings(t *testing.T) {
 	module := lua.New(lua.Bindings{})
 

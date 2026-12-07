@@ -23,12 +23,12 @@ project_name: hex
 dist: ./dist
 
 # Render the manpages before building so they can be packaged into the
-# archives and installed by the Homebrew formula. gen-man rewrites the
+# archives and installed by the Homebrew formula. gen man rewrites the
 # generated markdown from the live command tree; pandoc renders every
 # docs/man/*.md to roff. Requires pandoc on the release runner.
 before:
   hooks:
-    - go run ./cmd/hex gen-man
+    - go run ./cmd/hex gen man
     - bash -c 'mkdir -p man && for f in docs/man/*.md; do pandoc -s -t man "$f" -o "man/$(basename "$f" .md)"; done'
 
 builds:

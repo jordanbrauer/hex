@@ -91,6 +91,7 @@ Point a browser at <http://localhost:8080>.
 | TUI primitives | [`tui`](./tui) |
 | Small utilities | [`clock`](./clock), [`id`](./id), [`errors`](./errors), [`hash`](./hash), [`retry`](./retry), [`ratelimit`](./ratelimit), [`httpx`](./httpx), [`validate`](./validate), [`env`](./env), [`build`](./build) |
 | Scaffolder CLI | [`cmd/hex`](./cmd/hex) |
+| Generated artifacts (manpages, Teal stubs) + `gen man`/`gen lua` | [`gen`](./gen), [`gen/framework`](./gen/framework) |
 
 ## A quick tour
 

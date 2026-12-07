@@ -97,7 +97,7 @@ go test -race ./...
 `just check` is the real pre-commit gate, but it runs `golangci-lint`, which is **not installed** in this
 environment — `just lint` will fail for toolchain reasons. Run the three commands above instead, and state
 that lint was left to CI. If the ticket touched `cmd/hex`'s cobra tree, flags, or Teal stubs, also verify
-manpage freshness: `go run ./cmd/hex gen-man && git diff --exit-code -- docs/man` (see the
+manpage freshness: `go run ./cmd/hex gen man && git diff --exit-code -- docs/man` (see the
 `regen-manpages` skill).
 
 If the ticket touched `docs/wiki/` frontend sources, add:

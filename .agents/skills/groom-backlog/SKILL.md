@@ -21,7 +21,7 @@ board plus docs/ADR history is more context than one pass should hold.
 
 - One `Explore` (or read-only `general-purpose`) subagent per audit lane: *task auditor* (per-milestone:
   refs exist, `git log --grep="TASK-N"`, ACs/status), *docs auditor* (doc-1 vs package tree, README matrix,
-  `gen-man` diff, ADR/decision cross-refs, site content naming), *decision auditor* (proposed/superseded
+  `gen man` diff, ADR/decision cross-refs, site content naming), *decision auditor* (proposed/superseded
   decisions vs tickets depending on them, open items), *problem auditor* (`TODO/FIXME` sweep, docs
   limitations, ADR open consequences, CI/tooling gaps).
 - Each returns **structured findings only** — type, subject, evidence command/path/commit, suggested action;
@@ -60,7 +60,7 @@ board plus docs/ADR history is more context than one pass should hold.
 5. **Under-specified** — no ACs where the milestone implies done-ness, no refs, "TBD/decide later",
    a bug ticket without a reproduction, silently widened scope.
 6. **Doc drift** — doc-1 scope table vs actual packages; README matrix missing packages; manpage drift
-   (`go run ./cmd/hex gen-man && git diff --exit-code -- docs/man`); ADR/site text naming removed things;
+   (`go run ./cmd/hex gen man && git diff --exit-code -- docs/man`); ADR/site text naming removed things;
    stale milestone titles (e.g. a milestone still called "hex/wiki engine").
 7. **Untracked known problem** — `grep -rn 'TODO\|FIXME'` in source; decision "open items"; ADR "open
    consequences"; docs limitations; CI/tooling gaps.

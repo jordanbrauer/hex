@@ -160,7 +160,8 @@ func (Repository) Read(_ context.Context, path string) ([]byte, error) {
 }
 
 // ManTemplate returns an embedded hand-authored manpage prose block by
-// name (e.g. "hex.1.intro.md"), used by `hex gen-man`.
+// name (e.g. "hex.1.intro.md") — an intro or footer block — used by
+// `hex gen man`.
 func ManTemplate(name string) ([]byte, error) {
 	return manTemplatesFS.ReadFile("mantemplates/" + name)
 }

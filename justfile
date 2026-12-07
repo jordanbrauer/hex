@@ -220,24 +220,25 @@ fmt-check:
 man-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    go run ./cmd/hex gen-man
+    go run ./cmd/hex gen man
     if ! git diff --quiet -- docs/man; then
         echo "Generated manpage markdown is stale."
-        echo "Run 'just man' (or 'go run ./cmd/hex gen-man') and commit docs/man/*.md."
+        echo "Run 'just man' (or 'go run ./cmd/hex gen man') and commit docs/man/*.md."
         git diff -- docs/man
         exit 1
     fi
 
 # Verify generated Teal type stubs match their Lua module descriptors. Runs
-# before man-check because hex.3 renders from those stubs. Helper for lint.
+# before man-check because hex.3 renders from the same descriptors. Helper for
+# lint.
 [private]
 lua-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    go run ./cmd/hex gen-lua
+    go run ./cmd/hex gen lua
     if ! git diff --quiet -- '*.d.tl'; then
         echo "Generated Teal type stubs are stale."
-        echo "Run 'just lua' (or 'go run ./cmd/hex gen-lua') and commit the regenerated <pkg>/lua/*.d.tl."
+        echo "Run 'just lua' (or 'go run ./cmd/hex gen lua') and commit the regenerated <pkg>/lua/*.d.tl."
         git diff -- '*.d.tl'
         exit 1
     fi
@@ -251,13 +252,13 @@ tidy:
 # search/lua/lua.go today, every binding once TASK-104 lands); commit the
 # regenerated <pkg>/lua/<module>.d.tl.
 lua:
-    go run ./cmd/hex gen-lua
+    go run ./cmd/hex gen lua
 
 # Regenerate the manpage markdown sources and render them to roff with
 # pandoc. Requires pandoc on PATH. Generated: docs/man/hex.{1,3}.md;
 # hand-authored: docs/man/hex.5.md, docs/man/hex.7.md.
 man:
-    go run ./cmd/hex gen-man
+    go run ./cmd/hex gen man
     @mkdir -p man
     @for f in docs/man/*.md; do \
         base=$(basename "$f" .md); \

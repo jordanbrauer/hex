@@ -40,7 +40,7 @@ import (
 )
 
 // TypeStub is the Teal .d.tl source describing the `i18n` module. It is
-// generated from the New descriptor by `hex gen-lua`: edit the descriptor
+// generated from the New descriptor by `hex gen lua`: edit the descriptor
 // below, then run `just lua`, rather than editing the file by hand.
 //
 //go:embed i18n.d.tl

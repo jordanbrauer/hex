@@ -15,12 +15,13 @@ import (
 	luaprovider "github.com/jordanbrauer/hex/lua/provider"
 
 	"github.com/jordanbrauer/hex/cmd/hex/app/build"
-	"github.com/jordanbrauer/hex/cmd/hex/app/command/genlua"
-	"github.com/jordanbrauer/hex/cmd/hex/app/command/genman"
 	initcmd "github.com/jordanbrauer/hex/cmd/hex/app/command/init"
 	makegroup "github.com/jordanbrauer/hex/cmd/hex/app/command/make"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/publish"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/site"
+	"github.com/jordanbrauer/hex/cmd/hex/infrastructure/embedfs"
+	"github.com/jordanbrauer/hex/gen"
+	"github.com/jordanbrauer/hex/gen/framework"
 )
 
 // commandPluginDir is where hex looks for repo-local command plugins
@@ -65,10 +66,28 @@ func Root(app *hex.App) *cobra.Command {
 		// hex:commands
 	)
 
-	// gen-man introspects the tree above it was just given, so it's
-	// added last — by the time its RunE runs, root already has every
-	// other command (including gen-man itself) attached.
-	root.AddCommand(genlua.New(), genman.New(root))
+	// gen renders the manpages and Teal stubs, so it is added last — by the
+	// time `gen man` runs, root already has every other command (including
+	// gen itself) attached, so the generated reference is complete. The
+	// group is hidden on the CLI; consumer apps mount their own visible
+	// catalogue (TASK-129).
+	root.AddCommand(gen.New(gen.Options{
+		Hidden: true,
+		Root:   root,
+		Man: gen.ManOptions{
+			Name:    "hex",
+			Section: 1,
+			Intro:   func() ([]byte, error) { return embedfs.ManTemplate("hex.1.intro.md") },
+			Footer:  func() ([]byte, error) { return embedfs.ManTemplate("hex.1.footer.md") },
+			Lua: &gen.LuaManOptions{
+				Section: 3,
+				Intro:   func() ([]byte, error) { return embedfs.ManTemplate("hex.3.intro.md") },
+				Footer:  func() ([]byte, error) { return embedfs.ManTemplate("hex.3.footer.md") },
+			},
+			OutDir: "docs/man",
+		},
+		Lua: gen.LuaOptions{Entries: framework.Catalog()},
+	}))
 
 	loadCommandPlugins(root)
 

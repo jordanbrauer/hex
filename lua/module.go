@@ -137,7 +137,7 @@ func Raw(fn lua.LGFunction) FuncOption {
 
 // Record declares one auxiliary Teal record: the shape of a table a module
 // function accepts or returns, such as a query or a result row. Records are
-// declared on the module with Module.Record and rendered by `hex gen-lua`
+// declared on the module with Module.Record and rendered by `hex gen lua`
 // alongside the module's own record, so function signatures can name them
 // (`{document}`, `query`, `results`).
 //
@@ -207,13 +207,13 @@ type Module struct {
 	// StubDoc is the one-line comment at the top of the module's
 	// generated Teal stub, describing what the module is and which
 	// provider installs it — e.g. "Type stub for the `cache` Lua module
-	// installed by hex/cache/provider." The `hex gen-lua` generator
+	// installed by hex/cache/provider." The `hex gen lua` generator
 	// emits it and the hex(3) manpage uses it as the module description.
 	StubDoc string
 
 	// Stub is the module's Teal .d.tl source. Install registers it with
 	// Environment.SetType; an empty Stub registers no type. Generated
-	// stubs are rendered from the function metadata by `hex gen-lua` and
+	// stubs are rendered from the function metadata by `hex gen lua` and
 	// embedded from <pkg>/lua/<module>.d.tl.
 	Stub string
 
@@ -281,7 +281,7 @@ func (m *Module) Field(name, typ string, value any) *Module {
 //	Func("add", b.add, lua.Params(lua.Required("documents", "{document}")))
 //
 // Records render after the module's own record, so the stub's leading doc
-// comment stays the module description genman reads for hex(3).
+// comment stays the module description the manpage renderer reads for hex(3).
 func (m *Module) Record(name, doc string, fields ...RecordField) *Module {
 	rec := &Record{Name: name, Doc: doc, Fields: make([]RecordField, len(fields))}
 	copy(rec.Fields, fields)

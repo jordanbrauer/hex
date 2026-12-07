@@ -47,7 +47,7 @@ not the app template.
 │                       #   featureflag, clock, id, errors, hash, retry,
 │                       #   ratelimit, httpx, validate, telemetry, bdd,
 │                       #   view, webtest, env, build, hextest, site,
-│                       #   content, search, mcp, asset, ai
+│                       #   content, search, mcp, asset, ai, gen
 ├── <package>/provider/ # optional — service provider that wires the
 │                       #   package into hex.App. Consumers register this
 │                       #   in their app/boot.go.
@@ -138,18 +138,20 @@ markers from templates or scaffolded apps. Full contract:
 ### Generated Teal stubs
 
 A Lua module's Teal type stub (`<pkg>/lua/<module>.d.tl`) is generated
-from its descriptor: `hex gen-lua` calls the explicit catalog of
-`func() *lua.Module` constructors in
-`cmd/hex/app/command/genlua/cmd.go`, renders each module's
-`Params`/`Returns`/`Record`/`StubDoc` metadata (auxiliary `Record`
-declarations render after the module's own record), and writes the file
-with a `DO NOT EDIT` header. Never hand-edit a generated stub — change the
+from its descriptor: `hex gen lua` renders the explicit catalogue of
+`gen.Entry` constructors in `gen/framework/catalog.go` — each entry pairs
+a `func() *lua.Module` constructor with the stub's target path — writing
+each module's `Params`/`Returns`/`Record`/`StubDoc` metadata (auxiliary
+`Record` declarations render after the module's own record) with a
+`DO NOT EDIT` header. Never hand-edit a generated stub — change the
 descriptor (`cache/lua/lua.go`, `disk/lua/lua.go`, `search/lua/lua.go`) and
 run `just lua`. `just
-lua-check` regenerates and fails on git diff, and hex(3) renders from
-the stubs, so stale stubs fail both gates. Adding a module to the
-catalog is what opts it into generation; a module keeps a hand-written
-stub only until its descriptor lands (TASK-104).
+lua-check` regenerates and fails on git diff, and hex(3) renders from the
+same descriptors, so stale stubs fail both gates. Adding a module to the
+catalogue is what opts it into generation; a module keeps a hand-written
+stub only until its descriptor lands (TASK-104). The renderers and the
+`gen man`/`gen lua` commands live in `hex/gen`; consumer apps mount them
+with their own catalogue (TASK-129).
 
 ## Building and testing
 
@@ -170,7 +172,7 @@ just cover          # HTML coverage report
 just fmt            # gofmt -s -w .
 just vet            # go vet ./...
 just lint           # fmt-check + lua-check (Teal stub drift) + man-check (manpage drift) + golangci-lint
-just lua            # regenerate the generated Teal stubs (`hex gen-lua`)
+just lua            # regenerate the generated Teal stubs (`hex gen lua`)
 just vuln           # govulncheck ./... against vuln.go.dev (needs the network; CI: every push + PR)
 just check          # lint + vet + race + examples — the pre-commit gate
 just tidy           # go mod tidy

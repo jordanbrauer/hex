@@ -48,7 +48,7 @@ just fmt            # gofmt -s -w .
 just fmt-check      # fail if anything would change
 just vet            # go vet ./...
 just lint           # fmt-check + lua-check + man-check + golangci-lint (see .golangci.yml)
-just lua            # regenerate the generated Teal stubs (`hex gen-lua`)
+just lua            # regenerate the generated Teal stubs (`hex gen lua`)
 just vuln           # govulncheck ./... against vuln.go.dev (needs the network)
 just check          # lint (fmt-check + lua-check + man-check + golangci-lint) + vet + race + examples — the pre-commit gate
 just tidy           # go mod tidy

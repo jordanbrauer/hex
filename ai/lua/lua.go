@@ -50,7 +50,7 @@ import (
 )
 
 // typeStub is the generated Teal .d.tl source describing the `ai` module. It
-// is rendered from the New descriptor by `hex gen-lua`: edit the descriptor
+// is rendered from the New descriptor by `hex gen lua`: edit the descriptor
 // below, then run `just lua`, rather than editing the file by hand.
 //
 //go:embed ai.d.tl

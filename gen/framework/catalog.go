@@ -1,0 +1,57 @@
+// Package framework is the hex framework's own Lua module catalogue. It lists
+// every binding package whose Teal stub is generated from its descriptor, and
+// the path that stub is committed at, so the hex CLI and a consumer app
+// describe the framework's Lua surface with the same entries.
+//
+// It is a subpackage of hex/gen on purpose: hex/gen itself imports only
+// hex/lua, so an application that mounts the generators does not have to import
+// all thirteen binding packages. An app starts from the framework entries it
+// wants and appends its own.
+package framework
+
+import (
+	ailua "github.com/jordanbrauer/hex/ai/lua"
+	cachelua "github.com/jordanbrauer/hex/cache/lua"
+	configlua "github.com/jordanbrauer/hex/config/lua"
+	dblua "github.com/jordanbrauer/hex/db/lua"
+	disklua "github.com/jordanbrauer/hex/disk/lua"
+	envlua "github.com/jordanbrauer/hex/env/lua"
+	eventslua "github.com/jordanbrauer/hex/events/lua"
+	"github.com/jordanbrauer/hex/gen"
+	i18nlua "github.com/jordanbrauer/hex/i18n/lua"
+	loglua "github.com/jordanbrauer/hex/log/lua"
+	"github.com/jordanbrauer/hex/lua"
+	policylua "github.com/jordanbrauer/hex/policy/lua"
+	queuelua "github.com/jordanbrauer/hex/queue/lua"
+	searchlua "github.com/jordanbrauer/hex/search/lua"
+	sitelua "github.com/jordanbrauer/hex/site/lua"
+)
+
+// Catalog returns the framework catalogue: one entry per descriptor-backed Lua
+// module, in require-name order. It is deliberately explicit and reviewable —
+// adding a constructor here opts that module into stub generation and the
+// lua-check drift gate.
+//
+// Each constructor is called with zero bindings. A descriptor must build its
+// full module tree without dereferencing a backend (ADR-0026), so that is safe
+// and means generation never needs a live database, cache, or application.
+//
+// The returned slice is fresh, so a caller may append its own entries or filter
+// the framework's without mutating shared state.
+func Catalog() []gen.Entry {
+	return []gen.Entry{
+		{Module: func() *lua.Module { return ailua.New(ailua.Bindings{}) }, Target: "ai/lua/ai.d.tl"},
+		{Module: func() *lua.Module { return cachelua.New(cachelua.Bindings{}) }, Target: "cache/lua/cache.d.tl"},
+		{Module: func() *lua.Module { return configlua.New(configlua.Bindings{}) }, Target: "config/lua/config.d.tl"},
+		{Module: func() *lua.Module { return dblua.New(dblua.Bindings{}) }, Target: "db/lua/db.d.tl"},
+		{Module: func() *lua.Module { return disklua.New(disklua.Bindings{}) }, Target: "disk/lua/disk.d.tl"},
+		{Module: func() *lua.Module { return envlua.New(envlua.Bindings{}) }, Target: "env/lua/env.d.tl"},
+		{Module: func() *lua.Module { return eventslua.New(eventslua.Bindings{}) }, Target: "events/lua/events.d.tl"},
+		{Module: func() *lua.Module { return i18nlua.New(i18nlua.Bindings{}) }, Target: "i18n/lua/i18n.d.tl"},
+		{Module: func() *lua.Module { return loglua.New(loglua.Bindings{}) }, Target: "log/lua/log.d.tl"},
+		{Module: func() *lua.Module { return policylua.New(policylua.Bindings{}) }, Target: "policy/lua/policy.d.tl"},
+		{Module: func() *lua.Module { return queuelua.New(queuelua.Bindings{}) }, Target: "queue/lua/queue.d.tl"},
+		{Module: func() *lua.Module { return searchlua.New(searchlua.Bindings{}) }, Target: "search/lua/search.d.tl"},
+		{Module: func() *lua.Module { return sitelua.New(sitelua.Bindings{}) }, Target: "site/lua/site.d.tl"},
+	}
+}

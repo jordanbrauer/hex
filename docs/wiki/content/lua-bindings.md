@@ -68,7 +68,7 @@ func New(b Bindings) *hexlua.Module {
 Two rules keep generation safe:
 
 - **Construction is schema-only.** `New(Bindings{})` must not touch the
-  backend, open a connection, or run a handler. That is how `hex gen-lua`
+  backend, open a connection, or run a handler. That is how `hex gen lua`
   describes a module without a live database or cache.
 - **Docs are real embedded files.** `module.md` and `docs/<fn>.md` are
   `//go:embed`-ed, so they are diffable and syntax-highlighted instead of Go
@@ -95,7 +95,7 @@ local mirrors, err = config.string_slice("app.mirrors")
 ```
 
 The rule is part of the API (ADR-0026) and is enforced mechanically:
-`lua.Module.Validate` rejects a non-snake_case name, `hex gen-lua` fails
+`lua.Module.Validate` rejects a non-snake_case name, `hex gen lua` fails
 instead of writing a stub for a violating descriptor, and `Module.Install`
 returns the same error when a provider installs one. There is no escape
 hatch, because no module needs one — a camelCase or PascalCase name is a
@@ -216,20 +216,20 @@ not apply to it, and it renders as `...: <type>` in the signature plus a
 5. Regenerate the stub and run the drift gate:
 
    ```bash
-   hex gen-lua      # renders every cataloged module descriptor
+   hex gen lua      # renders every catalogued module descriptor
    just lua-check   # in the hex repo: fails if a committed <pkg>.d.tl is stale
    ```
 
-### The gen-lua catalog is explicit
+### The framework catalogue is explicit
 
-`hex gen-lua` renders only the modules listed in the catalog at
-`cmd/hex/app/command/genlua/cmd.go`. Adding a module there is a **manual,
-reviewable step** — the scaffolder never patches the catalog for you, because
-the catalog is framework code and silently growing it would make the drift
-gate non-obvious.
+`hex gen lua` renders only the modules listed in the framework catalogue at
+`gen/framework/catalog.go` (each entry pairs a descriptor constructor with the
+stub's target path). Adding a module there is a **manual, reviewable step** —
+the scaffolder never patches the catalogue for you, because it is framework
+code and silently growing it would make the drift gate non-obvious.
 
-In the hex repository, cataloging a binding and running `just lua` (or
-`hex gen-lua`) replaces its stub, and `just lua-check` fails when a committed
+In the hex repository, cataloguing a binding and running `just lua` (or
+`hex gen lua`) replaces its stub, and `just lua-check` fails when a committed
 `<pkg>.d.tl` is stale. A scaffolded binding starts with a placeholder stub
 that already carries the example function's signature, so the package builds
 and Teal type-checks immediately; replacing that placeholder is what needs the
@@ -278,7 +278,7 @@ end
 Declared fields render **before** the functions, in declaration order, and
 `Loader` sets each one on the module table, so `env.name` needs no call. The
 value is read from `Bindings` when `New` builds the descriptor — static
-metadata, which is what keeps `New(Bindings{})` safe for `hex gen-lua`. A
+metadata, which is what keeps `New(Bindings{})` safe for `hex gen lua`. A
 value `lua/conv` cannot represent is a descriptor bug: requiring the module
 raises a Lua error naming the module and field.
 
@@ -320,7 +320,7 @@ Teal type-checking exactly like the function signatures: passing
 
 Records are hand-declared metadata, like `Param.Type`, and stay in sync with
 the `lua:"…"` tags the handler decodes into. Deriving them from Go structs is
-still a future gen-lua decision (TASK-121).
+still a future `gen lua` decision (TASK-121).
 
 ## Typed table arguments
 

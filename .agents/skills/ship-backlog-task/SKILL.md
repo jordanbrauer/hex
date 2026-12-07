@@ -114,7 +114,7 @@ Add evidence whenever the AC talks about observable behaviour — never "the cod
 - **site/CLI**: build the binary (`just bin`) and exercise it, e.g.
   `./hex site build <content> --theme <theme> --out /tmp/x` then grep/serve the output; or
   `go run ./cmd/hex site serve ... --dev` and `curl` the route.
-- **manpages**: `go run ./cmd/hex gen-man && git diff --exit-code -- docs/man`.
+- **manpages**: `go run ./cmd/hex gen man && git diff --exit-code -- docs/man`.
 - **docs/wiki frontend**: `cd docs/wiki && pnpm install --frozen-lockfile && pnpm run build`.
 - **scaffolder**: run the generator against a temp dir and inspect the emitted tree + marker wiring.
 

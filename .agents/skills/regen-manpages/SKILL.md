@@ -27,7 +27,7 @@ markdown no longer matches what the generator produces.
 ## Fix
 
 ```sh
-go run ./cmd/hex gen-man   # regenerates docs/man/hex.{1,3}.md
+go run ./cmd/hex gen man   # regenerates docs/man/hex.{1,3}.md
 git diff -- docs/man       # review, then commit the result
 ```
 
@@ -37,13 +37,14 @@ local inspection — the roff is not committed.
 ## Gotchas
 
 - Never hand-edit `docs/man/hex.1.md` or `hex.3.md`; the next
-  `gen-man` run overwrites your edit and the drift check fails again.
+  `gen man` run overwrites your edit and the drift check fails again.
   Fix the source (command help text or Teal stubs) instead.
-- hex.3 renders from the Teal stubs, and generated stubs
-  (`<pkg>/lua/<module>.d.tl`) come from their module descriptor. When
-  hex.3 drift traces to one of those stubs, run `just lua` first (or
-  `go run ./cmd/hex gen-lua`), then `gen-man` — `lua-check` guards the
+- hex.3 renders from the same Lua module descriptors as the Teal stubs
+  (`<pkg>/lua/<module>.d.tl`), not from the committed files. When hex.3
+  drift traces to a stub, run `just lua` first (or
+  `go run ./cmd/hex gen lua`), then `gen man` — `lua-check` guards the
   same files one step earlier.
-- The generator is the hidden `hex gen-man` command
-  (`cmd/hex/app/command/genman/`), which is why the fix always goes
-  through `go run ./cmd/hex` — no separate tool.
+- The generators are the hidden `hex gen man` and `hex gen lua` commands
+  (the `hex/gen` package, mounted in `cmd/hex/app/command/root.go`), which
+  is why the fix always goes through `go run ./cmd/hex` — no separate
+  tool.

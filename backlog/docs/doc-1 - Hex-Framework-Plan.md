@@ -40,6 +40,7 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/db` | Database connection + migration runner |
 | `hex/config` | Config loading (files + env + embedded defaults) |
 | `hex/build` | Version/commit/time via ldflags |
+| `hex/gen` | Generated-artifact renderers: manpage markdown from a Cobra command tree, Teal type stubs from Lua module descriptors, plus the `gen man`/`gen lua` command group. The framework's own Lua catalogue lives in `hex/gen/framework` so importing `hex/gen` does not pull in every binding (TASK-119) |
 | `hex/log` | Structured logging setup |
 | `hex/cli` | Cobra root command scaffolding + common flags |
 | `hex/cron` | Scheduled job runner |

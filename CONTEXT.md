@@ -40,6 +40,10 @@ _Avoid_: Scaffold (when referring to a single file), template (that's what gener
 The full project structure created by `hex init`. A scaffold is a complete, runnable project.
 _Avoid_: Skeleton, boilerplate, starter
 
+**Catalogue** (generation):
+The explicit list of `gen.Entry` values that opts Lua modules into Teal stub generation and the lua-check drift gate. Each entry pairs a `func() *lua.Module` descriptor constructor with the stub's target path. The framework's own catalogue lives in `hex/gen/framework`; a consumer app appends its own entries (TASK-129).
+_Avoid_: Catalog, module list, registry (that's providers)
+
 **Env Map**:
 A YAML file (`config/env.yaml`) that declaratively maps config keys to environment variable names. Not app config — it's a binding declaration that tells Viper which env vars override which config keys.
 _Avoid_: Env config, environment file (that's `.env`)
