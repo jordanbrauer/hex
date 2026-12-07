@@ -3,12 +3,76 @@
 -- Type stub for the `disk` Lua module installed by hex/disk/provider.
 
 local record disk
+    --- Read the file at `path` and return its contents as a byte string.
+    ---
+    --- Returns `(content, nil)` on success. A missing file returns
+    --- `(nil, message)` with `disk: not found`; other driver failures return the
+    --- driver's message.
+    ---@param path string
+    ---@return string
+    ---@return string
     get: function(path: string): (string, string)
+    --- Write `content` to `path`, replacing any existing file.
+    ---
+    --- Missing parent directories are created. `content` is a byte string — Lua
+    --- strings may hold any byte, including zeros, so binary files work without
+    --- encoding. Returns `(true, nil)` on success and `(nil, message)` when the
+    --- write fails or `path` is invalid.
+    ---@param path string
+    ---@param content string
+    ---@return boolean
+    ---@return string
     put: function(path: string, content: string): (boolean, string)
+    --- Remove the file at `path`.
+    ---
+    --- Deleting a file that does not exist is not an error. Returns `(true, nil)`
+    --- on success and `(nil, message)` when the driver fails or `path` is invalid.
+    --- This is a file operation: directory removal is not bound yet.
+    ---@param path string
+    ---@return boolean
+    ---@return string
     delete: function(path: string): (boolean, string)
+    --- Report whether `path` exists as a file or a directory.
+    ---
+    --- Returns `(true, nil)` or `(false, nil)`, and `(nil, message)` when `path` is
+    --- invalid or the driver fails.
+    ---@param path string
+    ---@return boolean
+    ---@return string
     exists: function(path: string): (boolean, string)
+    --- List the immediate children of the directory at `prefix`, not recursively.
+    ---
+    --- `prefix` is optional: omit it, or pass `""` or `"."`, for the disk root.
+    --- Returned names are relative to the disk root and forward-slash-separated,
+    --- including the prefix (e.g. `"notes/a.txt"`). Returns an array table of
+    --- strings, and `(nil, message)` when the directory is missing or the driver
+    --- fails.
+    ---
+    --- Teal's function types have no optional-argument syntax, so the generated
+    --- stub declares `prefix` as required; Teal scripts pass `""` to list the
+    --- disk root.
+    ---@param prefix string
+    ---@return {string}
+    ---@return string
     list: function(prefix: string): ({string}, string)
+    --- Return a publicly reachable URL for `path`.
+    ---
+    --- Drivers with no URL scheme — including the local driver unless it was
+    --- configured with a URL prefix — return `(nil, message)` carrying
+    --- `disk: operation not supported by this driver`. A missing URL is reported
+    --- as an error rather than an absent value, so scripts should treat this
+    --- function as optional functionality.
+    ---@param path string
+    ---@return string
+    ---@return string
     url: function(path: string): (string, string)
+    --- Return the byte length of the file at `path`.
+    ---
+    --- Returns `(size, nil)` on success. A missing file, a directory, or a driver
+    --- failure returns `(nil, message)`.
+    ---@param path string
+    ---@return integer
+    ---@return string
     size: function(path: string): (integer, string)
 end
 

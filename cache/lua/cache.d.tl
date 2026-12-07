@@ -3,11 +3,58 @@
 -- Type stub for the `cache` Lua module installed by hex/cache/provider.
 
 local record cache
+    --- Return the value stored at `key`.
+    ---
+    --- Returns `(value, err)`: the stored string on a hit, `(nil, nil)` on a
+    --- miss, and `(nil, message)` when the backend fails.
+    ---@param key string
+    ---@return string
+    ---@return string
     get: function(key: string): (string, string)
+    --- Write `value` under `key`.
+    ---
+    --- `ttl_seconds` is optional: omit it (or pass 0 or `nil`) for an entry that
+    --- does not expire, or pass the lifetime in seconds. Returns `(true, nil)` on success
+    --- and `(nil, message)` when the backend fails.
+    ---@param key string
+    ---@param value string
+    ---@param ttl_seconds number
+    ---@return boolean
+    ---@return string
     set: function(key: string, value: string, ttl_seconds: number): (boolean, string)
+    --- Remove `key` from the cache.
+    ---
+    --- Deleting a key that does not exist is not an error. Returns `(true, nil)`
+    --- on success and `(nil, message)` when the backend fails.
+    ---@param key string
+    ---@return boolean
+    ---@return string
     delete: function(key: string): (boolean, string)
+    --- Report whether `key` is present and not expired.
+    ---
+    --- Returns `(true, nil)` or `(false, nil)`, and `(nil, message)` when the
+    --- backend fails.
+    ---@param key string
+    ---@return boolean
+    ---@return string
     has: function(key: string): (boolean, string)
+    --- Remove every entry from the cache.
+    ---
+    --- Drivers that treat a full flush as destructive (shared Redis, for example)
+    --- may refuse; that refusal arrives as `(nil, message)`. Returns
+    --- `(true, nil)` on success.
+    ---@return boolean
+    ---@return string
     clear: function(): (boolean, string)
+    --- Atomically add `delta` to the numeric value at `key` and return the new
+    --- value.
+    ---
+    --- A missing key is created with the value `delta`. Non-numeric existing
+    --- values fail with `(nil, message)`.
+    ---@param key string
+    ---@param delta integer
+    ---@return integer
+    ---@return string
     increment: function(key: string, delta: integer): (integer, string)
 end
 

@@ -153,6 +153,18 @@ module the app depends on (or an upstream contribution), which is why the
 stub-generation step is documented as manual rather than wired into
 `hex make lua`.
 
+## Generated stubs carry the docs
+
+A generated record repeats the descriptor metadata as comments: each
+function's `docs/<fn>.md` markdown as `---` prose, followed by LuaDoc tags —
+`---@param <name> <type>` per parameter and `---@return <type>` per return
+entry. Optional parameters get the same tag, because Teal has no
+optional-argument syntax to advertise.
+
+The tags are documentation only. The Teal compiler ignores comments and
+`hex(3)` renders signatures, so they add no type-checking behaviour; they
+keep the prose and type surface next to each field in the generated file.
+
 ## Typed table arguments
 
 A Lua table argument can be decoded into a typed Go struct, so options do

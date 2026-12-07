@@ -3,6 +3,12 @@
 // (<pkg>/lua/<module>.d.tl), so the descriptor is the single source of
 // truth for runtime registration, Teal typing, and the hex(3) manpage.
 //
+// Each generated record repeats the descriptor metadata as comments — the
+// function's markdown doc as `---` prose, then `---@param`/`---@return`
+// LuaDoc tags. Those tags are documentation only: the Teal compiler ignores
+// comments and genman skips them, so the stub's type surface is still the
+// record field signatures.
+//
 // The generated stubs are committed; `just lua-check` regenerates them and
 // fails on drift, the same way man-check guards docs/man.
 package genlua
