@@ -42,11 +42,11 @@ func Boot(kernel any) error {
 	for name, body := range files {
 		p := filepath.Join(dir, name)
 
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 			t.Fatalf("mkdir: %v", err)
 		}
 
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatalf("write %s: %v", name, err)
 		}
 	}
@@ -69,7 +69,7 @@ func TestGenerate_defaultFlavourWritesTheFrontendProject(t *testing.T) {
 	read := func(rel string) string {
 		t.Helper()
 
-		data, err := os.ReadFile(filepath.Join(dir, rel))
+		data, err := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 		if err != nil {
 			t.Fatalf("missing %s: %v", rel, err)
 		}

@@ -221,7 +221,7 @@ var (
 
 // NewPlugin reads dir/config.toml and returns the loaded Plugin.
 func NewPlugin(dir string) (*Plugin, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "config.toml"))
+	data, err := os.ReadFile(filepath.Join(dir, "config.toml")) //nolint:gosec // G304: dir is the plugin directory the caller asked to load
 	if err != nil {
 		return nil, fmt.Errorf("plugin: read %s: %w", dir, err)
 	}

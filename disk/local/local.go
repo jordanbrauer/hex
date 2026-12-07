@@ -132,7 +132,7 @@ func (l *Local) Get(_ context.Context, p string) ([]byte, error) {
 		return nil, err
 	}
 
-	data, err := os.ReadFile(full)
+	data, err := os.ReadFile(full) //nolint:gosec // G304: resolve() rejects paths that escape the disk root
 
 	return data, translateErr(err)
 }
@@ -144,7 +144,7 @@ func (l *Local) Reader(_ context.Context, p string) (io.ReadCloser, error) {
 		return nil, err
 	}
 
-	f, err := os.Open(full)
+	f, err := os.Open(full) //nolint:gosec // G304: resolve() rejects paths that escape the disk root
 
 	return f, translateErr(err)
 }
@@ -228,7 +228,7 @@ func (l *Local) Writer(_ context.Context, p string) (io.WriteCloser, error) {
 		return nil, fmt.Errorf("disk/local: mkdir parents: %w", err)
 	}
 
-	f, err := os.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, l.opts.FileMode)
+	f, err := os.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, l.opts.FileMode) //nolint:gosec // G304: resolve() rejects paths that escape the disk root
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +258,7 @@ func (l *Local) Copy(ctx context.Context, src, dst string) error {
 		return err
 	}
 
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 
 	out, err := l.Writer(ctx, dst)
 	if err != nil {

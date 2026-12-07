@@ -40,7 +40,7 @@ func TestOpen_sqliteInMemory(t *testing.T) {
 		t.Fatalf("Open error = %v", err)
 	}
 
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	if err := conn.Ping(); err != nil {
 		t.Errorf("Ping error = %v", err)
@@ -57,7 +57,7 @@ func TestOpen_appliesPragmas(t *testing.T) {
 		t.Fatalf("Open error = %v", err)
 	}
 
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	var enabled int
 	if err := conn.QueryRow("PRAGMA foreign_keys").Scan(&enabled); err != nil {
@@ -92,7 +92,7 @@ func TestOpen_poolConfigApplied(t *testing.T) {
 		t.Fatalf("Open error = %v", err)
 	}
 
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	stats := conn.Stats()
 	if stats.MaxOpenConnections != 3 {
@@ -109,7 +109,7 @@ func TestTune_appliesToExistingConn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	if err := db.Tune(context.Background(), conn, db.Config{
 		MaxOpenConns: 5,

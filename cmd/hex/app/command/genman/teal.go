@@ -36,7 +36,7 @@ type tlModule struct {
 // line-based parser is sufficient and keeps hex.3 in sync with the real
 // module surface.
 func parseTealStub(path string) (tlModule, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // G304: path comes from the repo-relative glob of checked-in <pkg>/lua/*.d.tl stubs
 	if err != nil {
 		return tlModule{}, fmt.Errorf("read %s: %w", path, err)
 	}

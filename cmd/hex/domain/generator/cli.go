@@ -59,7 +59,7 @@ func ProjectRoot() (dir, modulePath string, err error) {
 
 	for {
 		gomod := filepath.Join(current, "go.mod")
-		if data, err := os.ReadFile(gomod); err == nil {
+		if data, err := os.ReadFile(gomod); err == nil { //nolint:gosec // G304: path walks up from the working directory looking for go.mod
 			mod, mErr := parseModulePath(data)
 			if mErr != nil {
 				return "", "", mErr

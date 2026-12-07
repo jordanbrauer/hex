@@ -128,7 +128,7 @@ func TestReader_streams(t *testing.T) {
 		t.Fatalf("Reader: %v", err)
 	}
 
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 
 	data, _ := io.ReadAll(r)
 	if string(data) != "streamed" {

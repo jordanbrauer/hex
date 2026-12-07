@@ -13,7 +13,7 @@ import (
 
 func TestNew_isUsable(t *testing.T) {
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	if env.L == nil {
 		t.Errorf("env.L is nil after New")
@@ -34,7 +34,7 @@ func TestClose_isIdempotent(t *testing.T) {
 
 func TestExecString_runsScript(t *testing.T) {
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	if err := env.ExecString(`x = 1 + 2`, "arith"); err != nil {
 		t.Fatalf("ExecString: %v", err)
@@ -48,7 +48,7 @@ func TestExecString_runsScript(t *testing.T) {
 
 func TestExecString_syntaxErrorReturned(t *testing.T) {
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	err := env.ExecString(`this is not valid lua =`, "bad")
 	if err == nil {
@@ -58,7 +58,7 @@ func TestExecString_syntaxErrorReturned(t *testing.T) {
 
 func TestExecString_runtimeErrorReturned(t *testing.T) {
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	err := env.ExecString(`error("boom")`, "runtime")
 	if err == nil {
@@ -76,12 +76,12 @@ func TestExecFile_readsAndRuns(t *testing.T) {
 	dir := t.TempDir()
 	fp := filepath.Join(dir, "s.lua")
 
-	if err := os.WriteFile(fp, []byte(`y = "hello"`), 0o644); err != nil {
+	if err := os.WriteFile(fp, []byte(`y = "hello"`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	if err := env.ExecFile(fp); err != nil {
 		t.Fatalf("ExecFile: %v", err)
@@ -95,7 +95,7 @@ func TestExecFile_readsAndRuns(t *testing.T) {
 
 func TestExecFile_missingReturnsError(t *testing.T) {
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	if err := env.ExecFile("/nonexistent/foo.lua"); err == nil {
 		t.Errorf("ExecFile on missing path returned nil error")
@@ -113,7 +113,7 @@ func TestCompile_reusableAcrossExecs(t *testing.T) {
 	}
 
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	for i := 1; i <= 3; i++ {
 		if err := env.Exec(script); err != nil {
@@ -137,7 +137,7 @@ func TestCompile_sharedAcrossEnvironments(t *testing.T) {
 		env := lua.New()
 
 		if err := env.Exec(script); err != nil {
-			env.Close()
+			_ = env.Close()
 			t.Fatalf("env %d Exec: %v", i, err)
 		}
 
@@ -146,7 +146,7 @@ func TestCompile_sharedAcrossEnvironments(t *testing.T) {
 			t.Errorf("env %d shared_flag = %v, want true", i, got)
 		}
 
-		env.Close()
+		_ = env.Close()
 	}
 }
 
@@ -158,7 +158,7 @@ func TestCompile_badSourceReturnsError(t *testing.T) {
 
 func TestSetGlobal_primitives(t *testing.T) {
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	tests := map[string]any{
 		"s":  "hello",
@@ -184,7 +184,7 @@ func TestSetGlobal_primitives(t *testing.T) {
 
 func TestSetGlobal_unsupportedTypeErrors(t *testing.T) {
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	type unsupported struct{ X int }
 
@@ -195,7 +195,7 @@ func TestSetGlobal_unsupportedTypeErrors(t *testing.T) {
 
 func TestSetGlobal_luaValuePassesThrough(t *testing.T) {
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	tbl := env.L.NewTable()
 	tbl.RawSetString("k", gopherlua.LString("v"))
@@ -254,7 +254,7 @@ func TestSetStdout_nilRestoresDefault(t *testing.T) {
 
 func TestPreloadModule_isRequirable(t *testing.T) {
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	loader := func(L *gopherlua.LState) int {
 		tbl := L.NewTable()
@@ -286,7 +286,7 @@ func TestPreloadModule_isRequirable(t *testing.T) {
 
 func TestWithoutStandardLibraries(t *testing.T) {
 	env := lua.New(lua.WithoutStandardLibraries())
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	// `print` is part of the base library; without stdlib it is nil.
 	err := env.ExecString(`print("x")`, "print")
@@ -305,12 +305,12 @@ M.hello = function(name) return "hi, " .. name end
 return M
 `
 
-	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
+	if err := os.WriteFile(mod, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	env := lua.New(lua.WithPackagePath(dir))
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	err := env.ExecString(
 		`local g = require("greeter") ; result = g.hello("world")`,
@@ -328,7 +328,7 @@ return M
 
 func TestExec_nilScript(t *testing.T) {
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	if err := env.Exec(nil); err == nil {
 		t.Errorf("Exec(nil) returned nil error")
@@ -346,12 +346,12 @@ func TestExecFile_transparentlyHandlesTeal(t *testing.T) {
 end
 global result: string = greet("teal")
 `
-	if err := os.WriteFile(fp, []byte(src), 0o644); err != nil {
+	if err := os.WriteFile(fp, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	if err := env.ExecFile(fp); err != nil {
 		t.Fatalf("ExecFile .tl: %v", err)
@@ -369,12 +369,12 @@ func TestCheckFile_passesForCleanTeal(t *testing.T) {
 
 	if err := os.WriteFile(fp, []byte(`local x: number = 42
 return x
-`), 0o644); err != nil {
+`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	if err := env.CheckFile(fp); err != nil {
 		t.Errorf("CheckFile clean: %v", err)
@@ -387,12 +387,12 @@ func TestCheckFile_failsForTealTypeError(t *testing.T) {
 
 	if err := os.WriteFile(fp, []byte(`local x: number = "not a number"
 return x
-`), 0o644); err != nil {
+`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	if err := env.CheckFile(fp); err == nil {
 		t.Errorf("CheckFile on bad .tl returned nil; want error")
@@ -403,12 +403,12 @@ func TestCheckFile_luaFileParseCheck(t *testing.T) {
 	dir := t.TempDir()
 	fp := filepath.Join(dir, "clean.lua")
 
-	if err := os.WriteFile(fp, []byte(`return 1 + 2`), 0o644); err != nil {
+	if err := os.WriteFile(fp, []byte(`return 1 + 2`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	env := lua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	if err := env.CheckFile(fp); err != nil {
 		t.Errorf("CheckFile .lua: %v", err)

@@ -160,11 +160,11 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 	for name, body := range files {
 		path := filepath.Join(dir, name)
 
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			t.Fatalf("mkdir for %s: %v", name, err)
 		}
 
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatalf("write %s: %v", name, err)
 		}
 	}
@@ -175,7 +175,7 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 func appendFile(t *testing.T, path, body string) {
 	t.Helper()
 
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
@@ -210,7 +210,7 @@ func tree(t *testing.T, dir string) map[string]string {
 			return err
 		}
 
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 		if err != nil {
 			return err
 		}
@@ -295,7 +295,7 @@ func assertAdded(t *testing.T, dir string, before map[string]string, want ...str
 func mustRead(t *testing.T, dir, rel string) string {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join(dir, rel))
+	data, err := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("read %s: %v", rel, err)
 	}

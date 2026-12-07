@@ -35,7 +35,7 @@ func TestNew_basicSubmit(t *testing.T) {
 
 func TestSubmitErr_returnsError(t *testing.T) {
 	p := pool.New(2)
-	defer pool.Shutdown(context.Background(), p)
+	defer func() { _ = pool.Shutdown(context.Background(), p) }()
 
 	sentinel := errors.New("boom")
 
@@ -53,7 +53,7 @@ func TestSubmit_boundsConcurrency(t *testing.T) {
 	const workers = 3
 
 	p := pool.New(workers)
-	defer pool.Shutdown(context.Background(), p)
+	defer func() { _ = pool.Shutdown(context.Background(), p) }()
 
 	var running int64
 
@@ -91,7 +91,7 @@ func TestSubmit_boundsConcurrency(t *testing.T) {
 
 func TestTaskGroup_waitsForAll(t *testing.T) {
 	p := pool.New(4)
-	defer pool.Shutdown(context.Background(), p)
+	defer func() { _ = pool.Shutdown(context.Background(), p) }()
 
 	group := p.NewGroup()
 
@@ -114,7 +114,7 @@ func TestTaskGroup_waitsForAll(t *testing.T) {
 
 func TestNewResult_typedTask(t *testing.T) {
 	rp := pool.NewResult[int](2)
-	defer pool.Shutdown(context.Background(), rp)
+	defer func() { _ = pool.Shutdown(context.Background(), rp) }()
 
 	task := rp.SubmitErr(func() (int, error) {
 		return 42, nil
@@ -132,7 +132,7 @@ func TestNewResult_typedTask(t *testing.T) {
 
 func TestNewResult_errorPropagated(t *testing.T) {
 	rp := pool.NewResult[string](2)
-	defer pool.Shutdown(context.Background(), rp)
+	defer func() { _ = pool.Shutdown(context.Background(), rp) }()
 
 	sentinel := errors.New("nope")
 
@@ -256,7 +256,7 @@ func TestWithQueueSize_boundsBacklog(t *testing.T) {
 	// A tiny queue + tiny concurrency; TrySubmit past capacity returns
 	// false when non-blocking.
 	p := pool.New(1, pool.WithQueueSize(1), pool.WithNonBlocking(true))
-	defer pool.Shutdown(context.Background(), p)
+	defer func() { _ = pool.Shutdown(context.Background(), p) }()
 
 	block := make(chan struct{})
 

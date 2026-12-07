@@ -151,7 +151,7 @@ func (a *Assets) Handler() http.Handler {
 			return
 		}
 
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 
 		st, err := f.Stat()
 		if err != nil || st.IsDir() {

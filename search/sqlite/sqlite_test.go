@@ -49,7 +49,7 @@ func TestSqlite_fileIndexesPersistAcrossReopen(t *testing.T) {
 		t.Fatalf("reopen: %v", err)
 	}
 
-	defer reopened.Close()
+	defer func() { _ = reopened.Close() }()
 
 	res, err := reopened.Search(context.Background(), search.Query{Text: "durable"})
 	if err != nil {
@@ -70,7 +70,7 @@ func TestSqlite_reopeningWithADifferentSchemaIsAnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	ix.Close()
+	_ = ix.Close()
 
 	_, err = opener(t, path).Open(context.Background(), search.Schema{
 		Fields: []search.Field{{Name: "title"}},
@@ -89,7 +89,7 @@ func TestSqlite_porterStemmingMatchesWordForms(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 
-	defer ix.Close()
+	defer func() { _ = ix.Close() }()
 
 	if err := ix.Add(context.Background(), search.Document{ID: "a", Fields: map[string]string{"body": "running quickly"}}); err != nil {
 		t.Fatalf("Add: %v", err)
@@ -113,7 +113,7 @@ func TestSqlite_rawQueriesPassThrough(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 
-	defer ix.Close()
+	defer func() { _ = ix.Close() }()
 
 	err = ix.Add(context.Background(),
 		search.Document{ID: "a", Fields: map[string]string{"title": "hex", "body": "framework"}},

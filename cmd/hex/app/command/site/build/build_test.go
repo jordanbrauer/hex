@@ -33,11 +33,11 @@ func writeContent(t *testing.T) string {
 	for name, body := range files {
 		p := filepath.Join(dir, name)
 
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 			t.Fatalf("mkdir: %v", err)
 		}
 
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatalf("write %s: %v", name, err)
 		}
 	}
@@ -56,7 +56,7 @@ func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
 	read := func(rel string) string {
 		t.Helper()
 
-		data, err := os.ReadFile(filepath.Join(out, rel))
+		data, err := os.ReadFile(filepath.Join(out, rel)) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 		if err != nil {
 			t.Fatalf("missing %s: %v", rel, err)
 		}
@@ -144,7 +144,7 @@ func TestExport_writesTheLinkGraph(t *testing.T) {
 		t.Fatalf("Export: %v", err)
 	}
 
-	artifact, err := os.ReadFile(filepath.Join(out, "graph.json"))
+	artifact, err := os.ReadFile(filepath.Join(out, "graph.json")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("graph.json not exported: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestExport_skipsTheStatsPageWithoutAThemeTemplate(t *testing.T) {
 		t.Errorf("stats/index.html written for a theme without the template: %v", err)
 	}
 
-	artifact, err := os.ReadFile(filepath.Join(out, "graph.json"))
+	artifact, err := os.ReadFile(filepath.Join(out, "graph.json")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("graph.json not exported: %v", err)
 	}
@@ -222,13 +222,13 @@ func TestExport_replacesTheOutputDirectory(t *testing.T) {
 	content := writeContent(t)
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := os.MkdirAll(out, 0o755); err != nil {
+	if err := os.MkdirAll(out, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 
 	stale := filepath.Join(out, "stale.html")
 
-	if err := os.WriteFile(stale, []byte("old"), 0o644); err != nil {
+	if err := os.WriteFile(stale, []byte("old"), 0o600); err != nil {
 		t.Fatalf("write stale: %v", err)
 	}
 
@@ -270,7 +270,7 @@ description = "From site.toml"
 name = "guides"
 prefix = "/guides/"
 title = "Handbooks"
-`), 0o644); err != nil {
+`), 0o600); err != nil {
 		t.Fatalf("write site.toml: %v", err)
 	}
 
@@ -280,7 +280,7 @@ title = "Handbooks"
 		t.Fatalf("Export: %v", err)
 	}
 
-	index, err := os.ReadFile(filepath.Join(out, "index.html"))
+	index, err := os.ReadFile(filepath.Join(out, "index.html")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("index: %v", err)
 	}
@@ -315,14 +315,14 @@ name = "brand"
 
 [tokens]
 color-accent = "#ff0066"
-`), 0o644); err != nil {
+`), 0o600); err != nil {
 		t.Fatalf("theme.toml: %v", err)
 	}
 
 	// Override the index template to prove template overlay works too.
 	if err := os.WriteFile(filepath.Join(themeDir, "templates", "index.html"), []byte(
 		`{{define "index"}}{{template "partials/header" .}}<p id="brand">BRAND INDEX</p>{{template "partials/footer" .}}{{end}}`,
-	), 0o644); err != nil {
+	), 0o600); err != nil {
 		t.Fatalf("index template: %v", err)
 	}
 
@@ -332,7 +332,7 @@ color-accent = "#ff0066"
 		t.Fatalf("Export: %v", err)
 	}
 
-	index, err := os.ReadFile(filepath.Join(out, "index.html"))
+	index, err := os.ReadFile(filepath.Join(out, "index.html")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("index: %v", err)
 	}
@@ -367,7 +367,7 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 	read := func(rel string) string {
 		t.Helper()
 
-		data, err := os.ReadFile(filepath.Join(out, rel))
+		data, err := os.ReadFile(filepath.Join(out, rel)) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 		if err != nil {
 			t.Fatalf("missing %s: %v", rel, err)
 		}
@@ -549,7 +549,7 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 		t.Fatalf("Export(docs): %v", err)
 	}
 
-	index, err := os.ReadFile(filepath.Join(out, "index.html"))
+	index, err := os.ReadFile(filepath.Join(out, "index.html")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("index.html: %v", err)
 	}
@@ -582,7 +582,7 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 	}
 
 	// The .ico is a three-image container of 16, 32 and 48 px PNG payloads.
-	ico, err := os.ReadFile(filepath.Join(out, "assets", "favicon.ico"))
+	ico, err := os.ReadFile(filepath.Join(out, "assets", "favicon.ico")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("favicon.ico: %v", err)
 	}
@@ -619,7 +619,7 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 
 	// The manifest must be valid JSON, carry the install metadata, and point
 	// at icons that exist beside it.
-	raw, err := os.ReadFile(filepath.Join(out, "assets", "manifest.webmanifest"))
+	raw, err := os.ReadFile(filepath.Join(out, "assets", "manifest.webmanifest")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("manifest.webmanifest: %v", err)
 	}
@@ -677,7 +677,7 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 				t.Errorf("manifest icon %q declares %s but the file is %s", icon.Src, icon.Sizes, got)
 			}
 		case "image/svg+xml":
-			body, err := os.ReadFile(path)
+			body, err := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 			if err != nil {
 				t.Fatalf("read %s: %v", path, err)
 			}
@@ -710,7 +710,7 @@ func TestExport_docsSiteSelectsTheReferenceEntryLayout(t *testing.T) {
 		t.Fatalf("Export(docs): %v", err)
 	}
 
-	entry, err := os.ReadFile(filepath.Join(out, "repl", "index.html"))
+	entry, err := os.ReadFile(filepath.Join(out, "repl", "index.html")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("repl/index.html: %v", err)
 	}
@@ -732,11 +732,11 @@ func TestExport_docsSiteSelectsTheReferenceEntryLayout(t *testing.T) {
 func pngSize(t *testing.T, path string) (int, int) {
 	t.Helper()
 
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	cfg, err := png.DecodeConfig(f)
 	if err != nil {
@@ -800,15 +800,15 @@ func copyTree(src, dst string) error {
 		target := filepath.Join(dst, rel)
 
 		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
+			return os.MkdirAll(target, 0o750)
 		}
 
-		data, err := os.ReadFile(p)
+		data, err := os.ReadFile(p) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 		if err != nil {
 			return err
 		}
 
-		return os.WriteFile(target, data, 0o644)
+		return os.WriteFile(target, data, 0o600) //nolint:gosec // G703: both paths are test-owned scratch/fixture directories
 	})
 }
 
@@ -830,7 +830,7 @@ func TestExport_docsSiteShipsThemeableHighlightCSS(t *testing.T) {
 		t.Fatalf("Export(docs): %v", err)
 	}
 
-	css, err := os.ReadFile(filepath.Join(out, "assets", "chroma.css"))
+	css, err := os.ReadFile(filepath.Join(out, "assets", "chroma.css")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("chroma.css: %v", err)
 	}
@@ -873,11 +873,11 @@ func writeSiblingProject(t *testing.T) string {
 	for name, body := range files {
 		path := filepath.Join(content, name)
 
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
 		}
 
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatalf("write %s: %v", name, err)
 		}
 	}
@@ -898,11 +898,11 @@ func writeStylesheet(t *testing.T, dir, marker string) {
 
 	css := filepath.Join(dir, "css")
 
-	if err := os.MkdirAll(css, 0o755); err != nil {
+	if err := os.MkdirAll(css, 0o750); err != nil {
 		t.Fatalf("mkdir %s: %v", css, err)
 	}
 
-	if err := os.WriteFile(filepath.Join(css, "app.css"), []byte("/* "+marker+" */\nbody{color:#111}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(css, "app.css"), []byte("/* "+marker+" */\nbody{color:#111}\n"), 0o600); err != nil {
 		t.Fatalf("write app.css: %v", err)
 	}
 }
@@ -911,7 +911,7 @@ func writeStylesheet(t *testing.T, dir, marker string) {
 func readAsset(t *testing.T, out, rel string) string {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join(out, rel))
+	data, err := os.ReadFile(filepath.Join(out, rel)) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("missing %s: %v", rel, err)
 	}
@@ -952,11 +952,11 @@ func TestExport_readsTheLayoutFromSiteToml(t *testing.T) {
 	root := t.TempDir()
 	content := filepath.Join(root, "site", "content")
 
-	if err := os.MkdirAll(content, 0o755); err != nil {
+	if err := os.MkdirAll(content, 0o750); err != nil {
 		t.Fatalf("mkdir content: %v", err)
 	}
 
-	if err := os.WriteFile(filepath.Join(content, "index.md"), []byte("---\ntitle: Home\n---\n\nBody.\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(content, "index.md"), []byte("---\ntitle: Home\n---\n\nBody.\n"), 0o600); err != nil {
 		t.Fatalf("write index: %v", err)
 	}
 
@@ -971,7 +971,7 @@ func TestExport_readsTheLayoutFromSiteToml(t *testing.T) {
 		t.Fatalf("read layout fixture: %v", err)
 	}
 
-	if err := os.WriteFile(filepath.Join(content, "site.toml"), siteToml, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(content, "site.toml"), siteToml, 0o600); err != nil { //nolint:gosec // G703: both paths are test-owned scratch/fixture directories
 		t.Fatalf("write site.toml: %v", err)
 	}
 

@@ -134,7 +134,7 @@ func resolveRunScript(args []string, code string, forced hexlua.Language, stdin 
 	default:
 		path := args[0]
 
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) //nolint:gosec // G304: the CLI argument names the script to run
 		if err != nil {
 			return "", "", hexlua.Lua, fmt.Errorf("run: read %s: %w", path, err)
 		}

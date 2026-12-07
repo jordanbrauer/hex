@@ -239,19 +239,19 @@ func (r *wikilinkRenderer) render(w util.BufWriter, _ []byte, node ast.Node, ent
 			r.recorder.resolved(slug)
 		}
 
-		w.WriteString(`<a class="wikilink" href="`)       //nolint:errcheck // BufWriter never fails in goldmark's renderer
-		w.WriteString(template.HTMLEscapeString(slug))    //nolint:errcheck
-		w.WriteString(`">`)                               //nolint:errcheck
-		w.WriteString(template.HTMLEscapeString(display)) //nolint:errcheck
-		w.WriteString(`</a>`)                             //nolint:errcheck
+		w.WriteString(`<a class="wikilink" href="`)       //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
+		w.WriteString(template.HTMLEscapeString(slug))    //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
+		w.WriteString(`">`)                               //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
+		w.WriteString(template.HTMLEscapeString(display)) //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
+		w.WriteString(`</a>`)                             //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
 	} else {
 		if r.recorder != nil {
 			r.recorder.missing(target)
 		}
 
-		w.WriteString(`<span class="wikilink wikilink--missing">`) //nolint:errcheck
-		w.WriteString(template.HTMLEscapeString(display))          //nolint:errcheck
-		w.WriteString(`</span>`)                                   //nolint:errcheck
+		w.WriteString(`<span class="wikilink wikilink--missing">`) //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
+		w.WriteString(template.HTMLEscapeString(display))          //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
+		w.WriteString(`</span>`)                                   //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
 	}
 
 	return ast.WalkSkipChildren, nil

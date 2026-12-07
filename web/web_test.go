@@ -56,7 +56,7 @@ func startServer(t *testing.T, opts web.Options, setup ...func(*echo.Echo)) (*we
 
 	for time.Now().Before(deadline) {
 		if resp, err := http.Get(base + "/healthz"); err == nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 
 			if resp.StatusCode == 200 {
 				break
@@ -97,7 +97,7 @@ func TestHealth_defaultResponds(t *testing.T) {
 		t.Fatalf("GET /healthz: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		t.Errorf("status = %d, want 200", resp.StatusCode)
@@ -118,7 +118,7 @@ func TestReady_defaultResponds(t *testing.T) {
 		t.Fatalf("GET /readyz: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		t.Errorf("status = %d, want 200", resp.StatusCode)
@@ -148,7 +148,7 @@ func TestReady_customFn(t *testing.T) {
 	}
 
 	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	if !strings.Contains(string(body), "warming up") {
 		t.Errorf("cold body = %q, want to contain 'warming up'", body)
@@ -162,7 +162,7 @@ func TestReady_customFn(t *testing.T) {
 		t.Errorf("healthy status = %d, want 200", resp.StatusCode)
 	}
 
-	resp.Body.Close()
+	_ = resp.Body.Close()
 }
 
 func TestHealth_disabledPath(t *testing.T) {
@@ -183,7 +183,7 @@ func TestHealth_disabledPath(t *testing.T) {
 		t.Fatalf("GET /healthz: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 404 {
 		t.Errorf("disabled /healthz status = %d, want 404", resp.StatusCode)
@@ -212,7 +212,7 @@ func TestUserRouteWorks(t *testing.T) {
 		t.Fatalf("GET /hello/world: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, _ := io.ReadAll(resp.Body)
 	if string(body) != "hi world" {
@@ -233,7 +233,7 @@ func TestRequestID_defaultOn(t *testing.T) {
 		t.Fatalf("GET: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, _ := io.ReadAll(resp.Body)
 	if len(body) == 0 {
@@ -258,7 +258,7 @@ func TestRequestID_disabled(t *testing.T) {
 		t.Fatalf("GET: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if got := resp.Header.Get(echo.HeaderXRequestID); got != "" {
 		t.Errorf("X-Request-ID = %q, want empty (disabled)", got)
@@ -278,7 +278,7 @@ func TestRecover_catchesPanic(t *testing.T) {
 		t.Fatalf("GET: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 500 {
 		t.Errorf("status = %d, want 500", resp.StatusCode)
@@ -290,7 +290,7 @@ func TestRecover_catchesPanic(t *testing.T) {
 		t.Fatalf("GET after panic: %v", err)
 	}
 
-	defer resp2.Body.Close()
+	defer func() { _ = resp2.Body.Close() }()
 
 	if resp2.StatusCode != 200 {
 		t.Errorf("server dead after panic: /healthz = %d", resp2.StatusCode)
@@ -314,7 +314,7 @@ func TestCORS_optIn(t *testing.T) {
 		t.Fatalf("OPTIONS: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.Header.Get("Access-Control-Allow-Origin") == "" {
 		t.Errorf("Access-Control-Allow-Origin missing when CORS on")
@@ -338,7 +338,7 @@ func TestCORS_defaultOff(t *testing.T) {
 		t.Fatalf("OPTIONS: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "" {
 		t.Errorf("Access-Control-Allow-Origin = %q, want empty (CORS default off)", got)
@@ -348,7 +348,7 @@ func TestCORS_defaultOff(t *testing.T) {
 func TestShutdown_stopsServer(t *testing.T) {
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := l.Addr().String()
-	l.Close()
+	_ = l.Close()
 
 	srv := web.New(web.Options{Address: addr})
 
@@ -361,7 +361,7 @@ func TestShutdown_stopsServer(t *testing.T) {
 
 	for time.Now().Before(deadline) {
 		if resp, err := http.Get("http://" + addr + "/healthz"); err == nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 
 			break
 		}

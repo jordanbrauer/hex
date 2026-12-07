@@ -25,7 +25,7 @@ func TestDiscover_skipsNonPluginDirs(t *testing.T) {
 	root := t.TempDir()
 
 	// Not a plugin: no config.toml.
-	if err := os.MkdirAll(filepath.Join(root, "not-a-plugin"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "not-a-plugin"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 

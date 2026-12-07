@@ -54,11 +54,11 @@ func writeContent(t *testing.T) string {
 	for name, body := range files {
 		p := filepath.Join(dir, name)
 
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 			t.Fatalf("mkdir: %v", err)
 		}
 
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatalf("write %s: %v", name, err)
 		}
 	}
@@ -73,10 +73,10 @@ func waitFor(t *testing.T, url string) {
 	deadline := time.Now().Add(5 * time.Second)
 
 	for time.Now().Before(deadline) {
-		resp, err := http.Get(url) //nolint:bodyclose // closed below
+		resp, err := http.Get(url) //nolint:bodyclose,gosec // closed below; URL is the local httptest server the test just started
 		if err == nil {
-			io.Copy(io.Discard, resp.Body) //nolint:errcheck
-			resp.Body.Close()
+			io.Copy(io.Discard, resp.Body) //nolint:errcheck,gosec // G104: draining the test response body; its error is not actionable
+			_ = resp.Body.Close()
 
 			if resp.StatusCode == http.StatusOK {
 				return
@@ -111,7 +111,7 @@ func TestServe_rendersTheContentTree(t *testing.T) {
 			t.Fatalf("GET %s: %v", path, err)
 		}
 
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 
 		body, err := io.ReadAll(resp.Body)
 		if err != nil {
@@ -172,15 +172,15 @@ func copyTree(src, dst string) error {
 		target := filepath.Join(dst, rel)
 
 		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
+			return os.MkdirAll(target, 0o750)
 		}
 
-		data, err := os.ReadFile(p)
+		data, err := os.ReadFile(p) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 		if err != nil {
 			return err
 		}
 
-		return os.WriteFile(target, data, 0o644)
+		return os.WriteFile(target, data, 0o600) //nolint:gosec // G703: both paths are test-owned scratch/fixture directories
 	})
 }
 
@@ -194,10 +194,10 @@ func waitForBody(t *testing.T, url, want string) string {
 	var last string
 
 	for time.Now().Before(deadline) {
-		resp, err := http.Get(url) //nolint:bodyclose // closed below
+		resp, err := http.Get(url) //nolint:bodyclose,gosec // closed below; URL is the local httptest server the test just started
 		if err == nil {
-			body, _ := io.ReadAll(resp.Body) //nolint:errcheck
-			resp.Body.Close()
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
 
 			last = string(body)
 
@@ -218,12 +218,12 @@ func waitForBody(t *testing.T, url, want string) string {
 func getPage(t *testing.T, url string) string {
 	t.Helper()
 
-	resp, err := http.Get(url) //nolint:bodyclose // closed below
+	resp, err := http.Get(url) //nolint:bodyclose,gosec // closed below; URL is the local httptest server the test just started
 	if err != nil {
 		t.Fatalf("GET %s: %v", url, err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -241,7 +241,7 @@ func getPage(t *testing.T, url string) string {
 func rewrite(t *testing.T, dir, name, body string) {
 	t.Helper()
 
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 		t.Fatalf("rewrite %s: %v", name, err)
 	}
 }
@@ -506,8 +506,8 @@ func startServe(t *testing.T, opts serve.Options) (string, func() error) {
 
 		resp, err := httpClient.Get(base + "/") //nolint:bodyclose // closed below
 		if err == nil {
-			io.Copy(io.Discard, resp.Body) //nolint:errcheck
-			resp.Body.Close()
+			io.Copy(io.Discard, resp.Body) //nolint:errcheck,gosec // G104: draining the test response body; its error is not actionable
+			_ = resp.Body.Close()
 
 			if resp.StatusCode == http.StatusOK {
 				break
@@ -550,9 +550,9 @@ func statusOf(t *testing.T, url string) int {
 		t.Fatalf("GET %s: %v", url, err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
-	io.Copy(io.Discard, resp.Body) //nolint:errcheck
+	io.Copy(io.Discard, resp.Body) //nolint:errcheck,gosec // G104: draining the test response body; its error is not actionable
 
 	return resp.StatusCode
 }
@@ -575,7 +575,7 @@ func postJSON(t *testing.T, url, body string) (int, string) {
 		t.Fatalf("POST %s: %v", url, err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -637,7 +637,7 @@ func TestServe_mcpFlagExposesTheSiteTools(t *testing.T) {
 		t.Fatalf("MCP client: %v", err)
 	}
 
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 
 	initReq := mcplib.InitializeRequest{}
 	initReq.Params.ProtocolVersion = mcplib.LATEST_PROTOCOL_VERSION
@@ -706,7 +706,7 @@ func TestServe_assetsAreRevalidatedNotImmutable(t *testing.T) {
 		t.Fatalf("GET chroma.css: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("chroma.css status = %d", resp.StatusCode)
@@ -754,11 +754,11 @@ func writeContentFile(t *testing.T, dir, name, body string) {
 
 	path := filepath.Join(dir, name)
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
 	}
 
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil { //nolint:gosec // G703: both paths are test-owned scratch/fixture directories
 		t.Fatalf("write %s: %v", name, err)
 	}
 }
@@ -770,11 +770,11 @@ func writeStylesheet(t *testing.T, dir, marker string) {
 
 	css := filepath.Join(dir, "css")
 
-	if err := os.MkdirAll(css, 0o755); err != nil {
+	if err := os.MkdirAll(css, 0o750); err != nil {
 		t.Fatalf("mkdir %s: %v", css, err)
 	}
 
-	if err := os.WriteFile(filepath.Join(css, "app.css"), []byte("/* "+marker+" */\nbody{color:#111}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(css, "app.css"), []byte("/* "+marker+" */\nbody{color:#111}\n"), 0o600); err != nil {
 		t.Fatalf("write app.css: %v", err)
 	}
 }
@@ -837,7 +837,7 @@ func TestServe_zeroFlagsServesTheLayoutDeclaredInSiteToml(t *testing.T) {
 func writeSiteToml(t *testing.T, content, fixture string) {
 	t.Helper()
 
-	body, err := os.ReadFile(fixture)
+	body, err := os.ReadFile(fixture) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("read %s: %v", fixture, err)
 	}

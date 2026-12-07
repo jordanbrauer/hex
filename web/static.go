@@ -104,7 +104,7 @@ func serveFSFile(c echo.Context, fsys fs.FS, name string, cache string) error {
 		return err
 	}
 
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	st, err := f.Stat()
 	if err != nil {

@@ -26,7 +26,7 @@ func openMem(t *testing.T) *sql.DB {
 		t.Fatalf("open: %v", err)
 	}
 
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() { _ = conn.Close() })
 
 	return conn
 }
@@ -58,7 +58,7 @@ func columnExists(t *testing.T, conn *sql.DB, table, col string) bool {
 		t.Fatalf("pragma table_info: %v", err)
 	}
 
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var (

@@ -74,7 +74,7 @@ func (o *opener) Open(ctx context.Context, schema search.Schema) (search.Index, 
 	ix := &index{db: db, cols: cols, weights: weights, strict: schema.Strict}
 
 	if err := ix.ensureTable(ctx, schema.Stem); err != nil {
-		db.Close()
+		_ = db.Close()
 
 		return nil, err
 	}
@@ -94,7 +94,7 @@ type index struct {
 func (ix *index) ensureTable(ctx context.Context, stem bool) error {
 	tokenizer := ""
 	if stem {
-		tokenizer = ", tokenize='porter'"
+		tokenizer = ", tokenize='porter'" //nolint:gosec // G101: an FTS5 tokenizer name, not a credential
 	}
 
 	defs := append([]string{"id UNINDEXED"}, ix.cols...)
@@ -110,7 +110,7 @@ func (ix *index) ensureTable(ctx context.Context, stem bool) error {
 		return fmt.Errorf("search/sqlite: inspect index table: %w", err)
 	}
 
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var have []string
 	for rows.Next() {
@@ -120,6 +120,10 @@ func (ix *index) ensureTable(ctx context.Context, stem bool) error {
 		}
 
 		have = append(have, name)
+	}
+
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("search/sqlite: inspect index table: %w", err)
 	}
 
 	want := append([]string{"id"}, ix.cols...)
@@ -148,7 +152,7 @@ func (ix *index) write(ctx context.Context, docs []search.Document, replace bool
 
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 
-	insert := fmt.Sprintf(
+	insert := fmt.Sprintf( //nolint:gosec // G201: %s holds schema identifiers; document values are bound
 		"INSERT INTO docs(id, %s) VALUES (?, %s)",
 		strings.Join(ix.cols, ", "),
 		placeholders(len(ix.cols)),
@@ -203,7 +207,7 @@ func (ix *index) Delete(ctx context.Context, ids ...string) error {
 		args[i] = id
 	}
 
-	stmt := fmt.Sprintf("DELETE FROM docs WHERE id IN (%s)", placeholders(len(ids)))
+	stmt := fmt.Sprintf("DELETE FROM docs WHERE id IN (%s)", placeholders(len(ids))) //nolint:gosec // G201: %s is a generated placeholder list, ids are bound
 	if _, err := ix.db.ExecContext(ctx, stmt, args...); err != nil {
 		return fmt.Errorf("search/sqlite: delete: %w", err)
 	}
@@ -231,7 +235,7 @@ func (ix *index) Search(ctx context.Context, q search.Query) (*search.Results, e
 	// exposed Score is negated (higher = better, per the contract).
 	bm := append([]string{"0"}, floatStrings(ix.weights)...)
 
-	query := fmt.Sprintf(
+	query := fmt.Sprintf( //nolint:gosec // G201: %s holds column weights; the match expression is bound
 		`SELECT id, bm25(docs, %s) AS rank, snippet(docs, -1, '<mark>', '</mark>', '…', 24) AS snip
 		 FROM docs WHERE docs MATCH ? ORDER BY rank LIMIT ? OFFSET ?`,
 		strings.Join(bm, ", "),
@@ -242,7 +246,7 @@ func (ix *index) Search(ctx context.Context, q search.Query) (*search.Results, e
 		return nil, fmt.Errorf("search/sqlite: query: %w", err)
 	}
 
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	hits := []search.Hit{}
 

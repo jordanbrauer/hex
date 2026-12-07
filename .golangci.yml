@@ -17,6 +17,21 @@ linters:
     - govet          # official — suspicious constructs
     - staticcheck    # SA rules — real bugs + performance
     - ineffassign    # unused assignments
+    # gosec catches security-flavoured bug patterns govet/staticcheck
+    # don't model: over-permissive file modes, unchecked subprocess
+    # input, weak randomness, SQL built by formatting, path traversal.
+    # hex generates files and hosts a Lua runtime, so those classes are
+    # load-bearing here, not theoretical. Every finding is either fixed
+    # or suppressed on its own line with a reason; there are no
+    # rule-level exclusions, so a new class of finding fails the build
+    # until it is triaged.
+    - gosec
+    # errcheck catches error returns dropped on the floor — the single
+    # most common way a write/close/flush failure turns into silent data
+    # loss. Deliberate discards are written as `_ = f()` (an explicit
+    # decision) rather than left implicit, and check-blank stays off so
+    # those don't re-report.
+    - errcheck
 
   exclusions:
     rules:
@@ -47,6 +62,26 @@ linters:
         - "-SA1019"
         # QF1001 (De Morgan's law) is a style suggestion, not a bug.
         - "-QF1001"
+
+    errcheck:
+      # `_ = f()` is how hex spells "this error is intentionally
+      # dropped"; treating the blank assignment as a finding too would
+      # push people back to silent ignores.
+      check-blank: false
+      # Single-value type assertions are deliberate where they appear
+      # (the alternative is a comma-ok dance that adds noise); only
+      # ignored *error* returns are the target here. The goldmark
+      # `node.(*calloutNode)` style assertions are safe because the
+      # node kind -> renderer registration pins the concrete type.
+      check-type-assertions: false
+
+    gosec:
+      # No rule-level `excludes`, no severity/confidence filtering: each
+      # finding is either fixed or suppressed on its own line with a
+      # reason, so nothing is muted repo-wide. The default file-mode
+      # thresholds (0750 dirs, 0600 files) are deliberately kept — a new
+      # over-permissive write should fail the build, not slip through.
+      exclude-generated: false
 
 issues:
   max-issues-per-linter: 0

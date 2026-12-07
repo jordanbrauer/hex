@@ -286,7 +286,7 @@ func TestRun_reusesCallerEnv(t *testing.T) {
 	// available in the REPL, and the env stays open after Run
 	// returns.
 	env := hexlua.New()
-	defer env.Close()
+	defer func() { _ = env.Close() }()
 
 	// Register a trivial global to prove the caller-scoped env is
 	// what the REPL sees.

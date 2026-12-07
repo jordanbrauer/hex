@@ -16,7 +16,7 @@ import (
 
 func TestGet_success(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "hello")
+		_, _ = fmt.Fprintln(w, "hello")
 	}))
 	defer srv.Close()
 
@@ -27,7 +27,7 @@ func TestGet_success(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, _ := io.ReadAll(resp.Body)
 	if strings.TrimSpace(string(body)) != "hello" {
@@ -47,7 +47,7 @@ func TestRetries_onRetryableStatus(t *testing.T) {
 		}
 
 		w.WriteHeader(http.StatusOK)
-		fmt.Fprintln(w, "ok")
+		_, _ = fmt.Fprintln(w, "ok")
 	}))
 	defer srv.Close()
 
@@ -61,7 +61,7 @@ func TestRetries_onRetryableStatus(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		t.Errorf("final status = %d", resp.StatusCode)
@@ -91,7 +91,7 @@ func TestNoRetries_onNon2xxNotInList(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 400 {
 		t.Errorf("status = %d", resp.StatusCode)
@@ -123,7 +123,7 @@ func TestRetries_giveUpAfterMaxAttempts(t *testing.T) {
 
 	// Final response is the last (still-500) attempt.
 	if resp != nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 
 	if got := atomic.LoadInt64(&attempts); got != 3 {
@@ -162,7 +162,7 @@ func TestPost_bodyReplayedOnRetry(t *testing.T) {
 		t.Fatalf("Post: %v", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if len(bodies) != 2 {
 		t.Fatalf("bodies received = %d, want 2", len(bodies))
@@ -188,7 +188,7 @@ func TestUserAgent_applied(t *testing.T) {
 
 	resp, _ := c.Get(context.Background(), srv.URL)
 	if resp != nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 
 	if got != "hex-test/1.0" {
@@ -211,7 +211,7 @@ func TestUserAgent_doesNotOverrideCallerHeader(t *testing.T) {
 
 	resp, _ := c.Do(context.Background(), req)
 	if resp != nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 
 	if got != "explicit-ua" {

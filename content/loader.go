@@ -172,7 +172,7 @@ func (l *Loader) RenderInline(source string) (template.HTML, error) {
 	out := strings.TrimSpace(buf.String())
 	out = strings.TrimSuffix(strings.TrimPrefix(out, "<p>"), "</p>")
 
-	return template.HTML(out), nil
+	return template.HTML(out), nil //nolint:gosec // G203: rendered markdown is author-supplied content, escaped unless Markdown.Unsafe is set
 }
 
 // ContextPath is the parser.Context key under which Render stores the
@@ -204,7 +204,7 @@ func renderPage(md goldmark.Markdown, p *Page) error {
 		return fmt.Errorf("content: render %s: %w", p.Path, err)
 	}
 
-	p.HTML = template.HTML(buf.String())
+	p.HTML = template.HTML(buf.String()) //nolint:gosec // G203: rendered markdown is author-supplied content, escaped unless Markdown.Unsafe is set
 	p.TOC = collectTOC(doc, p.body)
 	p.PlainText = collectText(doc, p.body)
 

@@ -77,7 +77,7 @@ func TestNewFromFile_readsFromDisk(t *testing.T) {
 	modelBytes, _ := fixtures.ReadFile("testdata/acl_model.conf")
 	modelPath := filepath.Join(dir, "acl.conf")
 
-	if err := os.WriteFile(modelPath, modelBytes, 0o644); err != nil {
+	if err := os.WriteFile(modelPath, modelBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -212,7 +212,7 @@ func TestFileAdapter_readsAndWrites(t *testing.T) {
 	csvPath := filepath.Join(dir, "policy.csv")
 
 	// Seed the file with one policy.
-	if err := os.WriteFile(csvPath, []byte("p, alice, /data, read\n"), 0o644); err != nil {
+	if err := os.WriteFile(csvPath, []byte("p, alice, /data, read\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -236,7 +236,7 @@ func TestFileAdapter_readsAndWrites(t *testing.T) {
 		t.Fatalf("SavePolicy: %v", err)
 	}
 
-	data, err := os.ReadFile(csvPath)
+	data, err := os.ReadFile(csvPath) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatal(err)
 	}

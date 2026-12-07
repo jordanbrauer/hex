@@ -14,11 +14,18 @@ audit of the repo's meta/tooling surface (see git log around
 
 ## What hex runs today
 
-`.golangci.yml` deliberately runs a **lenient** 3-linter set:
+`.golangci.yml` deliberately runs a **lenient** 5-linter set:
 
 - `govet` — official, compiler-adjacent bug detection
 - `staticcheck` — SA-rules: real bugs, dead code, performance
 - `ineffassign` — unused assignments
+- `gosec` — security-flavoured bug patterns (file modes, path
+  traversal, SQL built by formatting, weak randomness)
+- `errcheck` — error returns dropped on the floor
+
+The last two landed with row 3 below: every finding was either fixed
+or suppressed at its own line with a reason, so neither linter carries
+rule-level or path-level exclusions.
 
 This is intentional (see the comment at the top of `.golangci.yml`):
 enough to catch real bugs without blocking existing code on style,
@@ -51,8 +58,8 @@ PHP-CS-Fixer + Rector all through one runner.
 |---|---|---|
 | `staticcheck` | Real bugs, dead code, perf | ✅ |
 | `govet` | Compiler-adjacent mistakes (struct copy w/ lock, printf arg mismatch, unreachable code) | ✅ |
-| `gosec` | Hardcoded creds, weak crypto, SQL injection via string concat, unsafe file perms | ❌ |
-| `errcheck` | Unchecked error returns | ❌ |
+| `gosec` | Hardcoded creds, weak crypto, SQL injection via string concat, unsafe file perms | ✅ |
+| `errcheck` | Unchecked error returns | ✅ |
 
 ### Complexity metrics
 
@@ -160,7 +167,7 @@ Ordered by cost/value, not urgency — nothing here is a fire.
 |---|---|---|---|
 | 1 | Add `govulncheck` as a `just` recipe + CI step | Cheap, zero config, orthogonal to everything else, highest signal-to-noise of anything on this list | Done — `just vuln` + the `vuln` job in `ci.yml`; govulncheck pinned in the justfile, run outside go.mod |
 | 2 | Add `.github/workflows/codeql.yml` (default Go query pack, on-push + weekly cron) | Free for public repos; catches a bug class (taint/injection) nothing else here covers; most relevant given the Lua + file-generation surface | Done — push/PR to `main` + weekly cron, `github/codeql-action` v3 init → autobuild → analyze |
-| 3 | Revisit `.golangci.yml`'s lenient set — candidates: `gosec`, `errcheck` | Bug-pattern detection, not style; low false-positive risk relative to the style/complexity tools | Deferred — matches `.golangci.yml`'s documented "ratchet up in follow-up passes" stance |
+| 3 | Revisit `.golangci.yml`'s lenient set — candidates: `gosec`, `errcheck` | Bug-pattern detection, not style; low false-positive risk relative to the style/complexity tools | Done — both enabled with inline rationale; real findings fixed (unchecked renders/close/flush, a skipped CLI shutdown, a missing rows.Err check, a private REPL history dir), intentional ones suppressed line-scoped with a reason. No rule-level or path-level exclusions |
 | 4 | Complexity linters (`gocognit`, `funlen`, `maintidx`) | Style/maintainability, not correctness; real hits exist (see list above) but no urgency; would need per-function `//nolint` triage for the outliers before enabling repo-wide | Deferred |
 | 5 | Duplication (`dupl`) + broader idiom set (`revive`, `gocritic`) | Highest false-positive/bikeshed risk of the group; land last if at all | Deferred |
 

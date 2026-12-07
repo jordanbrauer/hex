@@ -218,11 +218,11 @@ func writeFile(target string, content []byte, opts Options) (Action, error) {
 		return Action{}, hexerrors.Wrap(nil, ErrTargetExists, "refusing to overwrite %s (use --force)", target)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // G301: scaffolded project directories are shared; 0755 is the intended mode
 		return Action{}, fmt.Errorf("mkdir %s: %w", filepath.Dir(target), err)
 	}
 
-	if err := os.WriteFile(target, content, 0o644); err != nil {
+	if err := os.WriteFile(target, content, 0o644); err != nil { //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
 		return Action{}, fmt.Errorf("write %s: %w", target, err)
 	}
 
@@ -244,7 +244,7 @@ func (s *Service) Mkdirp(dir string, opts Options) (*Action, error) {
 		return &Action{Kind: "mkdir", Path: dir}, nil
 	}
 
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // G301: scaffolded project directories are shared; 0755 is the intended mode
 		return nil, fmt.Errorf("mkdir %s: %w", dir, err)
 	}
 
@@ -257,7 +257,7 @@ func (s *Service) Mkdirp(dir string, opts Options) (*Action, error) {
 // action instead of inserting again. Under opts.DryRun it validates
 // read-only that the marker exists and does not touch disk.
 func (s *Service) WireMarker(path, marker, insertion, detail string, opts Options) (*Action, error) {
-	source, err := os.ReadFile(path)
+	source, err := os.ReadFile(path) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
@@ -291,7 +291,7 @@ func (s *Service) WireMarker(path, marker, insertion, detail string, opts Option
 // present. Returns a nil Action when the import already exists — a
 // silent, idempotent no-op.
 func (s *Service) WireImport(path, importPath string, opts Options) (*Action, error) {
-	source, err := os.ReadFile(path)
+	source, err := os.ReadFile(path) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
@@ -314,7 +314,7 @@ func (s *Service) WireImport(path, importPath string, opts Options) (*Action, er
 // PromoteImport rewrites a blank import (`_ "x"`) in file to a real one.
 // Returns a nil Action when there was nothing to promote.
 func (s *Service) PromoteImport(file, importPath string, opts Options) (*Action, error) {
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(file) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", file, err)
 	}
@@ -348,14 +348,16 @@ func Report(w io.Writer, actions []Action, dryRun bool, format string) error {
 	}
 
 	for _, a := range actions {
-		printAction(w, a, dryRun)
+		if err := printAction(w, a, dryRun); err != nil {
+			return err
+		}
 	}
 
 	return nil
 }
 
 // printAction renders one action as a human-readable line.
-func printAction(w io.Writer, a Action, dryRun bool) {
+func printAction(w io.Writer, a Action, dryRun bool) error {
 	label := a.Path
 
 	switch a.Kind {
@@ -368,18 +370,20 @@ func printAction(w io.Writer, a Action, dryRun bool) {
 	}
 
 	if dryRun {
-		fmt.Fprintf(w, "would %s %s\n", a.Kind, label)
+		_, err := fmt.Fprintf(w, "would %s %s\n", a.Kind, label)
 
-		return
+		return err
 	}
 
 	if a.Kind == "skip" {
-		fmt.Fprintln(w, "•", label)
+		_, err := fmt.Fprintln(w, "•", label)
 
-		return
+		return err
 	}
 
-	fmt.Fprintln(w, "→", label)
+	_, err := fmt.Fprintln(w, "→", label)
+
+	return err
 }
 
 // markerLineIndex finds the first line whose first non-whitespace token
@@ -401,7 +405,7 @@ func markerLineIndex(lines []string, marker string) (int, string) {
 // a new line before it. Idempotent: skips insertion when the exact text
 // is already present.
 func insertBeforeMarker(path, marker, insertion string) error {
-	source, err := os.ReadFile(path)
+	source, err := os.ReadFile(path) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
@@ -423,7 +427,7 @@ func insertBeforeMarker(path, marker, insertion string) error {
 	out = append(out, block)
 	out = append(out, lines[markerLine:]...)
 
-	return os.WriteFile(path, []byte(strings.Join(out, "\n")), 0o644)
+	return os.WriteFile(path, []byte(strings.Join(out, "\n")), 0o644) //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
 }
 
 // addImport inserts importPath into path's import block if not already
@@ -431,7 +435,7 @@ func insertBeforeMarker(path, marker, insertion string) error {
 // next `)`; insert a tab-indented line above the closing paren. `go fmt`
 // cleans up the shape afterward.
 func addImport(path, importPath string) error {
-	source, err := os.ReadFile(path)
+	source, err := os.ReadFile(path) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
@@ -464,13 +468,13 @@ func addImport(path, importPath string) error {
 	line := "\t\"" + importPath + "\"\n"
 	out := src[:lineStart] + line + src[lineStart:]
 
-	return os.WriteFile(path, []byte(out), 0o644)
+	return os.WriteFile(path, []byte(out), 0o644) //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
 }
 
 // promoteBlankImport rewrites the underscore-blank form of an import into
 // a normal import so name references compile. Idempotent.
 func promoteBlankImport(file, importPath string) error {
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(file) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
 	if err != nil {
 		return fmt.Errorf("read %s: %w", file, err)
 	}
@@ -484,5 +488,5 @@ func promoteBlankImport(file, importPath string) error {
 
 	out := bytes.ReplaceAll(data, []byte(blank), []byte(real_))
 
-	return os.WriteFile(file, out, 0o644)
+	return os.WriteFile(file, out, 0o644) //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
 }

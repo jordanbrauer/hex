@@ -35,7 +35,7 @@ func New(root *cobra.Command) *cobra.Command {
 				outDir = filepath.Join("docs", "man")
 			}
 
-			if err := os.MkdirAll(outDir, 0o755); err != nil {
+			if err := os.MkdirAll(outDir, 0o755); err != nil { //nolint:gosec // G301: generated manpage markdown is non-sensitive; 0755 is intended
 				return fmt.Errorf("mkdir %s: %w", outDir, err)
 			}
 
@@ -54,11 +54,11 @@ func New(root *cobra.Command) *cobra.Command {
 				}
 
 				target := filepath.Join(outDir, p.name)
-				if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+				if err := os.WriteFile(target, []byte(content), 0o644); err != nil { //nolint:gosec // G306: generated manpage markdown is non-sensitive; 0644 is intended
 					return fmt.Errorf("write %s: %w", target, err)
 				}
 
-				fmt.Fprintln(cmd.OutOrStdout(), "→", target)
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "→", target)
 			}
 
 			return nil

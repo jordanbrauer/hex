@@ -37,7 +37,7 @@ func TestHexDocs_builds(t *testing.T) {
 		t.Fatalf("Build(hex docs): %v", err)
 	}
 
-	defer built.Close()
+	defer func() { _ = built.Close() }()
 
 	entries := built.Entries()
 

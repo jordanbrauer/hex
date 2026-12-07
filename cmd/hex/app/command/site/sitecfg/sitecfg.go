@@ -149,7 +149,7 @@ type SiteFile struct {
 // LoadSiteFile reads <dir>/site.toml when present. A missing file is not an
 // error: discovery defaults apply.
 func LoadSiteFile(dir string) (*SiteFile, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "site.toml"))
+	data, err := os.ReadFile(filepath.Join(dir, "site.toml")) //nolint:gosec // G304: dir is the caller-provided site content directory
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil //nolint:nilerr // optional file

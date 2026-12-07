@@ -29,7 +29,7 @@ func TestProvider_graphRouteMatchesTheBuildArtifact(t *testing.T) {
 		t.Fatalf("Export: %v", err)
 	}
 
-	artifact, err := os.ReadFile(filepath.Join(out, "graph.json"))
+	artifact, err := os.ReadFile(filepath.Join(out, "graph.json")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("graph.json not built: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestProvider_statsRouteMatchesTheBuildArtifact(t *testing.T) {
 		t.Fatalf("Export: %v", err)
 	}
 
-	built, err := os.ReadFile(filepath.Join(out, "stats", "index.html"))
+	built, err := os.ReadFile(filepath.Join(out, "stats", "index.html")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("stats/index.html not built: %v", err)
 	}

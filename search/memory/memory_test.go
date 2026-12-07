@@ -33,7 +33,7 @@ func TestMemory_tiesBreakByIDAscending(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 
-	defer ix.Close()
+	defer func() { _ = ix.Close() }()
 
 	// Identical content → identical scores; order must be ID-ascending
 	// regardless of insertion order.
@@ -65,7 +65,7 @@ func TestMemory_rawQueriesAreRejected(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 
-	defer ix.Close()
+	defer func() { _ = ix.Close() }()
 
 	_, err = ix.Search(context.Background(), search.Query{Raw: "body:hex"})
 	if err == nil || !strings.Contains(err.Error(), "Raw") {

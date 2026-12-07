@@ -151,7 +151,7 @@ func (b *Bindings) luaQuery(L *glua.LState, x executor) int {
 	if err != nil {
 		return pushError(L, fmt.Sprintf("db.query: %v", err))
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	tbl, err := rowsToTable(L, rows)
 	if err != nil {
@@ -175,7 +175,7 @@ func (b *Bindings) luaQueryOne(L *glua.LState, x executor) int {
 	if err != nil {
 		return pushError(L, fmt.Sprintf("db.queryOne: %v", err))
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	if !rows.Next() {
 		L.Push(glua.LNil)

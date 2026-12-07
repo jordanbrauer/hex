@@ -26,7 +26,7 @@ func TestPublishSubscribe_delivers(t *testing.T) {
 		t.Fatalf("Subscribe: %v", err)
 	}
 
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	if _, err := q.Publish(context.Background(), "greetings", []byte("hello")); err != nil {
 		t.Fatalf("Publish: %v", err)
@@ -70,7 +70,7 @@ func TestPublish_ordersFIFO(t *testing.T) {
 
 		return nil
 	})
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	for _, s := range []string{"a", "b", "c", "d", "e"} {
 		if _, err := q.Publish(context.Background(), "t", []byte(s)); err != nil {
@@ -117,8 +117,8 @@ func TestCompetingConsumers_splitStream(t *testing.T) {
 		return nil
 	})
 
-	defer subA.Close(context.Background())
-	defer subB.Close(context.Background())
+	defer func() { _ = subA.Close(context.Background()) }()
+	defer func() { _ = subB.Close(context.Background()) }()
 
 	const N = 40
 	for i := 0; i < N; i++ {
@@ -161,7 +161,7 @@ func TestPublish_delayDefersDelivery(t *testing.T) {
 
 		return nil
 	})
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	start := time.Now()
 
@@ -200,7 +200,7 @@ func TestHandlerError_requeuesForRetry(t *testing.T) {
 
 		return nil
 	})
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	_, _ = q.Publish(context.Background(), "flaky", []byte("x"))
 
@@ -227,7 +227,7 @@ func TestHandlerError_dropsAfterMaxRetries(t *testing.T) {
 
 		return errors.New("permanent")
 	})
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	_, _ = q.Publish(context.Background(), "bad", []byte("x"))
 
@@ -274,7 +274,7 @@ func TestHandlerPanic_recovered(t *testing.T) {
 
 		return nil
 	})
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	_, _ = q.Publish(context.Background(), "panicky", []byte("x"))
 
@@ -374,7 +374,7 @@ func TestPublish_defensiveCopy(t *testing.T) {
 
 		return nil
 	})
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	buf := []byte("hello")
 	_, _ = q.Publish(context.Background(), "t", buf)

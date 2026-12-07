@@ -168,7 +168,7 @@ func (c *Client) do(method, path string, body io.Reader, contentType string) *Cl
 		c.t.Fatalf("webtest: %s %s: %v", method, path, err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	buf, err := io.ReadAll(resp.Body)
 	if err != nil {

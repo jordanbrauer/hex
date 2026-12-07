@@ -175,7 +175,7 @@ func templateDataFor(dir string) (TemplateData, error) {
 
 // modulePath reads the module path from the project's go.mod, best effort.
 func modulePath(dir string) string {
-	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	data, err := os.ReadFile(filepath.Join(dir, "go.mod")) //nolint:gosec // G304: path is inside the project directory being generated
 	if err != nil {
 		return "example.com/app"
 	}
@@ -230,7 +230,7 @@ var gitignoreEntries = []string{"node_modules/", "public/js/", "public/css/", ".
 func appendGitignore(ctx context.Context, svc renderer, dir string, opts generator.Options) error {
 	path := filepath.Join(dir, ".gitignore")
 
-	current, err := os.ReadFile(path)
+	current, err := os.ReadFile(path) //nolint:gosec // G304: path is inside the project directory being generated
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}

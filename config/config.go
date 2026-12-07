@@ -292,7 +292,7 @@ func loadNamespaceLayers(layers []namespaceSource, userDir string, bindings map[
 	if userDir != "" && len(layers) > 0 {
 		userPath := filepath.Join(userDir, layers[0].filename)
 
-		userData, err := os.ReadFile(userPath)
+		userData, err := os.ReadFile(userPath) //nolint:gosec // G304: path is the caller-provided user overlay file (os.UserConfigDir by default)
 		switch {
 		case err == nil:
 			if err := v.MergeConfig(bytes.NewReader(userData)); err != nil {

@@ -970,18 +970,20 @@ func printInitSuccess(cmd *cobra.Command, cfg initConfig) {
 
 	out := cmd.OutOrStdout()
 
-	fmt.Fprintln(out)
-	fmt.Fprintln(out, "hex project created at", rel)
-	fmt.Fprintln(out)
-	fmt.Fprintln(out, "Next steps:")
+	// The success banner is best-effort: cobra owns the writer and
+	// there is no error channel back to RunE from here.
+	_, _ = fmt.Fprintln(out)
+	_, _ = fmt.Fprintln(out, "hex project created at", rel)
+	_, _ = fmt.Fprintln(out)
+	_, _ = fmt.Fprintln(out, "Next steps:")
 
 	if rel != "." {
-		fmt.Fprintln(out, "  cd", rel)
+		_, _ = fmt.Fprintln(out, "  cd", rel)
 	}
 
-	fmt.Fprintln(out, "  go mod tidy")
-	fmt.Fprintln(out, "  go run .")
-	fmt.Fprintln(out)
+	_, _ = fmt.Fprintln(out, "  go mod tidy")
+	_, _ = fmt.Fprintln(out, "  go run .")
+	_, _ = fmt.Fprintln(out)
 }
 
 // -- default helpers -----------------------------------------------------

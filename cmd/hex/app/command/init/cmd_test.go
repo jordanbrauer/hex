@@ -45,7 +45,7 @@ func runInit(t *testing.T, args ...string) string {
 func mustRead(t *testing.T, path string) string {
 	t.Helper()
 
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}

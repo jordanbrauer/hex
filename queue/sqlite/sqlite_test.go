@@ -34,7 +34,7 @@ func openDB(t *testing.T) *sql.DB {
 		t.Fatalf("init schema: %v", err)
 	}
 
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 
 	return db
 }
@@ -73,7 +73,7 @@ func TestPublishSubscribe_roundTrip(t *testing.T) {
 		t.Fatalf("Subscribe: %v", err)
 	}
 
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	id, err := q.Publish(context.Background(), "t", []byte("hello"))
 	if err != nil {
@@ -124,10 +124,10 @@ func TestDurability_survivesReopen(t *testing.T) {
 		t.Fatalf("open 2: %v", err)
 	}
 
-	defer db2.Close()
+	defer func() { _ = db2.Close() }()
 
 	q2 := hexsqlite.New(db2, hexsqlite.Options{PollInterval: 20 * time.Millisecond})
-	defer q2.Close(context.Background())
+	defer func() { _ = q2.Close(context.Background()) }()
 
 	got := make(chan string, 1)
 
@@ -137,7 +137,7 @@ func TestDurability_survivesReopen(t *testing.T) {
 		return nil
 	})
 
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	select {
 	case body := <-got:
@@ -161,7 +161,7 @@ func TestDelay_defers(t *testing.T) {
 		return nil
 	})
 
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	start := time.Now()
 
@@ -200,7 +200,7 @@ func TestRetry_requeueOnError(t *testing.T) {
 		return nil
 	})
 
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	_, _ = q.Publish(context.Background(), "flaky", []byte("x"))
 
@@ -223,7 +223,7 @@ func TestRetry_drops(t *testing.T) {
 		return errors.New("permanent")
 	})
 
-	defer sub.Close(context.Background())
+	defer func() { _ = sub.Close(context.Background()) }()
 
 	_, _ = q.Publish(context.Background(), "bad", []byte("x"))
 
@@ -272,14 +272,14 @@ func TestCompetingConsumers_noDoubleDelivery(t *testing.T) {
 
 	db2, _ := hexdb.Open(context.Background(), cfg)
 
-	defer db1.Close()
-	defer db2.Close()
+	defer func() { _ = db1.Close() }()
+	defer func() { _ = db2.Close() }()
 
 	q1 := hexsqlite.New(db1, hexsqlite.Options{PollInterval: 10 * time.Millisecond})
 	q2 := hexsqlite.New(db2, hexsqlite.Options{PollInterval: 10 * time.Millisecond})
 
-	defer q1.Close(context.Background())
-	defer q2.Close(context.Background())
+	defer func() { _ = q1.Close(context.Background()) }()
+	defer func() { _ = q2.Close(context.Background()) }()
 
 	var (
 		aCount int64
@@ -297,8 +297,8 @@ func TestCompetingConsumers_noDoubleDelivery(t *testing.T) {
 		return nil
 	})
 
-	defer subA.Close(context.Background())
-	defer subB.Close(context.Background())
+	defer func() { _ = subA.Close(context.Background()) }()
+	defer func() { _ = subB.Close(context.Background()) }()
 
 	const N = 20
 

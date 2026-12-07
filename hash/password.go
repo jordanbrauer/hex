@@ -146,7 +146,7 @@ func VerifyPassword(password, encoded string) error {
 		return fmt.Errorf("hash: decode key: %w", err)
 	}
 
-	got := argon2.IDKey([]byte(password), salt, t, mem, par, uint32(len(want)))
+	got := argon2.IDKey([]byte(password), salt, t, mem, par, uint32(len(want))) //nolint:gosec // G115: key length comes from the stored PHC hash; a >4GiB digest is not addressable
 
 	if subtle.ConstantTimeCompare(got, want) != 1 {
 		return ErrMismatch

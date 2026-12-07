@@ -38,7 +38,7 @@ for i = 1, argc do
   table.insert(parts, argv[i])
 end
 disk.write(cmd.flags().get_string("out"), cmd.name .. ":" .. table.concat(parts, ","))
-`), 0o644); err != nil {
+`), 0o600); err != nil {
 		t.Fatalf("write script: %v", err)
 	}
 
@@ -55,7 +55,7 @@ disk.write(cmd.flags().get_string("out"), cmd.name .. ":" .. table.concat(parts,
 		t.Fatalf("exec: %v", err)
 	}
 
-	got, err := os.ReadFile(out)
+	got, err := os.ReadFile(out) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("read output: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestNewRuntimeExecutor_withModuleAddsExtraBinding(t *testing.T) {
 	if err := os.WriteFile(script, []byte(`
 local extra = require("extra")
 assert(extra.ping() == "pong")
-`), 0o644); err != nil {
+`), 0o600); err != nil {
 		t.Fatalf("write script: %v", err)
 	}
 
@@ -87,7 +87,7 @@ func TestNewRuntimeExecutor_scriptErrorPropagates(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "run.lua")
 
-	if err := os.WriteFile(script, []byte(`error("boom")`), 0o644); err != nil {
+	if err := os.WriteFile(script, []byte(`error("boom")`), 0o600); err != nil {
 		t.Fatalf("write script: %v", err)
 	}
 

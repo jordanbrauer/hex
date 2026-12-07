@@ -88,7 +88,7 @@ func TestLoad_userDirOverridesDefaults(t *testing.T) {
 	if err := os.WriteFile(
 		filepath.Join(userDir, "server.toml"),
 		[]byte("port = 9090\n"),
-		0o644,
+		0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestLoad_malformedUserFileFails(t *testing.T) {
 	if err := os.WriteFile(
 		filepath.Join(userDir, "server.toml"),
 		[]byte("this is not [ valid toml"),
-		0o644,
+		0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestLoad_envOverridesUserFile(t *testing.T) {
 	if err := os.WriteFile(
 		filepath.Join(userDir, "server.toml"),
 		[]byte("port = 9090\n"),
-		0o644,
+		0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -214,11 +214,11 @@ func TestLoad_envFileLoads(t *testing.T) {
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, ".env")
 
-	if err := os.WriteFile(envFile, []byte("TEST_LOG_LEVEL=warn\n"), 0o644); err != nil {
+	if err := os.WriteFile(envFile, []byte("TEST_LOG_LEVEL=warn\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	os.Unsetenv("TEST_LOG_LEVEL")
+	_ = os.Unsetenv("TEST_LOG_LEVEL")
 
 	s := load(t, config.Config{
 		Sources:    []fs.FS{testFS},
@@ -357,7 +357,7 @@ func TestPriorityOrder(t *testing.T) {
 	if err := os.WriteFile(
 		filepath.Join(userDir, "example.toml"),
 		[]byte("[log]\nlevel = \"warn\"\n"),
-		0o644,
+		0o600,
 	); err != nil {
 		t.Fatal(err)
 	}

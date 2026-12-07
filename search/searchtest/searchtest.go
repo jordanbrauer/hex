@@ -36,7 +36,7 @@ func Contract(t *testing.T, newOpener func(t *testing.T) search.Opener) {
 			t.Fatalf("Open: %v", err)
 		}
 
-		t.Cleanup(func() { ix.Close() })
+		t.Cleanup(func() { _ = ix.Close() })
 
 		return ix
 	}
@@ -167,7 +167,7 @@ func Contract(t *testing.T, newOpener func(t *testing.T) search.Opener) {
 			t.Fatalf("Open(strict): %v", err)
 		}
 
-		t.Cleanup(func() { ix.Close() })
+		t.Cleanup(func() { _ = ix.Close() })
 
 		err = ix.Add(context.Background(), search.Document{
 			ID:     "x",

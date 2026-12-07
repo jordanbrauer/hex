@@ -16,7 +16,7 @@ func chdirProject(t *testing.T, gomod string) string {
 
 	dir := t.TempDir()
 
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -39,7 +39,7 @@ require github.com/jordanbrauer/hex v0.0.0
 	dir := chdirProject(t, src)
 	nested := filepath.Join(dir, "a", "b", "c")
 
-	if err := os.MkdirAll(nested, 0o755); err != nil {
+	if err := os.MkdirAll(nested, 0o750); err != nil {
 		t.Fatal(err)
 	}
 

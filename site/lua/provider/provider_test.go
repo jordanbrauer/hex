@@ -135,7 +135,7 @@ func TestProvider_blocksExtensionComposesWithSiteBuild(t *testing.T) {
 		t.Fatalf("Build with provider blocks: %v", err)
 	}
 
-	defer site.Close()
+	defer func() { _ = site.Close() }()
 
 	if html := string(site.Entry("/index").HTML); !strings.Contains(html, `<span class="lua">hello</span>`) {
 		t.Errorf("Lua block did not render: %.200q", html)

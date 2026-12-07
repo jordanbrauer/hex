@@ -34,7 +34,7 @@ func TestRoot_loadsCommandPlugins(t *testing.T) {
 	dir := t.TempDir()
 	pluginDir := filepath.Join(dir, ".hex", "command", "hello")
 
-	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+	if err := os.MkdirAll(pluginDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 
@@ -45,7 +45,7 @@ short = "say hello"
 [flags]
 out = { type = "string", usage = "output path", value = "" }
 `
-	if err := os.WriteFile(filepath.Join(pluginDir, "config.toml"), []byte(config), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(pluginDir, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -53,7 +53,7 @@ out = { type = "string", usage = "output path", value = "" }
 local disk = require("disk")
 disk.write(cmd.flags().get_string("out"), "hello from plugin")
 `
-	if err := os.WriteFile(filepath.Join(pluginDir, "run.lua"), []byte(script), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(pluginDir, "run.lua"), []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -68,7 +68,7 @@ disk.write(cmd.flags().get_string("out"), "hello from plugin")
 		t.Fatalf("Execute: %v", err)
 	}
 
-	got, err := os.ReadFile(out)
+	got, err := os.ReadFile(out) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
 		t.Fatalf("read output: %v", err)
 	}

@@ -196,14 +196,14 @@ func NewConsole(env *hexlua.Environment, mode Mode) (*Console, error) {
 	types := env.Types()
 	for name, source := range types {
 		if err := session.AddTypeStub(name, source); err != nil {
-			session.Close()
+			_ = session.Close()
 
 			return nil, fmt.Errorf("repl: register type %q: %w", name, err)
 		}
 	}
 
 	if err := preloadTypedGlobals(env, session, types); err != nil {
-		session.Close()
+		_ = session.Close()
 
 		return nil, fmt.Errorf("repl: preload globals: %w", err)
 	}
@@ -224,12 +224,14 @@ func (c *Console) Mode() Mode { return c.mode }
 
 // Close releases the Teal session, when one exists.
 func (c *Console) Close() error {
-	if c.session != nil {
-		c.session.Close()
-		c.session = nil
+	if c.session == nil {
+		return nil
 	}
 
-	return nil
+	err := c.session.Close()
+	c.session = nil
+
+	return err
 }
 
 // eval is the shared body behind Eval and Console.Eval.
@@ -266,7 +268,7 @@ func Run(opts Options) error {
 	// Bare-env path: create and close a private environment.
 	if env == nil {
 		env = hexlua.New()
-		defer env.Close()
+		defer func() { _ = env.Close() }()
 	}
 
 	if opts.AppName == "" {
@@ -296,7 +298,7 @@ func Run(opts Options) error {
 			return fmt.Errorf("repl: teal session: %w", err)
 		}
 
-		defer session.Close()
+		defer func() { _ = session.Close() }()
 
 		// Propagate any type stubs registered on the environment
 		// (via env.SetType, called by framework providers when they
@@ -357,21 +359,21 @@ func runScripted(env *hexlua.Environment, session *teal.Session, opts Options, p
 	lang := opts.Mode.toLanguage()
 
 	for _, line := range bannerLines {
-		fmt.Fprintln(opts.Out, line)
+		_, _ = fmt.Fprintln(opts.Out, line)
 	}
 
 	scanner := bufio.NewScanner(opts.In)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
 	for {
-		fmt.Fprint(opts.Out, prompt)
+		_, _ = fmt.Fprint(opts.Out, prompt)
 
 		if !scanner.Scan() {
 			if err := scanner.Err(); err != nil {
 				return err
 			}
 
-			fmt.Fprintln(opts.Out)
+			_, _ = fmt.Fprintln(opts.Out)
 
 			return nil
 		}
@@ -388,12 +390,12 @@ func runScripted(env *hexlua.Environment, session *teal.Session, opts Options, p
 
 		if err := evalLine(env, opts.Out, line, lang, session); err != nil {
 			msg := trimTraceback(err.Error())
-			fmt.Fprintln(opts.ErrOut, "error:", msg)
+			_, _ = fmt.Fprintln(opts.ErrOut, "error:", msg)
 
 			if lang == hexlua.Teal {
 				hint := tealErrorHint(msg)
 				if hint != "" {
-					fmt.Fprintln(opts.ErrOut, hint)
+					_, _ = fmt.Fprintln(opts.ErrOut, hint)
 				}
 			}
 		}
@@ -607,7 +609,7 @@ func LoadHistory(appName string) []string {
 		return nil
 	}
 
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // G304: historyPath is os.UserConfigDir/<app>/repl-history
 	if err != nil {
 		return nil
 	}
@@ -635,7 +637,7 @@ func SaveHistory(appName string, history []string) error {
 		return err
 	}
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
 
@@ -842,7 +844,7 @@ func execAndPrint(env *hexlua.Environment, out io.Writer, script *hexlua.Script)
 			continue
 		}
 
-		fmt.Fprintln(out, formatValue(v))
+		_, _ = fmt.Fprintln(out, formatValue(v))
 	}
 
 	env.L.SetTop(before)

@@ -69,7 +69,7 @@ func TestBlocks_luaHandlersRenderIntoPages(t *testing.T) {
 		t.Fatalf("Build: %v", err)
 	}
 
-	defer site.Close()
+	defer func() { _ = site.Close() }()
 
 	html := string(site.Entry("/index").HTML)
 
@@ -101,7 +101,7 @@ func TestBlocks_goHandlersWorkToo(t *testing.T) {
 		t.Fatalf("Build: %v", err)
 	}
 
-	defer site.Close()
+	defer func() { _ = site.Close() }()
 
 	html := string(site.Entry("/index").HTML)
 

@@ -197,7 +197,7 @@ func TestDeadLetter_receivesExhaustedJobs(t *testing.T) {
 		return nil
 	})
 
-	defer dlqSub.Close(context.Background())
+	defer func() { _ = dlqSub.Close(context.Background()) }()
 
 	r.Register("always-fails", func(context.Context, json.RawMessage) error {
 		return errors.New("permanent")
@@ -259,7 +259,7 @@ func TestDeadLetter_unknownJobNameGoesToDLQ(t *testing.T) {
 		return nil
 	})
 
-	defer dlqSub.Close(context.Background())
+	defer func() { _ = dlqSub.Close(context.Background()) }()
 
 	// Dispatch a job that no handler is registered for.
 	_, _ = r.Dispatch(context.Background(), "orphan", nil)
@@ -380,7 +380,7 @@ func TestPerJobMaxAttempts_overridesRunnerDefault(t *testing.T) {
 		return nil
 	})
 
-	defer dlqSub.Close(context.Background())
+	defer func() { _ = dlqSub.Close(context.Background()) }()
 
 	// Override MaxAttempts to 1 for this dispatch.
 	_, _ = r.Dispatch(context.Background(), "job", nil, jobs.DispatchOptions{
@@ -401,7 +401,7 @@ func TestPerJobMaxAttempts_overridesRunnerDefault(t *testing.T) {
 func TestStart_twiceErrors(t *testing.T) {
 	q := memory.New(memory.Options{})
 
-	defer q.Close(context.Background())
+	defer func() { _ = q.Close(context.Background()) }()
 
 	r := jobs.NewRunner(q, jobs.Options{})
 

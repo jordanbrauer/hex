@@ -25,7 +25,7 @@ func project(t *testing.T, siblings ...string) (string, string) {
 	content := filepath.Join(root, "content")
 
 	for _, dir := range append([]string{"content"}, siblings...) {
-		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o750); err != nil {
 			t.Fatalf("mkdir %s: %v", dir, err)
 		}
 	}
@@ -38,7 +38,7 @@ func mkdirs(t *testing.T, dirs ...string) string {
 	t.Helper()
 
 	for _, dir := range dirs {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
 			t.Fatalf("mkdir %s: %v", dir, err)
 		}
 	}
@@ -200,7 +200,7 @@ func TestResolveLayout_assetsAreOptional(t *testing.T) {
 func TestLoadSiteFile_readsTheLayoutKeys(t *testing.T) {
 	content := t.TempDir()
 
-	if err := os.WriteFile(filepath.Join(content, "site.toml"), layoutFixture, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(content, "site.toml"), layoutFixture, 0o600); err != nil {
 		t.Fatalf("write site.toml: %v", err)
 	}
 
@@ -234,7 +234,7 @@ func TestLoadSiteFile_readsTheLayoutKeys(t *testing.T) {
 func TestLoadAssets_rejectsAPathThatIsNotADirectory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "app.css")
 
-	if err := os.WriteFile(file, []byte("body{color:#111}\n"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte("body{color:#111}\n"), 0o600); err != nil {
 		t.Fatalf("write app.css: %v", err)
 	}
 

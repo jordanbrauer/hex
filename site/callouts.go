@@ -142,11 +142,14 @@ func (r *calloutRenderer) render(w util.BufWriter, _ []byte, node ast.Node, ente
 	n := node.(*calloutNode)
 
 	if entering {
-		w.WriteString(`<div class="callout callout--`)      //nolint:errcheck // BufWriter never fails in goldmark's renderer
-		w.WriteString(template.HTMLEscapeString(n.Variant)) //nolint:errcheck
-		w.WriteString(`">`)                                 //nolint:errcheck
+		// goldmark buffers renderer writes and Render returns Flush's
+		// error, so there is nothing useful to do with a per-fragment
+		// failure here.
+		w.WriteString(`<div class="callout callout--`)      //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
+		w.WriteString(template.HTMLEscapeString(n.Variant)) //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
+		w.WriteString(`">`)                                 //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
 	} else {
-		w.WriteString(`</div>`) //nolint:errcheck
+		w.WriteString(`</div>`) //nolint:errcheck,gosec // G104: buffered by goldmark; Render returns Flush's error
 	}
 
 	return ast.WalkContinue, nil

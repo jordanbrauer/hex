@@ -151,7 +151,7 @@ func Export(ctx context.Context, opts Options) error {
 		return fmt.Errorf("site build: %w", err)
 	}
 
-	defer built.Close()
+	defer func() { _ = built.Close() }()
 
 	r, err := render.New(built, render.Options{
 		Theme:       brand,
@@ -320,19 +320,23 @@ func safeOutputDir(out string) error {
 func writeFile(dir, rel string, fn func(io.Writer) error) error {
 	full := filepath.Join(dir, filepath.FromSlash(rel))
 
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil { //nolint:gosec // G301: built site files are served publicly; 0755 is intended
 		return fmt.Errorf("site build: mkdir %s: %w", filepath.Dir(full), err)
 	}
 
-	f, err := os.Create(full)
+	f, err := os.Create(full) //nolint:gosec // G304: path is a content-derived slug under the validated output root
 	if err != nil {
 		return fmt.Errorf("site build: create %s: %w", full, err)
 	}
 
-	defer f.Close()
-
 	if err := fn(f); err != nil {
+		_ = f.Close()
+
 		return fmt.Errorf("site build: render %s: %w", full, err)
+	}
+
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("site build: close %s: %w", full, err)
 	}
 
 	return nil

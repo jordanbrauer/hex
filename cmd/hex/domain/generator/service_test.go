@@ -2,6 +2,7 @@ package generator_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,7 +34,7 @@ func Boot(app *hex.App) error {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "boot.go")
 
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -46,7 +47,7 @@ func Boot(app *hex.App) error {
 		t.Errorf("expected a wire action, got %+v", act)
 	}
 
-	got, _ := os.ReadFile(path)
+	got, _ := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 
 	wantContains := "&Payments{},"
 	if !strings.Contains(string(got), wantContains) {
@@ -72,7 +73,7 @@ y
 `
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f.go")
-	_ = os.WriteFile(path, []byte(src), 0o644)
+	_ = os.WriteFile(path, []byte(src), 0o600)
 
 	act, err := newService().WireMarker(path, "// hex:providers", "&Payments{},", "added Payments", generator.Options{})
 	if err != nil {
@@ -83,7 +84,7 @@ y
 		t.Errorf("expected a skip action, got %+v", act)
 	}
 
-	got, _ := os.ReadFile(path)
+	got, _ := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if strings.Count(string(got), "&Payments{},") != 1 {
 		t.Errorf("insertion duplicated:\n%s", got)
 	}
@@ -94,7 +95,7 @@ y
 func TestWireMarker_missingMarkerErrors(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f.go")
-	_ = os.WriteFile(path, []byte("nothing here\n"), 0o644)
+	_ = os.WriteFile(path, []byte("nothing here\n"), 0o600)
 
 	if _, err := newService().WireMarker(path, "// hex:providers", "&X{},", "", generator.Options{}); err == nil {
 		t.Errorf("expected error for missing marker")
@@ -106,7 +107,7 @@ func TestWireMarker_missingMarkerErrors(t *testing.T) {
 func TestWireMarker_missingMarkerErrorsInDryRun(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f.go")
-	_ = os.WriteFile(path, []byte("no marker here\n"), 0o644)
+	_ = os.WriteFile(path, []byte("no marker here\n"), 0o600)
 
 	if _, err := newService().WireMarker(path, "// hex:providers", "&X{},", "", generator.Options{DryRun: true}); err == nil {
 		t.Errorf("expected an error for a missing marker in dry-run")
@@ -118,14 +119,14 @@ func TestWireMarker_missingMarkerErrorsInDryRun(t *testing.T) {
 func TestWriteRaw_refusesOverwriteWithoutForce(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "existing.txt")
-	_ = os.WriteFile(target, []byte("original"), 0o644)
+	_ = os.WriteFile(target, []byte("original"), 0o600)
 
 	_, err := newService().WriteRaw(target, []byte("new"), generator.Options{})
 	if err == nil {
 		t.Errorf("write should refuse to overwrite without Force")
 	}
 
-	got, _ := os.ReadFile(target)
+	got, _ := os.ReadFile(target) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if string(got) != "original" {
 		t.Errorf("file was overwritten: %q", got)
 	}
@@ -134,13 +135,13 @@ func TestWriteRaw_refusesOverwriteWithoutForce(t *testing.T) {
 func TestWriteRaw_forceOverwrites(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "existing.txt")
-	_ = os.WriteFile(target, []byte("original"), 0o644)
+	_ = os.WriteFile(target, []byte("original"), 0o600)
 
 	if _, err := newService().WriteRaw(target, []byte("new"), generator.Options{Force: true}); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 
-	got, _ := os.ReadFile(target)
+	got, _ := os.ReadFile(target) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if string(got) != "new" {
 		t.Errorf("file not overwritten: %q", got)
 	}
@@ -190,7 +191,7 @@ func TestServiceWireMarker_dryRunDoesNotModify(t *testing.T) {
 	path := filepath.Join(dir, "boot.go")
 	src := "x\n\t// hex:providers\ny\n"
 
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -199,7 +200,7 @@ func TestServiceWireMarker_dryRunDoesNotModify(t *testing.T) {
 		t.Fatalf("WireMarker: %v", err)
 	}
 
-	got, _ := os.ReadFile(path)
+	got, _ := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if string(got) != src {
 		t.Errorf("dry-run modified the file:\n%s", got)
 	}
@@ -212,7 +213,7 @@ func TestServiceWireMarker_dryRunDoesNotModify(t *testing.T) {
 func TestServiceWireMarker_recordsSkipWhenAlreadyWired(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "boot.go")
-	_ = os.WriteFile(path, []byte("&Payments{},\n// hex:providers\n"), 0o644)
+	_ = os.WriteFile(path, []byte("&Payments{},\n// hex:providers\n"), 0o600)
 
 	act, err := newService().WireMarker(path, "// hex:providers", "&Payments{},", "added Payments", generator.Options{})
 	if err != nil {
@@ -231,7 +232,7 @@ func TestReport_json(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer out.Close()
+	defer func() { _ = out.Close() }()
 
 	actions := []generator.Action{
 		{Kind: "create", Path: "a.go"},
@@ -259,5 +260,24 @@ func TestReport_json(t *testing.T) {
 
 	if got.Actions[1].Kind != "wire" || got.Actions[1].Detail != "added A" {
 		t.Errorf("wire action not preserved: %+v", got.Actions[1])
+	}
+}
+
+// -- Report: writer failures ----------------------------------------------
+
+type failingWriter struct{ err error }
+
+func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
+
+// TestReport_returnsWriterErrors proves the human-readable report path
+// surfaces a write failure instead of silently truncating output.
+func TestReport_returnsWriterErrors(t *testing.T) {
+	want := errors.New("write failed")
+	actions := []generator.Action{{Kind: "create", Path: "a.go"}, {Kind: "skip", Path: "b.go", Detail: "already wired"}}
+
+	for _, dryRun := range []bool{false, true} {
+		if err := generator.Report(failingWriter{want}, actions, dryRun, "text"); !errors.Is(err, want) {
+			t.Errorf("Report(dryRun=%v) error = %v, want %v", dryRun, err, want)
+		}
 	}
 }

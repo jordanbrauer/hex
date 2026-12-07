@@ -138,7 +138,7 @@ func envOr(key, fallback string) string {
 // readScript reads Lua source from either os.Args[1] or stdin.
 func readScript() (string, string, error) {
 	if len(os.Args) >= 2 {
-		data, err := os.ReadFile(os.Args[1])
+		data, err := os.ReadFile(os.Args[1]) //nolint:gosec // G703: the CLI argument names the script to execute
 		if err != nil {
 			return "", "", err
 		}

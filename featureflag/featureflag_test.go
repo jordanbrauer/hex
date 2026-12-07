@@ -37,7 +37,7 @@ func TestNewFromFile_readsAndEvaluates(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(dst, src, 0o644); err != nil {
+	if err := os.WriteFile(dst, src, 0o600); err != nil {
 		t.Fatal(err)
 	}
 

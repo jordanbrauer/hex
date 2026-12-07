@@ -163,14 +163,14 @@ func (e *Environment) installPrint() {
 	e.L.SetGlobal("print", e.L.NewFunction(func(L *lua.LState) int {
 		top := L.GetTop()
 		for i := 1; i <= top; i++ {
-			fmt.Fprint(e.stdout, L.ToStringMeta(L.Get(i)).String())
+			_, _ = fmt.Fprint(e.stdout, L.ToStringMeta(L.Get(i)).String())
 
 			if i != top {
-				fmt.Fprint(e.stdout, "\t")
+				_, _ = fmt.Fprint(e.stdout, "\t")
 			}
 		}
 
-		fmt.Fprintln(e.stdout, "")
+		_, _ = fmt.Fprintln(e.stdout, "")
 
 		return 0
 	}))
@@ -350,7 +350,7 @@ func Compile(source, name string) (*Script, error) {
 // CompileFile reads path and compiles its contents. The file's absolute
 // path is used as the script name.
 func CompileFile(path string) (*Script, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // G304: scripts are loaded by path, by design
 	if err != nil {
 		return nil, fmt.Errorf("lua: read %s: %w", path, err)
 	}
@@ -424,7 +424,7 @@ func (e *Environment) LoadFile(path string) (*Script, error) {
 		return CompileFile(path)
 	}
 
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // G304: scripts are loaded by path, by design
 	if err != nil {
 		return nil, fmt.Errorf("lua: read %s: %w", path, err)
 	}
@@ -507,7 +507,7 @@ func (e *Environment) CheckFile(path string) error {
 		return err
 	}
 
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // G304: scripts are loaded by path, by design
 	if err != nil {
 		return fmt.Errorf("lua: read %s: %w", path, err)
 	}

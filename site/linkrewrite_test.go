@@ -14,7 +14,7 @@ func TestMDLinkRewrite_resolvesRelativeMarkdownLinksToSlugs(t *testing.T) {
 		t.Fatalf("Build: %v", err)
 	}
 
-	defer site.Close()
+	defer func() { _ = site.Close() }()
 
 	html := string(site.Entry("/guides/linking").HTML)
 

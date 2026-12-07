@@ -306,7 +306,7 @@ var diskFunctions = map[string]glua.LGFunction{
 		return 1
 	},
 	"mkdir": func(l *glua.LState) int {
-		return pushErrResult(l, os.MkdirAll(l.CheckString(1), 0o755))
+		return pushErrResult(l, os.MkdirAll(l.CheckString(1), 0o755)) //nolint:gosec // G301: Lua disk.mkdir is a general directory API; 0755 is the conventional mode
 	},
 	"touch": func(l *glua.LState) int {
 		return pushErrResult(l, diskTouch(l.CheckString(1)))
@@ -344,23 +344,31 @@ func pushErrResult(l *glua.LState, err error) int {
 }
 
 func diskWrite(path string, content []byte) (int, error) {
-	f, err := os.Create(path)
+	f, err := os.Create(path) //nolint:gosec // G304: Lua disk.write takes the path from the calling script
 	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = f.Close() }()
 
-	return f.Write(content)
+	n, writeErr := f.Write(content)
+	if closeErr := f.Close(); writeErr == nil {
+		writeErr = closeErr
+	}
+
+	return n, writeErr
 }
 
 func diskAppend(path string, content []byte) (int, error) {
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644) //nolint:gosec // G302: Lua disk.append is a general file API; 0644 matches the files it appends to
 	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = f.Close() }()
 
-	return f.Write(content)
+	n, writeErr := f.Write(content)
+	if closeErr := f.Close(); writeErr == nil {
+		writeErr = closeErr
+	}
+
+	return n, writeErr
 }
 
 func diskTouch(path string) error {

@@ -27,7 +27,7 @@ func TestSetup_installsGlobalProviders(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 
-	defer p.Shutdown(context.Background())
+	defer func() { _ = p.Shutdown(context.Background()) }()
 
 	// The global providers should now be ours.
 	if otel.GetTracerProvider() == nil {
@@ -60,7 +60,7 @@ func TestSetup_spanEmission(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 
-	defer p.Shutdown(context.Background())
+	defer func() { _ = p.Shutdown(context.Background()) }()
 
 	tracer := telemetry.Tracer("hex/telemetry_test")
 
@@ -96,7 +96,7 @@ func TestSetup_resourceCarriesAttributes(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 
-	defer p.Shutdown(context.Background())
+	defer func() { _ = p.Shutdown(context.Background()) }()
 
 	res := p.Resource()
 	if res == nil {
@@ -150,7 +150,7 @@ func TestProviders_exposedForAdvancedUse(t *testing.T) {
 		Exporter:    telemetry.ExporterNone,
 	})
 
-	defer p.Shutdown(context.Background())
+	defer func() { _ = p.Shutdown(context.Background()) }()
 
 	if p.TracerProvider() == nil {
 		t.Errorf("TracerProvider() nil")

@@ -323,7 +323,7 @@ func TestBuild_rootFallbackSectionOwnsTopLevelPages(t *testing.T) {
 		t.Fatalf("Build: %v", err)
 	}
 
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	// Prefixed pages keep their specific section…
 	if e := s.Entry("/guides/linking"); e.Section.Name != "guides" {

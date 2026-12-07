@@ -563,7 +563,7 @@ func TestProvider_registersMCPToolsWhenServerPresent(t *testing.T) {
 		t.Fatalf("client: %v", err)
 	}
 
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 
 	initReq := mcplib.InitializeRequest{}
 	initReq.Params.ProtocolVersion = mcplib.LATEST_PROTOCOL_VERSION

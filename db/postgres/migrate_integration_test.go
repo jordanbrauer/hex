@@ -219,7 +219,7 @@ func testDatabase(t *testing.T) *sql.DB {
 	name := "hex_test_" + randomSuffix(t)
 
 	maintenance := open(t, dsn)
-	t.Cleanup(func() { maintenance.Close() })
+	t.Cleanup(func() { _ = maintenance.Close() })
 
 	if _, err := maintenance.ExecContext(
 		context.Background(),
@@ -233,7 +233,7 @@ func testDatabase(t *testing.T) *sql.DB {
 	t.Cleanup(func() { dropDatabase(t, maintenance, name) })
 
 	pool := open(t, databaseDSN(t, dsn, name))
-	t.Cleanup(func() { pool.Close() })
+	t.Cleanup(func() { _ = pool.Close() })
 
 	return pool
 }

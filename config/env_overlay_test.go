@@ -25,13 +25,13 @@ func writeEnv(t *testing.T, path string, keyvals ...string) {
 		body = append(body, []byte(keyvals[i]+"="+keyvals[i+1]+"\n")...)
 	}
 
-	if err := os.WriteFile(path, body, 0o644); err != nil {
+	if err := os.WriteFile(path, body, 0o600); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
 
 	t.Cleanup(func() {
 		for i := 0; i < len(keyvals); i += 2 {
-			os.Unsetenv(keyvals[i])
+			_ = os.Unsetenv(keyvals[i])
 		}
 	})
 }

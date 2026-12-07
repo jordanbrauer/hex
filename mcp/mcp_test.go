@@ -27,7 +27,7 @@ func connect(t *testing.T, srv *mcp.Server) (*mcpclient.Client, *mcplib.Initiali
 		t.Fatalf("client: %v", err)
 	}
 
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 
 	initReq := mcplib.InitializeRequest{}
 	initReq.Params.ProtocolVersion = mcplib.LATEST_PROTOCOL_VERSION

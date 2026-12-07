@@ -50,7 +50,7 @@ func TestProvider_bindsAnOpenerThatOpensWorkingIndexes(t *testing.T) {
 		t.Fatalf("Open index: %v", err)
 	}
 
-	defer ix.Close()
+	defer func() { _ = ix.Close() }()
 
 	if err := ix.Add(context.Background(), search.Document{
 		ID:     "a",
@@ -92,7 +92,7 @@ func TestProvider_memoryDriverIsSelectableByConfig(t *testing.T) {
 		t.Fatalf("Open index: %v", err)
 	}
 
-	defer ix.Close()
+	defer func() { _ = ix.Close() }()
 
 	if _, err := ix.Search(context.Background(), search.Query{Raw: "x"}); err == nil ||
 		!strings.Contains(err.Error(), "search/memory") {

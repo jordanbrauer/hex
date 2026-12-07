@@ -66,7 +66,7 @@ func (t Tokens) CSS() template.CSS {
 
 	b.WriteString("}")
 
-	return template.CSS(b.String())
+	return template.CSS(b.String()) //nolint:gosec // G203: CSS built from the site author's trusted theme values
 }
 
 // Theme supplies everything a site needs to render.
