@@ -44,19 +44,21 @@ examples:
 
 # Build the documentation frontend (docs/wiki: Vite + Tailwind). Its output is
 # not committed — the `docs-site` CI job and the release workflow build it, then
-# the hex binary builds the site, exactly like rendered manpages.
+# the hex binary builds the site, exactly like rendered manpages. pnpm is pinned
+# by the package's `packageManager` field; corepack provides it.
 frontend:
-    cd docs/wiki && npm ci --silent && npm run build
+    cd docs/wiki && pnpm install --frozen-lockfile --silent && pnpm run build
 
 # Build the example wiki's frontend (examples/wiki). The `docs-site` CI job runs
 # this (via example-site) so the demo project's Vite/Tailwind setup cannot rot;
 # the output is never committed.
 frontend-example:
-    cd examples/wiki && npm ci --silent && npm run build
+    cd examples/wiki && pnpm install --frozen-lockfile --silent && pnpm run build
 
-# Iterate on the documentation frontend with Vite's watcher.
+# Iterate on the documentation frontend with Vite's watcher. Uses a mutable
+# install (no --frozen-lockfile) so adding a dependency updates the lockfile.
 frontend-watch:
-    cd docs/wiki && npm install --silent && npm run dev
+    cd docs/wiki && pnpm install --silent && pnpm run dev
 
 # Build the documentation site artifact (frontend + hex site build) and assert
 # every file the site promises exists. Writes dist/wiki/ — a release artifact,

@@ -16,7 +16,8 @@ docs/wiki/
 ├── theme/          # Go templates, tokens (theme.toml), static CSS, favicons + web manifest
 ├── resources/      # frontend sources: js (palette, random, widgets), tailwind css
 ├── public/         # vite output — NOT committed
-├── package.json    # tailwind + alpine + htmx + flexsearch
+├── package.json    # tailwind + alpine + htmx + flexsearch; pins pnpm
+├── pnpm-lock.yaml  # committed lockfile
 └── vite.config.js
 ```
 
@@ -25,7 +26,7 @@ docs/wiki/
 From the repository root:
 
 ```sh
-just docs-site                   # npm ci + vite build, hex site build, artifact checks
+just docs-site                   # pnpm install --frozen-lockfile + vite build, hex site build, artifact checks
 ```
 
 The recipe builds the frontend (Vite → `public/`), builds `./hex`, runs
@@ -36,10 +37,12 @@ CI runs exactly this recipe (plus `just example-site` for the demo
 project) in the `docs-site` job, so a local pass means the docs half of
 that job passes too.
 
-Equivalent by hand:
+Equivalent by hand (pnpm is pinned by `packageManager`, so Node 22's
+corepack provisions it — `corepack enable` once if `pnpm` is not on PATH):
 
 ```sh
-npm ci && npm run build          # vite → public/
+pnpm install --frozen-lockfile    # reproducible install; drop the flag to update the lockfile
+pnpm run build                    # vite → public/
 go run ./cmd/hex site build docs/wiki/content --out dist/wiki
 ```
 

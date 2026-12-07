@@ -78,7 +78,7 @@ func TestGenerate_defaultFlavourWritesTheFrontendProject(t *testing.T) {
 	}
 
 	pkg := read("package.json")
-	for _, want := range []string{`"alpinejs"`, `"htmx.org"`, `"tailwindcss"`, `"vitest"`} {
+	for _, want := range []string{`"alpinejs"`, `"htmx.org"`, `"tailwindcss"`, `"vitest"`, `"packageManager": "pnpm@9.15.0"`} {
 		if !strings.Contains(pkg, want) {
 			t.Errorf("package.json missing %q", want)
 		}

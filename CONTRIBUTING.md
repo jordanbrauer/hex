@@ -35,8 +35,8 @@ Common recipes:
 
 ```sh
 just build          # go build ./...
-just docs-site      # build+verify the docs site artifact (needs Node; CI runs this)
-just example-site   # build+verify the example wiki site (needs Node; CI runs this)
+just docs-site      # build+verify the docs site artifact (needs Node 22 + pnpm; CI runs this)
+just example-site   # build+verify the example wiki site (needs Node 22 + pnpm; CI runs this)
 just examples       # build + vet + test every example module under examples/
 just test           # go test ./... (no server requirements)
 just race           # go test -race ./...
@@ -91,6 +91,12 @@ network-dependent example tests; if you must, gate them on
 - [`just`](https://github.com/casey/just) if you want the recipe
   convenience; the underlying commands are plain `go`.
 - [`golangci-lint`](https://golangci-lint.run) for `just lint`.
+- Node 22 for the wiki frontend recipes (`just frontend`,
+  `just frontend-example`, `just docs-site`, `just example-site`).
+  pnpm is the standard package manager; each frontend's `package.json`
+  pins it via `packageManager`, so Node's bundled corepack provisions the
+  exact version — run `corepack enable` once (or prefix commands with
+  `corepack pnpm`).
 - A Docker-compatible runtime with Compose v2 for the optional
   `db/postgres` integration suite (`just postgres-up`).
 

@@ -73,11 +73,19 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # pnpm/action-setup must run before setup-node: setup-node's pnpm cache
+      # shells out to the pnpm binary. The version matches every packageManager
+      # pin in the repo (docs/wiki, examples/wiki, examples/swapi, the scaffolder
+      # template) — bump them together.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: docs/wiki/package-lock.json
+          cache: pnpm
+          cache-dependency-path: docs/wiki/pnpm-lock.yaml
 
       # Pin the just release CI and contributors should develop against;
       # bump this when you upgrade just locally.

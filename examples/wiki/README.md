@@ -23,8 +23,8 @@ examples/wiki/
 From the repository root:
 
 ```sh
-# Build the frontend once (needs Node)
-(cd examples/wiki && npm install && npm run build)
+# Build the frontend once (needs Node 22 + pnpm — corepack provides the pinned version)
+(cd examples/wiki && pnpm install --frozen-lockfile && pnpm run build)
 
 # Live-ish preview
 hex site serve examples/wiki/content --dev

@@ -138,7 +138,7 @@ markers from templates or scaffolded apps. Full contract:
 ## Building and testing
 
 ```
-just frontend       # npm ci + build the docs/wiki frontend (NOT committed; CI does this)
+just frontend       # pnpm install --frozen-lockfile + build the docs/wiki frontend (NOT committed; CI does this)
 just docs-site      # frontend + hex site build → dist/wiki, verified; CI: every push to main + PRs
 just example-site   # examples/wiki frontend + site build → dist/wiki-example, verified (CI)
 just build          # go build ./... (compile check; writes no binaries)
@@ -162,6 +162,14 @@ just clean          # remove coverage + testcache
 `fmt-check` and `man-check` are `[private]` recipes — helpers folded
 into `lint`, not meant to be run standalone in normal workflow (though
 `just fmt-check` / `just man-check` still work directly).
+
+The frontend recipes (`frontend`, `frontend-example`, `frontend-watch`,
+`docs-site`, `example-site`) need Node 22. pnpm is the standard package
+manager: `docs/wiki/package.json` and `examples/wiki/package.json` pin it
+via `packageManager`, so Node's bundled corepack provisions the exact
+version (`corepack enable` once, or use `corepack pnpm`). Their
+`pnpm-lock.yaml` files are committed; build recipes install
+`--frozen-lockfile`.
 
 `db/postgres` is covered by an integration suite, not the unit run. The
 tests live in `//go:build integration` files, so `just test`, `just race`,

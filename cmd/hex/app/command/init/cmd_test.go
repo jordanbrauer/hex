@@ -187,3 +187,39 @@ func TestInit_agentsMdReflectsChosenComponents(t *testing.T) {
 		}
 	})
 }
+
+// TestInit_frontendReadmeDocumentsPNPM proves a scaffolded frontend project
+// documents the pnpm install path (corepack-provisioned and pinned in
+// package.json) and no longer documents the npm commands it replaced. A
+// frontend-less project should not mention pnpm at all.
+func TestInit_frontendReadmeDocumentsPNPM(t *testing.T) {
+	t.Run("frontend", func(t *testing.T) {
+		project := runInit(t, "example", "--yes", "--web", "--frontend", "ts")
+
+		readme := mustRead(t, filepath.Join(project, "README.md"))
+		for _, want := range []string{"pnpm install", "pnpm-lock.yaml", "corepack"} {
+			if !strings.Contains(readme, want) {
+				t.Errorf("frontend README should mention %q:\n%s", want, readme)
+			}
+		}
+
+		for _, line := range strings.Split(readme, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "npm ") {
+				t.Errorf("frontend README should not document npm commands: %q", line)
+			}
+		}
+
+		pkg := mustRead(t, filepath.Join(project, "package.json"))
+		if !strings.Contains(pkg, `"packageManager": "pnpm@9.15.0"`) {
+			t.Errorf("package.json should pin pnpm via packageManager:\n%s", pkg)
+		}
+	})
+
+	t.Run("no frontend", func(t *testing.T) {
+		project := runInit(t, "example", "--yes", "--web")
+
+		if readme := mustRead(t, filepath.Join(project, "README.md")); strings.Contains(readme, "pnpm") {
+			t.Errorf("no-frontend README should not mention pnpm:\n%s", readme)
+		}
+	})
+}

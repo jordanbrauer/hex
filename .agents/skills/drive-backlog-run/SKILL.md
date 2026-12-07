@@ -103,7 +103,7 @@ manpage freshness: `go run ./cmd/hex gen-man && git diff --exit-code -- docs/man
 If the ticket touched `docs/wiki/` frontend sources, add:
 
 ```bash
-cd docs/wiki && npm ci && npm run build && cd ../..
+cd docs/wiki && pnpm install --frozen-lockfile && pnpm run build && cd ../..
 ```
 
 Do **not** run `just docs-site` as part of verification unless the ticket is about the site artifact

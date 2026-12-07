@@ -41,7 +41,17 @@ Install the watcher once:
 ```bash
 go install github.com/air-verse/air@latest
 ```
+{{ if .HasFrontend }}
+Frontend dependencies are managed with pnpm. `package.json` pins the
+version through `packageManager`, so Node 22's bundled corepack provisions
+it (`corepack enable` once, or prefix commands with `corepack pnpm`).
+Install them before the first frontend build or watch — this writes
+`pnpm-lock.yaml`, which you commit:
 
+```bash
+pnpm install          # or: just install-fe
+```
+{{ end }}
 Then:
 
 ```bash
@@ -49,6 +59,7 @@ just dev              # watch mode (Ctrl+C to stop)
 just run              # one-shot, no watching
 just build            # produce bin/{{.BinaryName}}
 {{- if .HasFrontend }}
+just install-fe       # install pnpm deps + vendor libs
 just build-fe         # produce public/{css,js}/*
 just build-all        # both binary + frontend
 {{- end }}

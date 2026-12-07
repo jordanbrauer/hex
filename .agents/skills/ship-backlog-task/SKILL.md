@@ -31,7 +31,7 @@ Environment notes (this repo, not every shell):
 - Go toolchain only; no .NET.
 - `golangci-lint` is **not installed** locally — `just lint` fails on toolchain, not code. Use
   `gofmt -l .`, `go vet ./...`, `go test -race ./...` and note that lint is CI's job.
-- Node is needed only for `docs/wiki/` frontend work (`npm ci && npm run build` there).
+- Node is needed only for `docs/wiki/` frontend work (`pnpm install --frozen-lockfile && pnpm run build` there).
 - Build the CLI with `just bin` (→ `./hex`); the Homebrew `hex` on PATH is an old release — never use it.
 
 ## 1. Pick the task
@@ -115,7 +115,7 @@ Add evidence whenever the AC talks about observable behaviour — never "the cod
   `./hex site build <content> --theme <theme> --out /tmp/x` then grep/serve the output; or
   `go run ./cmd/hex site serve ... --dev` and `curl` the route.
 - **manpages**: `go run ./cmd/hex gen-man && git diff --exit-code -- docs/man`.
-- **docs/wiki frontend**: `cd docs/wiki && npm ci && npm run build`.
+- **docs/wiki frontend**: `cd docs/wiki && pnpm install --frozen-lockfile && pnpm run build`.
 - **scaffolder**: run the generator against a temp dir and inspect the emitted tree + marker wiring.
 
 `just check` is the full gate but needs `golangci-lint`; if it is unavailable, say so explicitly rather
