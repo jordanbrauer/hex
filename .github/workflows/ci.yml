@@ -251,8 +251,19 @@ jobs:
         with:
           just-version: '1.59.0'
 
+      # govulncheck type-checks the module, so a cold module cache can fail
+      # on a transient proxy error before it reports a single vulnerability.
+      # Retry a few times; a genuine finding still fails every attempt.
       - name: govulncheck
-        run: just vuln
+        run: |
+          for attempt in 1 2 3; do
+            if just vuln; then
+              exit 0
+            fi
+            echo "govulncheck attempt ${attempt} failed; retrying in 10s..." >&2
+            sleep 10
+          done
+          exit 1
 
   # test: only runs after both qa and build succeed. If either
   # upstream job fails the code is considered unrunnable and we

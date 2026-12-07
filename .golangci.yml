@@ -116,13 +116,15 @@ linters:
     maintidx:
       under: 20
 
-    gosec:
-      # No rule-level `excludes`, no severity/confidence filtering: each
-      # finding is either fixed or suppressed on its own line with a
-      # reason, so nothing is muted repo-wide. The default file-mode
-      # thresholds (0750 dirs, 0600 files) are deliberately kept — a new
-      # over-permissive write should fail the build, not slip through.
-      exclude-generated: false
+    # gosec: no rule-level `includes`/`excludes`, no severity/confidence
+    # filtering: each finding is either fixed or suppressed on its own line
+    # with a reason, so nothing is muted repo-wide. The default file-mode
+    # thresholds (0750 dirs, 0600 files) are deliberately kept — a new
+    # over-permissive write should fail the build, not slip through.
+    # Generated-file handling lives in linters.exclusions.generated (v2),
+    # not in the gosec settings; this repo has no Go generated files to
+    # exempt, so the default (strict) is left alone.
+    gosec: {}
 
 issues:
   max-issues-per-linter: 0
