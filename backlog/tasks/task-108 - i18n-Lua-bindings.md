@@ -4,7 +4,7 @@ title: 'i18n: Lua bindings'
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
-updated_date: '2026-12-07T17:25:00Z'
+updated_date: '2026-12-07T19:04:00Z'
 labels:
   - lua
   - feature
@@ -31,5 +31,5 @@ Milestone "Lua API parity": add Lua bindings for hex/i18n in the decision-18 mod
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-TASK-115 (2026-12-07) adds Call.Decode/conv.Decode for table arguments; use it for any options tables rather than raw LTable plumbing. Teal record types for those structs are still written explicitly (Param.Type).
+Design at pickup (2026-12-07): gotext vars are positional fmt args (FormatString), but Teal varargs are not expressible in the current descriptor/stub generator. Use an optional array table `vars: {any}` as the last argument and spread it into the gotext call; document the convention. Functions: t, tn, tc, tnc, td, tdn, use, current, fallback, languages, is_translated. Provider installs the module in Register after binding the translator, soft no-op without a shared lua env (main i18n/provider already owns the translator; no subprovider needed). Add to genlua catalog; generated stub only.
 <!-- SECTION:NOTES:END -->
