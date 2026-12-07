@@ -11,6 +11,7 @@ import (
 	cachelua "github.com/jordanbrauer/hex/cache/lua"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/genlua"
 	disklua "github.com/jordanbrauer/hex/disk/lua"
+	i18nlua "github.com/jordanbrauer/hex/i18n/lua"
 	"github.com/jordanbrauer/hex/lua"
 	searchlua "github.com/jordanbrauer/hex/search/lua"
 )
@@ -326,6 +327,17 @@ func TestSearchStub_isGeneratedFromDescriptor(t *testing.T) {
 
 	if searchlua.TypeStub != want {
 		t.Error("search/lua/search.d.tl is stale: run 'just lua' and commit the regenerated stub")
+	}
+}
+
+func TestI18nStub_isGeneratedFromDescriptor(t *testing.T) {
+	want, err := genlua.Render(i18nlua.New(i18nlua.Bindings{}))
+	if err != nil {
+		t.Fatalf("Render i18n module: %v", err)
+	}
+
+	if i18nlua.TypeStub != want {
+		t.Error("i18n/lua/i18n.d.tl is stale: run 'just lua' and commit the regenerated stub")
 	}
 }
 

@@ -22,6 +22,7 @@ import (
 
 	cachelua "github.com/jordanbrauer/hex/cache/lua"
 	disklua "github.com/jordanbrauer/hex/disk/lua"
+	i18nlua "github.com/jordanbrauer/hex/i18n/lua"
 	"github.com/jordanbrauer/hex/lua"
 	searchlua "github.com/jordanbrauer/hex/search/lua"
 )
@@ -29,9 +30,9 @@ import (
 // catalog lists every Lua module whose Teal stub is generated from its
 // descriptor. It is deliberately explicit and reviewable: adding a
 // constructor here opts that module into generation and the lua-check drift
-// gate. Modules still on a hand-written stub (everything but cache, disk and
-// search today) join the catalog when their descriptor migration lands
-// (TASK-104).
+// gate. Modules still on a hand-written stub (everything but cache, disk,
+// i18n and search today) join the catalog when their descriptor migration
+// lands (TASK-104).
 //
 // Each constructor is called with zero bindings. A descriptor must build its
 // full module tree without dereferencing a backend (decision-18), so that is
@@ -40,6 +41,7 @@ import (
 var catalog = []func() *lua.Module{
 	func() *lua.Module { return cachelua.New(cachelua.Bindings{}) },
 	func() *lua.Module { return disklua.New(disklua.Bindings{}) },
+	func() *lua.Module { return i18nlua.New(i18nlua.Bindings{}) },
 	func() *lua.Module { return searchlua.New(searchlua.Bindings{}) },
 }
 

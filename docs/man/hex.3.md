@@ -146,6 +146,43 @@ Type stub for the `events` Lua module installed by hex/lua/provider.
 `events.emit`
 :   `function(name: string, payload: any): (boolean, string)`
 
+## i18n
+
+Type stub for the `i18n` Lua module installed by hex/i18n/provider.
+
+`i18n.t`
+:   `function(msgid: string, vars: {any}): (string, string)`
+
+`i18n.tn`
+:   `function(singular: string, plural: string, n: integer, vars: {any}): (string, string)`
+
+`i18n.tc`
+:   `function(msgid: string, ctx: string, vars: {any}): (string, string)`
+
+`i18n.tnc`
+:   `function(singular: string, plural: string, n: integer, ctx: string, vars: {any}): (string, string)`
+
+`i18n.td`
+:   `function(domain: string, msgid: string, vars: {any}): (string, string)`
+
+`i18n.tdn`
+:   `function(domain: string, singular: string, plural: string, n: integer, vars: {any}): (string, string)`
+
+`i18n.use`
+:   `function(lang: string): (boolean, string)`
+
+`i18n.current`
+:   `function(): (string, string)`
+
+`i18n.fallback`
+:   `function(): (string, string)`
+
+`i18n.languages`
+:   `function(): ({string}, string)`
+
+`i18n.is_translated`
+:   `function(msgid: string): (boolean, string)`
+
 ## log
 
 Type stub for the `log` Lua module installed by hex/lua/provider.

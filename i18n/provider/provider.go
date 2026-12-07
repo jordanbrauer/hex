@@ -2,7 +2,9 @@
 //
 // It constructs a Translator from a caller-supplied gettext tree and
 // installs it as hex/i18n's package-level default so consumers can
-// call i18n.T(...) without threading a *Translator around.
+// call i18n.T(...) without threading a *Translator around. When a
+// shared hex/lua environment is bound, it also installs the "i18n"
+// Lua module; without one, that step is a silent no-op.
 package provider
 
 import (
@@ -11,6 +13,8 @@ import (
 
 	"github.com/jordanbrauer/hex/container"
 	"github.com/jordanbrauer/hex/i18n"
+	i18nlua "github.com/jordanbrauer/hex/i18n/lua"
+	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/provider"
 )
 
@@ -80,5 +84,20 @@ func (p *Provider) Register(app provider.Application) error {
 		return p.tr, nil
 	})
 
-	return nil
+	return p.installLuaModule(app)
+}
+
+// installLuaModule installs the 'i18n' Lua module against the shared
+// *hex/lua.Environment when one is bound. Silent no-op otherwise — hex/i18n
+// is usable without Lua.
+//
+// Like the other binding providers, the environment must already be bound
+// when Register runs, i.e. hex/lua/provider is registered before this one.
+func (p *Provider) installLuaModule(app provider.Application) error {
+	env, err := container.Make[*hexlua.Environment](app, "lua")
+	if err != nil || env == nil {
+		return nil
+	}
+
+	return i18nlua.New(i18nlua.Bindings{Translator: p.tr}).Install(env)
 }

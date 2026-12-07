@@ -1,0 +1,38 @@
+msgid ""
+msgstr ""
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Hello, world"
+msgstr "Bonjour le monde"
+
+msgid "Hello, %s"
+msgstr "Bonjour, %s"
+
+msgid "Page %d"
+msgstr "Page %d"
+
+msgid "%d apple"
+msgid_plural "%d apples"
+msgstr[0] "%d pomme"
+msgstr[1] "%d pommes"
+
+msgid "%d item in %s"
+msgid_plural "%d items in %s"
+msgstr[0] "%d article en %s"
+msgstr[1] "%d articles en %s"
+
+msgctxt "menu"
+msgid "File"
+msgstr "Fichier"
+
+msgctxt "verb"
+msgid "File"
+msgstr "Classer ce rapport"
+
+msgctxt "cart"
+msgid "%d item"
+msgid_plural "%d items"
+msgstr[0] "%d article"
+msgstr[1] "%d articles"
