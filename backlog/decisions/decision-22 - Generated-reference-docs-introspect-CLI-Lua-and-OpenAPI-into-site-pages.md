@@ -56,6 +56,18 @@ This would make the docs/wiki a vim-wiki-like reference: hand-written guides
 link to generated command/module/operation pages and backlinks work in both
 directions.
 
+
+> **Addendum (2026-12-07): manpages are another renderer.** `hex.3` is
+> currently produced by parsing the generated `.d.tl` stubs with a small
+> line-based parser; `hex.1` comes from the Cobra tree. Both are
+> documentation reflections of data the manifest would own, so the
+> introspector should eventually render manpages directly from the Lua
+> descriptors and the CLI manifest, keeping the generated stubs only as the
+> editor/Teal artifact. Until every Lua module is descriptor-backed
+> (`db`/`ai`/`site` remain), `gen-man` will need a legacy-stub fallback or a
+> dual source. The manpage still carries the hand-authored intro and stays
+> signatures-first; full prose remains the wiki's job.
+
 ## Open questions
 
 - **Manifest shape:** a Go struct + JSON artifact, or generate pages directly
