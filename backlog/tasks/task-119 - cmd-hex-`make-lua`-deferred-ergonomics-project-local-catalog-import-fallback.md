@@ -1,8 +1,6 @@
 ---
 id: TASK-119
-title: >-
-  cmd/hex: `make lua` deferred ergonomics (project-local catalog + import
-  fallback)
+title: 'hex/gen: reusable generators and `<bin> gen man|lua` commands'
 status: To Do
 assignee: []
 created_date: '2026-12-07T18:39:00Z'
@@ -19,20 +17,16 @@ ordinal: 119000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Owner design (2026-12-07): generalise the generators into a reusable `hex/gen` library and expose them as `<bin> gen man` / `<bin> gen lua` commands on every hex app. The hex CLI hides them; consumer apps show them (option). Do not inject app entries into the hex CLI catalog - each app compiles its own catalog.
-
-Catalog: `hex/gen` exposes the framework catalogue as a base (`FrameworkCatalog`), and an app catalogue extends it the way the bootstrap provider list does. `hex make lua` / `init` scaffolds an app-local catalogue (descriptors with output paths) that starts with the framework modules and lets users comment/remove entries like they do providers. `myapp gen lua` uses the app catalogue; framework stubs remain embedded in hex packages, app modules get generated `.d.tl` files locally. Runtime installation stays provider-driven; whether the catalogue should also drive runtime module installation is an open question (see notes).
-
-Also fix the single-line `app/boot.go` shape before any files are written (no partial scaffold). Docs show the end-to-end consumer flow: make lua -> provider registration -> require("mymodule") -> myapp gen lua -> Teal type-check.
+Split from the original TASK-119 (2026-12-07). Build the reusable generation layer: `hex/gen` exposes the framework catalogue and renderers for (a) Lua/Teal stubs from descriptor entries and (b) manpages from a Cobra root command tree. `cmd/hex` is rewired to use it through hidden `hex gen man` / `hex gen lua` commands; consumer apps can mount the same commands (visible by default, hidden configurable) with their own catalog/root tree. Do not scaffold app catalogs or touch app/boot.go here - those are TASK-129 and TASK-130. The refactor must keep `hex.1.md`/`hex.3.md` byte-identical.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `hex/gen` exists as a reusable library exposing the framework catalogue and renderers for Lua stubs and manpages; `cmd/hex` and consumer apps use the same code.
-- [ ] #2 `<bin> gen man` and `<bin> gen lua` are available on apps; hidden in the hex CLI, visible (or configurable) in consumer apps. gen-man walks the passed root tree, gen-lua uses the passed catalogue.
-- [ ] #3 An app catalogue extends the framework base (default: framework modules listed, comment/remove UX like the provider list) and generates app-owned `.d.tl` stubs locally; framework stubs stay embedded. `after all: runtime installation remains provider-driven`
-- [ ] #4 `hex make lua` scaffolds/updates the app catalogue and command wiring above the commands marker; the generated project builds/tests, require("mymodule") works, and the generated stub Teal type-checks. Docs show the flow.
-- [ ] #5 A single-line `app/boot.go` is wired correctly or rejected before any files are written; harness tests cover both shapes and the dry-run path. No new dependencies; gofmt/vet/race green.
+- [ ] #1 `hex/gen` exposes the framework catalogue plus renderers for Lua stub source and manpage markdown; cmd/hex uses the same code as consumer apps.
+- [ ] #2 `hex gen man` / `hex gen lua` are hidden on the hex CLI and remain available to apps via exported command constructors with hidden/visible and name/section/intro options.
+- [ ] #3 gen-man walks the passed root tree and gen-lua uses the passed catalogue/entries; no repo-root globbing or hardcoded hex paths remain in the library.
+- [ ] #4 Refactor preserves current outputs byte-for-byte (`hex.1`, `hex.3`) and tests cover a generic app tree/catalogue plus the hidden/visible option.
+- [ ] #5 No new dependencies; gofmt/vet/race/examples/lua-check/lint green.
 <!-- AC:END -->
 
 ## Implementation Notes
