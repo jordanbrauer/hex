@@ -95,6 +95,31 @@ Type stub for the `db` Lua module installed by hex/db/provider. Read at REPL / h
 `db.transaction`
 :   `function(function(Executor)): (boolean, string)`
 
+## disk
+
+Type stub for the `disk` Lua module installed by hex/disk/provider.
+
+`disk.get`
+:   `function(path: string): (string, string)`
+
+`disk.put`
+:   `function(path: string, content: string): (boolean, string)`
+
+`disk.delete`
+:   `function(path: string): (boolean, string)`
+
+`disk.exists`
+:   `function(path: string): (boolean, string)`
+
+`disk.list`
+:   `function(prefix: string): ({string}, string)`
+
+`disk.url`
+:   `function(path: string): (string, string)`
+
+`disk.size`
+:   `function(path: string): (integer, string)`
+
 ## env
 
 Type stub for the `env` Lua module installed by hex/lua/provider.

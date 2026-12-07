@@ -5,6 +5,10 @@
 // default under the bare "disk" binding — the container-resolution story
 // promised by the hex/disk package doc. v1 only understands the local
 // driver; add a Backend hook to plug in S3/MinIO/GCS/etc. from your app.
+//
+// When a shared hex/lua environment is bound, Register also installs the
+// "disk" Lua module for the default disk (multi-disk selection from Lua is
+// not bound yet). A hex application without Lua boots unchanged.
 package provider
 
 import (
@@ -17,6 +21,8 @@ import (
 	"github.com/jordanbrauer/hex/container"
 	"github.com/jordanbrauer/hex/disk"
 	"github.com/jordanbrauer/hex/disk/local"
+	disklua "github.com/jordanbrauer/hex/disk/lua"
+	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/provider"
 )
 
@@ -118,7 +124,22 @@ func (p *Provider) Register(app provider.Application) error {
 		return p.disks[def], nil
 	})
 
-	return nil
+	return p.installLuaModule(app, def)
+}
+
+// installLuaModule installs the 'disk' Lua module against the shared
+// *hex/lua.Environment when one is bound. The module exposes the default
+// disk only; silently no-ops otherwise — hex/disk is usable without Lua.
+//
+// Like the other binding providers, the environment must already be bound
+// when Register runs, i.e. hex/lua/provider is registered before this one.
+func (p *Provider) installLuaModule(app provider.Application, defaultDisk string) error {
+	env, err := container.Make[*hexlua.Environment](app, "lua")
+	if err != nil || env == nil {
+		return nil
+	}
+
+	return disklua.New(disklua.Bindings{Disk: p.disks[defaultDisk]}).Install(env)
 }
 
 // defaultName resolves which disk the bare "disk" binding points at.

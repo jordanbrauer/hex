@@ -15,14 +15,15 @@ import (
 	"github.com/spf13/cobra"
 
 	cachelua "github.com/jordanbrauer/hex/cache/lua"
+	disklua "github.com/jordanbrauer/hex/disk/lua"
 	"github.com/jordanbrauer/hex/lua"
 )
 
 // catalog lists every Lua module whose Teal stub is generated from its
 // descriptor. It is deliberately explicit and reviewable: adding a
 // constructor here opts that module into generation and the lua-check drift
-// gate. Modules still on a hand-written stub (everything but cache today)
-// join the catalog when their descriptor migration lands (TASK-104).
+// gate. Modules still on a hand-written stub (everything but cache and disk
+// today) join the catalog when their descriptor migration lands (TASK-104).
 //
 // Each constructor is called with zero bindings. A descriptor must build its
 // full module tree without dereferencing a backend (decision-18), so that is
@@ -30,6 +31,7 @@ import (
 // application.
 var catalog = []func() *lua.Module{
 	func() *lua.Module { return cachelua.New(cachelua.Bindings{}) },
+	func() *lua.Module { return disklua.New(disklua.Bindings{}) },
 }
 
 // New builds the hidden `hex gen-lua` command. It writes one Teal stub per

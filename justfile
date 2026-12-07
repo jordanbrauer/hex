@@ -247,8 +247,8 @@ tidy:
     go mod tidy
 
 # Regenerate the Lua Teal type stubs from their module descriptors. Run this
-# after changing a module descriptor (cache/lua/lua.go today, every binding
-# once TASK-104 lands); commit the regenerated <pkg>/lua/<module>.d.tl.
+# after changing a module descriptor (cache/lua/lua.go, disk/lua/lua.go today,
+# every binding once TASK-104 lands); commit the regenerated <pkg>/lua/<module>.d.tl.
 lua:
     go run ./cmd/hex gen-lua
 

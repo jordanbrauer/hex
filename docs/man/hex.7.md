@@ -173,6 +173,11 @@ module the entrypoint pulls in on its own:
     `disk.touch(path)`. Each returns `(result, err)`, with `err` `nil` on
     success (matching hex's Lua error convention — see **hex**(3)).
 
+    This is the plugin environment's own primitive, not the application-level
+    `disk` module documented in **hex**(3) that reads and writes the app's
+    default Disk. Plugin commands run in a fresh environment, so the two do
+    not collide at runtime.
+
 `require("log")`
 :   the same `log` module documented in **hex**(3).
 

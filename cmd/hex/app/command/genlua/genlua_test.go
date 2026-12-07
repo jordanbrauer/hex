@@ -10,6 +10,7 @@ import (
 
 	cachelua "github.com/jordanbrauer/hex/cache/lua"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/genlua"
+	disklua "github.com/jordanbrauer/hex/disk/lua"
 	"github.com/jordanbrauer/hex/lua"
 )
 
@@ -146,6 +147,17 @@ func TestCacheStub_isGeneratedFromDescriptor(t *testing.T) {
 
 	if cachelua.TypeStub != want {
 		t.Error("cache/lua/cache.d.tl is stale: run 'just lua' and commit the regenerated stub")
+	}
+}
+
+func TestDiskStub_isGeneratedFromDescriptor(t *testing.T) {
+	want, err := genlua.Render(disklua.New(disklua.Bindings{}))
+	if err != nil {
+		t.Fatalf("Render disk module: %v", err)
+	}
+
+	if disklua.TypeStub != want {
+		t.Error("disk/lua/disk.d.tl is stale: run 'just lua' and commit the regenerated stub")
 	}
 }
 
