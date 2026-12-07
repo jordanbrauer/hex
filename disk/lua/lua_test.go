@@ -3,6 +3,7 @@ package lua_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jordanbrauer/hex/disk"
@@ -19,6 +20,22 @@ func newEnv(t *testing.T, d disk.Disk) *hexlua.Environment {
 	t.Cleanup(func() { _ = env.Close() })
 
 	if err := disklua.New(disklua.Bindings{Disk: d}).Install(env); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+
+	return env
+}
+
+// newMountEnv installs the disk module with a mount resolver, so its default
+// disk and disk.mount handles are exercised through a real Environment.
+func newMountEnv(t *testing.T, mounts *disk.Mounts) *hexlua.Environment {
+	t.Helper()
+
+	env := hexlua.New()
+	t.Cleanup(func() { _ = env.Close() })
+
+	bindings := disklua.Bindings{Disk: mounts.Default(), Mounts: mounts}
+	if err := disklua.New(bindings).Install(env); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 
@@ -75,7 +92,33 @@ func TestNew_zeroBindingsBuildsSchemaWithoutTouchingDisk(t *testing.T) {
 		t.Errorf("Stub does not match TypeStub")
 	}
 
-	want := []string{"get", "put", "delete", "exists", "list", "url", "size"}
+	// With no disk, installing still works and the handler reports the
+	// missing binding instead of panicking on a nil dereference.
+	env := hexlua.New()
+	t.Cleanup(func() { _ = env.Close() })
+
+	if err := module.Install(env); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+
+	err := env.ExecString(`
+		local disk = require("disk")
+		local v, err = disk.get("k")
+		if v ~= nil then error("expected nil value") end
+		if err == nil then error("expected an error") end
+		if not string.find(err, "no disk configured", 1, true) then
+			error("unexpected message: " .. err)
+		end
+	`, "disk_no_disk.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+}
+
+func TestNew_descriptorDeclaresOperationsAndHandleRecord(t *testing.T) {
+	module := disklua.New(disklua.Bindings{})
+
+	want := []string{"get", "put", "delete", "exists", "list", "url", "size", "mount"}
 
 	funcs := module.Functions()
 	if len(funcs) != len(want) {
@@ -106,24 +149,82 @@ func TestNew_zeroBindingsBuildsSchemaWithoutTouchingDisk(t *testing.T) {
 		t.Errorf("list params = %+v, want optional prefix", list.Params)
 	}
 
-	// With no disk, installing still works and the handler reports the
-	// missing binding instead of panicking on a nil dereference.
-	env := hexlua.New()
-	t.Cleanup(func() { _ = env.Close() })
-
-	if err := module.Install(env); err != nil {
-		t.Fatalf("Install: %v", err)
+	// The mount function returns the handle record, which mirrors the seven
+	// operations the module exposes to Lua.
+	mount := funcs[7]
+	if len(mount.Params) != 1 || mount.Params[0].Name != "name" || mount.Params[0].Optional {
+		t.Errorf("mount params = %+v", mount.Params)
 	}
+
+	if got := mount.Returns; len(got) != 2 || got[0] != "disk_handle" {
+		t.Errorf("mount returns = %v, want (disk_handle, err)", got)
+	}
+}
+
+// handleSignature spells the Teal function type a handle record field must
+// carry for one module operation, so the record is checked against the same
+// params and returns the module declares.
+func handleSignature(fn *hexlua.Function) string {
+	params := make([]string, 0, len(fn.Params))
+	for _, p := range fn.Params {
+		params = append(params, p.Name+": "+p.Type)
+	}
+
+	return "function(" + strings.Join(params, ", ") + "): (" + strings.Join(fn.Returns, ", ") + ")"
+}
+
+func TestNew_handleRecordMirrorsTheModuleOperations(t *testing.T) {
+	module := disklua.New(disklua.Bindings{})
+	funcs := module.Functions()
+
+	records := module.Records()
+	if len(records) != 1 || records[0].Name != "disk_handle" {
+		t.Fatalf("records = %+v, want one disk_handle record", records)
+	}
+
+	if records[0].Doc == "" {
+		t.Error("disk_handle record has no doc")
+	}
+
+	fields := records[0].Fields
+
+	// mount is not part of the handle: a handle cannot reach another disk.
+	operations := make([]*hexlua.Function, 0, len(funcs))
+	for _, fn := range funcs {
+		if fn.Name != "mount" {
+			operations = append(operations, fn)
+		}
+	}
+
+	if len(fields) != len(operations) {
+		t.Fatalf("disk_handle fields = %d, want %d", len(fields), len(operations))
+	}
+
+	for i, fn := range operations {
+		if fields[i].Name != fn.Name {
+			t.Errorf("disk_handle field %d = %q, want %q", i, fields[i].Name, fn.Name)
+		}
+
+		want := handleSignature(fn)
+		if fields[i].Type != want {
+			t.Errorf("disk_handle field %q type = %q, want %q", fields[i].Name, fields[i].Type, want)
+		}
+	}
+}
+
+func TestDisk_mountWithoutResolverReturnsTuple(t *testing.T) {
+	env := newEnv(t, newLocalDisk(t))
 
 	err := env.ExecString(`
 		local disk = require("disk")
-		local v, err = disk.get("k")
-		if v ~= nil then error("expected nil value") end
-		if err == nil then error("expected an error") end
-		if not string.find(err, "no disk configured", 1, true) then
-			error("unexpected message: " .. err)
+
+		local handle, err = disk.mount("media")
+		if handle ~= nil then error("mount value not nil without a resolver") end
+		if err == nil then error("mount did not fail without a resolver") end
+		if not string.find(err, "no disks configured", 1, true) then
+			error("unexpected mount message: " .. err)
 		end
-	`, "disk_no_disk.lua")
+	`, "disk_mount_no_resolver.lua")
 	if err != nil {
 		t.Fatalf("Exec: %v", err)
 	}
@@ -470,5 +571,168 @@ func TestBindings_contextReachesDiskCalls(t *testing.T) {
 
 	if got := backend.got.Value(ctxKey{}); got != "marker" {
 		t.Errorf("disk call context marker = %v, want marker (Bindings.Context not propagated)", got)
+	}
+}
+
+// newLocalMounts returns a resolver over a default "uploads" disk and a named
+// "media" disk, both real local backends in per-test temporary roots. The media
+// disk carries a URL prefix so handle.url is observable.
+func newLocalMounts(t *testing.T) (*disk.Mounts, disk.Disk, disk.Disk) {
+	t.Helper()
+
+	uploads := newLocalDisk(t)
+
+	media, err := local.New(local.Options{Root: t.TempDir(), URLPrefix: "https://cdn.example.com/media"})
+	if err != nil {
+		t.Fatalf("local.New: %v", err)
+	}
+
+	mounts, err := disk.NewMounts("uploads",
+		disk.Mount{Name: "uploads", Driver: "local", Disk: uploads},
+		disk.Mount{Name: "media", Driver: "s3", Disk: media},
+	)
+	if err != nil {
+		t.Fatalf("NewMounts: %v", err)
+	}
+
+	return mounts, uploads, media
+}
+
+func TestDisk_mountHandleOperatesOnNamedDisk(t *testing.T) {
+	mounts, uploads, media := newLocalMounts(t)
+	env := newMountEnv(t, mounts)
+
+	err := env.ExecString(`
+		local disk = require("disk")
+
+		-- The module's own functions keep using the default disk.
+		local ok, err = disk.put("shared.txt", "default")
+		if err ~= nil then error(err) end
+		if not ok then error("default put ok=false") end
+
+		local handle, err = disk.mount("media")
+		if err ~= nil then error(err) end
+		if type(handle) ~= "table" then error("handle type=" .. type(handle)) end
+
+		-- A handle is bound to one disk: it cannot reach another mount.
+		if handle.mount ~= nil then error("handle exposes mount") end
+
+		local ok2, err2 = handle.put("avatars/42.png", "png")
+		if err2 ~= nil then error(err2) end
+		if not ok2 then error("handle put ok=false") end
+
+		-- A path that exists on both disks stays on the disk that wrote it.
+		handle.put("shared.txt", "media")
+
+		local body, err3 = handle.get("avatars/42.png")
+		if err3 ~= nil then error(err3) end
+		if body ~= "png" then error("handle body=" .. tostring(body)) end
+
+		local present, err4 = handle.exists("avatars/42.png")
+		if err4 ~= nil then error(err4) end
+		if not present then error("handle exists=false") end
+
+		-- The prefix stays optional on a handle.
+		local entries, err5 = handle.list()
+		if err5 ~= nil then error(err5) end
+		if #entries ~= 2 then error("handle entries=" .. tostring(#entries)) end
+
+		local n, err6 = handle.size("avatars/42.png")
+		if err6 ~= nil then error(err6) end
+		if n ~= 3 then error("handle size=" .. tostring(n)) end
+
+		local href, err7 = handle.url("avatars/42.png")
+		if err7 ~= nil then error(err7) end
+		if href ~= "https://cdn.example.com/media/avatars/42.png" then
+			error("handle url=" .. tostring(href))
+		end
+
+		local removed, err8 = handle.delete("shared.txt")
+		if err8 ~= nil then error(err8) end
+		if not removed then error("handle delete ok=false") end
+
+		local gone, err9 = handle.exists("shared.txt")
+		if err9 ~= nil then error(err9) end
+		if gone then error("handle exists=true after delete") end
+
+		local defBody, err10 = disk.get("shared.txt")
+		if err10 ~= nil then error(err10) end
+		if defBody ~= "default" then error("default body=" .. tostring(defBody)) end
+	`, "disk_mount.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+
+	// The handle wrote to the media root and the module wrote to the
+	// default root; neither leaked into the other.
+	got, err := media.Get(context.Background(), "avatars/42.png")
+	if err != nil {
+		t.Fatalf("media Get: %v", err)
+	}
+
+	if string(got) != "png" {
+		t.Errorf("media avatars/42.png = %q, want png", got)
+	}
+
+	if _, err := media.Get(context.Background(), "shared.txt"); !errors.Is(err, disk.ErrNotFound) {
+		t.Errorf("media shared.txt = %v, want disk.ErrNotFound after handle delete", err)
+	}
+
+	got, err = uploads.Get(context.Background(), "shared.txt")
+	if err != nil {
+		t.Fatalf("default Get: %v", err)
+	}
+
+	if string(got) != "default" {
+		t.Errorf("default shared.txt = %q, want default", got)
+	}
+}
+
+func TestDisk_mountUnknownReturnsNilTuple(t *testing.T) {
+	mounts, _, _ := newLocalMounts(t)
+	env := newMountEnv(t, mounts)
+
+	err := env.ExecString(`
+		local disk = require("disk")
+
+		local handle, err = disk.mount("archive")
+		if handle ~= nil then error("unknown mount value not nil") end
+		if err == nil then error("unknown mount did not fail") end
+		if not string.find(err, "unknown mount", 1, true) then
+			error("unexpected message: " .. err)
+		end
+
+		local missing, err2 = disk.mount()
+		if missing ~= nil then error("mount() value not nil") end
+		if not string.find(err2, "argument #1", 1, true) then
+			error("unexpected message: " .. tostring(err2))
+		end
+	`, "disk_mount_unknown.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+}
+
+func TestDisk_mountHandleErrorPathReturnsTuple(t *testing.T) {
+	mounts, err := disk.NewMounts("broken", disk.Mount{Name: "broken", Driver: "local", Disk: failingDisk{}})
+	if err != nil {
+		t.Fatalf("NewMounts: %v", err)
+	}
+
+	env := newMountEnv(t, mounts)
+
+	err = env.ExecString(`
+		local disk = require("disk")
+		local handle, err = disk.mount("broken")
+		if err ~= nil then error(err) end
+
+		local v, err2 = handle.get("k")
+		if v ~= nil or err2 == nil then error("handle.get did not fail as a tuple") end
+		if not string.find(err2, "disk.get: backend down", 1, true) then
+			error("unexpected message: " .. tostring(err2))
+		end
+	`, "disk_mount_errors.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
 	}
 }

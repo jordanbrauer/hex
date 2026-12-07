@@ -52,6 +52,9 @@ _Avoid_: Env config, environment file (that's `.env`)
 A named backend for reading and writing files (local filesystem, S3, MinIO, GCS). A hex app can have several disks configured concurrently and address each by name (`disk.Get("uploads")`). Interface lives in `hex/disk`; concrete backends live in subpackages.
 _Avoid_: Storage, Bucket, Filesystem (the last is what the local backend wraps, not the abstraction).
 
+**Mount**:
+The configuration-time identity of one configured disk: a name, a driver, and the `Disk` itself. `disk.Mounts` resolves a mount by name or by a `<driver>://<name>/<path>` DSN, and Lua's `disk.mount(name)` returns a handle table bound to one mount. Mounts are fixed at boot — there is no runtime remounting.
+
 **Cache**:
 A named key-value store with TTL semantics. Backends (memory, redis, valkey, memcached) implement the same `Cache` interface. Consumers resolve caches by name from the container.
 _Avoid_: Store (that's config), KV, Session (which is app-specific state).

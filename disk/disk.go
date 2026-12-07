@@ -7,6 +7,12 @@
 // name (e.g. "disk.uploads", "disk.public") so swapping the backend is a
 // configuration change.
 //
+// Mounts adds configuration-time lookup on top: a resolver over the named
+// disks that also understands <driver>://<mount-name>/<path> DSNs, e.g.
+// "s3://media/avatars/42.png". The scheme must match the mount's configured
+// driver, so a local disk cannot silently serve an s3 reference. hex/disk/provider
+// binds one resolver over the [disks.*] config it already builds.
+//
 // v1 ships hex/disk/local only. Cloud drivers (hex/disk/s3, hex/disk/minio,
 // hex/disk/gcs) come later as opt-in subpackages implementing this
 // interface, following the same pattern as hex/db and hex/cache. See

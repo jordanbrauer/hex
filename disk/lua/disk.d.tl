@@ -74,6 +74,48 @@ local record disk
     ---@return integer
     ---@return string
     size: function(path: string): (integer, string)
+    --- Return a handle table for the disk configured as `name`.
+    ---
+    --- The handle has the same `get`, `put`, `delete`, `exists`, `list`, `url`, and
+    --- `size` operations as the module, bound to the named disk rather than the
+    --- default, and every call returns the same `(value, err)` tuple:
+    ---
+    --- ```lua
+    --- local disk = require("disk")
+    ---
+    --- local ok, err = disk.put("notes/hello.txt", "hello")   -- default disk
+    --- if err ~= nil then error(err) end
+    ---
+    --- local media, err = disk.mount("media")
+    --- if err ~= nil then error(err) end
+    ---
+    --- local uploaded, err = media.put("avatars/42.png", png)
+    --- if err ~= nil then error(err) end
+    --- ```
+    ---
+    --- The name is one of the application's configured disks, and the set is fixed at
+    --- boot. An unknown name returns `(nil, message)`; it never falls back to the
+    --- default disk, so a typo cannot write to the wrong backend.
+    ---@param name string
+    ---@return disk_handle
+    ---@return string
+    mount: function(name: string): (disk_handle, string)
+end
+
+--- A handle to one configured disk, as returned by `disk.mount`.
+---
+--- A handle is the Lua face of a named disk: a plain table carrying the module's
+--- `get`, `put`, `delete`, `exists`, `list`, `url`, and `size` operations bound to
+--- that disk, each returning the same `(value, err)` tuple. It holds no state
+--- beyond the disk it was built for, so separate handles can be used side by side.
+local record disk_handle
+    get: function(path: string): (string, string)
+    put: function(path: string, content: string): (boolean, string)
+    delete: function(path: string): (boolean, string)
+    exists: function(path: string): (boolean, string)
+    list: function(prefix: string): ({string}, string)
+    url: function(path: string): (string, string)
+    size: function(path: string): (integer, string)
 end
 
 return disk

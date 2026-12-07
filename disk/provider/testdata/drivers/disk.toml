@@ -1,0 +1,13 @@
+# Two mounts with different drivers: the Backend hook serves both from local
+# roots while DSN resolution still validates the configured driver names.
+# This is the MinIO-locally/S3-in-production shape — same driver config, one
+# Backend.
+default = "uploads"
+
+[disks.uploads]
+driver = "local"
+root = "storage/uploads"
+
+[disks.media]
+driver = "s3"
+root = "media-bucket"

@@ -6,9 +6,14 @@
 // promised by the hex/disk package doc. v1 only understands the local
 // driver; add a Backend hook to plug in S3/MinIO/GCS/etc. from your app.
 //
+// The same configuration also builds a disk.Mounts resolver, bound as
+// "disk.mounts", so callers can address a named disk through a
+// <driver>://<disk-name>/<path> DSN without hard-coding container keys.
+//
 // When a shared hex/lua environment is bound, Register also installs the
-// "disk" Lua module for the default disk (multi-disk selection from Lua is
-// not bound yet). A hex application without Lua boots unchanged.
+// "disk" Lua module: the module's functions use the default disk, and
+// disk.mount(name) hands out a handle bound to any configured disk. A hex
+// application without Lua boots unchanged.
 package provider
 
 import (
@@ -28,6 +33,16 @@ import (
 
 //go:embed config
 var configFS embed.FS
+
+const (
+	// resolverBinding is the container key the disk.Mounts resolver is
+	// bound under.
+	resolverBinding = "disk.mounts"
+
+	// reservedDiskName is the disk name that would collide with
+	// resolverBinding ("disk." + reservedDiskName).
+	reservedDiskName = "mounts"
+)
 
 // Configs returns the embedded default TOML + CUE files this provider
 // contributes to hex/config. Add it to hex/config.Provider.Sources.
@@ -75,7 +90,8 @@ type Provider struct {
 	// driver field in that case.
 	Backend func(name string, cfg DiskConfig) (disk.Disk, error)
 
-	disks map[string]disk.Disk
+	disks  map[string]disk.Disk
+	mounts *disk.Mounts
 }
 
 // Register reads the disk namespace and binds every configured disk as
@@ -100,7 +116,14 @@ func (p *Provider) Register(app provider.Application) error {
 		return fmt.Errorf("disk/provider: namespace %q defines no disks", ns)
 	}
 
+	// "mounts" is the resolver binding, not a disk: a disk with that
+	// name would silently overwrite it, so refuse the configuration.
+	if _, reserved := cfg.Disks[reservedDiskName]; reserved {
+		return fmt.Errorf("disk/provider: disk name %q is reserved for the %q binding", reservedDiskName, resolverBinding)
+	}
+
 	p.disks = make(map[string]disk.Disk, len(cfg.Disks))
+	mounts := make([]disk.Mount, 0, len(cfg.Disks))
 
 	for name, dc := range cfg.Disks {
 		d, err := p.buildBackend(name, dc)
@@ -109,6 +132,7 @@ func (p *Provider) Register(app provider.Application) error {
 		}
 
 		p.disks[name] = d
+		mounts = append(mounts, disk.Mount{Name: name, Driver: driverName(dc.Driver), Disk: d})
 
 		app.Singleton("disk."+name, func(*container.Container) (any, error) {
 			return d, nil
@@ -120,26 +144,41 @@ func (p *Provider) Register(app provider.Application) error {
 		return err
 	}
 
+	p.mounts, err = disk.NewMounts(def, mounts...)
+	if err != nil {
+		return fmt.Errorf("disk/provider: %w", err)
+	}
+
+	app.Singleton(resolverBinding, func(*container.Container) (any, error) {
+		return p.mounts, nil
+	})
+
 	app.Singleton("disk", func(*container.Container) (any, error) {
 		return p.disks[def], nil
 	})
 
-	return p.installLuaModule(app, def)
+	return p.installLuaModule(app)
 }
 
 // installLuaModule installs the 'disk' Lua module against the shared
-// *hex/lua.Environment when one is bound. The module exposes the default
-// disk only; silently no-ops otherwise — hex/disk is usable without Lua.
+// *hex/lua.Environment when one is bound. The module's functions expose the
+// default disk and disk.mount(name) hands out handles for the rest; it
+// silently no-ops otherwise — hex/disk is usable without Lua.
 //
 // Like the other binding providers, the environment must already be bound
 // when Register runs, i.e. hex/lua/provider is registered before this one.
-func (p *Provider) installLuaModule(app provider.Application, defaultDisk string) error {
+func (p *Provider) installLuaModule(app provider.Application) error {
 	env, err := container.Make[*hexlua.Environment](app, "lua")
 	if err != nil || env == nil {
 		return nil
 	}
 
-	return disklua.New(disklua.Bindings{Disk: p.disks[defaultDisk]}).Install(env)
+	bindings := disklua.Bindings{Mounts: p.mounts}
+	if p.mounts != nil {
+		bindings.Disk = p.mounts.Default()
+	}
+
+	return disklua.New(bindings).Install(env)
 }
 
 // defaultName resolves which disk the bare "disk" binding points at.
@@ -168,6 +207,18 @@ func (p *Provider) defaultName(cfg namespaceConfig) (string, error) {
 	sort.Strings(names)
 
 	return "", fmt.Errorf("disk/provider: multiple disks configured (%v) but no default set", names)
+}
+
+// driverName returns the configured driver name, defaulting to "local" for an
+// entry that omits it — the same default buildBackend applies. A Backend hook
+// does not change it: DSNs validate against the configuration, so a disk built
+// by a custom Backend is addressed by the driver its entry names.
+func driverName(driver string) string {
+	if driver == "" {
+		return "local"
+	}
+
+	return driver
 }
 
 // buildBackend constructs one disk. The Backend hook wins when set;

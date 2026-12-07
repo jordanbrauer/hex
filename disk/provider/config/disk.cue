@@ -3,6 +3,9 @@
 default?: string
 
 disks?: [string]: {
-	driver?: "local"
+	// Driver names are open because a Backend hook supplies any
+	// implementation the application wires: local, s3, minio, gcs, or
+	// its own. An unset driver defaults to local.
+	driver?: string
 	root:    string
 }

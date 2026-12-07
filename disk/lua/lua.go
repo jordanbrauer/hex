@@ -10,9 +10,16 @@
 //	local href, err = disk.url("notes/hello.txt")    -- drivers may refuse
 //	local removed, err = disk.delete("notes/hello.txt")
 //
-// The module operates on the application's default disk. Paths are
-// forward-slash-separated and relative to the disk root; `disk.put` creates
-// missing parent directories and `disk.list` is not recursive.
+//	local media, err = disk.mount("media")           -- handle for a named disk
+//	local body, err = media.get("avatars/42.png")
+//
+// The module's functions operate on the application's default disk.
+// `disk.mount(name)` returns a handle table bound to any other configured
+// disk, with the same get/put/delete/exists/list/url/size operations. Go
+// callers that want DSNs (<driver>://<disk-name>/<path>) use disk.Mounts;
+// Lua scripts address a disk by mount name. Paths are forward-slash-separated
+// and relative to the disk root; `disk.put` creates missing parent directories
+// and `disk.list` is not recursive.
 //
 // Content is byte-oriented: disk.get returns a Lua string and disk.put
 // accepts one, so binary files round-trip unchanged rather than arriving as
@@ -26,9 +33,12 @@ package lua
 import (
 	"context"
 	"embed"
+	"strings"
 
 	"github.com/jordanbrauer/hex/disk"
 	hexlua "github.com/jordanbrauer/hex/lua"
+
+	glua "github.com/yuin/gopher-lua"
 )
 
 // TypeStub is the Teal .d.tl source describing the `disk` module. It is
@@ -51,6 +61,12 @@ type Bindings struct {
 	// for stub generation without a backend.
 	Disk disk.Disk
 
+	// Mounts resolves the disk names disk.mount accepts. Providers bind it
+	// from the same configuration that builds the named container
+	// bindings; a nil value makes disk.mount report that no disks are
+	// configured, while the default-disk functions still work.
+	Mounts *disk.Mounts
+
 	// Context, when non-nil, is used for every disk call.
 	// Defaults to context.Background().
 	Context context.Context
@@ -59,7 +75,13 @@ type Bindings struct {
 // New returns the `disk` module descriptor. It never dereferences Bindings
 // or runs a handler, so New(Bindings{}) is safe and yields the complete
 // module tree for schema and stub generation.
-func New(b Bindings) *hexlua.Module {
+func New(b Bindings) *hexlua.Module { return newModule(b, false) }
+
+// newModule builds the descriptor shared by the module a provider installs
+// and the handle table disk.mount hands out. scoped is true for that handle:
+// it exposes the seven disk operations but no mount, so a handle cannot reach
+// another disk.
+func newModule(b Bindings, scoped bool) *hexlua.Module {
 	short, long := hexlua.ParseDoc(moduleMD)
 
 	m := hexlua.NewModule("disk")
@@ -68,7 +90,7 @@ func New(b Bindings) *hexlua.Module {
 	m.StubDoc = "Type stub for the `disk` Lua module installed by hex/disk/provider."
 	m.Stub = TypeStub
 
-	return m.
+	m.
 		Func("get", b.get,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "get")),
 			hexlua.Params(hexlua.Required("path", "string")),
@@ -107,6 +129,42 @@ func New(b Bindings) *hexlua.Module {
 			hexlua.Params(hexlua.Required("path", "string")),
 			hexlua.Returns("integer", "string"),
 		)
+
+	if scoped {
+		return m
+	}
+
+	// The handle record mirrors the operations loaded so far; deriving the
+	// field types from the same descriptors keeps the stub from drifting.
+	handleFields := make([]hexlua.RecordField, 0, len(m.Functions()))
+	for _, fn := range m.Functions() {
+		handleFields = append(handleFields, handleField(fn))
+	}
+
+	return m.
+		Record("disk_handle", hexlua.FuncDoc(docsFS, "disk_handle"), handleFields...).
+		Func("mount", b.mount,
+			hexlua.Doc(hexlua.FuncDoc(docsFS, "mount")),
+			hexlua.Params(hexlua.Required("name", "string")),
+			hexlua.Returns("disk_handle", "string"),
+		)
+}
+
+// handleField renders the handle record field for one of the module's disk
+// operations. The record is the Teal shape of the table disk.mount returns, so
+// its fields spell the same signatures the loader installs.
+func handleField(fn *hexlua.Function) hexlua.RecordField {
+	params := make([]string, 0, len(fn.Params))
+	for _, p := range fn.Params {
+		params = append(params, p.Name+": "+p.Type)
+	}
+
+	typ := "function(" + strings.Join(params, ", ") + ")"
+	if len(fn.Returns) > 0 {
+		typ += ": (" + strings.Join(fn.Returns, ", ") + ")"
+	}
+
+	return hexlua.RecordField{Name: fn.Name, Type: typ}
 }
 
 // ctx returns the context to use for a disk call, defaulting to
@@ -234,6 +292,39 @@ func (b Bindings) url(c *hexlua.Call) (hexlua.Value, error) {
 	}
 
 	return href, nil
+}
+
+// mount: disk.mount(name) -> (handle, err)
+//
+// The handle is a table of the same seven operations bound to the named disk.
+// It is built by the scoped descriptor's loader, so its functions follow the
+// module-wide (value, err) convention without a second implementation.
+func (b Bindings) mount(c *hexlua.Call) (hexlua.Value, error) {
+	name, err := c.String(1)
+	if err != nil {
+		return nil, err
+	}
+
+	if b.Mounts == nil {
+		return nil, c.Errorf("no disks configured")
+	}
+
+	d, mountErr := b.Mounts.Disk(name)
+	if mountErr != nil {
+		return nil, c.Errorf("%v", mountErr)
+	}
+
+	loader := newModule(Bindings{Disk: d, Context: b.Context}, true).Loader()
+	loader(c.L)
+
+	handle, ok := c.L.Get(c.L.GetTop()).(*glua.LTable)
+	c.L.Pop(1)
+
+	if !ok {
+		return nil, c.Errorf("build handle for %q", name)
+	}
+
+	return handle, nil
 }
 
 // size: disk.size(path) -> (integer, err)

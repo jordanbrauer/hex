@@ -239,7 +239,244 @@ func TestProvider_noOpsWithoutSharedLuaEnvironment(t *testing.T) {
 
 	mustResolveDisk(t, app, "disk")
 
+	mounts, err := container.Make[*disk.Mounts](app, "disk.mounts")
+	if err != nil {
+		t.Fatalf("Make(disk.mounts): %v", err)
+	}
+
+	if mounts.Default() == nil {
+		t.Error("mount resolver has no default disk")
+	}
+
 	if _, err := container.Make[*hexlua.Environment](app, "lua"); err == nil {
 		t.Fatal("expected no lua environment binding in this app")
+	}
+}
+
+// localBackend returns one local disk per configured disk in a per-test
+// temporary root, recording each built instance by mount name. It lets a
+// scenario with different configured drivers exercise DSN validation while
+// every backend stays a local directory.
+func localBackend(t *testing.T) (func(string, diskprovider.DiskConfig) (disk.Disk, error), map[string]disk.Disk) {
+	t.Helper()
+
+	built := map[string]disk.Disk{}
+
+	backend := func(name string, _ diskprovider.DiskConfig) (disk.Disk, error) {
+		d, err := local.New(local.Options{Root: t.TempDir()})
+		if err != nil {
+			return nil, err
+		}
+
+		built[name] = d
+
+		return d, nil
+	}
+
+	return backend, built
+}
+
+func TestProvider_bindsMountResolverFromConfiguredDisks(t *testing.T) {
+	backend, built := localBackend(t)
+
+	app, err := boot(t, "drivers", &diskprovider.Provider{Backend: backend})
+	if err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+
+	mounts, err := container.Make[*disk.Mounts](app, "disk.mounts")
+	if err != nil {
+		t.Fatalf("Make(disk.mounts): %v", err)
+	}
+
+	if got := mounts.Default(); got != built["uploads"] {
+		t.Errorf("Default() is not the configured default disk")
+	}
+
+	// The existing container bindings are unchanged and hold the same disk
+	// instances the resolver returns.
+	if got := mustResolveDisk(t, app, "disk.media"); got != built["media"] {
+		t.Errorf("disk.media is not the disk the Backend built for media")
+	}
+
+	if got := mustResolveDisk(t, app, "disk"); got != built["uploads"] {
+		t.Errorf("bare disk binding is not the default uploads disk")
+	}
+}
+
+func TestProvider_mountResolverResolvesConfiguredDSNs(t *testing.T) {
+	backend, built := localBackend(t)
+
+	app, err := boot(t, "drivers", &diskprovider.Provider{Backend: backend})
+	if err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+
+	mounts, err := container.Make[*disk.Mounts](app, "disk.mounts")
+	if err != nil {
+		t.Fatalf("Make(disk.mounts): %v", err)
+	}
+
+	tests := map[string]struct {
+		ref      string
+		wantDisk disk.Disk
+		wantPath string
+	}{
+		"s3 mount":                    {"s3://media/avatars/42.png", built["media"], "avatars/42.png"},
+		"local mount":                 {"local://uploads/backup.zip", built["uploads"], "backup.zip"},
+		"plain path uses the default": {"notes/hello.txt", built["uploads"], "notes/hello.txt"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			gotDisk, gotPath, err := mounts.Resolve(tt.ref)
+			if err != nil {
+				t.Fatalf("Resolve(%q): %v", tt.ref, err)
+			}
+
+			if gotDisk != tt.wantDisk {
+				t.Errorf("Resolve(%q) disk is not the configured mount's disk", tt.ref)
+			}
+
+			if gotPath != tt.wantPath {
+				t.Errorf("Resolve(%q) path = %q, want %q", tt.ref, gotPath, tt.wantPath)
+			}
+		})
+	}
+}
+
+func TestProvider_mountResolverRejectsInvalidRefs(t *testing.T) {
+	backend, _ := localBackend(t)
+
+	app, err := boot(t, "drivers", &diskprovider.Provider{Backend: backend})
+	if err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+
+	mounts, err := container.Make[*disk.Mounts](app, "disk.mounts")
+	if err != nil {
+		t.Fatalf("Make(disk.mounts): %v", err)
+	}
+
+	tests := map[string]struct {
+		ref     string
+		wantErr error
+	}{
+		"unknown mount":   {"s3://archive/backup.zip", disk.ErrUnknownMount},
+		"driver mismatch": {"local://media/avatars/42.png", disk.ErrDriverMismatch},
+		"absolute path":   {"s3://media//etc/passwd", disk.ErrInvalidPath},
+		"traversal":       {"local://uploads/../escape.txt", disk.ErrInvalidPath},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			gotDisk, gotPath, err := mounts.Resolve(tt.ref)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Resolve(%q) error = %v, want %v", tt.ref, err, tt.wantErr)
+			}
+
+			if gotDisk != nil || gotPath != "" {
+				t.Errorf("Resolve(%q) = (%v, %q) on failure, want (nil, \"\")", tt.ref, gotDisk, gotPath)
+			}
+		})
+	}
+}
+
+func TestProvider_luaMountHandlesAddressNamedDisks(t *testing.T) {
+	roots := map[string]string{"uploads": t.TempDir(), "public": t.TempDir()}
+
+	p := &diskprovider.Provider{
+		Backend: func(name string, _ diskprovider.DiskConfig) (disk.Disk, error) {
+			return local.New(local.Options{Root: roots[name]})
+		},
+	}
+
+	app, err := bootWith(t, "ok", &luaprovider.Provider{}, p)
+	if err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+
+	t.Cleanup(func() { _ = app.Shutdown(context.Background()) })
+
+	env, err := container.Make[*hexlua.Environment](app, "lua")
+	if err != nil {
+		t.Fatalf("Make(lua): %v", err)
+	}
+
+	err = env.ExecString(`
+		local disk = require("disk")
+
+		local public, err = disk.mount("public")
+		if err ~= nil then error(err) end
+
+		local ok, err = public.put("hello.txt", "public")
+		if err ~= nil then error(err) end
+		if not ok then error("put ok=false") end
+
+		local body, err = public.get("hello.txt")
+		if err ~= nil then error(err) end
+		if body ~= "public" then error("body=" .. tostring(body)) end
+
+		local missing, err = disk.mount("archive")
+		if missing ~= nil then error("unknown mount value not nil") end
+		if not string.find(err, "unknown mount", 1, true) then
+			error("unexpected message: " .. tostring(err))
+		end
+	`, "disk_provider_mount.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+
+	content, err := os.ReadFile(filepath.Join(roots["public"], "hello.txt")) //nolint:gosec // G304: roots are t.TempDir()s
+	if err != nil {
+		t.Fatalf("read named mount file: %v", err)
+	}
+
+	if string(content) != "public" {
+		t.Errorf("public disk content = %q, want %q", content, "public")
+	}
+
+	if _, err := os.Stat(filepath.Join(roots["uploads"], "hello.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("file leaked to the default disk: %v", err)
+	}
+}
+
+func TestProvider_errorsWhenADiskUsesTheResolverBindingName(t *testing.T) {
+	_, err := boot(t, "reservedmount", &diskprovider.Provider{})
+	if err == nil || !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("expected reserved-name error, got: %v", err)
+	}
+}
+
+func TestConfigs_schemaAcceptsNonLocalDriverNames(t *testing.T) {
+	src, err := fs.Sub(testdataFS, "testdata/drivers")
+	if err != nil {
+		t.Fatalf("sub testdata/drivers: %v", err)
+	}
+
+	backend, _ := localBackend(t)
+	kernel := hex.New()
+
+	// Layer the provider's own defaults under the scenario, the wiring
+	// hex/config.Provider documents, so its CUE schema validates an s3
+	// driver name rather than rejecting it.
+	if err := kernel.Register(
+		&provider.Provider{Sources: []fs.FS{diskprovider.Configs(), src}},
+		&diskprovider.Provider{Backend: backend},
+	); err != nil {
+		t.Fatalf("Register with embedded defaults + s3 driver config: %v", err)
+	}
+
+	if err := kernel.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+
+	mounts, err := container.Make[*disk.Mounts](kernel, "disk.mounts")
+	if err != nil {
+		t.Fatalf("Make(disk.mounts): %v", err)
+	}
+
+	if _, _, err := mounts.Resolve("s3://media/avatars/42.png"); err != nil {
+		t.Errorf("Resolve(s3://media/avatars/42.png): %v", err)
 	}
 }

@@ -1,0 +1,7 @@
+# "mounts" collides with the disk.mounts resolver binding, so the provider
+# refuses to boot rather than silently replacing one with the other.
+default = "mounts"
+
+[disks.mounts]
+driver = "local"
+root = "storage/mounts"

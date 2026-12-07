@@ -136,6 +136,9 @@ Type stub for the `disk` Lua module installed by hex/disk/provider.
 `disk.size`
 :   `function(path: string): (integer, string)`
 
+`disk.mount`
+:   `function(name: string): (disk_handle, string)`
+
 ## env
 
 Type stub for the `env` Lua module installed by hex/lua/provider.
@@ -301,6 +304,31 @@ A table used by the `db` module.
 
 `last_insert_id`
 :   `integer`
+
+## disk_handle
+
+A table used by the `disk` module.
+
+`get`
+:   `function(path: string): (string, string)`
+
+`put`
+:   `function(path: string, content: string): (boolean, string)`
+
+`delete`
+:   `function(path: string): (boolean, string)`
+
+`exists`
+:   `function(path: string): (boolean, string)`
+
+`list`
+:   `function(prefix: string): ({string}, string)`
+
+`url`
+:   `function(path: string): (string, string)`
+
+`size`
+:   `function(path: string): (integer, string)`
 
 ## document
 
