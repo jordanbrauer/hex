@@ -16,7 +16,6 @@ import (
 	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
 
-	aiprovider "github.com/jordanbrauer/hex/ai/provider"
 	cacheprovider "github.com/jordanbrauer/hex/cache/provider"
 	logprovider "github.com/jordanbrauer/hex/log/provider"
 	luaprovider "github.com/jordanbrauer/hex/lua/provider"
@@ -871,10 +870,9 @@ func publishFrameworkConfigs(svc *generator.Service, cfg initConfig, opts genera
 		}
 	}
 
-	// AI: consumer's ai.toml is template-generated with per-app
-	// provider + model; framework's ai.toml stays as fallback via
-	// Sources.
-	_ = aiprovider.Configs // silence unused import when we skip publishing
+	// AI: nothing published — the consumer's ai.toml is
+	// template-generated with per-app provider + model. The framework's
+	// ai.toml stays as a fallback via Config Sources.
 
 	// CUE schemas are NOT published — they stay in the framework
 	// module's Configs() and are read at runtime via Sources. Consumer

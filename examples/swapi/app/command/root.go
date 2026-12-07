@@ -36,7 +36,7 @@ func Root(app *hex.App) *cobra.Command {
 	// exposes a subcommand does so through its provider package.
 	root.AddCommand(luaprovider.ReplCommand(app))
 	root.AddCommand(luaprovider.RunCommand(app))
-	root.AddCommand(webprovider.ServeCommand(app))
+	root.AddCommand(webprovider.ServeCommand())
 
 	root.AddCommand(
 	// hex:commands

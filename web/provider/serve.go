@@ -7,7 +7,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/jordanbrauer/hex"
 	hexlog "github.com/jordanbrauer/hex/log"
 )
 
@@ -21,9 +20,10 @@ import (
 // RunE fires the server is already accepting connections. RunE
 // therefore just blocks until SIGINT or SIGTERM, letting main.go's
 // deferred Shutdown drain the server gracefully.
-func ServeCommand(app *hex.App) *cobra.Command {
-	_ = app // reserved for future use (metrics, container access, etc.)
-
+//
+// The command needs nothing from the kernel, so it takes no arguments —
+// consumer apps mount it next to ReplCommand/RunCommand, which do.
+func ServeCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "serve",
 		Short: "Run the HTTP server in the foreground",

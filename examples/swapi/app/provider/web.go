@@ -1,23 +1,17 @@
 package provider
 
 import (
-	"github.com/jordanbrauer/hex/web"
 	"github.com/jordanbrauer/hex/web/provider"
 )
 
-// Web wires an HTTP server (echo). Register routes inside Configure —
-// it runs after Register and before Boot starts the listener.
+// Web wires an HTTP server (echo). Routes are not registered here —
+// app/provider/routes.go owns route registration, and `hex make
+// controller` wires new handlers into that file above the
+// `// hex:routes` marker. Use Configure on the returned provider for
+// server-level tweaks (middleware, health hooks).
 func Web() *provider.Provider {
 	return &provider.Provider{
 		Namespace: "server",
 		PublicDir: "public",
-		Configure: func(s *web.Server) error {
-			// TODO: register routes.
-			//
-			// s.Echo().GET("/hello", func(c echo.Context) error {
-			//     return c.String(200, "hi")
-			// })
-			return nil
-		},
 	}
 }

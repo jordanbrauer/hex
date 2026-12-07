@@ -60,9 +60,11 @@ type Provider struct {
 	// the same path (e.g. `/`) win.
 	PublicDir string
 
-	// Configure runs after Register — receives the Server so consumer
-	// providers can register routes and middleware before Boot starts
-	// the listener.
+	// Configure runs at the end of Register — receives the Server for
+	// server-level adjustments (middleware, CORS, health hooks) before
+	// the Server is bound into the container and Boot starts the
+	// listener. Application routes belong in a provider that resolves
+	// the "http" binding, as the package documentation describes.
 	Configure func(*web.Server) error
 
 	server  *web.Server

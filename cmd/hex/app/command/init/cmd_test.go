@@ -115,6 +115,46 @@ func TestInit_providerLuaFileHasPackageDocumentation(t *testing.T) {
 	}
 }
 
+// TestInit_webProviderPointsRoutesAtRoutesFile proves a --web scaffold has
+// one route story: app/provider/web.go configures the server only and points
+// at app/provider/routes.go, which owns registration above the // hex:routes
+// marker that `hex make controller` writes to.
+func TestInit_webProviderPointsRoutesAtRoutesFile(t *testing.T) {
+	project := runInit(t, "example", "--yes", "--web")
+
+	web := mustRead(t, filepath.Join(project, "app", "provider", "web.go"))
+
+	for _, absent := range []string{"TODO: register routes", "Configure:"} {
+		if strings.Contains(web, absent) {
+			t.Errorf("app/provider/web.go should not carry its own route story, found %q:\n%s", absent, web)
+		}
+	}
+
+	for _, want := range []string{"app/provider/routes.go", "hex:routes"} {
+		if !strings.Contains(web, want) {
+			t.Errorf("app/provider/web.go should point at %q:\n%s", want, web)
+		}
+	}
+
+	routes := mustRead(t, filepath.Join(project, "app", "provider", "routes.go"))
+
+	// The marker must be a bare line: a mention in prose does not count,
+	// and hex make controller will not find it.
+	found := false
+
+	for _, line := range strings.Split(routes, "\n") {
+		if strings.TrimSpace(line) == "// hex:routes" {
+			found = true
+
+			break
+		}
+	}
+
+	if !found {
+		t.Errorf("app/provider/routes.go must keep a bare // hex:routes marker line:\n%s", routes)
+	}
+}
+
 // TestInit_agentsMdReflectsChosenComponents proves the AGENTS.md a project
 // gets only advertises the generators and markers its chosen components
 // actually provide, while always mentioning the always-available ones.

@@ -3,7 +3,6 @@ package lua_test
 import (
 	"context"
 	"database/sql"
-	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -233,6 +232,4 @@ func TestPushError_message(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Exec: %v", err)
 	}
-
-	_ = strings.Contains // silence unused import if we later refactor
 }

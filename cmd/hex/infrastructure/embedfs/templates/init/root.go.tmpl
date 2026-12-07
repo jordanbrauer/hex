@@ -39,7 +39,7 @@ func Root(app *hex.App) *cobra.Command {
 	root.AddCommand(luaprovider.ReplCommand(app))
 	root.AddCommand(luaprovider.RunCommand(app))
 {{- if .Web }}
-	root.AddCommand(webprovider.ServeCommand(app))
+	root.AddCommand(webprovider.ServeCommand())
 {{- end }}
 
 	root.AddCommand(
