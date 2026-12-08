@@ -4,7 +4,7 @@ title: 'docs: migrate the existing pages into the new sections'
 status: Done
 assignee: []
 created_date: '2026-12-08T00:07:00Z'
-updated_date: '2026-12-08T01:15:00Z'
+updated_date: '2026-12-08T01:16:00Z'
 labels:
   - docs
   - site
@@ -43,13 +43,7 @@ Move/rewrite the five existing pages into the IA: welcome -> start here; repl ->
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Site constraint (2026-12-07): aliases resolve wikilinks/search only, not HTTP routes; there is no redirect feature. Move the canonical pages and either (a) keep a minimal legacy stub at the old slug linking to the new page, or (b) explicitly document the old URL 404 if the stub would duplicate content. Prefer (a) while the site is pre-hosting. Do not touch README/manpage canonical links.
-
-Built: the five root pages moved into the IA. welcome -> merged into `start/overview.md` ("This site" + refreshed next links, `welcome`/`hex documentation` aliases); repl -> `reference/lua/repl.md` (modes/precedence, prompt activators, installer table for all 13 modules, Teal persistence, domain bindings, history, completion, multiline, embedding API, production caveat, limitations); release -> `operations/releasing.md` (GoReleaser before-hook manpages, archive naming incl. x86_64, docs-site job, cut/verify steps, Gatekeeper, build.Version/vdev, proxy ping, install); hooks -> `reference/site/hooks.md` (catalogue, Go/Lua registration, contexts, invocation order, semantics); lua-bindings -> `reference/lua/bindings.md` (descriptor shape, snake_case/Validate, (value,err), variadic, real ai.ask typed-table example, fields, records, catalogue/tests, provider wiring, end-to-end flow). Legacy stubs at /welcome, /repl, /release, /hooks link to the canonical pages; /lua-bindings deliberately 404s (slug shadows the canonical title in the resolver, seeded in scan order with first-registration-wins, so a stub would orphan [[Lua bindings]]; the trade-off is recorded in the style guide and docs/wiki/README). Style guide, docs/wiki/README, CONTRIBUTING/README/AGENTS, cut-release/groom-backlog skills, release.yml comment and lua/repl/tabulate.go now point at the new paths. Removed backlog/task/decision references and stale claims (hex make domain does NOT wire // hex:repl; verified with a fresh scaffold).
-
-Evidence: `just docs-site` -> "dist/wiki built and verified"; dist/wiki has /start/overview, /reference/lua/repl, /reference/lua/bindings, /reference/site/hooks, /operations/releasing plus the four stub routes and no /lua-bindings; /start, /reference, /operations indexes and the landing section cards list the canonical pages; search-index.json has all five canonical slugs (11 docs total); graph.json has 12 nodes / 15 links with canonical backlinks from the stubs and start/overview; zero `wikilink--missing` across dist/wiki; all tag pages build. `just lua-check` and `just man-check` exit 0 with no drift. Go gates (comment-only change in lua/repl/tabulate.go): gofmt -l empty, go build ./..., go vet ./..., go test -race ./... green. REPL snippets re-verified against the built app REPL (teal banner/prompt, global persistence, unknown-variable hint, multiline greet) and the typed-table/decode examples against ai/lua and lua/conv; archive names checked against the published v0.0.8-alpha release assets.
-
-Out-of-scope findings (not changed): (1) `lua/provider/config/repl.toml` ships `mode = "fennel"` although its own comment, the provider docs, and parseMode all say Teal is the default, so `hex init` scaffolds a Fennel REPL (a test asserts fennel); the page states the resolution order and tells readers to check the starter value rather than enshrining the value. (2) `templates/init/provider_repl_bindings.go.tmpl` still claims `hex make domain` inserts above `// hex:repl`; no blueprint wires that marker (the page now says by hand). (3) `lua/provider/repl.go` --mode help says "teal | lua" while fennel/fnl are accepted. (4) `site/wikilinks.go` says resolver keys are added "in title order" but site/build.go seeds them in scan order; the docs describe the actual first-registration-wins scan order.
+Owner decision (2026-12-07): legacy stubs removed. Docs are unpublished; old URLs intentionally 404. Aliases cover wikilinks/search; site redirects are tracked as TASK-154.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
