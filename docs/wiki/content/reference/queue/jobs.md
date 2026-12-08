@@ -405,4 +405,5 @@ topic between them, in one process or across hosts — or hand the job body to a
 - ADR-0010 (`docs/adr/0010-pool-wraps-pond.md`) — why concurrency is the pool's
   job, not the subscription's, until a real pattern emerges.
 - Tests: `queue/jobs/jobs_test.go`
-- Related: [[Queue]], [[Pool]], [[Logging]], [[Providers]]
+- Related: [[Queue]], [[Pool]], [[Logging]], [[Providers]],
+  [[Events and queues]]

@@ -451,4 +451,5 @@ long-running Go consumer to a Lua callback needs `LState` serialisation, and
   imports in the core" pattern the provider follows.
 - Tests: `queue/memory/memory_test.go`, `queue/sqlite/sqlite_test.go`,
   `queue/provider/provider_test.go`
-- Related: [[Queue jobs]], [[Pool]], [[Database]], [[Lua bindings]]
+- Related: [[Queue jobs]], [[Pool]], [[Database]], [[Lua bindings]],
+  [[Events and queues]]

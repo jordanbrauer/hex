@@ -237,4 +237,4 @@ returns the same bus with no App around it.
   bus, and why `On`/`Emit` are part of `provider.Application`.
 - Tests: `events/bus_test.go`, `events/lua/lua_test.go`
 - Related: [[App]], [[Providers]], [[Queue]], [[Queue jobs]], [[Lua bindings]],
-  [[Logging]]
+  [[Logging]], [[Events and queues]]
