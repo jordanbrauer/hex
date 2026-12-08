@@ -604,4 +604,4 @@ registered before `hex/disk/provider`; an app without Lua boots unchanged.
 - Tests: `disk/mounts_test.go`, `disk/path_test.go`, `disk/local/local_test.go`,
   `disk/provider/provider_test.go`
 - Related: [[Configuration]], [[Providers]], [[Lua bindings]], [[Assets]],
-  [[HTTP server]]
+  [[HTTP server]], [[Cache and disk]]

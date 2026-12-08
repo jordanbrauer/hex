@@ -314,4 +314,5 @@ generated Teal stub follow the conventions in [[Lua bindings]].
 - ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) — the module descriptor
   behind the `cache` Lua module.
 - Tests: `cache/memory/memory_test.go`, `cache/lua/lua_test.go`
-- Related: [[Configuration]], [[Providers]], [[Container]], [[Lua bindings]]
+- Related: [[Configuration]], [[Providers]], [[Container]], [[Lua bindings]],
+  [[Cache and disk]]
