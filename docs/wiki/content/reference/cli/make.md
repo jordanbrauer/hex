@@ -1,0 +1,545 @@
+---
+title: hex make
+summary: "Every hex generator — provider, domain, adapter, controller, command, migration, frontend, lua — with its flags, emitted files, marker wiring, shared dry-run/json output, and the marker-comment contract."
+aliases: [hex make command, make, generators, scaffolded code, code generator]
+tags: [reference, cli]
+verified_until: 2027-06-08
+infobox:
+  command: "`hex make <generator>`"
+  related: "[[CLI]], [[hex init]], [[Providers]], [[Database]], [[Views]], [[Lua bindings]]"
+---
+
+# hex make
+
+`hex make` adds code to an **existing** project and wires it in. It finds the
+project by walking up from the working directory to `go.mod`, computes import
+paths from the module directive, applies the framework's naming conventions, and
+inserts the registration line above a marker comment. Hand-authoring the same
+code means repeating all four, which is why the generators are the supported
+path (`docs/man/hex.1.md`).
+
+Run every generator from anywhere inside the project. Outside one, they fail
+before writing:
+
+```bash
+hex make provider payments
+```
+
+```text
+error: go.mod not found (are you inside a hex project?)
+```
+
+## Generators
+
+| Generator | Argument | Writes | Wires |
+|---|---|---|---|
+| `hex make provider` | `<name>` | `app/provider/<snake>.go` | `// hex:providers` in `app/boot.go` |
+| `hex make domain` | `<name>` | `domain/<pkg>/{<pkg>,repository,service,errors}.go` | nothing |
+| `hex make adapter` | `<domain>` | `infrastructure/<dialect>/<domain>_repository.go` | nothing |
+| `hex make controller` | `<name>` | `app/controller/<pkg>.go` | `// hex:routes` in `app/provider/routes.go` |
+| `hex make command` | `<name>` | `app/command/<name>.go` | `// hex:commands` in `app/command/root.go` |
+| `hex make command --group` | `<name>` | `app/command/<group>/<name>.go` plus the group's `root.go` | `// hex:commands:<group>`, then `// hex:commands` |
+| `hex make migration` | `<name>` | `database/migrations/<timestamp>_<name>.{up,down}.sql` | nothing |
+| `hex make frontend` | — | the frontend stack (see below) | `// hex:providers` in `app/boot.go` |
+| `hex make lua` | `<package>` | `<package>/lua/…` plus the app catalogue | `// hex:lua-modules`, `// hex:commands`, and with `--provider` `// hex:providers` |
+
+## Shared flags
+
+Every generator except `frontend` registers the same three flags through
+`generator.AddFlags`:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--dry-run` | `false` | Print the actions without writing any files. |
+| `--format` | `text` | `text` or `json`. |
+| `--force` | `false` | Overwrite files that already exist. |
+
+Without `--force`, an existing target is an error and nothing about that file
+changes:
+
+```bash
+hex make provider payments
+```
+
+```text
+error: refusing to overwrite /path/to/app/provider/payments.go (use --force)
+```
+
+Text output names each action on its own line. `→` is a write or a wire, `•` a
+skip; `--dry-run` prefixes the kind instead, and appends `/` to a directory:
+
+```text
+→ /path/to/quickstart/app/provider/payments.go
+→ /path/to/quickstart/app/boot.go (added Payments)
+```
+
+```text
+would create /path/to/quickstart/app/controller/orders.go
+would wire /path/to/quickstart/app/provider/routes.go (added Orders)
+```
+
+`--format json` emits one envelope instead, `dry_run` echoing the flag:
+
+```bash
+hex make provider analytics --dry-run --format json
+```
+
+```json
+{
+  "dry_run": true,
+  "actions": [
+    {
+      "kind": "create",
+      "path": "/path/to/app/provider/analytics.go"
+    },
+    {
+      "kind": "wire",
+      "path": "/path/to/app/boot.go",
+      "detail": "added Analytics"
+    }
+  ]
+}
+```
+
+`kind` is one of `create`, `overwrite`, `wire`, `skip`, `mkdir`; `detail` is
+present on `wire` and `skip`. The shape is identical for `hex init` and
+`hex publish`, so a tool can consume all three the same way.
+
+## Making a provider
+
+```text
+hex make provider <name> [flags]
+```
+
+The name becomes a PascalCase type (`Payments`) and a snake_case filename
+(`payments.go`). The generated provider embeds `provider.Base`, with empty
+`Register` and `Boot` methods to fill in, and is registered above
+`// hex:providers`:
+
+```bash
+hex make provider payments
+```
+
+```text
+→ /path/to/app/provider/payments.go
+→ /path/to/app/boot.go (added Payments)
+```
+
+`app/boot.go` gains `&provider.Payments{},` at the end of the `Register(...)`
+list, above the marker. Order in that list is boot order, so move the line if
+the provider must boot earlier — the generator always appends.
+
+## Making a domain
+
+```text
+hex make domain <name> [flags]
+```
+
+Writes four files and wires nothing:
+
+| Path | Contents |
+|---|---|
+| `domain/<pkg>/<pkg>.go` | The aggregate root and its constructor. |
+| `domain/<pkg>/repository.go` | The `Repository` port (`Store`, `Get`, `List`, `Delete`). |
+| `domain/<pkg>/service.go` | The `Service` use-cases over the port. |
+| `domain/<pkg>/errors.go` | Sentinel errors such as `ErrNotFound`. |
+
+```bash
+hex make domain order
+```
+
+```text
+→ /path/to/domain/order/order.go
+→ /path/to/domain/order/repository.go
+→ /path/to/domain/order/service.go
+→ /path/to/domain/order/errors.go
+```
+
+The package depends on no infrastructure — no database, HTTP, or framework
+kernel; its `errors.go` uses `hex/errors` for sentinel codes. Infrastructure
+implements the port via `hex make adapter`, and the `hex make controller`
+handler can take the service as a dependency.
+
+## Making an adapter
+
+```text
+hex make adapter <domain> [flags]
+
+--dialect string   sqlite or postgres (default sqlite)
+```
+
+Writes `infrastructure/<dialect>/<domain>_repository.go`: a struct holding a
+`*sql.DB`, a constructor, one `panic("not implemented")` stub per port method,
+and a compile-time assertion `var _ <domain>.Repository = (*…)(nil)`.
+
+```bash
+hex make adapter order --dialect postgres
+```
+
+```text
+→ /path/to/infrastructure/postgres/order_repository.go
+```
+
+An unsupported dialect fails before writing:
+
+```text
+error: unsupported dialect "mysql" (want sqlite or postgres)
+```
+
+If you extended the domain's `Repository` interface, add the extra methods by
+hand — the adapter only stubs the four it scaffolds.
+
+## Making a controller
+
+```text
+hex make controller <name> [flags]
+
+--all              full RESTful CRUD (index/show/store/update/destroy)
+--actions string   comma-separated subset of those five actions
+```
+
+Writes `app/controller/<pkg>.go` with one method per selected action, then wires
+routes into `app/provider/routes.go`. By default only `Index` is scaffolded, for
+`GET /<name>`:
+
+```bash
+hex make controller users
+```
+
+```text
+→ /path/to/app/controller/users.go
+→ /path/to/app/provider/routes.go (promote import example.com/app/app/controller)
+→ /path/to/app/provider/routes.go (added Users)
+```
+
+Three details matter:
+
+- **Canonical order wins.** `--actions store,index` emits `Index` then `Store`,
+  in the fixed order index, show, store, update, destroy. Duplicates collapse.
+- **`--all` beats `--actions`.** Passing both scaffolds the full set.
+- **The import is promoted once.** `hex init --web` plants a blank
+  `_ ".../app/controller"` import in `routes.go`; the first controller turns it
+  into a real import. Later controllers do not touch it again.
+
+```bash
+hex make controller users --all
+```
+
+```text
+→ /path/to/app/controller/users.go
+→ /path/to/app/provider/routes.go (added Users)
+```
+
+The wiring is a constructor call plus one route per action, inserted above
+`// hex:routes`:
+
+```go
+users := controller.NewUsers()
+e.GET("/users", users.Index)
+e.GET("/users/:id", users.Show)
+e.POST("/users", users.Store)
+e.PUT("/users/:id", users.Update)
+e.DELETE("/users/:id", users.Destroy)
+```
+
+`hex make controller` requires the routes provider, so the project must have
+been scaffolded with `--web`. Without it, the run writes
+`app/controller/<pkg>.go` and then fails on the missing routes file, leaving
+that file behind:
+
+```text
+error: read /path/to/app/provider/routes.go: open /path/to/app/provider/routes.go: no such file or directory
+```
+
+Scaffold the routes provider (or the whole project) first, then re-run the
+generator.
+
+## Making a command
+
+```text
+hex make command <name> [flags]
+
+--group string   parent command group (creates a subcommand)
+```
+
+Without `--group`, writes `app/command/<name>.go` and registers the returned
+command above `// hex:commands`:
+
+```bash
+hex make command migrate
+```
+
+```text
+→ /path/to/app/command/migrate.go
+→ /path/to/app/command/root.go (added Migrate)
+```
+
+With `--group`, the command becomes a subcommand of a group. The group's
+`root.go` is generated the first time and never overwritten — regenerating it
+would erase the subcommand registrations already in it — and the group itself is
+wired into the top-level root, import included:
+
+```bash
+hex make command create --group user
+```
+
+```text
+→ /path/to/app/command/user/
+→ /path/to/app/command/user/root.go
+→ /path/to/app/command/root.go (added user.Root)
+→ /path/to/app/command/root.go (import example.com/app/app/command/user)
+→ /path/to/app/command/user/create.go
+→ /path/to/app/command/user/root.go (added Create)
+```
+
+The group's `root.go` carries its own marker, `// hex:commands:<group>`, so a
+second subcommand in the same group wires into the right list:
+
+```bash
+hex make command delete --group user
+```
+
+```text
+→ /path/to/app/command/user/delete.go
+→ /path/to/app/command/user/root.go (added Delete)
+```
+
+> [!WARNING]
+> The first command in a new group cannot be previewed with `--dry-run`: the run
+> does not write the group's `root.go`, then tries to wire into it.
+>
+> ```text
+> error: wire into /path/to/app/command/user/root.go: read /path/to/app/command/user/root.go: open /path/to/app/command/user/root.go: no such file or directory
+> ```
+>
+> Run it without `--dry-run` first, then preview later subcommands.
+
+## Making a migration
+
+```text
+hex make migration <name> [flags]
+```
+
+Writes a `golang-migrate`-compatible pair under `database/migrations/`. The
+timestamp is UTC `yyyyMMddHHmmss`, lexically sortable and unique to the second:
+
+```bash
+hex make migration create_orders_table
+```
+
+```text
+→ /path/to/database/migrations/20261208155428_create_orders_table.up.sql
+→ /path/to/database/migrations/20261208155428_create_orders_table.down.sql
+```
+
+Both stubs always carry a `CREATE TABLE IF NOT EXISTS <table>` /
+`DROP TABLE IF EXISTS <table>` pair. The table name comes from the
+`create_<table>_table` convention and otherwise falls back to the whole
+migration name, so `add_index_to_orders` scaffolds a `CREATE TABLE
+add_index_to_orders` you are expected to rewrite.
+
+The DDL is SQLite-flavoured (`INTEGER PRIMARY KEY AUTOINCREMENT`, `TIMESTAMP`)
+whatever `--db` the project was scaffolded with: the generator takes no dialect
+flag. Rewrite the Postgres stubs to `BIGSERIAL`/`TIMESTAMPTZ` before you run
+them. Migrations are embedded by `database/migrations.go` and applied by the
+application at boot — see [[Database]].
+
+## Adding a frontend
+
+```text
+hex make frontend [flags]
+
+--dir string             project root to write into (default ".")
+--styling string         tailwind
+--interactivity string   alpine-htmx
+--templating string      gohtml
+--testing string         vitest
+--ts                     TypeScript + Vite build variant
+--force                  overwrite existing files
+```
+
+`frontend` is the odd one out: it takes no `--dry-run` or `--format`, reports
+nothing on success, and writes the same file set `hex init --frontend` does, so
+an existing project can adopt it later. Each option accepts one value today
+(`tailwind`, `alpine-htmx`, `gohtml`, `vitest`); anything else fails before
+writing.
+
+| Files | js | ts |
+|---|---|---|
+| `package.json`, `biome.json`, `vitest.config.js` | yes | yes |
+| `resources/css/app.css` | yes | yes |
+| `web/views/layouts/main.gotmpl`, `web/views/pages/home.gotmpl`, `web/views/views.go` | yes | yes |
+| `app/provider/view.go`, `app/controller/home.go` | yes | yes |
+| `public/.gitkeep`, `public/js/app.js` | yes | `.gitkeep` only |
+| `tsconfig.json`, `vite.config.js`, `resources/js/app.ts` | no | yes |
+
+It also wires `provider.View(),` above `// hex:providers` and appends
+`node_modules/`, `public/js/`, `public/css/`, and `.vite/` to `.gitignore`.
+
+The wiring happens after every file is written, and it is the one step that
+fails rather than degrading: a `app/boot.go` that exists but has lost the marker
+stops the run with the files already on disk:
+
+```text
+error: app/boot.go: marker "// hex:providers" not found as a bare line
+```
+
+Restore the marker and re-run. With no `app/boot.go` at all (a non-hex
+directory), the wiring is skipped silently and only the files are written.
+
+> [!WARNING]
+> The `.gitignore` append is a write like any other, so a `.gitignore` that is
+> missing any of those entries is refused without `--force` — after the template
+> files are already on disk. Such a project gets:
+>
+> ```text
+> error: refusing to overwrite .gitignore (use --force)
+> ```
+>
+> Re-run with `--force` to finish. Nothing is rolled back, so the second run is
+> the safe one. A `.gitignore` that already carries all four entries is left
+> untouched and the run succeeds.
+
+`pnpm` is pinned through `package.json`'s `packageManager` field, so Node 22's
+bundled corepack provisions the exact version. Install dependencies with
+`pnpm install` and commit the `pnpm-lock.yaml` it writes. See [[Views]] for the
+template naming the generated views follow.
+
+## Making a Lua binding package
+
+```text
+hex make lua <package> [flags]
+
+--provider   also scaffold <package>/lua/provider and wire it into app/boot.go
+```
+
+`hex make lua` scaffolds a Cobra-shaped Lua module for an existing Go package,
+catalogues it in the application, and gives the application a visible
+`<app> gen lua` command. It is the consumer half of [[Lua bindings]]:
+
+| Path | Contents |
+|---|---|
+| `<package>/lua/module.go` | `New(bindings) *lua.Module` and the example `greet` function. |
+| `<package>/lua/module.md` | Module documentation, embedded. |
+| `<package>/lua/docs/greet.md` | Per-function documentation, embedded. |
+| `<package>/lua/<module>.d.tl` | Placeholder Teal stub, replaced by `<app> gen lua`. |
+| `<package>/lua/lua_test.go` | Black-box test for the module. |
+| `app/lua/catalog.go` | The application catalogue, created once. |
+| `app/command/lua_gen.go` | The `LuaGen(root)` command, created once. |
+| `<package>/lua/provider/provider.go` | Only with `--provider`. |
+
+```bash
+hex make lua payment --provider
+```
+
+```text
+→ /path/to/payment/lua/module.go
+→ /path/to/payment/lua/module.md
+→ /path/to/payment/lua/docs/greet.md
+→ /path/to/payment/lua/payment.d.tl
+→ /path/to/payment/lua/lua_test.go
+→ /path/to/app/lua/catalog.go
+→ /path/to/app/command/lua_gen.go
+→ /path/to/app/command/root.go (added gen lua)
+→ /path/to/payment/lua/provider/provider.go
+→ /path/to/app/boot.go (import paymentluaprovider example.com/app/payment/lua/provider)
+→ /path/to/app/boot.go (added paymentluaprovider.Provider)
+```
+
+The catalogue starts from `framework.ReadOnly()` — the framework modules, whose
+stubs ship embedded in the hex packages and are never rewritten — and appends
+this package's entry above `// hex:lua-modules`. A second run adds another entry
+instead of replacing the file:
+
+```go
+func Catalog() []gen.Entry {
+	return append(framework.ReadOnly(),
+		gen.Entry{
+			Module: func() *lua.Module { return paymentlua.New(paymentlua.Bindings{}) },
+			Target: "payment/lua/payment.d.tl",
+		},
+		// hex:lua-modules
+	)
+}
+```
+
+Two consequences to plan for:
+
+- the catalogue imports `hex/gen/framework`, which references every framework
+  binding package, so the first scaffold needs a `go mod tidy`;
+- `app/lua/catalog.go` and `app/command/lua_gen.go` are application code — the
+  generator creates them once and never rewrites them, even with `--force`.
+
+Before writing anything, the command preflights every file it will wire: a file
+that has the marker but cannot take the wiring (a single-line import with no
+block, a marker above a one-line declaration) fails the run with nothing
+written. A *missing* marker is not a failure — the file is left alone, a `•`
+skip action is reported, and the snippet is printed to stderr:
+
+```text
+app/boot.go has no // hex:providers marker; register the provider yourself:
+
+	import paymentluaprovider "example.com/app/payment/lua/provider"
+
+	...
+	&paymentluaprovider.Provider{},
+	...
+```
+
+The app-owned files are created once, so re-running the same package needs
+`--force` for the module files and reports the application side as already
+wired:
+
+```bash
+hex make lua payment --force
+```
+
+```text
+→ /path/to/payment/lua/module.go
+→ /path/to/payment/lua/module.md
+→ /path/to/payment/lua/docs/greet.md
+→ /path/to/payment/lua/payment.d.tl
+→ /path/to/payment/lua/lua_test.go
+• /path/to/app/lua/catalog.go (already wired)
+• /path/to/app/command/lua_gen.go (exists; kept)
+• /path/to/app/command/root.go (already wired)
+```
+
+A *different* package needs no `--force`: it appends its own catalogue entry and
+reuses the generated command. The application-level `gen lua` command is
+documented in [[hex gen]].
+
+## The marker contract
+
+Generators never parse Go. They insert a line above a marker comment and leave
+the rest of the file alone.
+
+| Marker | File | Inserted by |
+|---|---|---|
+| `// hex:providers` | `app/boot.go` | `make provider`, `make lua --provider`, `make frontend` |
+| `// hex:commands` | `app/command/root.go` | `make command`, `make lua` |
+| `// hex:commands:<group>` | `app/command/<group>/root.go` | `make command --group` |
+| `// hex:routes` | `app/provider/routes.go` | `make controller` |
+| `// hex:lua-modules` | `app/lua/catalog.go` | `make lua` |
+| `// hex:repl` | `app/provider/repl_bindings.go` | nothing — wire REPL modules by hand |
+
+Rules the generators rely on:
+
+- the marker is the **first non-whitespace token on its own line**; a mention
+  inside a doc comment is not a marker;
+- the insertion inherits the marker line's indentation, which is why the
+  scaffold's markers are indented inside the call they terminate;
+- wiring is idempotent — re-running a generator does not insert a duplicate;
+- a missing marker means the generator reports the file and prints what to add,
+  never that it guesses a location;
+- **never delete a marker.** Deleting one turns every future generator run in
+  that file into a manual edit.
+
+## Where to go next
+
+- [[hex init]] — the scaffold that plants these markers.
+- [[Providers]] — what a generated provider's `Register`/`Boot` should do.
+- [[Database]] — how the generated SQL files are embedded and applied.
+- [[Views]] — the template layout the frontend generator emits.
+- [[Lua bindings]] — module descriptors behind `hex make lua`.
+- [[hex gen]] — regenerating the Teal stubs the catalogue points at.

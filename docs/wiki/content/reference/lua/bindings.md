@@ -33,7 +33,8 @@ hex make lua <package> --provider # ...and a provider wired into app/boot.go
 `hex make lua` also creates the application catalogue in `app/lua/catalog.go` and
 mounts a visible `<bin> gen lua` command, so app-owned stubs are regenerated
 from the application binary rather than from the hex CLI. The end-to-end flow
-is at the bottom of this page.
+is at the bottom of this page; [[hex make]] and [[hex gen]] cover the command
+surfaces.
 
 ## Package shape
 

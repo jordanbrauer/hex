@@ -118,7 +118,8 @@ deliberately not part of this content tree.
 - [Concepts](/concepts/) — the App, the Container, providers, and the rest of
   the vocabulary in depth.
 - [Reference](/reference/) — package-by-package and CLI reference, including
-  every `hex init` and `hex make` flag.
+  every `hex init` and `hex make` flag. Start with [[CLI]], [[hex init]], and
+  [[hex make]].
 - [Operations](/operations/) — running hex for real: releases, telemetry,
   security.
 - [[REPL]] and [[Lua bindings]] — console into a booted app and expose your own

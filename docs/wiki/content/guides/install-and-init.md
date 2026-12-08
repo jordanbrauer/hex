@@ -1,7 +1,7 @@
 ---
 title: Install and scaffold your first project
 summary: "Install the hex CLI, scaffold a runnable project with hex init, and serve it on port 8080."
-aliases: [install, installation, quickstart, hex init, scaffold a project]
+aliases: [install, installation, quickstart, scaffold a project]
 tags: [guides, install, cli]
 verified_until: 2027-06-08
 ---
@@ -267,8 +267,13 @@ outside a project. `cd` into the scaffold and run it again.
 
 - [Guides](/guides/) — the first-web-app guide continues from here with
   controllers, views, static assets, and a test.
-- [Reference](/reference/) — the CLI and scaffolder reference, package pages,
-  and the generated manpages.
+- [[CLI]] — the command tree, global flags, plugin commands, and exit codes.
+- [[hex init]] — every scaffold flag and prompt, the generated layout, and the
+  traps around versions, `data/`, and shutdown.
+- [[hex make]] — every generator, the files it writes, and the marker contract.
+- [[hex site and publish]] — serve docs, export a static site, publish framework
+  configs.
+- [Reference](/reference/) — the package pages and the generated manpages.
 - [Concepts](/concepts/) — the App, Container, Binding, Provider, and
   Bootstrap vocabulary in depth.
 - [[What hex is]] — the mental model behind the files you just generated.

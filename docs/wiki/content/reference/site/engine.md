@@ -34,7 +34,7 @@ plus wikilink and callout extenders over content's pipeline.
   entries, tags, stats, or search from memory in your own handler or CLI.
 - To script or extend a build: register [[Site hooks]] from Go or Lua.
 - To use the CLI: `hex site serve` for a live site, `hex site build` for a static
-  export. Neither needs a hex application of its own.
+  export ([[hex site and publish]]). Neither needs a hex application of its own.
 
 Do not use it as a CMS. There is no authoring UI, no write path, and no
 workflow; the content tree is the source of truth. Do not look for a bundled

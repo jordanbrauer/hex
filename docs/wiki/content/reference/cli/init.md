@@ -1,0 +1,338 @@
+---
+title: hex init
+summary: "Scaffold a complete hex project: every flag and prompt, the files it writes, the marker comments it plants, the post-init steps that make it run, and the traps around versions, data directories, and shutdown."
+aliases: [hex init command, init, project generator]
+tags: [reference, cli]
+verified_until: 2027-06-08
+infobox:
+  command: "`hex init [name]`"
+  related: "[[CLI]], [[hex make]], [[Install and scaffold your first project]], [[Configuration]]"
+---
+
+# hex init
+
+`hex init` writes a runnable hex application — kernel bootstrap, provider
+registry, config tree, logging, the embedded Lua REPL, and the `// hex:*` marker
+comments every generator depends on. It is the only command that creates a
+project; everything after it is [[hex make]] adding to one.
+
+Run it once per project. It writes files but never deletes them, never runs
+`go mod tidy`, and never initializes a git repository — see
+[[Install and scaffold your first project]] for the guided path from install to
+a running route.
+
+## Usage
+
+```text
+hex init [name] [flags]
+```
+
+The argument is the project directory *and* the default binary name. Omit it,
+or pass `.`, to scaffold into the current directory, which then supplies the
+name from its own base name. The name may not contain path separators.
+
+```bash
+hex init quickstart
+```
+
+```text
+→ /path/to/quickstart/
+→ /path/to/quickstart/main.go
+→ /path/to/quickstart/app/boot.go
+...
+→ /path/to/quickstart/lib/.gitkeep
+
+hex project created at quickstart
+
+Next steps:
+  cd quickstart
+  go mod tidy
+  go run .
+```
+
+Each line is one filesystem action: `→` for a create, overwrite, wire, or
+mkdir (directories get a trailing `/`), `•` for a skip. Paths are absolute. The
+success banner is suppressed by `--format json` and by `--dry-run`.
+
+## Flags
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--module` | `github.com/<user>/<name>`, or `example.com/<name>` when no OS user is resolvable | Go module path written to `go.mod` and every import. |
+| `--db` | `sqlite` | Database dialect: `sqlite`, `postgres`, or `none`. |
+| `--cache` | `false` | Cache provider with the memory backend. |
+| `--cron` | `false` | Cron scheduler provider. |
+| `--web` | `false` | Echo HTTP server provider, routes provider, and controller package. |
+| `--queue` | `none` | Queue backend: `memory` or `none`. |
+| `--telemetry` | `none` | Telemetry exporter: `stdout`, `otlp`, or `none`. |
+| `--policy` | `false` | Casbin policy provider plus `policy/` model and CSV. |
+| `--i18n` | `false` | gotext translation provider plus `locales/`. |
+| `--featureflag` | `false` | GO Feature Flag provider plus `flags/`. |
+| `--ai` | `none` | AI provider: `openai`, `anthropic`, or `none`. |
+| `--frontend` | `none` | Frontend stack: `js` (no build), `ts` (Vite), or `none`. Requires `--web`. |
+| `--styling` | `tailwind` | Frontend styling. Only `tailwind` is supported today. |
+| `--interactivity` | `alpine-htmx` | Frontend client stack. Only `alpine-htmx` is supported today. |
+| `--templating` | `gohtml` | View engine. Only `gohtml` is supported today. |
+| `--testing` | `vitest` | Frontend test runner. Only `vitest` is supported today. |
+| `--editorconfig` | `true` | Write `.editorconfig`; opt out with `--editorconfig=false`. |
+| `--lint` | `true` | Write `.golangci.yml`; opt out with `--lint=false`. |
+| `--goreleaser` | `true` | Write `.goreleaser.yaml`; opt out with `--goreleaser=false`. |
+| `--github` | `false` | Write `.github/workflows/release.yml`; implies `--goreleaser`. |
+| `--yes` | `false` | Skip the prompts and take these flag values. |
+| `--force` | `false` | Write even when the target already contains a `go.mod`, overwriting files. |
+| `--dry-run` | `false` | Print the actions without touching disk. |
+| `--format` | `text` | `text` or `json`. |
+
+Values are validated before anything is written. An unknown `--db`, `--queue`,
+`--telemetry`, `--ai`, or `--frontend` value, and a frontend without `--web`,
+fail with `error: ...` and exit 1:
+
+```bash
+hex init bad --frontend js --yes
+```
+
+```text
+error: --frontend "js" requires --web
+```
+
+## Interactive prompts and `--yes`
+
+Without `--yes`, `hex init` asks before writing. The flags above pre-select the
+answers, so flags and prompts compose: passing `--web` starts with `web` already
+toggled on, and what you leave selected in a multi-select wins over the flag.
+
+| Prompt | Kind | Options |
+|---|---|---|
+| Go module path | input | the flag default |
+| Binary name | input | the project name |
+| Database dialect | select | SQLite, Postgres, None |
+| Framework components | multi-select | cache, cron, web, queue, telemetry, policy, i18n, featureflag, ai, frontend-js, frontend-ts |
+| Frontend: styling | select | tailwind |
+| Frontend: interactivity | select | alpine + htmx |
+| Frontend: templating | select | Go `html/template` |
+| Frontend: testing | select | vitest |
+| Developer tooling | multi-select | editorconfig, lint, goreleaser, github |
+
+Two behaviours the prompts impose:
+
+- choosing a frontend turns `web` on, whether or not you also selected it;
+- choosing `github` turns `goreleaser` on, because the workflow runs goreleaser.
+
+`--yes` skips all of it and uses the flags as given. CI, scripts, and agent
+runs should always pass `--yes`.
+
+## What it writes
+
+The always-written core:
+
+| Path | Contents |
+|---|---|
+| `main.go` | Boots the App, runs the command tree, exits with its status. |
+| `app/boot.go` | Provider list in boot order, with the `// hex:providers` marker. |
+| `app/command/root.go` | Cobra root wired to the App, with the `// hex:commands` marker. |
+| `app/build/build.go` | Build metadata for the generated `version` command. |
+| `app/provider/config.go`, `log.go`, `lua.go`, `repl_bindings.go` | Config, logging, Lua runtime, and REPL bindings providers; the last carries the `// hex:repl` marker. |
+| `config/app.toml`, `config/schema.cue`, `config/config.go` | App config namespace, CUE constraints, embedded config tree. |
+| `config/log.toml`, `config/repl.toml` | Published verbatim from the framework providers' embedded defaults. |
+| `justfile`, `.air.toml`, `.gitignore`, `.env.dist`, `README.md`, `AGENTS.md`, `go.mod` | Developer tooling and module definition. |
+| `domain/`, `infrastructure/`, `lib/` | Empty homes with `.gitkeep`, for domain logic, adapters, and local utilities. |
+
+`--db sqlite|postgres` adds `app/provider/database.go`,
+`config/database.toml`, `database/migrations.go`, and an initial
+`database/migrations/00000000000000_init.{up,down}.sql` pair.
+
+Each component adds its provider and, where the namespace needs per-app values,
+its config:
+
+| Component | Adds |
+|---|---|
+| `--web` | `app/provider/web.go`, `app/provider/routes.go` (`// hex:routes`), `app/controller/controller.go`, `config/server.toml` |
+| `--cache` | `app/provider/cache.go`, `config/cache.toml` |
+| `--cron` | `app/provider/cron.go` |
+| `--queue memory` | `app/provider/queue.go`, `config/queue.toml` |
+| `--telemetry stdout\|otlp` | `app/provider/telemetry.go`, `config/telemetry.toml` |
+| `--ai openai\|anthropic` | `app/provider/ai.go`, `config/ai.toml` |
+| `--policy` | `app/provider/policy.go`, `policy/rbac_model.conf`, `policy/rbac_policy.csv`, `policy/policy.go` |
+| `--i18n` | `app/provider/i18n.go`, `locales/en/LC_MESSAGES/messages.po`, `locales/locales.go` |
+| `--featureflag` | `app/provider/featureflag.go`, `flags/flags.yaml`, `flags/flags.go` |
+
+`--frontend js` adds a no-build stack: `package.json`, `biome.json`,
+`vitest.config.js`, `resources/css/app.css`, `public/js/app.js`,
+`web/views/{layouts/main.gotmpl,pages/home.gotmpl,views.go}`,
+`app/provider/view.go`, `app/controller/home.go`, and `public/.gitkeep`.
+`--frontend ts` swaps the inline script for `tsconfig.json`, `vite.config.js`,
+and `resources/js/app.ts`, and a later `pnpm run build` writes `public/`.
+
+`--github` adds `.github/workflows/release.yml`.
+
+## Marker comments
+
+The scaffold plants the markers that [[hex make]] inserts above. They are the
+generator contract, not documentation, and never get deleted:
+
+| Marker | File | Written above by |
+|---|---|---|
+| `// hex:providers` | `app/boot.go` | `hex make provider`, `hex make lua --provider`, `hex make frontend` |
+| `// hex:commands` | `app/command/root.go` | `hex make command`, `hex make lua` |
+| `// hex:routes` | `app/provider/routes.go` | `hex make controller` |
+| `// hex:repl` | `app/provider/repl_bindings.go` | nothing yet — bind Lua REPL modules by hand |
+
+A marker counts only as the first non-whitespace token on its own line. A
+mention inside a doc comment is prose, and a generator that cannot find its
+marker reports it rather than guessing a location.
+
+## After init
+
+Three steps turn the tree into a running service:
+
+```bash
+cd quickstart
+go mod tidy
+mkdir -p data
+```
+
+`go mod tidy` resolves the module graph; `go.mod` already pins the exact hex
+version and the drivers the chosen dialect needs. `data/` matters because the
+SQLite DSN is `./data/<binary>.db` and SQLite will not create the directory.
+`data/` is gitignored runtime state, not a scaffolded directory, so it is absent
+from the tree above.
+
+```bash
+go run . serve
+```
+
+```text
+2026/12/07 19:28:41 INFO db/provider: ready driver=sqlite
+2026/12/07 19:28:41 INFO web: serving (press Ctrl+C to stop)
+```
+
+The server binds `:8080` from `config/server.toml` and answers
+`GET /healthz` with `200`. `go run .` without a subcommand prints the command
+tree and exits 0.
+
+## Traps worth knowing
+
+### Version pinning
+
+`hex init` writes the version of the CLI binary into the project's `go.mod`. A
+released binary writes its tag; a checkout writes a Go pseudo-version, which
+does not exist on the module proxy:
+
+```text
+require github.com/jordanbrauer/hex v0.0.8-alpha.0.20261208155328-947315740fb1
+```
+
+If that commit is not published, `go mod tidy` fails to resolve it. Point the
+require at your checkout while developing:
+
+```bash
+go mod edit -replace github.com/jordanbrauer/hex=/path/to/hex
+go mod tidy
+```
+
+`go install ...@latest` is also a trap for a different reason: hex publishes
+prerelease tags, and `@latest` ignores them, resolving to an old release whose
+scaffold cannot resolve the framework. Install an explicit tag.
+
+### Shutdown never runs as scaffolded
+
+`main.go` defers `kernel.Shutdown(ctx)` and then calls `os.Exit(...)`:
+
+```go
+defer kernel.Shutdown(ctx)
+
+os.Exit(command.Execute(kernel))
+```
+
+`os.Exit` does not run deferred functions, so provider `Shutdown` hooks are
+skipped on every exit. If you own resources — a database pool, a queue, a
+telemetry exporter — run the shutdown explicitly and exit afterwards:
+
+```go
+code := command.Execute(kernel)
+if err := kernel.Shutdown(ctx); err != nil {
+	log.Error("shutdown", "error", err)
+}
+
+os.Exit(code)
+```
+
+### `--force` is not a merge
+
+Re-running `hex init` in a directory that already has a `go.mod` is refused:
+
+```bash
+hex init quickstart --yes
+```
+
+```text
+error: /tmp/hextmp/quickstart already contains a go.mod (use --force to overwrite)
+```
+
+`--force` re-renders every scaffold file, overwriting edits in files it owns. It
+does not delete files you added. Use it on a throwaway directory, not on a
+project you have already edited.
+
+### Database directory and DSN
+
+SQLite's DSN is `./data/<binary>.db`; Postgres's is
+`postgres://localhost:5432/<binary>?sslmode=disable`. Booting SQLite without
+the directory fails with `unable to open database file (14)` — create `data/`
+first. Edit `config/database.toml` to change either.
+
+### Flags that need a partner
+
+`--frontend` without `--web` is an error, `--github` implies `--goreleaser`, and
+`--cron`, `--policy`, `--i18n`, and `--featureflag` write no `config/*.toml` of
+their own — their defaults come from the framework packages at runtime. Delete a
+key from a generated `config/*.toml` and the framework default still applies;
+that layering is [[Configuration]]'s job.
+
+## Previewing without writing
+
+`--dry-run` prints every action and touches nothing. `--format json` emits the
+same plan as data, which is what tooling and agents should consume:
+
+```bash
+hex init dryrun --db none --yes --dry-run
+```
+
+```text
+would mkdir /tmp/hextmp/dryrun/
+would create /tmp/hextmp/dryrun/main.go
+would create /tmp/hextmp/dryrun/app/boot.go
+...
+```
+
+```bash
+hex init dryrun --db none --yes --dry-run --format json
+```
+
+```json
+{
+  "dry_run": true,
+  "actions": [
+    {
+      "kind": "mkdir",
+      "path": "/tmp/hextmp/dryrun"
+    },
+    {
+      "kind": "create",
+      "path": "/tmp/hextmp/dryrun/main.go"
+    }
+  ]
+}
+```
+
+`kind` is one of `create`, `overwrite`, `wire`, `skip`, `mkdir`; `detail` is
+present on `wire` and `skip` actions. The JSON envelope is the same for every
+generating command except `hex make frontend`, which takes neither flag — see
+[[hex make]].
+
+## Where to go next
+
+- [[hex make]] — add a domain, controller, provider, command, or Lua binding.
+- [[Configuration]] — the config layering behind `config/*.toml` and `schema.cue`.
+- [[Providers]] — what `app/boot.go` orders, and why the order matters.
+- [[Install and scaffold your first project]] — the walkthrough version of this
+  page, ending in a running route.
