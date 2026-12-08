@@ -1,7 +1,7 @@
 ---
 title: Queue jobs
 summary: "The typed job layer over any Queue: the Runner, Dispatch and Register, the JSON envelope, exponential backoff, MaxAttempts, dead-letter routing, and shutdown."
-aliases: [jobs, hex/queue/jobs, job queue, queue job, jobs runner, runner, dispatch, retry, dead letter, dead-letter, dlq, envelope]
+aliases: [jobs, hex/queue/jobs, job queue, queue job, jobs runner, runner, dispatch, dead letter, dead-letter, dlq, envelope]
 tags: [reference, queue]
 verified_until: 2027-06-08
 infobox:
