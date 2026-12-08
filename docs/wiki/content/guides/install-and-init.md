@@ -265,8 +265,8 @@ outside a project. `cd` into the scaffold and run it again.
 
 ## Where to go next
 
-- [Guides](/guides/) — the first-web-app guide continues from here with
-  controllers, views, static assets, and a test.
+- [[Build your first web app]] — continues from here with controllers, views,
+  static assets, and a test; [Guides](/guides/) lists the rest.
 - [[CLI]] — the command tree, global flags, plugin commands, and exit codes.
 - [[hex init]] — every scaffold flag and prompt, the generated layout, and the
   traps around versions, `data/`, and shutdown.
