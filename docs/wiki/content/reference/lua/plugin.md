@@ -340,4 +340,5 @@ The module is installed once per invocation, on that invocation's environment.
 - Manpage: **hex**(7), "Command plugins" and "Plugin Lua API".
 - Tests: `lua/plugin/discover_test.go`, `lua/plugin/plugin_test.go`,
   `lua/plugin/runtime_test.go`
-- Related: [[Lua runtime]], [[Lua bindings]], [[REPL]], [[Disk]], [[Logging]]
+- Related: [[Lua runtime]], [[Lua bindings]], [[REPL]], [[Disk]], [[Logging]],
+  [[Lua scripting and REPL]]

@@ -341,4 +341,5 @@ lower environment, when you only need to look.
   and stubs the Teal session type-checks against.
 - Tests: `lua/repl/repl_test.go`, `lua/repl/eval_test.go`,
   `lua/repl/complete_test.go`, `tui/components/repl/repl_test.go`
-- Related: [[Lua runtime]], [[Lua bindings]], [[Lua plugins]]
+- Related: [[Lua runtime]], [[Lua bindings]], [[Lua plugins]],
+  [[Lua scripting and REPL]]

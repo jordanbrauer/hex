@@ -414,7 +414,7 @@ The provider resolves the agent and registry, builds the module descriptor, and
 installs it on the shared Lua environment. Without a bound `"lua"` environment
 it is a silent no-op, so an app can use `hex/ai` without Lua. Its fields are
 `LuaBinding`, `AgentBinding`, `RegistryBinding`, `ModuleName`, `Registry`,
-`Store`, and `Mutex`.
+`Store`, and `Mutex`. [[Lua scripting and REPL]] walks the wiring end to end.
 
 ```lua
 local ai = require("ai")

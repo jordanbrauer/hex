@@ -739,4 +739,5 @@ rather than the shared one, see [[Lua plugins]].
 - Tests: `<pkg>/lua/lua_test.go` in each binding package,
   `gen/lua_test.go`, `gen/framework/catalog_test.go`,
   `gen/framework/completeness_test.go`
-- Related: [[Lua runtime]], [[Lua plugins]], [[REPL]], [[Providers]]
+- Related: [[Lua runtime]], [[Lua plugins]], [[REPL]], [[Providers]],
+  [[Lua scripting and REPL]]

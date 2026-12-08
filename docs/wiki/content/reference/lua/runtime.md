@@ -299,4 +299,5 @@ on [[Lua bindings]]; this page owns the conversion layer they sit on.
   on this runtime.
 - Tests: `lua/lua_test.go`, `lua/teal/teal_test.go`,
   `lua/fennel/` (compiler), `lua/conv/conv_test.go`, `lua/conv/decode_test.go`
-- Related: [[Lua bindings]], [[Lua plugins]], [[REPL]], [[Providers]]
+- Related: [[Lua bindings]], [[Lua plugins]], [[REPL]], [[Providers]],
+  [[Lua scripting and REPL]]
