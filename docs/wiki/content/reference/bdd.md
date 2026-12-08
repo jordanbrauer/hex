@@ -322,4 +322,4 @@ remove the hook and the first step fails with `the key counter does not exist`.
 - ADR: `docs/adr/0015-bdd-wraps-gobdd.md`
 - Tests: `bdd/bdd_test.go`, fixtures in `bdd/testdata/features/`
 - Related: [[Web acceptance steps]], [[Web testing]], [[App in tests]],
-  [[Container]], [[Providers]]
+  [[Container]], [[Providers]], [[Testing a hex app]]

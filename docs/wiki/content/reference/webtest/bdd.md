@@ -296,4 +296,5 @@ works with any provider list that binds a `*web.Server` under `"http"`.
   [`cucumber/messages`](https://pkg.go.dev/github.com/cucumber/messages/go/v28)
 - Tests: `webtest/bdd/bdd_test.go`, fixture in
   `webtest/bdd/testdata/features/homepage.feature`
-- Related: [[Web testing]], [[BDD suites]], [[App in tests]], [[HTTP server]]
+- Related: [[Web testing]], [[BDD suites]], [[App in tests]], [[HTTP server]],
+  [[Testing a hex app]]

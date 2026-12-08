@@ -369,4 +369,4 @@ work:
   [`PuerkitoBio/goquery`](https://pkg.go.dev/github.com/PuerkitoBio/goquery)
 - Tests: `webtest/webtest_test.go`, `examples/swapi/main_test.go`
 - Related: [[Web acceptance steps]], [[App in tests]], [[BDD suites]],
-  [[HTTP server]], [[Views]]
+  [[HTTP server]], [[Views]], [[Testing a hex app]]

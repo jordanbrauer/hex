@@ -589,4 +589,5 @@ If your app's integration test needs a Postgres-specific identifier quoter,
   `database.toml`, `database.cue`, and `env.yaml` cooperate.
 - Tests: `db/db_test.go`, `db/sqlite/sqlite_test.go`,
   `db/postgres/migrate_integration_test.go`, `db/provider/provider_test.go`
-- Related: [[Configuration]], [[Providers]], [[Container]], [[Lua bindings]]
+- Related: [[Configuration]], [[Providers]], [[Container]], [[Lua bindings]],
+  [[Testing a hex app]]

@@ -259,4 +259,4 @@ func TestBoot(t *testing.T) {
 - Tests: `hextest/hextest_test.go`, `examples/swapi/main_test.go`,
   `cmd/hex/app/command/make/harness_test.go`
 - Related: [[App]], [[Providers]], [[Container]], [[Environments]],
-  [[Configuration]], [[Web testing]]
+  [[Configuration]], [[Web testing]], [[Testing a hex app]]
