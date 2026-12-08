@@ -1,0 +1,114 @@
+---
+title: What hex is
+summary: "The mental model behind hex: an App, a Container, providers with a lifecycle, and a CLI that scaffolds and wires them."
+aliases: [start here, overview, introduction, what is hex]
+tags: [start, architecture]
+verified_until: 2027-06-08
+---
+
+# What hex is
+
+hex is an opinionated Go application framework, plus the `hex` CLI that
+scaffolds projects for it. The CLI and the framework packages ship from one
+repository and one Go module, so the version that generated your project is
+the version it imports.
+
+hex is pre-1.0. The packages are stable in shape, but minor breaking changes
+can still land before a 1.0 tag; read the release notes before upgrading a
+project.
+
+The framework does not write your business logic. It gives every app the same
+starting line — dependency injection, an ordered provider lifecycle, layered
+config, structured logs, an HTTP stack, a database with migrations, and an
+embedded Lua runtime — so you can spend your time on the domain instead of
+the wiring.
+
+## The mental model
+
+Four ideas explain most of hex.
+
+- **App** — one per process. It owns the Container, the provider Registry,
+  and the event bus. `hex.New()` builds one, `Bootstrap` starts it, and
+  `Shutdown` stops it.
+- **Container** — named bindings, resolved by name with type-safe generics:
+  `container.Make[*web.Server](app, "http")`. A Binding is either transient or
+  a singleton cached after its first resolution.
+- **Provider** — a struct that registers bindings and owns a resource. Every
+  provider runs `Register`, then `Boot`; a provider that owns a resource
+  implements `Shutdown` to release it.
+- **CLI** — `hex init` scaffolds a project, `hex make` generates and wires
+  code into it, and the app's own command tree (`serve`, `repl`, `run`) starts
+  it.
+
+## The provider lifecycle
+
+`Register` binds factories into the Container. It is cheap and does no I/O, so
+it can run before anything else exists. `Boot` does the expensive work: opens
+the database, runs migrations, starts the HTTP listener, spawns workers.
+`Shutdown` releases those resources in reverse registration order, which means
+a provider may rely on anything registered before it.
+
+The scaffolded `app/boot.go` is the whole registry, in execution order:
+
+```go
+func Boot(kernel *hex.App) error {
+	log.Init()
+
+	return kernel.Register(
+		provider.Config(),
+		provider.Log(),
+		provider.Lua(),
+		provider.Database(),
+		provider.Web(),
+		&provider.Routes{},
+		provider.ReplBindings(),
+		// hex:providers
+	)
+}
+```
+
+`main` calls `app.Bootstrap` once and then executes the command tree. The
+`// hex:providers` marker is where `hex make provider` inserts
+a new registration; `// hex:commands` in `app/command/root.go` and
+`// hex:routes` in `app/provider/routes.go` do the same job for commands and
+routes. That is why generated code arrives already wired: the generator edits
+above the marker instead of asking you to remember the placement.
+
+## What ships
+
+The framework is a set of small packages that compose. Grouped by concern:
+
+- **Runtime and wiring** — the App (`hex`), `container`, `provider`, `config`,
+  `log`, `env`, `build`.
+- **HTTP and views** — `web` (Echo) with middleware and health probes, `view`
+  with Go template, Markdown, and Jade renderers, `asset`, `httpx`, `validate`.
+- **Data** — `db` with SQLite and Postgres drivers plus migrations, `cache`,
+  `disk` for named filesystems, `queue` with jobs, `pool`, `cron`.
+- **Cross-cutting** — `events` (an in-process event bus), `policy` (Casbin),
+  `i18n`, `featureflag`, `telemetry` (OpenTelemetry), `retry`, `ratelimit`.
+- **Scripting** — an embedded `lua` runtime for Lua, Teal, and Fennel, typed
+  module bindings, and the `repl` console.
+- **Testing** — `bdd` for Gherkin features, `webtest` for HTTP and DOM
+  assertions, `hextest` for booting an app inside a test.
+- **Content and sites** — `content`, `search`, and `site`, the engine that
+  builds this documentation, plus `mcp` transports and `ai` for LLM-backed
+  agents.
+- **Tooling** — the `hex` CLI in `cmd/hex`, `gen` for the manpages and Teal
+  stubs generated from it, and `tui` primitives for terminal interfaces.
+- **Small utilities** — `clock`, `id`, `errors`, `hash`, and the rest of the
+  helper packages.
+
+## Where to go next
+
+- [[Install and scaffold your first project]] — install the CLI, run
+  `hex init`, and serve the result.
+- [Guides](/guides/) — task walkthroughs, starting with a small web app built
+  on the scaffold: controllers, views, assets, and a test.
+- [Concepts](/concepts/) — the App, the Container, providers, and the rest of
+  the vocabulary in depth.
+- [Reference](/reference/) — package-by-package and CLI reference, including
+  every `hex init` and `hex make` flag.
+- [Operations](/operations/) — running hex for real: releases, telemetry,
+  security.
+- [[REPL]] and [[Lua bindings]] — the scriptable runtime every scaffold wires
+  in.
