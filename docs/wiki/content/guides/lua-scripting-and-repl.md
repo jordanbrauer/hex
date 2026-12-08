@@ -61,15 +61,13 @@ Next steps:
 The file list above the last line is one `→` line per written file; the `...`
 elides the rest.
 
-`go mod tidy` records the module graph. `mkdir -p data` is not optional with
-SQLite: the DSN is `./data/demo.db` and the directory is gitignored runtime
-state that SQLite will not create for you. Then build the app binary the rest of
-this guide drives:
+`go mod tidy` records the module graph. The scaffold already created `data/`
+(with a tracked `.gitkeep`) for the `./data/demo.db` DSN; the database file
+itself is gitignored. Then build the app binary the rest of this guide drives:
 
 ```bash
 cd demo
 go mod tidy
-mkdir -p data
 go build -o demo .
 ```
 

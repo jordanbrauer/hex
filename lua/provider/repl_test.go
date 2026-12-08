@@ -216,3 +216,30 @@ func TestReplCommand_failsWithoutLuaProvider(t *testing.T) {
 		t.Fatal("expected an error when lua provider not registered")
 	}
 }
+
+// TestReplCommand_helpNamesEveryModeAndTheScaffoldDefault proves the REPL help
+// and the --mode flag text name all three modes, Fennel included, so the help,
+// the published config/repl.toml (mode = "fennel", asserted in
+// provider_test.go) and the REPL docs cannot drift apart.
+func TestReplCommand_helpNamesEveryModeAndTheScaffoldDefault(t *testing.T) {
+	app := newTestApp(t, env.Test, &provider.Provider{})
+
+	cmd := provider.ReplCommand(app)
+
+	for _, want := range []string{"Teal", "Lua", "Fennel", `"fennel"`} {
+		if !strings.Contains(cmd.Long, want) {
+			t.Errorf("repl Long help missing %q:\n%s", want, cmd.Long)
+		}
+	}
+
+	mode := cmd.Flags().Lookup("mode")
+	if mode == nil {
+		t.Fatal("repl command has no --mode flag")
+	}
+
+	for _, want := range []string{"teal", "tl", "lua", "fennel", "fnl"} {
+		if !strings.Contains(mode.Usage, want) {
+			t.Errorf("--mode usage missing %q: %s", want, mode.Usage)
+		}
+	}
+}

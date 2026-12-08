@@ -200,8 +200,20 @@ func (s *Service) PublishAll(srcFS fs.FS, suffix, targetDir string, opts Options
 
 // writeFile persists content to target unless opts.DryRun is set.
 // Missing parent directories are created. Existing files are refused
-// unless opts.Force is set.
+// unless opts.Force is set. A .go target is run through go/format first:
+// generators emit Go, so a scaffold must never fail its own fmt-check
+// because a template carried a stray blank line or an unsorted import
+// group — and a template that does not parse is rejected before it lands.
 func writeFile(target string, content []byte, opts Options) (Action, error) {
+	if strings.HasSuffix(target, ".go") {
+		formatted, err := format.Source(content)
+		if err != nil {
+			return Action{}, fmt.Errorf("format %s: %w", target, err)
+		}
+
+		content = formatted
+	}
+
 	_, statErr := os.Stat(target)
 	exists := statErr == nil
 

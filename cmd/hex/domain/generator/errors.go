@@ -8,4 +8,5 @@ import hexerrors "github.com/jordanbrauer/hex/errors"
 var (
 	ErrBlueprintNotFound = hexerrors.New(hexerrors.CodeNotFound, "blueprint not found")
 	ErrTargetExists      = hexerrors.New(hexerrors.CodeConflict, "target file already exists")
+	ErrInvalidName       = hexerrors.New(hexerrors.CodeInvalidArgument, "invalid generator name")
 )

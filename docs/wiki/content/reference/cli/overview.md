@@ -214,15 +214,15 @@ error: accepts 1 arg(s), received 0
 | Any error returned by a command | `1` |
 
 Generators validate before they write where they can: a bad `--dialect`, an
-unknown `--actions` value, or a project-less directory fails with `error: ...`
-and leaves the tree untouched. A partially written tree is possible where the
-failure comes after a write — the frontend generator's `.gitignore` and
-provider-wiring steps, and a controller generated without a routes provider, all
-documented in [[hex make]].
+unknown `--actions` value, an invalid generator name, or a project-less
+directory fails with `error: ...` and leaves the tree untouched. A partially
+written tree is possible where the failure comes after a write — the frontend
+generator's provider-wiring step, and a controller generated without a routes
+provider, both documented in [[hex make]].
 
 ## Where to go next
 
-- [[hex init]] — scaffold a project, and the version/`data/`/shutdown traps.
+- [[hex init]] — scaffold a project, and the version/`--force` traps.
 - [[hex make]] — every generator, its files, and the marker contract.
 - [[hex gen]] — manpages and Teal stubs, generated versus hand-authored.
 - [[hex site and publish]] — site serve/build and config publishing.

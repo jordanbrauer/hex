@@ -109,7 +109,6 @@ func (o Options) Validate() error {
 type renderer interface {
 	RenderFile(ctx context.Context, templatePath, target string, data any, opts generator.Options) (generator.Action, error)
 	WireMarker(path, marker, insertion, detail string, opts generator.Options) (*generator.Action, error)
-	WriteRaw(target string, content []byte, opts generator.Options) (generator.Action, error)
 }
 
 // TemplateData feeds the shared init/frontend templates.
@@ -207,7 +206,7 @@ func Generate(ctx context.Context, svc renderer, opts Options, data TemplateData
 		}
 	}
 
-	if err := appendGitignore(ctx, svc, opts.Dir, gopts); err != nil {
+	if err := AppendGitignore(opts.Dir, opts.TS, gopts); err != nil {
 		return err
 	}
 
@@ -221,13 +220,34 @@ func Generate(ctx context.Context, svc renderer, opts Options, data TemplateData
 	return nil
 }
 
-// gitignoreEntries are the frontend build/install outputs every project
-// should ignore.
-var gitignoreEntries = []string{"node_modules/", "public/js/", "public/css/", ".vite/"}
+// gitignoreEntries are the frontend build and install outputs
+// AppendGitignore adds to .gitignore. They match what `hex init --frontend`
+// uses, split by variant: the no-build JS variant's public/js/app.js is
+// hand-written source, so only Tailwind's output and the installed dependencies
+// are ignored, while the TS variant's public/js files are Vite build output.
+func gitignoreEntries(ts bool) []string {
+	entries := []string{
+		"node_modules/",
+		"pnpm-debug.log",
+		"npm-debug.log",
+		"yarn-error.log",
+		"public/css/app.css",
+	}
 
-// appendGitignore adds missing entries to the project's .gitignore (created
-// when absent) without rewriting what is there.
-func appendGitignore(ctx context.Context, svc renderer, dir string, opts generator.Options) error {
+	if ts {
+		entries = append(entries, "public/js/app.js", "public/js/manifest.json")
+	}
+
+	return append(entries, "public/vendor/")
+}
+
+// AppendGitignore adds the frontend build and install outputs missing from
+// dir/.gitignore, creating the file when absent. Appending is idempotent and
+// never refuses an existing .gitignore: `hex make frontend` runs against a
+// project `hex init` already gave one, and the files it just wrote must stay
+// trackable. opts.DryRun suppresses the write; Force is irrelevant here because
+// the merge preserves every existing line.
+func AppendGitignore(dir string, ts bool, opts generator.Options) error {
 	path := filepath.Join(dir, ".gitignore")
 
 	current, err := os.ReadFile(path) //nolint:gosec // G304: path is inside the project directory being generated
@@ -242,7 +262,7 @@ func appendGitignore(ctx context.Context, svc renderer, dir string, opts generat
 
 	var missing []string
 
-	for _, e := range gitignoreEntries {
+	for _, e := range gitignoreEntries(ts) {
 		if !have[e] {
 			missing = append(missing, e)
 		}
@@ -252,20 +272,23 @@ func appendGitignore(ctx context.Context, svc renderer, dir string, opts generat
 		return nil
 	}
 
-	content := string(current)
-	if content != "" && !strings.HasSuffix(content, "\n") {
-		content += "\n"
-	}
-
+	content := strings.TrimRight(string(current), "\n")
 	if content != "" {
-		content += "\n# Frontend\n"
+		content += "\n\n"
 	}
 
+	content += "# Frontend build output — regenerate with your build task\n"
 	content += strings.Join(missing, "\n") + "\n"
 
-	_, err = svc.WriteRaw(path, []byte(content), opts)
+	if opts.DryRun {
+		return nil
+	}
 
-	return err
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil { //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+
+	return nil
 }
 
 // FileSpec maps one template to one target path.

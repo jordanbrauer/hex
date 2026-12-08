@@ -1,12 +1,12 @@
 package provider
 
 import (
-	aiprovider "github.com/jordanbrauer/hex/ai/provider"
 {{- if eq .AI "openai" }}
 	"github.com/jordanbrauer/hex/ai/openai"
 {{- else if eq .AI "anthropic" }}
 	"github.com/jordanbrauer/hex/ai/anthropic"
 {{- end }}
+	aiprovider "github.com/jordanbrauer/hex/ai/provider"
 )
 
 // AI wires the hex/ai default agent. The Factories map controls which
@@ -18,7 +18,7 @@ import (
 //
 //   - Tools:        set Provider.Tools with ai.NewTool[...] values
 //   - Extra options: Provider.AgentOptions to override the agent-level
-//                    ai.settings values and add stop conditions, etc.
+//     ai.settings values and add stop conditions, etc.
 //   - Configure:    a hook that runs after the agent is built
 func AI() *aiprovider.Provider {
 	return &aiprovider.Provider{

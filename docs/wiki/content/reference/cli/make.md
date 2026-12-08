@@ -43,6 +43,22 @@ error: go.mod not found (are you inside a hex project?)
 | `hex make frontend` | — | the frontend stack (see below) | `// hex:providers` in `app/boot.go` |
 | `hex make lua` | `<package>` | `<package>/lua/…` plus the app catalogue | `// hex:lua-modules`, `// hex:commands`, and with `--provider` `// hex:providers` |
 
+Arguments to the code generators (`provider`, `domain`, `adapter`,
+`controller`, `command`, `lua`) must start with a letter, contain only letters,
+digits, `-` and `_`, and not be a Go keyword; they become Go identifiers,
+package names, and file names. A name the case helpers cannot turn into valid Go — `user:list`,
+say — is rejected before anything is written, so a failed run never leaves
+unparseable code behind. Grouped commands use the `--group` flag, not a colon:
+
+```bash
+hex make command list --group user   # the grouped form
+hex make command user:list           # rejected before writing
+```
+
+```text
+error: invalid command name "user:list": ':' is not a letter, digit, '-' or '_' (for a subcommand of a group, pass --group <group>)
+```
+
 ## Shared flags
 
 Every generator except `frontend` registers the same three flags through
@@ -373,8 +389,23 @@ writing.
 | `public/.gitkeep`, `public/js/app.js` | yes | `.gitkeep` only |
 | `tsconfig.json`, `vite.config.js`, `resources/js/app.ts` | no | yes |
 
-It also wires `provider.View(),` above `// hex:providers` and appends
-`node_modules/`, `public/js/`, `public/css/`, and `.vite/` to `.gitignore`.
+It also wires `provider.View(),` above `// hex:providers` and appends the
+frontend build and install outputs to `.gitignore`, creating the file when
+absent. The entries are the ones `hex init --frontend` writes, split by variant:
+
+| Variant | Ignored |
+|---|---|
+| js | `node_modules/`, the package-manager debug logs, `public/css/app.css`, `public/vendor/` |
+| ts | the same plus Vite's `public/js/app.js` and `public/js/manifest.json` |
+
+`public/js/app.js` is hand-written source in the js variant and Vite output in
+the ts variant, so only the ts variant ignores it. The starter leaves Vite's
+manifest off; the `public/js/manifest.json` entry is there for projects that
+turn it on. The append is idempotent and never refuses an existing `.gitignore`,
+so adopting the frontend in a project `hex init` already gave one needs no
+`--force`. It only adds missing lines: switching an existing project from
+`--ts` back to the js variant leaves the old `public/js/app.js` ignore line in
+place, so delete it if you make that switch.
 
 The wiring happens after every file is written, and it is the one step that
 fails rather than degrading: a `app/boot.go` that exists but has lost the marker
@@ -386,19 +417,6 @@ error: app/boot.go: marker "// hex:providers" not found as a bare line
 
 Restore the marker and re-run. With no `app/boot.go` at all (a non-hex
 directory), the wiring is skipped silently and only the files are written.
-
-> [!WARNING]
-> The `.gitignore` append is a write like any other, so a `.gitignore` that is
-> missing any of those entries is refused without `--force` — after the template
-> files are already on disk. Such a project gets:
->
-> ```text
-> error: refusing to overwrite .gitignore (use --force)
-> ```
->
-> Re-run with `--force` to finish. Nothing is rolled back, so the second run is
-> the safe one. A `.gitignore` that already carries all four entries is left
-> untouched and the run succeeds.
 
 `pnpm` is pinned through `package.json`'s `packageManager` field, so Node 22's
 bundled corepack provisions the exact version. Install dependencies with

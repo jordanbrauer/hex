@@ -133,8 +133,8 @@ the built page if the distinction matters.
 - **Terminal transcripts** — `text`, not an untyped fence. Legacy pages with
   bare fences are fixed when they are rewritten.
 
-One block per language, as a shape to copy (the Go fragment lives in a
-scaffolded app's `main`, next to the generated `app.Bootstrap`):
+One block per language, as a shape to copy (the Go fragment is part of the
+scaffolded app's `main.go`, next to the generated `app.Bootstrap`):
 
 ```go
 kernel := hex.New()
@@ -143,7 +143,11 @@ if err := app.Bootstrap(ctx, kernel); err != nil {
 	log.Fatal("boot", "error", err)
 }
 
-defer kernel.Shutdown(ctx)
+defer func() {
+	if err := kernel.Shutdown(ctx); err != nil {
+		log.Error("shutdown", "error", err)
+	}
+}()
 ```
 
 ```lua

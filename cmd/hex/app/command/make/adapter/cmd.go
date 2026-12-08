@@ -3,7 +3,6 @@ package adapter
 
 import (
 	_ "embed"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -62,8 +61,8 @@ func run(app *hex.App, dialect *string, flags *generator.Flags) func(*cobra.Comm
 		}
 
 		domain := args[0]
-		if domain == "" {
-			return errors.New("domain name is empty")
+		if err := generator.ValidateName("adapter domain", domain); err != nil {
+			return err
 		}
 
 		if *dialect != "sqlite" && *dialect != "postgres" {

@@ -219,7 +219,8 @@ See [[Logging]] for the rest of the logging surface.
 
 ## Shutdown and threading
 
-Call `Shutdown` once, deferred at the end of `main`:
+Call `Shutdown` once, deferred in the function that owns the kernel (the
+scaffold's `run()`, which `main` wraps in `os.Exit`):
 
 ```go
 tp, err := telemetry.Setup(ctx, telemetry.Options{ /* … */ })

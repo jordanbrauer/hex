@@ -107,6 +107,8 @@ webapp/
 │   ├── repl.toml
 │   ├── schema.cue
 │   └── server.toml
+├── data/
+│   └── .gitkeep
 ├── database/
 │   ├── migrations.go
 │   └── migrations/
@@ -127,7 +129,8 @@ webapp/
 
 The files that matter for this guide:
 
-- `main.go` boots the App, runs the command tree, and exits with its status.
+- `main.go` boots the App, runs the command tree, shuts providers down, and
+  exits with the command's status.
 - `app/boot.go` is the provider registry. Its list order is the boot order, and
   `// hex:providers` marks where new providers are inserted.
 - `app/provider/web.go` constructs the HTTP server and serves `public/` at the
@@ -144,18 +147,16 @@ generator finds its marker as the first non-whitespace token on its own line and
 inserts above it; a marker inside a doc comment is just prose. Never delete one.
 [[hex make]] documents the contract for every generator.
 
-## Install dependencies and create the data directory
+## Install dependencies
 
 ```bash
 cd webapp
 go mod tidy
-mkdir -p data
 ```
 
-`go mod tidy` resolves the module graph. `mkdir -p data` is not optional with
-SQLite: the DSN is `./data/webapp.db`, `data/` is gitignored runtime state
-rather than a scaffolded directory, and SQLite does not create it for you.
-Booting without it fails:
+`go mod tidy` resolves the module graph. The scaffold already created `data/`
+(with a tracked `.gitkeep`) for the SQLite DSN `./data/webapp.db`; the database
+file itself is gitignored. If you delete the directory, boot fails:
 
 ```text
 2026/12/08 11:19:21 FATA boot error="bootstrap: provider: boot *provider.Provider: db/provider: open: db: ping: unable to open database file (14)"
@@ -227,22 +228,12 @@ scaffold has no application routes at all: `routes.go` contains only
 `--frontend js` is what wires `GET /` and `GET /greet` in the generated routes
 provider. The `/healthz` and `/readyz` routes come from the server either way.
 
-> [!WARNING]
-> The scaffolded `main` defers `kernel.Shutdown(ctx)` and then calls
-> `os.Exit(...)`. `os.Exit` does not run deferred functions, so provider
-> `Shutdown` hooks are skipped on every exit. If you own a pool, queue, or
-> exporter, run the shutdown explicitly and exit afterwards:
->
-> ```go
-> code := command.Execute(kernel)
-> if err := kernel.Shutdown(ctx); err != nil {
-> 	log.Error("shutdown", "error", err)
-> }
->
-> os.Exit(code)
-> ```
->
-> [[hex init]] records the same trap.
+> [!NOTE]
+> The scaffolded `main` hands the command's exit code to `os.Exit` from
+> `main`, while the deferred `kernel.Shutdown(ctx)` lives in `run()`, so
+> provider `Shutdown` hooks — the database pool, the HTTP server, telemetry —
+> run on every exit path. Keep that shape when you customise `main`: calling
+> `os.Exit` in the same function as the deferred shutdown skips it.
 
 ## Add a controller and its routes
 
@@ -542,14 +533,14 @@ the separate package for a bundler that emits a Vite manifest with hashed
 filenames; this scaffold does not use it. [[Assets]] covers the manifest and
 cache-header options, and [[HTTP server]] covers `Static` and SPA fallbacks.
 
-If you scaffolded with `--web` only, `hex make frontend --force` adds the view
+If you scaffolded with `--web` only, `hex make frontend` adds the view
 templates, the `public/` files, and the frontend tooling files, and registers
-the view provider above `// hex:providers`. Pass `--force` up front: the
-existing `.gitignore` is one of the files it writes, and a run that stops there
-leaves the earlier files behind. It does not add the starter home routes or the
-scaffold's `install-fe` and `build-fe` justfile recipes; register the routes
-yourself, or start from the `--frontend` scaffold as this guide does.
-[[hex make]] has the full list of files and flags.
+the view provider above `// hex:providers`. It appends the frontend ignore rules
+to the existing `.gitignore` without needing `--force`; pass `--force` only to
+overwrite template files an earlier run already wrote. It does not add the
+starter home routes or the scaffold's `install-fe` and `build-fe` justfile
+recipes; register the routes yourself, or start from the `--frontend` scaffold
+as this guide does. [[hex make]] has the full list of files and flags.
 
 ## Add an HTTP test
 

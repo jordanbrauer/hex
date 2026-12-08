@@ -104,11 +104,19 @@ func TestGenerate_defaultFlavourWritesTheFrontendProject(t *testing.T) {
 		t.Errorf("wiring not above the marker")
 	}
 
-	// gitignore got the build outputs appended without losing its entry.
+	// gitignore got the build outputs appended without losing its entry,
+	// and without ignoring public/js/app.js — hand-written source in the
+	// no-build variant.
 	gitignore := read(".gitignore")
-	for _, want := range []string{"dist/", "node_modules/", "public/js/"} {
+	for _, want := range []string{"dist/", "node_modules/", "public/css/app.css", "public/vendor/"} {
 		if !strings.Contains(gitignore, want) {
 			t.Errorf(".gitignore missing %q:\n%s", want, gitignore)
+		}
+	}
+
+	for _, unwanted := range []string{"public/js/", "public/js/app.js"} {
+		if strings.Contains(gitignore, unwanted) {
+			t.Errorf(".gitignore ignores %q, which the JS variant writes as source:\n%s", unwanted, gitignore)
 		}
 	}
 }
@@ -135,6 +143,19 @@ func TestGenerate_tsVariantEmitsViteAndTypescript(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "public/js/app.js")); err == nil {
 		t.Error("TS variant must not emit the no-build plain-JS entry")
 	}
+
+	// Vite owns public/js in the TS variant, so its outputs are ignored —
+	// but the hand-written inputs under resources/ stay tracked.
+	gitignore := readFile(t, dir, ".gitignore")
+	for _, want := range []string{"public/js/app.js", "public/js/manifest.json", "public/css/app.css"} {
+		if !strings.Contains(gitignore, want) {
+			t.Errorf(".gitignore missing Vite output %q:\n%s", want, gitignore)
+		}
+	}
+
+	if strings.Contains(gitignore, "public/js/\n") {
+		t.Errorf(".gitignore ignores the whole public/js directory:\n%s", gitignore)
+	}
 }
 
 func TestGenerate_refusesUnsupportedOptions(t *testing.T) {
@@ -157,6 +178,52 @@ func TestGenerate_refusesUnsupportedOptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestGenerate_appendsGitignoreWithoutForce proves adopting the frontend in an
+// existing project (which hex init always gives a .gitignore) succeeds without
+// --force: the append is idempotent, so it must not trip the overwrite guard,
+// and running it twice must not duplicate entries.
+func TestGenerate_appendsGitignoreWithoutForce(t *testing.T) {
+	dir := project(t)
+
+	opts := frontend.DefaultOptions()
+	opts.Dir = dir
+
+	if err := frontend.Generate(context.Background(), newService(t), opts,
+		frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
+		t.Fatalf("Generate without --force: %v", err)
+	}
+
+	gitignore := readFile(t, dir, ".gitignore")
+	if !strings.Contains(gitignore, "dist/") {
+		t.Errorf("append dropped the pre-existing entry:\n%s", gitignore)
+	}
+
+	if got := strings.Count(gitignore, "node_modules/"); got != 1 {
+		t.Errorf(".gitignore has %d node_modules/ entries, want 1:\n%s", got, gitignore)
+	}
+
+	// A later adoption of the same stack appends nothing.
+	if err := frontend.AppendGitignore(dir, false, generator.Options{}); err != nil {
+		t.Fatalf("second AppendGitignore: %v", err)
+	}
+
+	if got := strings.Count(readFile(t, dir, ".gitignore"), "# Frontend build output"); got != 1 {
+		t.Errorf("second run appended the block again (%d headers)", got)
+	}
+}
+
+// readFile returns dir/rel's contents, failing the test when it is absent.
+func readFile(t *testing.T, dir, rel string) string {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
+	if err != nil {
+		t.Fatalf("missing %s: %v", rel, err)
+	}
+
+	return string(data)
 }
 
 func TestGenerate_skipsWiringWhenBootIsAbsent(t *testing.T) {

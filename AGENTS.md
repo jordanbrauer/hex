@@ -129,10 +129,11 @@ instead. Full rules and the canonical provider shape:
 ### Scaffolder marker comments
 
 Generators insert registrations above marker comments (`//
-hex:providers`, `// hex:commands`, `// hex:routes`, `// hex:repl`, `//
-hex:lua-modules`) in the scaffolded app's tree. The marker must be the first
-non-whitespace token on its own line — Go docstrings do not qualify. Never
-delete markers from templates or scaffolded apps. Full contract:
+hex:providers`, `// hex:commands`, `// hex:routes`, `// hex:lua-modules`) in the
+scaffolded app's tree. `// hex:repl` is a reserved hand-wiring point — no
+generator writes to it yet. The marker must be the first non-whitespace token
+on its own line — Go docstrings do not qualify. Never delete markers from
+templates or scaffolded apps. Full contract:
 `.agents/skills/add-generator/references/markers.md`.
 
 ### Generated Teal stubs

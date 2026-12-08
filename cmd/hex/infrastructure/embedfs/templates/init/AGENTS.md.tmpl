@@ -35,6 +35,9 @@ Run `hex make:<cmd> --help` for the full flag set, or `man hex` for all of them.
 - `domain/` — business logic; depends on nothing outside itself
 - `infrastructure/` — adapters implementing domain ports
 - `config/` — TOML config, `schema.cue`, env map (see `man 5 hex`)
+{{- if eq .Dialect "sqlite" }}
+- `data/` — SQLite database files (gitignored; the `.gitkeep` is tracked)
+{{- end }}
 {{- if .HasDatabase}}
 - `database/` — migrations
 {{- end}}
@@ -49,7 +52,8 @@ on its own line:
 {{- if .Web}}
 - `// hex:routes` in `app/provider/routes.go`
 {{- end}}
-- `// hex:repl` in `app/provider/repl_bindings.go`
+- `// hex:repl` in `app/provider/repl_bindings.go` — a reserved insertion point,
+  not generator-wired: add REPL bindings above it by hand
 
 ## Verify your changes
 

@@ -3,7 +3,6 @@ package domain
 
 import (
 	_ "embed"
-	"errors"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -57,8 +56,8 @@ func run(app *hex.App, flags *generator.Flags) func(*cobra.Command, []string) er
 		}
 
 		name := args[0]
-		if name == "" {
-			return errors.New("domain name is empty")
+		if err := generator.ValidateName("domain", name); err != nil {
+			return err
 		}
 
 		data := domainData{

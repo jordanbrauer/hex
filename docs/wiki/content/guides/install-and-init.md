@@ -114,19 +114,16 @@ Next steps:
   go run .
 ```
 
-Run the generator's next steps, creating the database directory before the
-first boot:
+Run the generator's next steps:
 
 ```sh
 cd quickstart
 go mod tidy
-mkdir -p data
 ```
 
-`go mod tidy` resolves the rest of the module graph. The `data/` directory
-matters: the scaffold's SQLite DSN is `./data/quickstart.db`, `data/` is
-gitignored runtime state rather than a scaffolded directory, and SQLite will
-not create it for you.
+`go mod tidy` resolves the rest of the module graph. The scaffold already
+created `data/` (with a tracked `.gitkeep`) for the SQLite DSN
+`./data/quickstart.db`; the database file itself is gitignored.
 
 ## Run the server
 
@@ -179,6 +176,7 @@ quickstart/
 │   ├── controller/
 │   └── provider/
 ├── config/
+├── data/
 ├── database/
 ├── domain/
 ├── infrastructure/
@@ -189,8 +187,8 @@ quickstart/
 └── AGENTS.md
 ```
 
-- `main.go` boots the App, executes the command tree, and exits with its
-  status.
+- `main.go` boots the App, executes the command tree, shuts providers down, and
+  exits with the command's status.
 - `app/boot.go` is the provider Registry: the list order is the boot order.
   `// hex:providers` marks where new providers are inserted.
 - `app/provider/` holds one file per provider. `routes.go` owns HTTP route
@@ -242,7 +240,8 @@ The generated handler returns its own name until you fill in the method body.
 ## Troubleshooting
 
 **`unable to open database file (14)` while booting.** The SQLite file's
-directory does not exist. Create it and boot again:
+directory does not exist — a scaffold ships `data/`, so this means it was
+deleted. Recreate it and boot again:
 
 ```sh
 mkdir -p data
@@ -269,7 +268,7 @@ outside a project. `cd` into the scaffold and run it again.
   static assets, and a test; [Guides](/guides/) lists the rest.
 - [[CLI]] — the command tree, global flags, plugin commands, and exit codes.
 - [[hex init]] — every scaffold flag and prompt, the generated layout, and the
-  traps around versions, `data/`, and shutdown.
+  traps around version pinning and `--force`.
 - [[hex make]] — every generator, the files it writes, and the marker contract.
 - [[hex site and publish]] — serve docs, export a static site, publish framework
   configs.

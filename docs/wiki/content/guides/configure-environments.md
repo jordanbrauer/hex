@@ -41,7 +41,6 @@ step from the install guide's troubleshooting section before `go mod tidy`.
 hex init configenv --module example.com/configenv --db sqlite --web --yes
 cd configenv
 go mod tidy
-mkdir -p data
 ```
 
 ```text
@@ -53,9 +52,9 @@ Next steps:
   go run .
 ```
 
-`data/` is gitignored runtime state, and the scaffold's SQLite DSN is
-`./data/configenv.db`. SQLite does not create the directory, so booting without
-it fails.
+The scaffold's SQLite DSN is `./data/configenv.db`; `data/` ships with a
+tracked `.gitkeep` and `data/*` is gitignored, so the database file stays out of
+version control. Deleting the directory makes boot fail.
 
 The config files in a scaffold:
 

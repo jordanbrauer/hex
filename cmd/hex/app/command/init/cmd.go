@@ -130,6 +130,44 @@ func (c initConfig) frontendOptions() makefrontend.Options {
 // scaffolded. GithubActions implies Goreleaser (see applyExtras).
 func (c initConfig) HasGithubActions() bool { return c.GithubActions && c.Goreleaser }
 
+// ProviderConfigImports returns app/provider/config.go's framework import
+// specs, aliases included, in the order gofmt sorts them. The template cannot
+// order them itself: which component's import comes first depends on the flags,
+// and gofmt requires the group to stay sorted.
+func (c initConfig) ProviderConfigImports() []string {
+	imports := []struct {
+		enabled bool
+		alias   string
+		path    string
+	}{
+		{c.HasAI(), "aiprovider", "github.com/jordanbrauer/hex/ai/provider"},
+		{c.Cache, "cacheprovider", "github.com/jordanbrauer/hex/cache/provider"},
+		{true, "", "github.com/jordanbrauer/hex/config/provider"},
+		{c.HasDatabase(), "dbprovider", "github.com/jordanbrauer/hex/db/provider"},
+		{true, "logprovider", "github.com/jordanbrauer/hex/log/provider"},
+		{true, "luaprovider", "github.com/jordanbrauer/hex/lua/provider"},
+		{c.HasTelemetry(), "telemetryprovider", "github.com/jordanbrauer/hex/telemetry/provider"},
+		{c.Web, "webprovider", "github.com/jordanbrauer/hex/web/provider"},
+	}
+
+	out := make([]string, 0, len(imports))
+
+	for _, imp := range imports {
+		if !imp.enabled {
+			continue
+		}
+
+		if imp.alias == "" {
+			out = append(out, fmt.Sprintf("%q", imp.path))
+			continue
+		}
+
+		out = append(out, fmt.Sprintf("%s %q", imp.alias, imp.path))
+	}
+
+	return out
+}
+
 // GitHubOwner returns the GitHub org/user segment of ModulePath when it
 // points at github.com, or a placeholder otherwise.
 func (c initConfig) GitHubOwner() string {
@@ -704,6 +742,15 @@ func scaffold(ctx context.Context, svc *generator.Service, cfg initConfig, opts 
 		actions = append(actions, act)
 	}
 
+	// The frontend ignore rules live in one place, shared with
+	// `hex make frontend`, so a scaffold and a later adoption of the
+	// frontend stack cannot drift apart.
+	if cfg.HasFrontend() {
+		if err := makefrontend.AppendGitignore(cfg.Directory, cfg.FrontendTS(), opts); err != nil {
+			return actions, err
+		}
+	}
+
 	publishActions, err := publishFrameworkConfigs(svc, cfg, opts)
 	actions = append(actions, publishActions...)
 
@@ -711,18 +758,32 @@ func scaffold(ctx context.Context, svc *generator.Service, cfg initConfig, opts 
 		return actions, err
 	}
 
-	dirActions, err := ensureEmptyDirs(svc, cfg.Directory, opts)
+	dirActions, err := ensureEmptyDirs(svc, cfg.Directory, scaffoldDirs(cfg), opts)
 	actions = append(actions, dirActions...)
 
 	return actions, err
 }
 
+// scaffoldDirs lists the empty directories worth committing, each created with
+// a .gitkeep. The sqlite dialect needs data/ for its ./data/<binary>.db DSN:
+// SQLite will not create the directory, so a fresh scaffold ships it and the
+// .gitignore keeps the file itself out of version control.
+func scaffoldDirs(cfg initConfig) []string {
+	dirs := []string{"domain", "infrastructure", "lib"}
+
+	if cfg.Dialect == "sqlite" {
+		dirs = append(dirs, "data")
+	}
+
+	return dirs
+}
+
 // ensureEmptyDirs creates the empty scaffold directories worth committing,
 // each with a .gitkeep file unless one already exists.
-func ensureEmptyDirs(svc *generator.Service, root string, opts generator.Options) ([]generator.Action, error) {
+func ensureEmptyDirs(svc *generator.Service, root string, names []string, opts generator.Options) ([]generator.Action, error) {
 	var actions []generator.Action
 
-	for _, name := range []string{"domain", "infrastructure", "lib"} {
+	for _, name := range names {
 		dir := filepath.Join(root, name)
 
 		act, err := svc.Mkdirp(dir, opts)

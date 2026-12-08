@@ -3,7 +3,6 @@ package provider
 
 import (
 	_ "embed"
-	"errors"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -56,8 +55,8 @@ func run(app *hex.App, flags *generator.Flags) func(*cobra.Command, []string) er
 		}
 
 		name := args[0]
-		if name == "" {
-			return errors.New("provider name is empty")
+		if err := generator.ValidateName("provider", name); err != nil {
+			return err
 		}
 
 		data := providerData{

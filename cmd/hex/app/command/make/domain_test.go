@@ -47,7 +47,12 @@ func TestMakeDomain_writesTheDomainPackage(t *testing.T) {
 	}
 
 	for rel, wants := range want {
-		mustContain(t, rel, mustRead(t, dir, rel), wants...)
+		src := mustRead(t, dir, rel)
+		mustContain(t, rel, src, wants...)
+
+		// The domain generator wires nothing; the old template promised a
+		// `// hex:repl` insertion this generator never performs.
+		mustNotContain(t, rel, src, "hex:repl")
 	}
 }
 

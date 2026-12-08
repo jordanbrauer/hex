@@ -1,7 +1,10 @@
 package make_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"go/format"
 	"io"
 	"io/fs"
 	"maps"
@@ -124,9 +127,11 @@ import (
 func Root(app *hex.App) *cobra.Command {
 	root := &cobra.Command{Use: "demo"}
 
-	root.AddCommand(
+	commands := []*cobra.Command{
 		// hex:commands
-	)
+	}
+
+	root.AddCommand(commands...)
 
 	return root
 }
@@ -380,4 +385,40 @@ func mustGlob(t *testing.T, dir, pattern string) []string {
 	sort.Strings(names)
 
 	return names
+}
+
+// assertGoFormatted proves every .go file under dir is gofmt-formatted — the
+// guarantee a scaffolded project's own `just fmt-check` gate relies on.
+func assertGoFormatted(t *testing.T, dir string) {
+	t.Helper()
+
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() || filepath.Ext(path) != ".go" {
+			return nil
+		}
+
+		src, err := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
+		if err != nil {
+			return err
+		}
+
+		formatted, err := format.Source(src)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+
+		if !bytes.Equal(src, formatted) {
+			rel, _ := filepath.Rel(dir, path)
+			t.Errorf("%s is not gofmt-formatted", rel)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", dir, err)
+	}
 }

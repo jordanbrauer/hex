@@ -70,17 +70,16 @@ Next steps:
 and the migrations fileset; the full file list is in [[hex init]]. `--web` adds
 the server and routes provider this guide wires a route into.
 
-Install the module graph and create the data directory in one go:
+Install the module graph:
 
 ```bash
 cd ledger
 go mod tidy
-mkdir -p data
 ```
 
-`data/` is not scaffolded. It is gitignored runtime state, the scaffold's DSN
-is `./data/ledger.db`, and SQLite does not create the directory. Booting
-without it fails during Bootstrap, not on the first query:
+The scaffold already created `data/` (with a tracked `.gitkeep`) for the
+`./data/ledger.db` DSN; the database file itself is gitignored. Deleting the
+directory makes boot fail during Bootstrap, not on the first query:
 
 ```bash
 go run .
@@ -964,10 +963,11 @@ drops its per-test databases.
 
 ## Know the pitfalls
 
-- **The data directory is yours to create.** SQLite does not create
-  `./data/`, and `data/` is gitignored, so a fresh clone fails Bootstrap until
-  you `mkdir -p data`. Postgres shifts the same problem to the server: the
-  database in the DSN must exist.
+- **The data directory must exist.** A SQLite scaffold ships `data/` with a
+  tracked `.gitkeep` — `data/*` is gitignored, so the database file never lands
+  in version control but the directory survives a clone. Delete it and Bootstrap
+  fails until you `mkdir -p data`. Postgres shifts the same problem to the
+  server: the database in the DSN must exist.
 - **One process should own migrations.** Bootstrap migrates on every boot.
   Against Postgres a second replica blocks: the driver takes a
   `pg_advisory_lock` and waits for the first to finish, then sees no changes. A

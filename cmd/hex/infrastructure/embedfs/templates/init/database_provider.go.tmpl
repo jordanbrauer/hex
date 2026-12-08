@@ -9,11 +9,12 @@ import (
 	_ "github.com/lib/pq"
 	{{- end }}
 
-	"github.com/jordanbrauer/hex/db/provider"
 	{{ if eq .Dialect "sqlite" -}}
+	"github.com/jordanbrauer/hex/db/provider"
 	"github.com/jordanbrauer/hex/db/sqlite"
 	{{- else if eq .Dialect "postgres" -}}
 	"github.com/jordanbrauer/hex/db/postgres"
+	"github.com/jordanbrauer/hex/db/provider"
 	{{- end }}
 
 	"{{.ModulePath}}/database"

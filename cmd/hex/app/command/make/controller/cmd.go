@@ -97,8 +97,8 @@ func run(app *hex.App, all *bool, actionsFlag *string, flags *generator.Flags) f
 		}
 
 		name := args[0]
-		if name == "" {
-			return errors.New("controller name is empty")
+		if err := generator.ValidateName("controller", name); err != nil {
+			return err
 		}
 
 		selected, err := resolveActions(*all, *actionsFlag)

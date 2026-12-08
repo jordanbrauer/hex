@@ -177,8 +177,8 @@ bounded by the context — give it a deadline in seconds, not a zero timeout.
 (no I/O), `Boot` starts it in a goroutine, and `Shutdown` drains it and returns
 any listener error that `Start` reported earlier. `provider.ServeCommand()` adds
 a `serve` command that blocks on `SIGINT`/`SIGTERM`; it does not shut anything
-down itself — draining is `hex.App.Shutdown`'s job, and a deferred `Shutdown` is
-skipped when `main` ends through `os.Exit` (see [[hex init]]).
+down itself — draining is `hex.App.Shutdown`'s job. Keep `os.Exit` out of the
+function that holds the deferred `Shutdown`: it skips deferred calls.
 
 Register routes before the accept loop starts. Echo's router is a dynamic trie,
 but mutating it while requests are being dispatched is not race-free. A routes

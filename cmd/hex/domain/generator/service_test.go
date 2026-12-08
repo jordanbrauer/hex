@@ -1,9 +1,12 @@
 package generator_test
 
 import (
+	"context"
+	"embed"
 	"encoding/json"
 	"errors"
 	"go/format"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -552,5 +555,104 @@ func TestPreflightWire_rejectsMissingMarker(t *testing.T) {
 		"example.com/demo/payments/lua/provider", "&payments.Provider{},")
 	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("PreflightWire = %v, want a marker-not-found error", err)
+	}
+}
+
+// -- writeFile: rendered Go is formatted before it lands -----------------
+
+//go:embed testdata/*.go.tmpl
+var templateFixtures embed.FS
+
+// templateRepo is a Repository over an in-memory template map, enough to
+// exercise RenderFile without the embedded template tree.
+type templateRepo map[string]string
+
+// Get reports ErrBlueprintNotFound: these cases render templates directly.
+func (r templateRepo) Get(context.Context, string) (*generator.Blueprint, error) {
+	return nil, generator.ErrBlueprintNotFound
+}
+
+// List returns no blueprints.
+func (r templateRepo) List(context.Context) ([]*generator.Blueprint, error) { return nil, nil }
+
+// Store is a no-op; the fake repository is immutable.
+func (r templateRepo) Store(context.Context, *generator.Blueprint) error { return nil }
+
+// Delete is a no-op; the fake repository is immutable.
+func (r templateRepo) Delete(context.Context, string) error { return nil }
+
+// Read returns the named template body.
+func (r templateRepo) Read(_ context.Context, path string) ([]byte, error) {
+	body, ok := r[path]
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+
+	return []byte(body), nil
+}
+
+// fixtureRepo returns a Repository serving the named testdata template under
+// the same base name.
+func fixtureRepo(t *testing.T, name string) generator.Repository {
+	t.Helper()
+
+	body, err := fs.ReadFile(templateFixtures, "testdata/"+name)
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+
+	return templateRepo{name: string(body)}
+}
+
+// TestRenderFile_formatsGoTargets proves a rendered .go target lands
+// gofmt-formatted, so a template with a stray blank line or an unsorted import
+// group cannot leave a scaffold failing its own fmt-check.
+func TestRenderFile_formatsGoTargets(t *testing.T) {
+	svc := generator.NewService(fixtureRepo(t, "unformatted.go.tmpl"))
+
+	target := filepath.Join(t.TempDir(), "demo.go")
+
+	if _, err := svc.RenderFile(context.Background(), "unformatted.go.tmpl", target, nil, generator.Options{}); err != nil {
+		t.Fatalf("RenderFile: %v", err)
+	}
+
+	got, err := os.ReadFile(target) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
+	if err != nil {
+		t.Fatalf("read target: %v", err)
+	}
+
+	formatted, err := format.Source(got)
+	if err != nil {
+		t.Fatalf("generated Go does not parse: %v\n%s", err, got)
+	}
+
+	if string(formatted) != string(got) {
+		t.Errorf("generated Go is not gofmt-formatted:\n--- got ---\n%s\n--- want ---\n%s", got, formatted)
+	}
+
+	if strings.Contains(string(got), "func Foo( )") {
+		t.Errorf("unformatted function signature survived:\n%s", got)
+	}
+}
+
+// TestRenderFile_rejectsUnparseableGoBeforeWriting proves a template that does
+// not render valid Go fails before the target exists, so a broken generator
+// cannot leave unparseable code in a project.
+func TestRenderFile_rejectsUnparseableGoBeforeWriting(t *testing.T) {
+	svc := generator.NewService(fixtureRepo(t, "broken.go.tmpl"))
+
+	target := filepath.Join(t.TempDir(), "broken.go")
+
+	_, err := svc.RenderFile(context.Background(), "broken.go.tmpl", target, nil, generator.Options{})
+	if err == nil {
+		t.Fatal("RenderFile = nil, want a format error")
+	}
+
+	if !strings.Contains(err.Error(), "format") {
+		t.Errorf("RenderFile error %q should name the formatting step", err)
+	}
+
+	if _, statErr := os.Stat(target); !errors.Is(statErr, fs.ErrNotExist) {
+		t.Errorf("target written despite the format error: %v", statErr)
 	}
 }

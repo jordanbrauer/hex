@@ -6,10 +6,14 @@ in the scaffolded app's tree:
 - `// hex:providers` in `app/boot.go`
 - `// hex:commands` in `app/command/root.go`
 - `// hex:routes` in `app/provider/routes.go`
-- `// hex:repl` in `app/provider/repl_bindings.go`
 - `// hex:lua-modules` in `app/lua/catalog.go` (`hex make lua` app entries;
   framework modules arrive from `framework.ReadOnly()` and are filtered
   rather than commented out)
+
+`// hex:repl` in `app/provider/repl_bindings.go` is **reserved**, not
+wired: no generator writes above it yet, so consumer apps add REPL
+bindings there by hand. Do not list it as a generator target until one
+writes to it.
 
 Rules:
 

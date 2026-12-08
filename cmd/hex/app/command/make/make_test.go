@@ -1,6 +1,7 @@
 package make_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/lua"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/migration"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/provider"
+	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
 )
 
 // generatorCommand names one `hex make` subcommand and the arguments a minimal
@@ -26,6 +28,9 @@ type generatorCommand struct {
 	name  string
 	args  []string
 	build func(*hex.App) *cobra.Command
+	// freeform marks generators whose argument is a label rather than a Go
+	// identifier (migrations), so an unfamiliar spelling is the user's choice.
+	freeform bool
 }
 
 func generatorCommands() []generatorCommand {
@@ -35,7 +40,7 @@ func generatorCommands() []generatorCommand {
 		{name: "controller", args: []string{"users"}, build: controller.New},
 		{name: "domain", args: []string{"user"}, build: domain.New},
 		{name: "lua", args: []string{"payment"}, build: lua.New},
-		{name: "migration", args: []string{"create_users_table"}, build: migration.New},
+		{name: "migration", args: []string{"create_users_table"}, build: migration.New, freeform: true},
 		{name: "provider", args: []string{"payments"}, build: provider.New},
 	}
 }
@@ -79,6 +84,34 @@ func TestMakeCommands_requireAHexProject(t *testing.T) {
 	}
 }
 
+// TestMakeCommands_rejectInvalidNames proves a name the case helpers cannot
+// turn into a Go identifier or portable path (the `user:list` a user reaches for
+// when they mean `--group user`) fails before any file lands, so a project is
+// never left with unparseable code or a partially written generator run.
+func TestMakeCommands_rejectInvalidNames(t *testing.T) {
+	for _, gen := range generatorCommands() {
+		if gen.freeform {
+			continue
+		}
+
+		t.Run(gen.name, func(t *testing.T) {
+			dir := seedProject(t)
+			before := tree(t, dir)
+
+			_, err := runCmd(t, gen.build(newApp(t)), "user:list")
+			if !errors.Is(err, generator.ErrInvalidName) {
+				t.Fatalf("execute = %v, want generator.ErrInvalidName", err)
+			}
+
+			if !strings.Contains(err.Error(), "user:list") {
+				t.Errorf("error %q should name the rejected argument", err)
+			}
+
+			assertTreeUnchanged(t, dir, before)
+		})
+	}
+}
+
 // TestMakeCommands_rejectUnknownFormat proves the shared --format flag is
 // validated before any file is written.
 func TestMakeCommands_rejectUnknownFormat(t *testing.T) {
@@ -95,6 +128,23 @@ func TestMakeCommands_rejectUnknownFormat(t *testing.T) {
 			}
 
 			assertTreeUnchanged(t, dir, before)
+		})
+	}
+}
+
+// TestMakeCommands_writeFormattedGo proves each generator's output is
+// gofmt-clean, including the marker wiring it leaves behind, so a freshly
+// generated project passes its own `just fmt-check`.
+func TestMakeCommands_writeFormattedGo(t *testing.T) {
+	for _, gen := range generatorCommands() {
+		t.Run(gen.name, func(t *testing.T) {
+			dir := seedProject(t)
+
+			if _, err := runCmd(t, gen.build(newApp(t)), gen.args...); err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+
+			assertGoFormatted(t, dir)
 		})
 	}
 }

@@ -16,6 +16,9 @@ Scaffolded by [hex](https://github.com/jordanbrauer/hex).
 ├── infrastructure/               # driver adapters (SQL repos, HTTP clients)
 ├── lib/                          # local utility packages
 ├── config/                       # TOML configuration + schema.cue
+{{- if eq .Dialect "sqlite" }}
+├── data/                         # SQLite database files (gitignored; .gitkeep tracked)
+{{- end }}
 {{- if ne .Dialect "none" }}
 ├── database/                     # migrations.go + migrations/*.sql
 {{- end }}

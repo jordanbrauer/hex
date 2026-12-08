@@ -6,7 +6,7 @@ package command
 
 import (
 	_ "embed"
-	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -74,8 +74,18 @@ func run(app *hex.App, group *string, flags *generator.Flags) func(*cobra.Comman
 		}
 
 		name := args[0]
-		if name == "" {
-			return errors.New("command name is empty")
+		if err := generator.ValidateName("command", name); err != nil {
+			if strings.Contains(name, ":") {
+				return fmt.Errorf("%w (for a subcommand of a group, pass --group <group>)", err)
+			}
+
+			return err
+		}
+
+		if *group != "" {
+			if err := generator.ValidateName("command group", *group); err != nil {
+				return err
+			}
 		}
 
 		data := commandData{

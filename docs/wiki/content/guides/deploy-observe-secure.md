@@ -235,20 +235,23 @@ ready 200
 ```
 
 ```text
+2026/12/08 13:44:50 INFO db/provider: ready driver=sqlite
 2026/12/08 13:44:50 INFO web: serving (press Ctrl+C to stop)
 2026/12/08 13:44:51 INFO http method=GET path=/healthz status=200 latency=3.208µs remote_ip=127.0.0.1 request_id=eflSBhKNQrxASqdVHGvRdvtZmUOzQMfJ
 2026/12/08 13:44:51 INFO http method=GET path=/readyz status=200 latency=88µs remote_ip=127.0.0.1 request_id=iYnCzuKXDxHEyOpDEBfCzKgayMYXHDIK
 2026/12/08 13:44:51 INFO web: shutdown signalled
+{"Resource":[{"Key":"service.name","Value":{"Type":"STRING","Value":"deployapp-prod"}},{"Key":"service.version","Value":{"Type":"STRING","Value":"v1.2.3"}}],"ScopeMetrics":null}
 ```
 
 The address override took effect because `SERVER_ADDRESS` is bound in
 `env.yaml`; without the binding, the TOML address `:8080` wins. Request IDs and
 latencies vary per run.
 
-The log stops at `web: shutdown signalled`, and the process exits with no drain
-and no telemetry flush, because the generated `main` calls `os.Exit` before its
-deferred shutdown. The [shutdown section](#wire-health-readiness-and-shutdown)
-below replaces that path with an explicit, bounded `kernel.Shutdown`.
+`web: shutdown signalled` is the `serve` command returning on the signal; the
+scaffold's deferred `kernel.Shutdown` then drains the server and flushes
+telemetry, which is the JSON metrics line on stdout. The
+[shutdown section](#wire-health-readiness-and-shutdown) below adds a deadline
+and the registration order that matters.
 
 `HEX_ENV` has exactly three canonical values — `development`, `test`, and
 `production` — with aliases such as `dev`, `prod`, and `ci`. `staging` is not an
@@ -329,34 +332,41 @@ listener and waits for in-flight requests, bounded by the context it is given.
 `hex/web/provider` implements `provider.Shutdowner`, so a kernel shutdown drains
 the server.
 
-There is a scaffold trap in the way. The generated `main` defers
-`kernel.Shutdown(ctx)` and then calls `os.Exit(command.Execute(kernel))`, and
-`os.Exit` never runs deferred functions. A scaffolded app therefore exits
-without draining the HTTP server or flushing telemetry. The `serve` command only
-blocks on `SIGINT`/`SIGTERM` and returns; it does not shut the kernel down.
-[[hex init]] documents the same trap.
+The generated `main` already shuts the kernel down: `main` only calls
+`os.Exit(run())`, and `run` defers `kernel.Shutdown(ctx)` after booting, so the
+`serve` command returning on `SIGINT`/`SIGTERM` drains the HTTP server and
+flushes telemetry. The scaffold's context is `context.Background()`, though —
+unbounded. A stuck request (or an exporter that cannot drain) can hold the
+process open until the platform's kill timeout.
 
-Run the shutdown explicitly, with a deadline, before you exit:
+Give the shutdown a deadline in production, before you exit:
 
 ```go
-code := command.Execute(kernel)
+func run() int {
+	ctx := context.Background()
+	kernel := hex.New()
 
-shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-if err := kernel.Shutdown(shutdownCtx); err != nil {
-	log.Error("shutdown", "error", err)
+	if err := app.Bootstrap(ctx, kernel); err != nil {
+		log.Fatal("boot", "error", err)
+	}
+
+	code := command.Execute(kernel)
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	if err := kernel.Shutdown(shutdownCtx); err != nil {
+		log.Error("shutdown", "error", err)
+	}
+
+	return code
 }
-
-cancel()
-os.Exit(code)
 ```
 
-A custom `main` that returns instead of calling `os.Exit` can keep the deferred
-form; the requirement is that `kernel.Shutdown` actually runs. A zero or
-unbounded context lets a stuck request (or an exporter that cannot drain) hold
-the process open until the platform's kill timeout. A context that is too short
-cuts in-flight requests and can lose the last telemetry batch. Fifteen seconds
-is a reasonable starting point for a small service; tune it against your
-slowest request and your collector's latency.
+A zero or unbounded context lets a stuck request hold the process open; a
+context that is too short cuts in-flight requests and can lose the last
+telemetry batch. Fifteen seconds is a reasonable starting point for a small
+service; tune it against your slowest request and your collector's latency.
 
 Provider shutdown runs in reverse registration order. The generated boot
 registers `Web` before `Telemetry`, so a kernel shutdown flushes telemetry first
@@ -940,9 +950,10 @@ people who already have production database credentials. See [[REPL]] and
   periodic. A process that exits without flushing loses the last batch, and a
   shutdown context that is too short interrupts the flush.
 - **`os.Exit` and `log.Fatal` skip deferred shutdown.** The scaffolded `main`
-  defers `kernel.Shutdown` and then calls `os.Exit`, so provider shutdown never
-  runs. Call `kernel.Shutdown` explicitly before `os.Exit`, and use `log.Fatal`
-  only for failures before the kernel boots.
+  avoids `os.Exit` in the same function as the deferred shutdown — `main` calls
+  `os.Exit(run())` and `run` defers `kernel.Shutdown`. If you move `os.Exit`
+  next to the defer, or call `log.Fatal` after the kernel boots, provider
+  shutdown is skipped.
 - **Telemetry can flush before the server drains.** Shutdown runs in reverse
   registration order. Register telemetry before the web provider (or shut them
   down explicitly) so in-flight requests finish before the exporter closes.

@@ -12,7 +12,7 @@ import (
 )
 
 // Execute builds the command tree wired to app and runs it, returning the
-// process exit code. main is just os.Exit(command.Execute(kernel)).
+// process exit code.
 func Execute(app *hex.App) int {
 	return cli.Execute(Root(app))
 }
@@ -36,9 +36,11 @@ func Root(app *hex.App) *cobra.Command {
 	root.AddCommand(luaprovider.ReplCommand(app))
 	root.AddCommand(luaprovider.RunCommand(app))
 
-	root.AddCommand(
-	// hex:commands
-	)
+	commands := []*cobra.Command{
+		// hex:commands
+	}
+
+	root.AddCommand(commands...)
 
 	return root
 }

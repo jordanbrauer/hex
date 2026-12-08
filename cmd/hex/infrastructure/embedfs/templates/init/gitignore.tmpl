@@ -1,5 +1,6 @@
 /bin/
-/data/
+/data/*
+!/data/.gitkeep
 /tmp/
 *.test
 *.out
@@ -11,18 +12,3 @@ coverage.*
 # GoReleaser build output
 /dist/
 {{ end -}}
-{{ if .HasFrontend }}
-# Node
-node_modules/
-pnpm-debug.log
-npm-debug.log
-yarn-error.log
-
-# Frontend build output — regenerate via `pnpm build`
-public/css/app.css
-{{- if .FrontendTS }}
-public/js/app.js
-public/js/manifest.json
-{{- end }}
-public/vendor/
-{{- end }}

@@ -22,14 +22,14 @@ import (
 // Pattern per module:
 //
 //  1. env.SetType("name", `... Teal .d.tl source ...`)
-//        Compile-time metadata. Enables Teal REPL to type-check
-//        `name.foo(...)`. Optional but strongly recommended —
-//        without a stub Teal errors on require("name") and you'll
-//        have to drop to `--mode lua` in the REPL.
+//     Compile-time metadata. Enables Teal REPL to type-check
+//     `name.foo(...)`. Optional but strongly recommended —
+//     without a stub Teal errors on require("name") and you'll
+//     have to drop to `--mode lua` in the REPL.
 //
 //  2. env.PreloadModule("name", loader)
-//        Runtime installer. The loader function receives *lua.LState
-//        and pushes a table (the module) onto the stack.
+//     Runtime installer. The loader function receives *lua.LState
+//     and pushes a table (the module) onto the stack.
 //
 // The commented example below exposes a `users` module backed by a
 // hypothetical UserService. Uncomment + adapt as your codebase grows.

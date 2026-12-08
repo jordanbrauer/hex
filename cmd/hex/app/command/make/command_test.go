@@ -32,6 +32,31 @@ func TestMakeCommand_writesCommandAndWiresRoot(t *testing.T) {
 	mustWireAbove(t, "app/command/root.go", mustRead(t, dir, "app/command/root.go"), "Greet(app),", "// hex:commands")
 }
 
+// TestMakeCommand_rejectsInvalidNamesBeforeWriting proves a colon-style name
+// (`user:list`, meaning a `list` command in the `user` group) is rejected before
+// any file is written, and points the caller at --group instead of emitting Go
+// that does not parse.
+func TestMakeCommand_rejectsInvalidNamesBeforeWriting(t *testing.T) {
+	cases := map[string][]string{
+		"command name": {"user:list"},
+		"group name":   {"create", "--group", "user:list"},
+	}
+
+	for label, args := range cases {
+		t.Run(label, func(t *testing.T) {
+			dir := seedProject(t)
+			before := tree(t, dir)
+
+			_, err := runCmd(t, command.New(newApp(t)), args...)
+			if !errors.Is(err, generator.ErrInvalidName) {
+				t.Fatalf("execute(%v) = %v, want generator.ErrInvalidName", args, err)
+			}
+
+			assertTreeUnchanged(t, dir, before)
+		})
+	}
+}
+
 // TestMakeCommand_groupCreatesGroupRootAndWiresBothLevels proves --group
 // scaffolds the group root, registers it at the top level, and wires the
 // subcommand into the group's own // hex:commands:<group> marker.

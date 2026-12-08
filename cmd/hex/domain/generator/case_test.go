@@ -1,6 +1,8 @@
 package generator_test
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
@@ -88,5 +90,46 @@ func TestGoPackageName(t *testing.T) {
 		if got := generator.GoPackageName(in); got != want {
 			t.Errorf("GoPackageName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestValidateName_acceptsNamesTheCaseHelpersUnderstand(t *testing.T) {
+	for _, name := range []string{"user", "User", "user-account", "user_account", "user2", "a"} {
+		if err := generator.ValidateName("command", name); err != nil {
+			t.Errorf("ValidateName(%q) = %v, want nil", name, err)
+		}
+	}
+}
+
+func TestValidateName_rejectsNamesThatWouldNotRenderGo(t *testing.T) {
+	tests := map[string]string{
+		"empty":            "",
+		"colon":            "user:list",
+		"leading digit":    "2user",
+		"leading dash":     "-user",
+		"trailing dash":    "user-",
+		"double separator": "user--list",
+		"space":            "user list",
+		"dot":              "user.list",
+		"non-ascii":        "üsername",
+		"keyword":          "type",
+		"capitalised":      "Func",
+	}
+
+	for label, name := range tests {
+		t.Run(label, func(t *testing.T) {
+			err := generator.ValidateName("command", name)
+			if err == nil {
+				t.Fatalf("ValidateName(%q) = nil, want an invalid-name error", name)
+			}
+
+			if !errors.Is(err, generator.ErrInvalidName) {
+				t.Errorf("ValidateName(%q) = %v, want generator.ErrInvalidName", name, err)
+			}
+
+			if !strings.Contains(err.Error(), "command") {
+				t.Errorf("ValidateName(%q) error %q should name the generator", name, err)
+			}
+		})
 	}
 }

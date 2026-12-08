@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -92,14 +91,11 @@ func run(app *hex.App, provider *bool, flags *generator.Flags) func(*cobra.Comma
 			return err
 		}
 
-		pkg := generator.GoPackageName(args[0])
-		if pkg == "" {
-			return errors.New("package name is empty")
+		if err := generator.ValidateName("lua package", args[0]); err != nil {
+			return err
 		}
 
-		if !unicode.IsLetter(rune(pkg[0])) {
-			return fmt.Errorf("package name %q must start with a letter", pkg)
-		}
+		pkg := generator.GoPackageName(args[0])
 
 		data := luaData{
 			Package:       pkg,

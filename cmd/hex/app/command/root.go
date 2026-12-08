@@ -34,7 +34,7 @@ const commandPluginDir = ".hex/command"
 var commandPluginGroup = plugin.Group{ID: "plugins", Title: "Plugins:"}
 
 // Execute builds the command tree wired to app and runs it, returning the
-// process exit code. main is just os.Exit(command.Execute(kernel)).
+// process exit code.
 func Execute(app *hex.App) int {
 	return cli.Execute(Root(app))
 }

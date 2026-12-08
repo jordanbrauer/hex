@@ -21,9 +21,9 @@ import (
 // therefore just blocks until SIGINT or SIGTERM and returns.
 //
 // RunE does not shut the server down. Graceful drain belongs to
-// app.Shutdown, which main must run before the process exits; a deferred
-// Shutdown is skipped when main ends through os.Exit, as the current
-// scaffold does.
+// app.Shutdown, which main must run before the process exits. Keep
+// os.Exit out of the function that holds the deferred Shutdown: it
+// skips deferred calls.
 //
 // The command needs nothing from the kernel, so it takes no arguments —
 // consumer apps mount it next to ReplCommand/RunCommand, which do.
@@ -34,8 +34,8 @@ func ServeCommand() *cobra.Command {
 		Long: "Blocks until SIGINT or SIGTERM is received, then returns.\n" +
 			"Shutdown is the app's job: the web provider drains the server\n" +
 			"from hex.App.Shutdown, which main must call before exiting.\n" +
-			"A deferred Shutdown is skipped when main ends through os.Exit\n" +
-			"(the current scaffold's shape).\n\n" +
+			"Keep os.Exit out of the function that holds the deferred\n" +
+			"Shutdown: it skips deferred calls.\n\n" +
 			"The web listener is started during app bootstrap (see the\n" +
 			"web provider's Boot); this command's only job is to keep\n" +
 			"the process alive.",

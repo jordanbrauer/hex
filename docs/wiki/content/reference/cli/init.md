@@ -1,6 +1,6 @@
 ---
 title: hex init
-summary: "Scaffold a complete hex project: every flag and prompt, the files it writes, the marker comments it plants, the post-init steps that make it run, and the traps around versions, data directories, and shutdown."
+summary: "Scaffold a complete hex project: every flag and prompt, the files it writes, the marker comments it plants, the post-init steps that make it run, and the traps around version pinning and --force."
 aliases: [hex init command, init, project generator]
 tags: [reference, cli]
 verified_until: 2027-06-08
@@ -127,7 +127,7 @@ The always-written core:
 
 | Path | Contents |
 |---|---|
-| `main.go` | Boots the App, runs the command tree, exits with its status. |
+| `main.go` | Boots the App, runs the command tree, shuts providers down, and exits with the command's status. |
 | `app/boot.go` | Provider list in boot order, with the `// hex:providers` marker. |
 | `app/command/root.go` | Cobra root wired to the App, with the `// hex:commands` marker. |
 | `app/build/build.go` | Build metadata for the generated `version` command. |
@@ -139,7 +139,9 @@ The always-written core:
 
 `--db sqlite|postgres` adds `app/provider/database.go`,
 `config/database.toml`, `database/migrations.go`, and an initial
-`database/migrations/00000000000000_init.{up,down}.sql` pair.
+`database/migrations/00000000000000_init.{up,down}.sql` pair. `--db sqlite`
+also creates `data/.gitkeep`, so the `./data/<binary>.db` DSN has a directory
+to write into; `.gitignore` ignores `data/*` but keeps `data/.gitkeep` tracked.
 
 Each component adds its provider and, where the namespace needs per-app values,
 its config:
@@ -161,7 +163,7 @@ its config:
 `web/views/{layouts/main.gotmpl,pages/home.gotmpl,views.go}`,
 `app/provider/view.go`, `app/controller/home.go`, and `public/.gitkeep`.
 `--frontend ts` swaps the inline script for `tsconfig.json`, `vite.config.js`,
-and `resources/js/app.ts`, and a later `pnpm run build` writes `public/`.
+and `resources/js/app.ts`, and a later `just build-fe` writes `public/`.
 
 `--github` adds `.github/workflows/release.yml`.
 
@@ -183,19 +185,17 @@ marker reports it rather than guessing a location.
 
 ## After init
 
-Three steps turn the tree into a running service:
+Two steps turn the tree into a running service:
 
 ```bash
 cd quickstart
 go mod tidy
-mkdir -p data
 ```
 
 `go mod tidy` resolves the module graph; `go.mod` already pins the exact hex
-version and the drivers the chosen dialect needs. `data/` matters because the
-SQLite DSN is `./data/<binary>.db` and SQLite will not create the directory.
-`data/` is gitignored runtime state, not a scaffolded directory, so it is absent
-from the tree above.
+version and the drivers the chosen dialect needs. A SQLite scaffold already has
+`data/` (with a tracked `.gitkeep`), so the `./data/<binary>.db` DSN writes
+straight in; the database file itself is gitignored.
 
 ```bash
 go run . serve
@@ -234,29 +234,6 @@ go mod tidy
 prerelease tags, and `@latest` ignores them, resolving to an old release whose
 scaffold cannot resolve the framework. Install an explicit tag.
 
-### Shutdown never runs as scaffolded
-
-`main.go` defers `kernel.Shutdown(ctx)` and then calls `os.Exit(...)`:
-
-```go
-defer kernel.Shutdown(ctx)
-
-os.Exit(command.Execute(kernel))
-```
-
-`os.Exit` does not run deferred functions, so provider `Shutdown` hooks are
-skipped on every exit. If you own resources — a database pool, a queue, a
-telemetry exporter — run the shutdown explicitly and exit afterwards:
-
-```go
-code := command.Execute(kernel)
-if err := kernel.Shutdown(ctx); err != nil {
-	log.Error("shutdown", "error", err)
-}
-
-os.Exit(code)
-```
-
 ### `--force` is not a merge
 
 Re-running `hex init` in a directory that already has a `go.mod` is refused:
@@ -276,9 +253,10 @@ project you have already edited.
 ### Database directory and DSN
 
 SQLite's DSN is `./data/<binary>.db`; Postgres's is
-`postgres://localhost:5432/<binary>?sslmode=disable`. Booting SQLite without
-the directory fails with `unable to open database file (14)` — create `data/`
-first. Edit `config/database.toml` to change either.
+`postgres://localhost:5432/<binary>?sslmode=disable`. A SQLite scaffold ships
+`data/` with a tracked `.gitkeep`, so the directory survives a clone; deleting
+it makes boot fail with `unable to open database file (14)`. Edit
+`config/database.toml` to change either.
 
 ### Flags that need a partner
 

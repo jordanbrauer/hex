@@ -545,10 +545,10 @@ sees, so with the embedded defaults a cleared `default` reports
 configure.
 
 > [!NOTE]
-> The scaffold's `.gitignore` ignores `/data/` but not `/storage/`. Add the root
-> you configure so uploaded and generated files do not land in a commit. The
-> local driver creates the root when the provider registers, so an ignored,
-> empty directory needs no placeholder.
+> The scaffold's `.gitignore` ignores `data/*` (keeping `data/.gitkeep`) but
+> not `/storage/`. Add the root you configure so uploaded and generated files do
+> not land in a commit. The local driver creates the root when the provider
+> registers, so an ignored, empty directory needs no placeholder.
 
 ## Read and write files through the Disk interface
 

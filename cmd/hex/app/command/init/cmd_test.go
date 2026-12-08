@@ -1,8 +1,11 @@
 package init_test
 
 import (
+	"bytes"
 	"context"
+	"go/format"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -222,4 +225,170 @@ func TestInit_frontendReadmeDocumentsPNPM(t *testing.T) {
 			t.Errorf("no-frontend README should not mention pnpm:\n%s", readme)
 		}
 	})
+}
+
+// TestInit_sqliteShipsTheDataDirectory proves a default (sqlite) scaffold
+// creates data/, the directory its ./data/<binary>.db DSN needs, and that the
+// .gitignore keeps the .gitkeep tracked while ignoring the database files
+// themselves.
+func TestInit_sqliteShipsTheDataDirectory(t *testing.T) {
+	project := runInit(t, "example", "--yes")
+
+	if _, err := os.Stat(filepath.Join(project, "data", ".gitkeep")); err != nil {
+		t.Errorf("sqlite scaffold missing data/.gitkeep: %v", err)
+	}
+
+	gitignore := mustRead(t, filepath.Join(project, ".gitignore"))
+	for _, want := range []string{"/data/*", "!/data/.gitkeep"} {
+		if !strings.Contains(gitignore, want) {
+			t.Errorf(".gitignore missing %q:\n%s", want, gitignore)
+		}
+	}
+}
+
+// TestInit_nonSqliteScaffoldHasNoDataDirectory proves only the sqlite dialect
+// needs the data directory.
+func TestInit_nonSqliteScaffoldHasNoDataDirectory(t *testing.T) {
+	for _, dialect := range []string{"postgres", "none"} {
+		t.Run(dialect, func(t *testing.T) {
+			project := runInit(t, "example", "--yes", "--db", dialect)
+
+			if _, err := os.Stat(filepath.Join(project, "data")); err == nil {
+				t.Errorf("--db %s scaffold should not create data/", dialect)
+			}
+		})
+	}
+}
+
+// TestInit_mainShutsTheKernelDownOnExit proves the scaffolded entrypoint
+// returns an exit code from run() and defers Shutdown inside it. A deferred
+// Shutdown in main followed by os.Exit never runs, so provider cleanup would be
+// skipped on every command.
+func TestInit_mainShutsTheKernelDownOnExit(t *testing.T) {
+	project := runInit(t, "example", "--yes")
+
+	src := mustRead(t, filepath.Join(project, "main.go"))
+
+	for _, want := range []string{
+		"func main() {\n\tos.Exit(run())\n}",
+		"defer func() {",
+		"kernel.Shutdown(ctx)",
+		"return command.Execute(kernel)",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("main.go missing %q:\n%s", want, src)
+		}
+	}
+
+	for _, unwanted := range []string{"defer kernel.Shutdown(ctx)", "os.Exit(command.Execute(kernel))"} {
+		if strings.Contains(src, unwanted) {
+			t.Errorf("main.go still has the exit path that skips Shutdown (%q):\n%s", unwanted, src)
+		}
+	}
+}
+
+// TestInit_frontendGitignoreTracksSourcesAndIgnoresBuildOutput proves the
+// scaffold's .gitignore ignores only generated frontend output per variant: the
+// no-build variant's public/js/app.js is hand-written source, the Vite variant's
+// public/js files are build output.
+func TestInit_frontendGitignoreTracksSourcesAndIgnoresBuildOutput(t *testing.T) {
+	t.Run("js", func(t *testing.T) {
+		project := runInit(t, "example", "--yes", "--web", "--frontend", "js")
+
+		gitignore := mustRead(t, filepath.Join(project, ".gitignore"))
+		for _, want := range []string{"node_modules/", "public/css/app.css", "public/vendor/"} {
+			if !strings.Contains(gitignore, want) {
+				t.Errorf(".gitignore missing %q:\n%s", want, gitignore)
+			}
+		}
+
+		for _, unwanted := range []string{"public/js/", "public/js/app.js"} {
+			if strings.Contains(gitignore, unwanted) {
+				t.Errorf(".gitignore ignores %q, which the JS variant writes as source:\n%s", unwanted, gitignore)
+			}
+		}
+	})
+
+	t.Run("ts", func(t *testing.T) {
+		project := runInit(t, "example", "--yes", "--web", "--frontend", "ts")
+
+		gitignore := mustRead(t, filepath.Join(project, ".gitignore"))
+		for _, want := range []string{"public/js/app.js", "public/js/manifest.json", "public/css/app.css"} {
+			if !strings.Contains(gitignore, want) {
+				t.Errorf(".gitignore missing Vite output %q:\n%s", want, gitignore)
+			}
+		}
+	})
+}
+
+// TestInit_replConfigShipsFennelDefault proves the published repl.toml keeps the
+// provider's "fennel" mode, the mode `--mode` help and the REPL docs name as a
+// scaffold's default.
+func TestInit_replConfigShipsFennelDefault(t *testing.T) {
+	project := runInit(t, "example", "--yes")
+
+	repl := mustRead(t, filepath.Join(project, "config", "repl.toml"))
+	if !strings.Contains(repl, `mode = "fennel"`) {
+		t.Errorf("config/repl.toml does not ship the fennel default:\n%s", repl)
+	}
+}
+
+// TestInit_generatedGoIsFormatted proves every Go file a scaffold writes is
+// gofmt-clean, so the generated project's `just fmt-check` passes from the
+// first commit. The variants cover the conditional import groups and the
+// frontend/no-frontend branches.
+func TestInit_generatedGoIsFormatted(t *testing.T) {
+	variants := map[string][]string{
+		"maximal": {
+			"--web", "--frontend", "ts", "--cache", "--cron",
+			"--queue", "memory", "--telemetry", "stdout", "--policy",
+			"--i18n", "--featureflag", "--ai", "openai",
+		},
+		"minimal postgres": {"--db", "postgres", "--goreleaser=false"},
+		"no database":      {"--db", "none", "--web", "--frontend", "js"},
+	}
+
+	for name, flags := range variants {
+		t.Run(name, func(t *testing.T) {
+			project := runInit(t, append([]string{"example", "--yes"}, flags...)...)
+
+			assertGoFormatted(t, project)
+		})
+	}
+}
+
+// assertGoFormatted fails the test when any .go file under dir differs from its
+// gofmt output.
+func assertGoFormatted(t *testing.T, dir string) {
+	t.Helper()
+
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() || filepath.Ext(path) != ".go" {
+			return nil
+		}
+
+		src, err := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
+		if err != nil {
+			return err
+		}
+
+		formatted, err := format.Source(src)
+		if err != nil {
+			return err
+		}
+
+		if !bytes.Equal(src, formatted) {
+			rel, _ := filepath.Rel(dir, path)
+			t.Errorf("%s is not gofmt-formatted", rel)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", dir, err)
+	}
 }

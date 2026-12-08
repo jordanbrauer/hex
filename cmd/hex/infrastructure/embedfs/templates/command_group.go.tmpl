@@ -16,9 +16,11 @@ func Root(app *hex.App) *cobra.Command {
 		Short: "TODO: describe {{.Group}}",
 	}
 
-	cmd.AddCommand(
-	// hex:commands:{{.Group}}
-	)
+	commands := []*cobra.Command{
+		// hex:commands:{{.Group}}
+	}
+
+	cmd.AddCommand(commands...)
 
 	return cmd
 }

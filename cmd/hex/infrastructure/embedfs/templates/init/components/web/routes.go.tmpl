@@ -4,12 +4,11 @@ import (
 	"github.com/jordanbrauer/hex/container"
 	"github.com/jordanbrauer/hex/provider"
 	"github.com/jordanbrauer/hex/web"
-
-{{- if .HasFrontend }}
+{{ if .HasFrontend }}
 	"{{.ModulePath}}/app/controller"
-{{- else }}
+{{ else }}
 	_ "{{.ModulePath}}/app/controller"
-{{- end }}
+{{ end -}}
 )
 
 // Routes wires application HTTP routes onto the *web.Server registered
