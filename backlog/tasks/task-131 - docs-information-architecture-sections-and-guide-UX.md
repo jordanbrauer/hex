@@ -4,6 +4,7 @@ title: 'docs: information architecture, sections and guide UX'
 status: To Do
 assignee: []
 created_date: '2026-12-08T00:07:00Z'
+updated_date: '2026-12-08T00:12:00Z'
 labels:
   - docs
   - site
@@ -26,3 +27,9 @@ Foundation for the docs/wiki rebuild. Replace the single flat `reference` sectio
 - [ ] #4 Existing URLs for welcome/repl/release/hooks/lua-bindings keep working or have explicit aliases/redirects.
 - [ ] #5 just docs-site builds and the new section pages render; lua-check/man-check unaffected.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Rendering note (2026-12-07): guide/reference pages use ordinary fenced code blocks (chroma highlights lua/teal/go). No custom `:::lua-api` block in the first pass; static pages now, generated reference via decision-22 later, Go block only if live embedding becomes necessary.
+<!-- SECTION:NOTES:END -->
