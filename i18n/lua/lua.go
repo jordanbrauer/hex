@@ -11,8 +11,8 @@
 // The module wraps the application's *i18n.Translator — the multi-locale
 // container hex/i18n/provider builds from the application's gettext tree and
 // installs as the package-level default. Scripts switch language with
-// `use`; every translation resolves against the active language and falls
-// back to the configured fallback language.
+// `use`; every translation resolves against the active language. A missing
+// msgid is returned unchanged — the fallback language is not a second lookup.
 //
 // gettext messages use Go's fmt verbs, so formatting arguments are
 // positional. Lua cannot spread a list into a Go variadic call, so the

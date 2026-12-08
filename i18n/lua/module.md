@@ -2,9 +2,9 @@ Translate text from the application's gettext catalogues.
 
 The module wraps the application's multi-locale translator — the same object
 hex/i18n/provider builds from the configured gettext tree. `i18n.use`
-switches the active language; every translate function resolves against it
-and falls back to the configured fallback language when the active catalogue
-has no translation.
+switches the active language; every translate function resolves against it.
+A missing msgid is returned unchanged — the fallback language is not a
+second lookup.
 
 Messages use Go's `fmt` verbs (`%s`, `%d`, …), so formatting arguments are
 positional. Lua cannot spread a list into a Go variadic call, so they travel

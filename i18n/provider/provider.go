@@ -39,8 +39,9 @@ type Provider struct {
 	// Domains lists domains to load. Empty means []string{"messages"}.
 	Domains []string
 
-	// Fallback is the language code used when the current selection
-	// has no translation. Empty means the first entry in Languages.
+	// Fallback is the language selected initially, before any Use call.
+	// Empty means the first entry in Languages. It is not a per-key
+	// fallback for a missing translation.
 	Fallback string
 
 	// SkipDefault, when true, prevents installing this translator via

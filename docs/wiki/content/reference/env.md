@@ -153,8 +153,9 @@ The layout described by ADR-0016 is `.env`, `.env.test`, and
 `.env.production`, plus a `config/env.yaml` that maps config keys to environment
 variable names. A scaffolded app publishes `.env.dist` instead and leaves `.env`
 loading opt-in in `app/provider/config.go`; `config/env.yaml` is likewise not
-scaffolded by default. That is a config-provider concern; the `hex/env` package
-only names and detects the environment (ADR-0016,
+scaffolded by default. That is the [[Configuration]] provider's concern
+(`hex/config/provider`); the `hex/env` package only names and detects the
+environment (ADR-0016,
 `docs/adr/0016-runtime-environment-first-class.md`).
 
 ## Failure modes

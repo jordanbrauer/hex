@@ -199,7 +199,8 @@ quickstart/
   `// hex:commands` marker.
 - `app/controller/` is where `hex make controller` writes handlers.
 - `config/` holds per-namespace TOML (`app`, `database`, `log`, `repl`,
-  `server`) and `schema.cue`, where your own config constraints go.
+  `server`) and `schema.cue`, where your own config constraints go. The
+  layering rules and Store API are in [[Configuration]].
 - `database/` embeds the migrations (`migrations.go` plus SQL files under
   `migrations/`).
 - `domain/`, `infrastructure/`, and `lib/` are empty homes for business logic,

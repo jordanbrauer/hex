@@ -100,8 +100,10 @@ type Options struct {
 	// Notifiers registers flag-change listeners.
 	Notifiers []Notifier
 
-	// FileFormat overrides retriever content-type detection. Supported:
-	// "yaml", "json", "toml". Empty means auto-detect from extension.
+	// FileFormat overrides GOFF's global format when the retriever declares
+	// no format of its own. Supported: "yaml", "json", "toml". Empty
+	// means YAML (GOFF's default parser); set it explicitly for TOML or
+	// when the intent should be unambiguous.
 	FileFormat string
 }
 
@@ -140,8 +142,8 @@ func NewFromFS(fsys fs.FS, path string, opts Options) (*Client, error) {
 		return nil, err
 	}
 
-	// Polling is meaningless for a build-time immutable FS; force it
-	// long so the retriever effectively runs only at startup.
+	// Polling is pinned to 24 hours because embed.FS content cannot change.
+	// The retriever still runs, but it returns the same bytes every time.
 	if opts.PollingInterval == 0 {
 		opts.PollingInterval = 24 * time.Hour
 	}

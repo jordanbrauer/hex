@@ -10,7 +10,8 @@
 //     from an fs.FS (NewLocaleFS), rooted at the standard gettext layout:
 //     <lang>/LC_MESSAGES/<domain>.po
 //   - Translator: a multi-locale container. Consumers pick a language per
-//     call; missing locales fall back to a configured default.
+//     call; the configured fallback language is selected initially, and a
+//     missing msgid is returned unchanged.
 //   - Package-level default via SetDefault + T / TN / TC / etc., mirroring
 //     the pattern used by hex/config.
 //
@@ -106,9 +107,11 @@ type Options struct {
 	// Domains is non-empty.
 	Domain string
 
-	// Fallback is the language code used when the current selection has
-	// no translation for a given key. Defaults to the first entry in
-	// Languages.
+	// Fallback is the language code selected initially and used by
+	// T/TN/TC calls until Use switches language. Defaults to the first
+	// entry in Languages and must itself be loaded. It is not a per-key
+	// fallback: a msgid missing from the active locale is returned
+	// unchanged.
 	Fallback string
 }
 
@@ -222,9 +225,9 @@ func (t *Translator) Languages() []string {
 // grab it via this method.
 func (t *Translator) Locale(lang string) *Locale { return t.locales[lang] }
 
-// T returns the translation of msgid in the active language. If missing,
-// falls back to the fallback language; if still missing, returns msgid
-// unchanged (per gotext's behavior).
+// T returns the translation of msgid in the active language. A missing
+// msgid is returned unchanged (with vars applied via fmt whenever vars are
+// passed); the fallback locale is not consulted for a missing key.
 func (t *Translator) T(msgid string, vars ...any) string {
 	return t.get(t.current, func(l *Locale) string {
 		return l.Get(msgid, vars...)
