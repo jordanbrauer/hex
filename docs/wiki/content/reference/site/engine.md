@@ -1,0 +1,524 @@
+---
+title: Site engine
+summary: "Build an immutable, cross-linked documentation site from a markdown tree: the entry model, sections, tags, lexicon, graph, stats, search index, config surfaces, routes, and static export."
+aliases: [hex/site, site engine, docs engine, documentation site, wiki engine, site build, site serve, site model]
+tags: [reference, site]
+verified_until: 2027-06-08
+infobox:
+  package: "`hex/site`"
+  provider: "`hex/site/provider`"
+  config: "`site.*`, plus the content tree's `site.toml`"
+  related: "[[Content]], [[Search]], [[Site rendering and themes]], [[Site hooks]], [[MCP]]"
+---
+
+# Site engine
+
+`hex/site` turns a tree of markdown files into a queryable documentation site:
+entries, sections, tags, an A–Z lexicon, the wikilink graph, corpus stats, and a
+fulltext index. It is the framework's docs engine (ADR-0022,
+`docs/adr/0022-wiki-engine-in-framework.md`) and the engine behind this site.
+
+The package **produces data, not routes**. A built `site.Site` is immutable
+in-memory data; `hex/site/provider` mounts it on [[HTTP server|hex/web]], and the
+`hex site build` CLI command exports the same data as static files. Content
+loading, frontmatter parsing, and markdown rendering come from [[Content]];
+indexing comes from [[Search]]. What this package adds is the documentation
+opinion — entries, sections, tags, backlinks, freshness, and the link graph —
+plus wikilink and callout extenders over content's pipeline.
+
+## When to use it
+
+- To ship a documentation site from an app: embed a content tree and a theme,
+  register `hex/site/provider`, and let it mount the pages.
+- To reuse the model without its routes: call `site.Build` directly and read
+  entries, tags, stats, or search from memory in your own handler or CLI.
+- To script or extend a build: register [[Site hooks]] from Go or Lua.
+- To use the CLI: `hex site serve` for a live site, `hex site build` for a static
+  export. Neither needs a hex application of its own.
+
+Do not use it as a CMS. There is no authoring UI, no write path, and no
+workflow; the content tree is the source of truth. Do not look for a bundled
+theme or frontend either: the framework embeds no content, CSS, or JavaScript
+(ADR-0023, `docs/adr/0023-frontend-is-generator-scaffolding.md`), so a project
+supplies its own theme and built frontend.
+
+## The mental model
+
+```text
+content FS (embed.FS, os.DirFS, …)
+  │
+  ├─ content.Loader.Scan        frontmatter only, one Page per .md file
+  │     └─ decode entries       title, summary, tags, owner, infobox, flags
+  │           └─ Resolver.Add   every title, alias, slug, and slug tail
+  │
+  ├─ content.Loader.Render      bodies: HTML, plaintext, TOC
+  │     └─ site extenders       wikilinks, callouts, relative-link rewrite
+  │           └─ entry.finalized + page.rendered hooks
+  │
+  └─ indexes
+        tags, lexicon, backlinks, stats, search.Index
+              │
+              └─ Site (immutable) ──► site/render ──► HTML
+                                   ├─ provider ──► routes + MCP tools
+                                   └─ CLI ───────► static files
+```
+
+The build is **two-phase** for a reason: every page's frontmatter is known
+before any body renders, so `[[wikilinks]]` resolve across the whole corpus.
+Entries are then sorted by title (case-insensitively), the published order can
+be filtered by a hook, backlinks are inverted from outgoing links, and the
+indexes are computed once.
+
+## The entry model
+
+`site.Entry` is one rendered, indexed page:
+
+| Field | Meaning |
+|---|---|
+| `Slug` | URL, e.g. `/guides/getting-started`. |
+| `Title` | Frontmatter title, or a humanized slug tail. |
+| `Summary` | Frontmatter summary. |
+| `Section` | The section whose prefix best matches the slug (zero when none). |
+| `Meta` | Decoded frontmatter (`Frontmatter`). |
+| `Flags` | Derived page state; today only `Draft`. |
+| `SourcePath` | The file's path inside the content FS. |
+| `HTML` | Rendered body. |
+| `Text` | Plaintext body, used for search and MCP tools. |
+| `TOC` | Headings with their anchor IDs. |
+| `Outgoing` | Resolved wikilink target slugs, deduplicated. |
+| `Missing` | Unresolved wikilink literals (red links), deduplicated. |
+| `Backlinks` | Pages linking here, sorted by title. |
+| `Infobox` | Rendered metadata card rows. |
+| `WordCount`, `ReadMinutes` | Body size; reading time is 225 words/minute, minimum 1. |
+
+The frontmatter keys the engine interprets:
+
+| Key | Type | Effect |
+|---|---|---|
+| `title` | string | Page title, heading, index label, wikilink target. |
+| `summary` | string | Index, search, and palette description. |
+| `aliases` | list of strings | Extra wikilink/search names; no redirect routes. |
+| `tags` | list of strings | Cross-cutting labels; display casing is preserved. |
+| `owner` | string | CODEOWNERS-style `@user` or `@org/team`; feeds stats. |
+| `verified_until` | `YYYY-MM-DD` | Freshness date; an unparseable value is treated as unverified. |
+| `infobox` | ordered mapping | Metadata card; values render as markdown with wikilinks. |
+| `draft` | bool | Sets `Flags.Draft`; it does **not** hide the page. |
+| anything else | any | Preserved in `Meta.Extra` for hooks and app code. |
+
+`draft: true` is metadata only. `content` has no opinion about it and the site
+engine publishes every scanned page unless an `entry.include` hook returns
+false. This site's build registers no hooks, so a draft page still publishes.
+Keep work-in-progress out of the tree instead of relying on the flag.
+
+### Sections
+
+A `site.Section` is a top-level namespace with three fields: `Name` (the
+identifier), `Prefix` (the slug prefix that assigns entries), and `Title` (the
+display name), e.g. `site.Section{Name: "guides", Prefix: "/guides/", Title: "Guides"}`.
+An entry belongs
+to the section with the longest matching prefix. A section with the prefix `/`
+is the root fallback: it owns top-level pages without capturing anything a more
+specific prefix claims. No match means the entry has no section.
+
+The CLI derives sections from the content tree's first-level directories when
+the tree's `site.toml` declares none. Directories starting with `.` or `_` are
+skipped, and `sitecfg.Humanize` turns a directory name into its title (keeping
+acronyms such as `ADR`, `MCP`, `CLI`, and `HTTP` uppercase).
+
+### Slugs, tags, and the lexicon
+
+Slugs come from [[Content]]: the path minus its extension, lowercased, spaces to
+hyphens, rooted with `/`. Duplicate slugs fail the scan. The CLI does not
+override the deriver.
+
+Tags are aggregated by `site.Slugify` (lowercase alphanumerics with single
+hyphens). Authored casing survives on `Tag.Display`; `Tag.Slug` is the slugified
+form (`internal-platform`), served at `/tag/internal-platform`. The first page
+that introduces a tag's
+slug fixes its display casing, a tag that slugifies to nothing is dropped, and
+`Site.TagEntries` accepts either the display name or the slug. `Site.Tags()`
+returns summaries sorted by display name.
+
+The lexicon groups entries by the uppercased first rune of the title. `A`–`Z`
+are buckets, everything else lands in `#`; the parallel `Nav` covers every
+letter so a theme can dim empty ones. Groups contain only non-empty buckets.
+
+### Wikilinks, backlinks, and the graph
+
+`[[Target]]` and `[[Target|display]]` resolve against a page's title, every
+alias, its full slug, and the slug's final segment. Matching normalizes case and
+collapses `-`, `_`, and spaces, so `Connection-Account`, `connection_account`,
+and `Connection Account` are one target. The first registration of a key wins,
+and pages are added in scan order.
+
+- A resolved link becomes an anchor and is recorded in `Outgoing`.
+- An unresolved link renders as a muted span and is recorded in `Missing`.
+- `Backlinks` is the inverse of `Outgoing`, with self-links dropped and each
+  list sorted by title.
+
+Plain relative markdown links are rewritten too: `[ADR-0007](0007-lua-runtime-only.md)`
+becomes the target page's slug when the target exists in the corpus. Absolute
+URLs, root-relative links, and unknown targets are left alone; fragments are
+preserved. Callouts come from `> [!NOTE]`, `> [!TIP]`, and `> [!WARNING]`
+blockquotes. Only `NOTE`, `TIP`, and `WARNING` are variants the theme colours;
+the extension parses any `[!TYPE]` marker.
+
+`Site.Graph()` exposes the graph as nodes and directed links. Every entry is a
+node; every resolved wikilink is a link. Red links are never edges — they are
+the "wanted targets" in `Stats`. Extra, non-content routes are added by the
+serving layer through `Graph.WithNodes` (see [[Site rendering and themes]]), so
+`graph.json` and `GET /api/graph` stay identical.
+
+### Stats and freshness
+
+`Site.Stats()` is computed once at build time:
+
+| Field | Meaning |
+|---|---|
+| `Entries`, `Tags` | Corpus size. |
+| `CrossLinks` | Total resolved wikilinks. |
+| `DeadLinks` | Total unresolved wikilinks. |
+| `WantedTargets` | Sorted, deduplicated unresolved literals. |
+| `Verified`, `Expired`, `Unverified` | Freshness distribution from `verified_until`. |
+| `ExpiredEntries` | Expired pages with `DaysStale` (minimum 1), newest expiry first. |
+| `TopOwners` | Up to five owners, most pages first, ties by handle. |
+| `AuthorCount` | Distinct owner handles. |
+
+`site.VerificationFor(until, now)` and `Site.EntryVerification` resolve one
+page's state (`VerificationStateVerified`, `Expired`, or `Unverified`). The
+state's `String()` is the CSS class suffix a theme styles. `Stats.FreshnessPct`
+is the verified share of the corpus, and `Stats.MakeFreshnessBar(width)` builds
+the proportional three-segment meter, bumping a non-empty bucket to one cell so
+its colour still shows.
+
+## API
+
+| Symbol | Signature | Notes |
+|---|---|---|
+| `Build` | `func Build(ctx context.Context, opts Options) (*Site, error)` | Scans, renders, and indexes. The caller owns the returned `Site`'s search index. |
+| `Site.Close` | `func (s *Site) Close() error` | Releases the search index; the `Site` is unusable afterwards. |
+| `Site.Entries` | `func (s *Site) Entries() []*Entry` | Every entry in title order (a copy). |
+| `Site.Entry` | `func (s *Site) Entry(slug string) *Entry` | The entry at a slug, or nil. |
+| `Site.EntriesInSection` | `func (s *Site) EntriesInSection(name string) []*Entry` | Entries whose section name matches, in title order. |
+| `Site.Sections`, `Site.Section` | `[]Section`, `(Section, bool)` | Configured sections. |
+| `Site.Tags`, `Site.TagEntries` | `[]TagSummary`, `[]*Entry` | Tag cloud and one tag's entries. |
+| `Site.Lexicon` | `func (s *Site) Lexicon() LexiconIndex` | Letter groups plus the parallel A–Z nav. |
+| `Site.Graph`, `Site.GraphJSON` | `Graph`, `([]byte, error)` | Corpus graph and its encoded payload. |
+| `Site.Search` | `func (s *Site) Search(ctx context.Context, query string, limit int) ([]Hit, error)` | Fulltext search with `ModeAny`; hits carry display data. |
+| `Site.Stats`, `Site.Info` | `Stats`, `SiteInfo` | Corpus summary and branding. |
+| `Site.HookContext` | `func (s *Site) HookContext() hooks.SiteContext` | Site-scoped context for lifecycle actions. |
+| `Options` | `Source`, `Sections`, `Info`, `Mark`, `Extensions`, `Search`, `Now`, `Hooks` | Build configuration. |
+| `Resolver` | `NewResolver`, `Add`, `Resolve` | Wikilink target → slug; also a `LinkResolver`. |
+| `Callouts`, `Wikilinks`, `MDLinkRewrite` | `goldmark.Extender` | The site's markdown extenders. |
+| `Slugify` | `func Slugify(s string) string` | Tag and anchor slug form. |
+
+`Options.Mark` is a [[Content]] `Markdown`; the site's wikilink and callout
+extenders are always added, and `Extensions` appends caller extenders (such as
+the Lua `:::block` extension) after them. `Options.Search` takes a
+`search.Opener`; nil uses the dependency-free memory driver. `Options.Now`
+overrides the clock used for freshness stats. `Options.Hooks` is the [[Site
+hooks]] registry; nil or empty keeps every invocation point on a
+zero-allocation fast path.
+
+A minimal build:
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/jordanbrauer/hex/site"
+)
+
+func main() {
+	built, err := site.Build(context.Background(), site.Options{
+		Source: os.DirFS("content"),
+		Sections: []site.Section{
+			{Name: "guides", Prefix: "/guides/", Title: "Guides"},
+		},
+		Info: site.SiteInfo{Title: "Docs"},
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	defer built.Close()
+
+	entry := built.Entry("/guides/getting-started")
+	fmt.Println(entry.Title, entry.Section.Title, entry.ReadMinutes)
+
+	hits, err := built.Search(context.Background(), "install", 5)
+	if err != nil {
+		panic(err)
+	}
+
+	fmt.Println(len(hits), hits[0].Slug)
+}
+```
+
+`site.Build` performs no I/O beyond the supplied `Source` and imports no web
+framework. It is safe to build several sites in one process; each owns its own
+index.
+
+## Configuration
+
+There are **two different `site.toml` files**, and they configure different
+layers. Do not move keys between them.
+
+### The content tree's `site.toml`
+
+This is an optional file inside the content directory, read by the `hex site`
+CLI (`sitecfg.LoadSiteFile`). It describes a project on disk: identity,
+sections, markdown pipeline, index budget, and the theme/assets layout.
+
+```toml
+title = "Docs"
+description = "Public documentation."
+github_url = "https://github.com/you/project"
+
+theme = "../theme"
+assets = "../public"
+
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Guides"
+
+[markdown]
+gfm = true
+footnotes = true
+definition_list = false
+typographer = true
+linkify = true
+highlight = true
+unsafe = false
+
+[search]
+index_budget = 0
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `title` | humanized content directory | Site title. |
+| `description`, `github_url` | empty | Site metadata. |
+| `theme` | `<dir>/theme`, then `<dir>/../theme` | Theme directory, relative to the content directory. |
+| `assets` | `<dir>/../public`, then `<dir>/public` | Built frontend copied or served under `/assets/`. |
+| `sections` | discovered first-level directories | Explicit section list; overrides discovery. |
+| `markdown.*` | docs pipeline (see above) | `[markdown]` overrides for the CLI's pipeline. |
+| `search.index_budget` | 256 KiB | Byte budget for `search-index.json`. |
+
+An explicit `--theme`, `--assets`, or `--title` flag beats this file. A relative
+`theme` or `assets` path is resolved against the content directory, never the
+process working directory. A project with no theme anywhere is an error; a
+project with no built frontend is not.
+
+### The `site` config namespace (provider)
+
+`hex/site/provider` reads the `site` namespace from [[Configuration]] when it is
+wired into a hex application. In an app's `config/site.toml` (or another source
+file that becomes the `site` namespace) the keys are:
+
+```toml
+title = "Docs"
+description = "Public documentation."
+github_url = "https://github.com/you/project"
+
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Guides"
+
+[markdown]
+gfm = true
+footnotes = true
+definition_list = false
+typographer = true
+linkify = true
+highlight = true
+unsafe = false
+
+[search]
+index_budget = 0
+```
+
+The provider's embedded defaults supply the same markdown pipeline and an
+unset index budget. This namespace has **no** `theme` or `assets` keys: the
+provider takes a `theme.Theme` and an optional `*asset.Assets` as Go fields,
+because those are filesystems, not configuration values. The content tree's
+`site.toml` layout keys are CLI-only.
+
+## Provider wiring
+
+```go
+package main
+
+import (
+	"io/fs"
+	"os"
+
+	"github.com/jordanbrauer/hex"
+	configprovider "github.com/jordanbrauer/hex/config/provider"
+	searchprovider "github.com/jordanbrauer/hex/search/provider"
+	siteprovider "github.com/jordanbrauer/hex/site/provider"
+	"github.com/jordanbrauer/hex/site/theme"
+	webprovider "github.com/jordanbrauer/hex/web/provider"
+)
+
+func main() {
+	th, err := theme.FromDirectory(os.DirFS("theme"))
+	if err != nil {
+		panic(err)
+	}
+
+	kernel := hex.New()
+
+	// Register order is also boot order: config, search, site, web.
+	err = kernel.Register(
+		&configprovider.Provider{Sources: []fs.FS{
+			siteprovider.Configs(),
+			searchprovider.Configs(),
+			webprovider.Configs(),
+		}},
+		&searchprovider.Provider{},
+		&siteprovider.Provider{
+			Source: os.DirFS("content"),
+			Theme:  th,
+		},
+		&webprovider.Provider{},
+	)
+	if err != nil {
+		panic(err)
+	}
+
+	// kernel.Bootstrap(ctx), serve, then kernel.Shutdown(ctx).
+}
+```
+
+`hex/site/provider` binds:
+
+| Binding | Value | Lifetime |
+|---|---|---|
+| `site` (configurable via `Binding`) | `*site.Site` | Per reload; a resolution before Bootstrap fails. |
+| `site.renderer` | `*render.Renderer` | Per reload. |
+| `site.hooks` | `*hooks.Registry` | Process lifetime; frozen at Boot. |
+| `site.blocks` (soft) | `*lua.Blocks` | Resolved at Boot when `hex/site/lua/provider` registered. |
+
+Its lifecycle is deliberate:
+
+- **Register** reads config, resolves the optional `search` opener, creates the
+  hook registry, and binds the site lazily. No site is built yet.
+- **Boot** freezes the registry, adds the Lua block extension when present,
+  builds the first snapshot, mounts the routes, installs the themed 5xx handler,
+  registers the site's MCP tools when `mcp` is bound, and runs `serve.started`.
+- **Reload** rebuilds the site and renderer from the same source, swaps them
+  atomically, closes the retired site's index, and runs `site.reloaded`. A
+  failed reload keeps the previous snapshot serving.
+- **Shutdown** closes the current site's search index.
+
+Register `hex/site/provider` **before** `hex/site/lua/provider`: the site
+provider binds the hook registry in Register, the Lua provider loads scripts
+into it, and Boot freezes it. When a `search.Opener` is bound as `search` by
+`hex/search/provider`, the site indexes through it; otherwise it uses the memory
+driver. Register `hex/web/provider` too — the site provider resolves `http` at
+Boot.
+
+The `site` binding follows a reload, but a previously returned `*site.Site` is
+retired once the requests holding it finish. Resolve per request (as the
+provider's own handlers do) rather than caching it across reloads.
+
+## Routes and outputs
+
+A served site mounts these routes on the `hex/web` server:
+
+| Route | Response |
+|---|---|
+| `GET /` | Landing page: sections and corpus stats. |
+| `GET /tags` | Tag cloud. |
+| `GET /tag/:slug` | One tag's pages. |
+| `GET /lexicon` | A–Z index. |
+| `GET /stats` | Stats page when the theme ships a `stats` template; otherwise the themed 404. |
+| `GET /search` | Search page; an `HX-Request` gets the results fragment only. |
+| `GET /search-index.json` | Browser search payload. |
+| `GET /api/graph` | Link graph, byte-identical to `graph.json`. |
+| `GET /assets/*` | Theme assets and the project's built frontend, when supplied. |
+| `GET /*` | Catch-all: an entry slug, then a section landing page (its prefix), then the themed 404. |
+
+HTML responses carry `Cache-Control: no-cache`. Every handler reads the live
+snapshot, so a reload changes what the URL serves without re-mounting routes.
+When the theme ships a `500` template, 5xx responses render it through the
+current snapshot; without one, the server keeps its default error handling.
+
+`hex site build` writes the same pages as files:
+
+```text
+out/
+  index.html                     landing page
+  404.html                       not found
+  <slug>/index.html              one per entry
+  <section-prefix>/index.html    one per section landing page
+  tags/index.html                tag cloud
+  tag/<tag-slug>/index.html      one per tag
+  lexicon/index.html             A–Z index
+  stats/index.html               only when the theme has a "stats" template
+  search/index.html              self-contained client-side search page
+  search-index.json              browser search payload
+  graph.json                     link graph (same payload as /api/graph)
+  assets/…                       theme assets, then the built frontend
+```
+
+The static export runs the same `site.Build` + `render.Renderer` path as
+`hex site serve`, so pages cannot drift. It carries **no hook registry**: hooks
+are app-kernel state, so they apply to in-process builds (serve, or an app
+calling `site.Build` with `Options.Hooks`) and not to the CLI's
+`hex site build`. The browser search index is a separate artifact from the
+server-side index; it is built by the renderer, budgeted, and capped per
+document (see [[Site rendering and themes]]).
+
+## Failure modes
+
+| Situation | Result |
+|---|---|
+| `Options.Source` is nil | `site: Options.Source is required` |
+| Two files derive the same slug | scan error naming both paths |
+| Malformed YAML frontmatter | build error naming the source path |
+| A filter returns the wrong type or an error | build fails, wrapped with the hook name |
+| `entry.include` returns false | the page is dropped before rendering |
+| A wikilink target matches nothing | muted span, recorded in `Missing`; build continues |
+| `search.document` changes the document ID | build error |
+| `site.entries` names an unknown or duplicate slug | build error |
+| A theme is missing a page template | render error for that page; `HasPage` reports it |
+| `hex site build` output is `"."`, `".."`, `"/"`, or empty | refused before writing |
+| Resolve `site` before Bootstrap | the provider's "the site is not built yet" error; resolving it without the provider registered is `container: binding "site" not found` |
+| A reload fails | previous snapshot keeps serving; the error is returned to the watcher |
+
+## Threading and ownership
+
+- A `Site` is immutable after `Build` and safe to read concurrently. Query
+  methods return copies of their slices; `Entry` values themselves are shared.
+- The `Site` owns its search index. `Close` releases it and makes the site
+  unusable; the provider closes the retired index after in-flight requests
+  release the old snapshot.
+- Renderers are immutable after construction, which is what lets a reload swap a
+  whole snapshot without locking request paths.
+- Hooks run in the build's single goroutine. A hook must not retain or mutate a
+  context value; return a replacement instead.
+- `Resolver` is mutable between scan and render and read-only during a render
+  pass. Build it once per corpus, not per page.
+
+## References
+
+- GoDoc: [`hex/site`](https://pkg.go.dev/github.com/jordanbrauer/hex/site),
+  [`hex/site/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/site/provider)
+- ADR-0022 (`docs/adr/0022-wiki-engine-in-framework.md`) — the docs engine lives
+  in the framework; decision-13 renamed the CLI group `hex site`.
+- ADR-0023 (`docs/adr/0023-frontend-is-generator-scaffolding.md`) — the engine
+  embeds no theme, CSS, or JavaScript.
+- ADR-0019 (`docs/adr/0019-hex-content.md`) — content loading;
+  ADR-0020 (`docs/adr/0020-hex-search.md`) — indexing.
+- Tests: `site/build_test.go`, `site/graph_test.go`, `site/wikilinks_test.go`,
+  `site/provider/provider_test.go`, `cmd/hex/app/command/site/build/build_test.go`
+- Related: [[Content]], [[Search]], [[Site rendering and themes]],
+  [[Site hooks]], [[MCP]], [[Configuration]], [[Providers]]

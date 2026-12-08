@@ -40,8 +40,8 @@ functions. Layouts and partials compose with standard `{{ define }}` and
 - An HTMX endpoint responds with `engine.Partial(w, "partials/row", data)` — or
   a handler renders a block directly, without a page layout.
 - A theme or documentation site parses app-supplied templates; `hex/site`
-  builds its renderer on this engine (see [[Site hooks]] for the site
-  pipeline).
+  builds its renderer on this engine (see [[Site rendering and themes]] for the
+  theme contract and page views).
 - A custom file syntax (a DSL, an alternate markdown pipeline) registers a
   `Preprocessor`.
 

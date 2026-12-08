@@ -7,7 +7,7 @@ verified_until: 2027-06-08
 infobox:
   package: "`hex/site/hooks`"
   binding: "`site.hooks`"
-  related: "[[Lua bindings]]"
+  related: "[[Site engine]], [[Site rendering and themes]], [[Lua bindings]]"
 ---
 
 # Site hooks
@@ -23,8 +23,8 @@ same `site.Build` path, so pages cannot drift. The static export carries no
 registry, though: hooks are registered in an app kernel, so they apply to
 in-process builds (serve, or an app calling `site.Build` with `Options.Hooks`) and
 not to the CLI's `hex site build`. The engine is described in ADR-0022
-(`docs/adr/0022-wiki-engine-in-framework.md`); hooks are its build-time extension
-seam.
+(`docs/adr/0022-wiki-engine-in-framework.md`) and its data model in [[Site
+engine]]; hooks are its build-time extension seam.
 
 ## Registering a Go hook
 

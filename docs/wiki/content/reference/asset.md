@@ -182,8 +182,8 @@ Documentation sites use the same wiring, spread across the CLI and the provider:
 frontend into one FS (`sitecfg.LoadAssets`), the site provider mounts the
 resulting handler under `Prefix()+"*"`, and passes `Assets.URL` to the renderer
 as the theme's `asset` function. A theme then references its own files and the
-built frontend through one resolution path. See [[Site hooks]] for the build-side
-hook registry.
+built frontend through one resolution path. See [[Site rendering and themes]]
+for the theme contract and [[Site hooks]] for the build-side hook registry.
 
 ## The frontend boundary
 
@@ -194,7 +194,7 @@ Four concerns have adjacent jobs; keep them apart:
 | Bundling, hashing, writing `dist/`, emitting the manifest | The application's toolchain, generated as scaffolding by the hex CLI. |
 | Serving that output and resolving names to URLs | `hex/asset`. |
 | Serving an embedded FS with a cache string and optional SPA fallback | `web.Server.Static`. |
-| Documentation site build, theme contract, search index | `hex/site` (see [[Site hooks]]). |
+| Documentation site build, theme contract, search index | `hex/site` (see [[Site engine]], [[Site rendering and themes]]). |
 
 `hex/asset` is deliberately the middle row only. If you find yourself wanting a
 hex-specific manifest format or a hashing step inside the framework, that is the
