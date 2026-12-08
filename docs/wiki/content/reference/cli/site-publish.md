@@ -224,6 +224,8 @@ scaffolded app the same commands run against that app's configured kernel, so
 - [[Site engine]] — entries, sections, wikilinks, search, graph, and the routes
   these commands serve.
 - [[Site rendering and themes]] — the theme contract both commands share.
+- [[Build and style a docs site]] — the end-to-end walkthrough that uses these
+  commands on a scratch project.
 - [[Configuration]] — why published configs are a fallback, not a requirement.
 - [[MCP]] — the tools `hex site serve --mcp` exposes.
 - [[REPL]] and [[Lua runtime]] — the two framework commands above.

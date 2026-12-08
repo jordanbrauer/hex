@@ -37,6 +37,8 @@ templates and Jade/Pug sources coexist.
   `SearchIndexJSON`.
 - To brand an existing theme: load it with `theme.FromDirectory` and overlay
   your own layer with `theme.Overlay`.
+- For a worked theme — tokens, partials, per-section layouts, and a built
+  frontend — see [[Build and style a docs site]].
 
 Do not use the renderer as a general template engine for arbitrary HTML. It is
 a site page renderer: it owns the page list, the URL policy, and the JSON

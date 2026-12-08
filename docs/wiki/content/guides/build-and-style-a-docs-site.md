@@ -1,0 +1,814 @@
+---
+title: Build and style a docs site
+summary: "Create a markdown content tree with sections, wikilinks, and tags; give it a theme and a built frontend; then serve, export, and ship the static site with the hex CLI."
+aliases: [docs site, docs site guide, build a docs site, style a docs site, site theming, docs site frontend, site walkthrough]
+tags: [guides, site, docs]
+owner: "@jordanbrauer"
+verified_until: 2027-06-08
+---
+
+# Build and style a docs site
+
+`hex site serve` and `hex site build` turn a directory of markdown into a
+documentation site: entries, sections, tags, an A–Z lexicon, backlinks, a
+wikilink graph, and a search index. Neither command needs a hex application or
+a Go module — the site is content, a theme, and optionally a built frontend.
+
+This guide builds a two-page site in a scratch directory, then serves it,
+styles it, adds a frontend, and checks the exported artifact. Every command and
+output below ran against the current tree with a locally built `./hex`. This
+site is the dogfood example: `docs/wiki/` is built by the same command, and its
+theme in `docs/wiki/theme/` is a larger version of the theme below.
+
+## Before you start
+
+- The `hex` CLI built from this checkout (`just bin` writes `./hex`). The guide
+  writes `hex`; read it as `./hex` unless you ran `just install`.
+- An empty parent directory for the scratch site. No `go.mod` is involved.
+- Node.js 22 and `pnpm` only for the optional frontend step. Every `hex site`
+  command is Go-only.
+
+The engine behind the commands is [[Site engine]]; the template contract is
+[[Site rendering and themes]]. This page wires the two together as a workflow.
+
+## Create the content tree
+
+A site is a content directory plus a theme directory. `site.toml` inside the
+content tree carries the identity, sections, markdown pipeline, search budget,
+and the relative theme and asset paths:
+
+````bash
+mkdir -p docs-site/content/guides docs-site/content/reference
+mkdir -p docs-site/theme/templates/partials docs-site/theme/assets
+cd docs-site
+````
+
+Write `content/site.toml`:
+
+````bash
+cat > content/site.toml <<'EOF'
+title = "Acme Docs"
+
+# Layout, relative to this content directory. `hex site serve` and
+# `hex site build` resolve both without flags.
+theme = "../theme"
+assets = "../public"
+
+# Sections assign entries by the longest matching slug prefix. Declaration
+# order is the order the theme renders them in.
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Guides"
+
+[[sections]]
+name = "reference"
+prefix = "/reference/"
+title = "Reference"
+
+[markdown]
+gfm = true
+footnotes = true
+typographer = true
+linkify = true
+highlight = true
+unsafe = false
+
+[search]
+index_budget = 0
+EOF
+````
+
+The keys that matter for the workflow:
+
+| Key | Effect |
+|---|---|
+| `title` | `<title>`, the index heading, and `Site.Title` in templates. |
+| `theme`, `assets` | Directories resolved relative to the content directory. A `--theme`/`--assets` flag beats them. |
+| `[[sections]]` | Explicit section list; drop the block to discover one section per first-level directory. |
+| `[markdown]` | Overrides the docs pipeline: GFM, footnotes, typographer, linkify, and class-based highlighting are on by default; `unsafe` and definition lists are off. |
+| `[search] index_budget` | Byte budget for `search-index.json`. `0` uses the 256 KiB default. |
+
+Two rules prevent most surprises. Sections claim by **prefix**, so a page under
+`guides/deep/` still belongs to `/guides/`. A page whose slug no declared prefix
+claims still builds at its own URL but appears in no section index — see
+[section prefixes](#section-prefixes-decide-the-index).
+
+## Write pages that link to each other
+
+A page is a markdown file with YAML frontmatter; its slug is the path minus the
+extension, lowercased, with spaces turned into hyphens. Write the guide:
+
+````bash
+cat > content/guides/getting-started.md <<'EOF'
+---
+title: Getting started
+summary: "Install Acme and run your first job."
+aliases: [install, quickstart]
+tags: [guides, setup]
+owner: "@acme/team-docs"
+verified_until: 2027-06-08
+---
+
+# Getting started
+
+Install the CLI and run a job. Every flag is listed in
+[[CLI reference|the CLI reference]].
+
+## Install
+
+```bash
+acme install
+```
+
+## Run a job
+
+```bash
+acme run nightly
+```
+EOF
+````
+
+And the reference page it links to:
+
+````bash
+cat > content/reference/cli.md <<'EOF'
+---
+title: CLI reference
+summary: "Every Acme command and flag."
+aliases: [commands]
+tags: [reference, cli]
+owner: "@acme/team-docs"
+---
+
+# CLI reference
+
+| Command | What it does |
+|---|---|
+| `acme install` | Install the toolchain. |
+| `acme run` | Run a job. |
+
+The [[quickstart|quickstart guide]] walks through both.
+
+> [!TIP]
+> `acme run --dry-run` prints the plan without executing it.
+EOF
+````
+
+The frontmatter is the site model. `title` and `summary` feed the index, search,
+and palette. `aliases` give a page extra wikilink and search names — the second
+page reaches `Getting started` through the `quickstart` alias — and are **not**
+redirect routes. `tags` build tag pages and the tag cloud, and `verified_until`
+drives the freshness stats. `owner` feeds the stats page; `infobox` adds an
+ordered metadata card on reference pages (this guide's sibling pages use it).
+
+`[[Target]]` resolves against titles, aliases, slugs, and slug tails,
+case-insensitively, across the whole corpus. Backlinks are inverted from those
+links, so the two pages above link to each other. An unresolved target renders
+muted and is reported as a missing page and a red link in the stats — a build
+signal, not a style choice.
+
+## Add a theme
+
+The renderer asks the theme for one template per page. This is the smallest
+theme that serves and exports the whole site:
+
+````text
+theme/
+├── theme.toml
+├── templates/
+│   ├── index.html          landing page
+│   ├── entry.html          one content page
+│   ├── section.html        one section index
+│   ├── tag.html            one tag page
+│   ├── tags.html           tag cloud
+│   ├── lexicon.html        A–Z index
+│   ├── search.html         server-rendered /search (serve only)
+│   ├── stats.html          optional /stats report
+│   ├── notfound.html       404 page
+│   └── partials/
+│       ├── header.html
+│       └── footer.html
+└── assets/
+    └── site.css
+````
+
+Tokens come first. `theme/theme.toml` declares the palette and layout numbers;
+the renderer turns them into CSS custom properties on `:root`, so one theme file
+drives the stylesheet:
+
+````bash
+cat > theme/theme.toml <<'EOF'
+[theme]
+name = "acme"
+
+[tokens]
+color-bg = "#ffffff"
+color-text = "#16181d"
+color-accent = "#0f766e"
+color-border = "#e5e7eb"
+font-sans = "system-ui, sans-serif"
+max-width = "46rem"
+EOF
+````
+
+The header partial inlines `{{.Tokens}}` and loads the theme's stylesheet
+through `asset`, which resolves names under `/assets/`. The footer closes the
+document:
+
+````bash
+cat > theme/templates/partials/header.html <<'EOF'
+{{define "partials/header"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .Title}}{{.Title}} · {{end}}{{.Site.Title}}</title>
+<link rel="stylesheet" href="{{asset "site.css"}}">
+<style>{{.Tokens}}</style>
+</head>
+<body>
+<header>
+  <a href="/">{{.Site.Title}}</a>
+  <nav>{{range .NavSections}}<a href="{{.Prefix}}">{{.Title}}</a>{{end}}</nav>
+</header>
+<main>
+{{end}}
+EOF
+
+cat > theme/templates/partials/footer.html <<'EOF'
+{{define "partials/footer"}}</main>
+<footer>Acme Docs · built with hex</footer>
+</body>
+</html>{{end}}
+EOF
+````
+
+Every page view embeds the same `BaseView`, so `{{.Site.Title}}` and
+`{{range .NavSections}}` are available everywhere. The landing page lists the
+corpus counts and each section's entries:
+
+````bash
+cat > theme/templates/index.html <<'EOF'
+{{define "index"}}{{template "partials/header" .}}
+<h1>{{.Site.Title}}</h1>
+<p>{{.Stats.Entries}} pages · {{.Stats.CrossLinks}} links · {{.Stats.DeadLinks}} red</p>
+{{range .Sections}}
+<h2><a href="{{.Section.Prefix}}">{{.Section.Title}}</a></h2>
+<ul>{{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a> — {{.Summary}}</li>{{end}}</ul>
+{{end}}
+{{template "partials/footer" .}}{{end}}
+EOF
+````
+
+`entry.html` is where the theme styles a section differently. The engine exposes
+`.Entry.Section.Name`; the theme branches on it without any engine change, and
+`data-entry-layout` records which branch ran:
+
+````bash
+cat > theme/templates/entry.html <<'EOF'
+{{define "entry"}}{{template "partials/header" .}}
+{{$layout := "reference"}}{{if eq .Entry.Section.Name "guides"}}{{$layout = "guide"}}{{end}}
+<article data-entry-layout="{{$layout}}">
+  <h1>{{.Entry.Title}}</h1>
+  <p>{{.Entry.Summary}}</p>
+  <p>{{with .Entry.Section.Name}}{{.}} · {{end}}{{.Entry.WordCount}} words · {{.Entry.ReadMinutes}} min</p>
+  <p>{{range .Entry.Meta.Tags}}<a href="/tag/{{. | slugify}}">{{.}}</a> {{end}}</p>
+  <nav>{{range .Entry.TOC}}<a href="#{{.ID}}">{{.Text}}</a> {{end}}</nav>
+  <div>{{.Entry.HTML}}</div>
+  {{if .Entry.Missing}}<p>Missing pages: {{range .Entry.Missing}}{{.}} {{end}}</p>{{end}}
+  {{if .Entry.Backlinks}}<aside>Linked from: {{range .Entry.Backlinks}}<a href="{{.Slug}}">{{.Title}}</a> {{end}}</aside>{{end}}
+</article>
+{{template "partials/footer" .}}{{end}}
+EOF
+````
+
+The rest are deliberately plain so the walkthrough stays readable. The section,
+tag, tags, A–Z, search, stats, and 404 templates each render the view they are
+given:
+
+````bash
+cat > theme/templates/section.html <<'EOF'
+{{define "section"}}{{template "partials/header" .}}
+<h1>{{.Section.Title}}</h1>
+<ul>{{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a> — {{.Summary}}</li>{{end}}</ul>
+<p><a href="/">Home</a></p>
+{{template "partials/footer" .}}{{end}}
+EOF
+
+cat > theme/templates/tag.html <<'EOF'
+{{define "tag"}}{{template "partials/header" .}}
+<h1>Tag: {{.Tag.Display}}</h1>
+<ul>{{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a></li>{{end}}</ul>
+<p><a href="/tags">All tags</a></p>
+{{template "partials/footer" .}}{{end}}
+EOF
+
+cat > theme/templates/tags.html <<'EOF'
+{{define "tags"}}{{template "partials/header" .}}
+<h1>Tags</h1>
+<ul>{{range .Tags}}<li><a href="/tag/{{.Slug}}">{{.Display}}</a> ({{.Count}})</li>{{end}}</ul>
+<p><a href="/">Home</a></p>
+{{template "partials/footer" .}}{{end}}
+EOF
+
+cat > theme/templates/lexicon.html <<'EOF'
+{{define "lexicon"}}{{template "partials/header" .}}
+<h1>All pages</h1>
+<p>{{range .Lexicon.Nav}}{{if .Present}}<a href="#letter-{{.Letter}}">{{.Letter}}</a> {{else}}{{.Letter}} {{end}}{{end}}</p>
+{{range .Lexicon.Groups}}<h2 id="letter-{{.Letter}}">{{.Letter}}</h2>
+<ul>{{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a></li>{{end}}</ul>{{end}}
+<p><a href="/">Home</a></p>
+{{template "partials/footer" .}}{{end}}
+EOF
+
+cat > theme/templates/search.html <<'EOF'
+{{define "partials/search-results"}}{{if .Query}}{{if .Hits}}<ul>{{range .Hits}}<li><a href="{{.Slug}}">{{.Title}}</a>{{with .Snippet}}<p>{{.}}</p>{{end}}</li>{{end}}</ul>{{else}}<p>No results for “{{.Query}}”.</p>{{end}}{{end}}{{end}}
+
+{{define "search"}}{{template "partials/header" .}}
+<h1>Search</h1>
+<form action="/search" method="get"><input name="q" type="search" value="{{.Query}}"><button type="submit">Search</button></form>
+<div id="search-results">{{template "partials/search-results" .}}</div>
+<p><a href="/">Home</a></p>
+{{template "partials/footer" .}}{{end}}
+EOF
+
+cat > theme/templates/stats.html <<'EOF'
+{{define "stats"}}{{template "partials/header" .}}
+<h1>Stats</h1>
+<p>{{.Stats.Entries}} pages · {{.Stats.CrossLinks}} links · {{.Stats.DeadLinks}} red</p>
+<p>{{.Stats.Verified}} verified · {{.Stats.Expired}} expired · {{.Stats.Unverified}} unverified</p>
+<p><a href="/">Home</a></p>
+{{template "partials/footer" .}}{{end}}
+EOF
+
+cat > theme/templates/notfound.html <<'EOF'
+{{define "notfound"}}{{template "partials/header" .}}
+<h1>Not found</h1>
+<p>That page does not exist. Try <a href="/search">search</a>.</p>
+<p><a href="/">Home</a></p>
+{{template "partials/footer" .}}{{end}}
+EOF
+````
+
+Finally, the stylesheet reads the generated custom properties. `theme/assets/`
+is copied into the exported `assets/` directory and served under `/assets/` by
+`hex site serve`:
+
+````bash
+cat > theme/assets/site.css <<'EOF'
+body {
+  max-width: var(--hex-max-width);
+  margin: 2rem auto;
+  padding: 0 1rem;
+  font-family: var(--hex-font-sans);
+  color: var(--hex-color-text);
+  background: var(--hex-color-bg);
+}
+a { color: var(--hex-color-accent); }
+header { display: flex; gap: 1rem; border-bottom: 1px solid var(--hex-color-border); }
+EOF
+````
+
+`stats.html` is optional: without it, `/stats` answers with the themed 404 page
+and no stats node appears in the graph. `search.html` is required for serving —
+a theme without it makes `GET /search` a 500 — but the static export writes its
+own self-contained search page either way. The search results fragment is the
+one partial the renderer names itself (`partials/search-results`), which is why
+that template file defines two names.
+
+## Build the static site
+
+Export the site. `--out` is wiped first, so never point it at a directory you
+care about; the default is `dist`:
+
+```bash
+hex site build content --out dist
+```
+
+The command prints nothing on success. The artifact is the full site — pages,
+section and tag indexes, search and graph payloads, the theme's assets:
+
+```bash
+find dist -type f | sort
+```
+
+```text
+dist/404.html
+dist/assets/site.css
+dist/graph.json
+dist/guides/getting-started/index.html
+dist/guides/index.html
+dist/index.html
+dist/lexicon/index.html
+dist/reference/cli/index.html
+dist/reference/index.html
+dist/search-index.json
+dist/search/index.html
+dist/stats/index.html
+dist/tag/cli/index.html
+dist/tag/guides/index.html
+dist/tag/reference/index.html
+dist/tag/setup/index.html
+dist/tags/index.html
+```
+
+Check the three payloads the frontend and maintenance views rely on. The graph
+holds one node per page plus the optional stats route, and one link per resolved
+wikilink; `section` is absent on a node no prefix claims:
+
+```bash
+cat dist/graph.json
+```
+
+```text
+{"nodes":[{"slug":"/reference/cli","title":"CLI reference","section":"reference"},{"slug":"/guides/getting-started","title":"Getting started","section":"guides"},{"slug":"/stats","title":"Stats"}],"links":[{"source":"/guides/getting-started","target":"/reference/cli"},{"source":"/reference/cli","target":"/guides/getting-started"}]}
+```
+
+The search index is built in title order, holds content pages only, and gives
+each document a directory-style URL for the static host:
+
+```bash
+grep -o '"url":"[^"]*"' dist/search-index.json
+```
+
+```text
+"url":"/reference/cli/"
+"url":"/guides/getting-started/"
+```
+
+And the landing page's counts come from the same build, so a red link or a
+missing page shows up here before a reader finds it:
+
+```bash
+grep -o '2 pages · 2 links · 0 red' dist/index.html
+```
+
+```text
+2 pages · 2 links · 0 red
+```
+
+Pages are written as `<slug>/index.html` with root-relative links, which is what
+makes the output hostable at a domain root without a rewrite rule. `search/index.html`
+is a small client-side page over `/search-index.json`; `404.html` is the themed
+not-found page.
+
+## Serve it and watch changes
+
+`hex site serve` renders the same site live and blocks in the foreground. `--dev`
+turns on watching and disables caching:
+
+```bash
+hex site serve content --dev
+```
+
+It prints nothing on a successful start and listens on `:8080` by default. From
+a second terminal, check the routes and the alias behaviour:
+
+```bash
+for path in / /guides/ /guides/getting-started /reference/cli /tags /tag/setup \
+  /lexicon /stats /search "/search?q=install" /search-index.json /api/graph \
+  /assets/site.css /graph.json /install /quickstart /guides/getting-started/; do
+  printf '%s %s\n' "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080$path")" "$path"
+done
+```
+
+```text
+200 /
+200 /guides/
+200 /guides/getting-started
+200 /reference/cli
+200 /tags
+200 /tag/setup
+200 /lexicon
+200 /stats
+200 /search
+200 /search?q=install
+200 /search-index.json
+200 /api/graph
+200 /assets/site.css
+404 /graph.json
+404 /install
+404 /quickstart
+404 /guides/getting-started/
+```
+
+Three deliberate differences between the served and exported site are visible
+there. The graph is served at `/api/graph`; the file `/graph.json` only exists in
+the export. `search/index.html` is an export-only fallback, while `/search` is
+the theme's search template. And a slug is the URL when served
+(`/guides/getting-started`), but a directory when exported
+(`/guides/getting-started/`).
+
+With `--dev`, editing a markdown file rebuilds the site after a short debounce;
+reload the browser to see it. Change `acme run nightly` to `acme run weekly` in
+`content/guides/getting-started.md`, save, and the next request serves the new
+text. Watching covers markdown only: `site.toml`, the theme, and the assets
+directory are resolved once at startup, so a layout or token change needs a
+restart.
+
+## Style the site
+
+The theme is plain `html/template` (Jade/Pug sources are also accepted through
+[[Views]]). Styling happens at three levels:
+
+- **Tokens** in `theme.toml` become CSS custom properties, inlined as
+  `:root{--hex-color-accent:#0f766e;…}` in every page. Set a token once, use
+  `var(--hex-…)` in the stylesheet. An unrecognised token key becomes
+  `--hex-custom-<key>`.
+- **Templates and partials** decide structure. Overriding a page means shipping
+  the same base name (`entry.html`, or `entry.jade`); a `partials/` directory is
+  a convention the theme and its pages share.
+- **Per-section layouts** are a template branch, not an engine feature. The
+  `entry.html` above sets `data-entry-layout="guide"` for guides and
+  `"reference"` for everything else:
+
+  ```bash
+  grep -o 'data-entry-layout="[^"]*"' dist/guides/getting-started/index.html dist/reference/cli/index.html
+  ```
+
+  ```text
+  dist/guides/getting-started/index.html:data-entry-layout="guide"
+  dist/reference/cli/index.html:data-entry-layout="reference"
+  ```
+
+  This site uses the same hook: `docs/wiki/theme/templates/entry.html` gives
+  guides a framed header and a numbered outline; the other sections keep the
+  plain title-and-summary header and the same outline box, unnumbered.
+
+A theme is also overlayable. `theme.FromDirectory` loads a layer and
+`theme.Overlay(base, layer)` merges files, tokens, and template functions with
+the later layer winning, so a brand layer can override `header.html` and
+`color-accent` while inheriting every page template. That is app code rather
+than CLI configuration; [[Site rendering and themes]] has the full contract,
+template function list, and the view model for every page.
+
+## Add a frontend, or don't
+
+The theme is one filesystem; a built frontend is another. hex embeds neither.
+The framework ships no theme, CSS, JavaScript, or package manifest — the project
+supplies them (`decision-11`, ADR-0023,
+`docs/adr/0023-frontend-is-generator-scaffolding.md`). A theme can render a
+complete site on its own; a frontend is for search, htmx, widgets, and Tailwind.
+
+### In a hex application
+
+`hex make frontend` emits the app-side toolchain into a project. `--ts` selects
+the Vite build variant; the default writes plain JavaScript with no build:
+
+```bash
+mkdir frontend-demo && cd frontend-demo
+hex make frontend --ts
+find . -type f | sort
+```
+
+```text
+./.gitignore
+./app/controller/home.go
+./app/provider/view.go
+./biome.json
+./package.json
+./public/.gitkeep
+./resources/css/app.css
+./resources/js/app.ts
+./tsconfig.json
+./vite.config.js
+./vitest.config.js
+./web/views/layouts/main.gotmpl
+./web/views/pages/home.gotmpl
+./web/views/views.go
+```
+
+Run in a bare directory, the command skips the `app/boot.go` wiring and falls
+back to `example.com/app` for generated imports; the tree above is what it wrote.
+The generated `vite.config.js` reads inputs from `resources/` and writes
+`public/css/app.css` and `public/js/app.js`. In a scaffolded app the command also
+wires `provider.View()` above `// hex:providers`; an app that serves its own
+docs can mount `hex/site/provider` on the same kernel and hand it that `public/`
+directory as assets.
+
+### In a docs-only project
+
+A standalone docs site has no Go app, so there is nothing for the view half of
+that generator to wire. Own a small Vite + Tailwind project instead — this is
+what `docs/wiki/` and `examples/wiki/` do. `docs/wiki/vite.config.js` sets
+`build.outDir = "public"`, empties that directory on each build, and takes two
+Rollup inputs: `resources/js/app.js` and `resources/css/app.css`. The project
+builds into `public/`, and `site.toml` points at it. From the project root that
+holds `content/`, `public/`, and the frontend files:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run build
+hex site build content --out dist
+```
+
+The first two commands are the project's own toolchain, not hex. `hex site build`
+only consumes the output directory.
+
+### Where the boundary falls
+
+- **Theme assets** (`theme/assets/`) ship with the theme: code-highlighting CSS,
+  icons, a favicon.
+- **The built frontend** is a separate directory — `public/` by convention —
+  declared by `assets` in `site.toml` or `--assets` on the command.
+- Both are copied into `dist/assets/` by a build and served under `/assets/` by
+  a serve. A project build overrides a same-named theme file in the export.
+- An unbuilt frontend is **not** an error. hex copies what the theme ships and
+  leaves the missing frontend files missing; only URLs that name them 404.
+- Embedding is the application's choice: `//go:embed all:public` and pass the
+  `fs.FS` in, or serve `os.DirFS("public")`. The framework does neither for you.
+
+The `asset` template function maps a logical name to its URL. Without a Vite
+manifest it is a prefixer: `{{asset "site.css"}}` is `/assets/site.css`. Pass a
+manifest-backed resolver as `render.Options.Asset` when your bundler emits one;
+[[Assets]] documents the manifest shape and cache headers.
+
+## Extend the build with hooks and blocks
+
+Hooks are the build pipeline's filters and actions: rewrite markdown, drop a
+page, reorder the site, re-extract a TOC, run a side effect after a render.
+They are **kernel state**, registered from Go or Lua before the build freezes the
+registry. That has one consequence for this guide: `hex site build` carries no
+hook registry, so hooks apply to `hex site serve` and to an app that calls
+`site.Build` with `Options.Hooks` — not to the CLI's static export.
+
+A `:::name` shortcode is a markdown extension shipped by `hex/site/lua`. The
+site provider attaches it when the app binds `site.blocks` — which
+`hex/site/lua/provider` does — so blocks render in an app build that installs
+that provider. Neither `hex site serve` nor `hex site build` registers a Lua
+provider, so a `:::name` block in a CLI build stays literal text. Blocks need no
+hook registry. Both mechanisms run build or reload time only, never per request.
+The hook catalogue, Go and Lua registration examples, contexts, priority rules,
+and failure semantics are in [[Site hooks]]; the Lua side is in
+[[Lua bindings]].
+
+## Ship the artifact
+
+For a docs site of your own, the CI step is your frontend build (when you have
+one) followed by the export:
+
+```bash
+pnpm run build
+hex site build content --out dist
+```
+
+Then publish `dist/` at a domain root. Because the export uses root-relative
+links and directory-style URLs, it needs no client-side router and no redirect
+rules; a plain static host or object-store bucket is enough.
+
+This repository's own site is the worked CI example. `just docs-site` performs
+the frontend build, builds `./hex`, exports `docs/wiki/content` to `dist/wiki`,
+and asserts that `index.html`, `search-index.json`, `graph.json`,
+`assets/css/app.css`, `assets/js/app.js`, and `stats/index.html` exist and are
+non-empty. CI runs that recipe on every push and pull request. The release
+workflow runs it again and attaches a versioned `hex-docs-site-<tag>.tar.gz` to
+the GitHub Release: the site is a release artifact, like the manpages. Nothing
+is deployed to GitHub Pages and no `gh-pages` branch exists — see
+[[Releasing hex]].
+
+## Know the pitfalls
+
+### Theme and assets resolve in a fixed order
+
+Highest precedence first: the flag, then the content `site.toml` key (resolved
+relative to the content directory, never the shell's working directory), then
+the conventional siblings (`<content>/theme` then `<content>/../theme`;
+`<content>/../public` then `<content>/public`). A project with no theme anywhere
+is an error:
+
+```bash
+hex site build content --theme missing-theme --out /tmp/no-site
+```
+
+```text
+error: site build: site: theme "missing-theme" (pass --theme, set theme in site.toml, or add a theme/ dir next to your content): theme: templates dir: open .: no such file or directory
+```
+
+A set flag is returned verbatim, so a typo is a clear error rather than a silent
+fallback. A `site.toml` assets key or conventional `public/` directory that does
+not exist is treated as "no built frontend", not as a failure; a `--assets` flag
+is not probed for existence first, so a typo there fails the run.
+
+### An unbuilt frontend is silent
+
+The same rule makes a missing frontend build easy to miss: the site builds, the
+theme's assets ship, and only the frontend's own URLs 404. On the scratch site,
+`public/` does not exist yet, so the export contains just the theme's stylesheet:
+
+```bash
+hex site build content --out dist
+find dist/assets -type f | sort
+```
+
+```text
+dist/assets/site.css
+```
+
+Create a frontend output file and rebuild; it is copied alongside the theme's
+files:
+
+```bash
+mkdir -p public/css
+printf 'body { background: #fafafa; }\n' > public/css/app.css
+hex site build content --out dist
+find dist/assets -type f | sort
+```
+
+```text
+dist/assets/css/app.css
+dist/assets/site.css
+```
+
+Make the frontend build a prerequisite of the site build in CI, and assert the
+files you expect after the export — a missing `public/` is not a build error.
+
+### A theme must supply the page templates
+
+The renderer looks templates up by name at render time. A missing required page
+fails the build with the template name in the error — for example
+`render: execute index: view: no template "index"`, followed by the templates it
+did load. Supply `index`,
+`entry`, `section`, `tag`, `tags`, `lexicon`, and `notfound`; add `stats` to get
+`/stats`, and `search` if you intend to serve the site.
+
+### An alias is a name, not a URL
+
+`/install` and `/quickstart` are 404 above even though both aliases resolve in
+wikilinks and search, and the page is reachable at its slug. Aliases make a page
+findable and linkable; they do not create routes. There is no redirect
+mechanism yet, so keep a moved page's file in place, or keep its old slug as the
+page's slug, until redirects land.
+
+### Search has a byte budget
+
+`[search] index_budget` caps the encoded payload. Documents are added in title
+order until the next one would exceed the budget; that document is dropped, so
+the artifact stays inside the budget rather than growing without bound. Set
+`index_budget = 400` in the existing `[search]` table and rebuild:
+
+```bash
+perl -pi -e 's/index_budget = 0/index_budget = 400/' content/site.toml
+hex site build content --out dist
+wc -c dist/search-index.json
+grep -o '"id":"[^"]*"' dist/search-index.json
+```
+
+```text
+     367 dist/search-index.json
+"id":"/reference/cli"
+```
+
+Only the first document fits; `Getting started` is absent from the payload and
+therefore from the browser palette. Restore `index_budget = 0` when you are
+done. The server-side search (`/search` while serving) is not budgeted — the
+budget is the browser artifact only.
+
+### Section prefixes decide the index
+
+A declared prefix claims everything beneath it: `content/guides/deep/advanced.md`
+still has the `guides` section and appears on `/guides/`. A page outside every
+prefix still builds, but no section index lists it. Add a page under an
+undeclared directory and one at the content root:
+
+```bash
+mkdir -p content/notes
+printf '%s\n' '---' 'title: Loose note' 'summary: "No section."' '---' '' '# Loose note' > content/notes/loose.md
+printf '%s\n' '---' 'title: Orphan' 'summary: "Root page."' '---' '' '# Orphan' > content/orphan.md
+hex site build content --out dist
+ls dist/notes/loose/index.html dist/orphan/index.html
+grep -o '{"slug":"/notes/loose"[^}]*}' dist/graph.json
+```
+
+```text
+dist/notes/loose/index.html
+dist/orphan/index.html
+{"slug":"/notes/loose","title":"Loose note"}
+```
+
+Both pages exist at their own URLs, neither has a section, and `/` does not list
+them. If root or uncategorised pages belong in the reading order, declare a
+root fallback section with `prefix = "/"`; a more specific prefix still wins.
+Remove the scratch pages and rebuild when done.
+
+### Serve and export expose different names
+
+`graph.json` is an export artifact; a served site answers `/api/graph` with the
+same payload. `/search` is a theme page when served, but the export always
+writes its own `search/index.html`. Test whichever mode you ship.
+
+## Where to go next
+
+- [[Site engine]] — entries, sections, tags, the lexicon, stats, wikilinks, and
+  the config surfaces.
+- [[Site rendering and themes]] — the full template contract, view models, token
+  fields, overlay, and the search/graph payload shapes.
+- [[Site hooks]] — every filter and action, from Go and Lua.
+- [[Content]] — the markdown loader, frontmatter decoding, and the pipeline the
+  site builds on.
+- [[Search]] — the server-side index, drivers, and query modes behind `/search`.
+- [[Assets]] — the serving layer, Vite manifest resolution, and cache policy.
+- [[hex site and publish]] — every CLI flag and the resolution rules these
+  commands share.
+- [[Releasing hex]] — the release artifact and its CI job.
+- [Guides](/guides/) — the rest of the task-oriented walkthroughs.
