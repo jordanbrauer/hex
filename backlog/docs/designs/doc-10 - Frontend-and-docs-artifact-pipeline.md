@@ -492,7 +492,7 @@ binaries. Same contracts, different deployment.
 | `hex/asset` | TASK-64; thin FS serving, Vite manifest; site uses it, scaffold does not | Shared built-asset contract |
 | `hex/view` | Engine + preprocessors; site themes and app views both use it | Shared template contract |
 | Frontend generator | TASK-65/66; init/make, pnpm, JS/TS, Tailwind/Alpine/htmx | App preset; no docs/Jade |
-| Jade | TASK-114/61/85 + `../jade/PLAN.md`; no hex code changes yet | Opt-in dialect; FS-aware adapter needed |
+| Jade | TASK-114 done in `../jade`; TASK-61 adoption and TASK-85 generator option remain in hex; `../jade/PLAN.md` | Opt-in dialect; FS-aware adapter needed |
 | Introspection | decision-22/23 proposed; no code, package or tasks | Main missing generator layer |
 | API/OpenAPI | m-7 TASK-98/99/100; not started | API tab/spec artifact later |
 | Site extras | TASK-89/90/154 | Related engine work, outside this pipeline |

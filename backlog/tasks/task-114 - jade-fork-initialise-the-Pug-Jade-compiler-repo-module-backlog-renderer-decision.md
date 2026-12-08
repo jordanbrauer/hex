@@ -3,9 +3,10 @@ id: TASK-114
 title: >-
   jade fork: initialise the Pug/Jade compiler repo (module, backlog, renderer
   decision)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-07T17:12:00Z'
+updated_date: '2026-12-08T23:13:00Z'
 labels:
   - jade
   - tooling
@@ -31,9 +32,21 @@ Open questions to record in the fork backlog: (a) expression engine - approach A
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Fork module renamed to github.com/jordanbrauer/jade, Go version bumped, builds/tests pass, and a minimal CI workflow covers build+test+lint.
-- [ ] #2 Backlog.md is initialised in the fork with milestones for parser parity, HTML renderer, Pug 3 gaps, hex integration and docs/release, plus decisions for renderer approach A, expression engine (including the Lua-dialect open question), Pug version scope and API shape.
-- [ ] #3 Backlog tasks are seeded from the upstream testdata/v1+v2 suites, the known each/ref codegen bugs, and a Pug 3 feature inventory; each task has acceptance criteria and a milestone.
-- [ ] #4 README states the scope: Jade/Pug syntax -> html/template text -> HTML; no Go code generation; honest Pug subset; link to the fork backlog.
-- [ ] #5 No hex code is changed by this task; TASK-61 remains the hex-side adoption task and depends on this one.
+- [x] #1 Fork module renamed to github.com/jordanbrauer/jade, Go version bumped, builds/tests pass, and a minimal CI workflow covers build+test+lint.
+- [x] #2 Backlog.md is initialised in the fork with milestones for parser parity, HTML renderer, Pug 3 gaps, hex integration and docs/release, plus decisions for renderer approach A, expression engine (including the Lua-dialect open question), Pug version scope and API shape.
+- [x] #3 Backlog tasks are seeded from the upstream testdata/v1+v2 suites, the known each/ref codegen bugs, and a Pug 3 feature inventory; each task has acceptance criteria and a milestone.
+- [x] #4 README states the scope: Jade/Pug syntax -> html/template text -> HTML; no Go code generation; honest Pug subset; link to the fork backlog.
+- [x] #5 No hex code is changed by this task; TASK-61 remains the hex-side adoption task and depends on this one.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Fork initialization completed in ../jade: c84a879 (module, Go, CI, README, codegen retirement, Backlog.md), 172f9e7 (compiler backlog agent skills), a0076bf (decision/documentation reconciliation). Fork backlog TASK-1 is Done; compiler work is TASK-2..TASK-10. No hex code was changed by this task.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The jade compiler fork is initialized and carries its own compiler backlog. Hex-side adoption remains TASK-61 and is gated on a compiler release, not on fork setup.
+<!-- SECTION:FINAL_SUMMARY:END -->
