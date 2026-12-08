@@ -7,7 +7,7 @@ verified_until: 2027-06-08
 infobox:
   package: "`hex/lua/repl`"
   command: "`<app> repl`"
-  related: "[[Lua bindings]]"
+  related: "[[Lua runtime]], [[Lua bindings]], [[Lua plugins]]"
 ---
 
 # REPL
@@ -43,23 +43,27 @@ the next line evaluates as.
 
 | Mode | Prompt | Select with | What it gives you |
 |------|--------|-------------|-------------------|
-| Teal | `app(tl)>` | `--mode teal`, or the default | Static type-checking against the Teal stubs each installed module registers. Type errors surface before the line runs. |
+| Teal | `app(tl)>` | `--mode teal`, or the code fallback when the resolved config has no `mode` | Static type-checking against the Teal stubs each installed module registers. Type errors surface before the line runs. |
 | Lua | `app(lua)>` | `--mode lua` | Plain Lua semantics: implicit globals, no type-checker. Use it for quick prototypes that fight Teal's strictness. |
-| Fennel | `app(fnl)>` | `--mode fennel` | The Lisp-flavoured Lua dialect: macros, pattern matching, tail-call optimization. It compiles to Lua, so every module works the same way. |
+| Fennel | `app(fnl)>` | `--mode fennel`, or the shipped scaffold default | The Lisp-flavoured Lua dialect: macros, pattern matching, tail-call optimization. It compiles to Lua, so every module works the same way. |
 
 Mode resolution, highest precedence first:
 
 1. the `--mode` flag (`teal` / `tl`, `lua`, `fennel` / `fnl`);
 2. `mode` in the `repl` config namespace — `config/repl.toml` in a scaffold;
-3. Teal, the framework default.
+3. Teal, the code fallback.
 
-The scaffolded `config/repl.toml` carries a starter `mode` value; whichever value
-the file holds is the app's default, so check it before assuming Teal. Delete the
-key to fall back to the framework default.
+A scaffold writes `config/repl.toml` from the provider's embedded default and
+also keeps `luaprovider.Configs()` in its config sources, so the shipped
+`mode = "fennel"` remains the effective default even if you delete the key from
+the app file. Set `mode = "teal"` or pass `--mode teal` to use Teal. The code
+fallback (Teal) is reached only when the resolved config has no `repl.mode`
+value — for example the bare `hex repl` CLI, which registers no config store.
+Change the value in `config/repl.toml` to set the default for your app:
 
 ```toml
 # config/repl.toml
-mode = "lua"   # "teal" | "lua" | "fennel"
+mode = "fennel"   # "teal" | "lua" | "fennel" — the scaffold ships "fennel"
 ```
 
 ### Switching modes at the prompt
@@ -108,11 +112,14 @@ environment.
 | `search` | `hex/search/lua/provider` |
 | `site` | `hex/site/lua/provider` |
 
-`hex init` wires the installer for each component you select (`--db`, `--cache`,
-`--queue`, `--policy`, `--i18n`, `--ai`); `disk`, `search`, and `site` installers
-are registered by hand. A module installed through a descriptor, or one that calls
-`Environment.SetType`, is pre-declared as a typed global in Teal mode, so
-`db.query("…")` type-checks on the first line without a `require`. The `policy`
+`hex init` wires the Lua surface for the components it can: `db`, `cache`,
+`queue`, `policy`, and `i18n` install their modules from the component's own
+provider, so the matching `--db`/`--cache`/`--queue`/`--policy`/`--i18n` flag is
+enough. `ai`, `search`, and `site` ship a separate `lua/provider` subprovider you
+register by hand, and no `hex init` flag wires `disk` — register
+`hex/disk/provider` yourself. A module installed through a descriptor, or one
+that calls `Environment.SetType`, is pre-declared as a typed global in Teal mode,
+so `db.query("…")` type-checks on the first line without a `require`. The `policy`
 module only reads decisions and roles; mutation stays Go-side on the enforcer.
 The module surface is in `hex(3)` (`man hex 3`); how a module's functions are
 built and documented is on [[Lua bindings]].
@@ -142,7 +149,14 @@ myapp(tl)> print(#db.query("SELECT id FROM users"))
 
 Framework modules are already globals, so `db.query`, `cache.get`, and friends
 work on any line without a declaration. Lua mode has no such rule: an
-unqualified assignment is a global.
+unqualified assignment is a global, while an explicit `local` still dies at the
+end of its line, exactly as in a Lua script.
+
+```lua
+myapp(lua)> x = 21
+myapp(lua)> print(x * 2)
+42
+```
 
 ## Adding your own modules
 
@@ -203,7 +217,8 @@ Interactive sessions persist their input between runs through `os.UserConfigDir`
 Writes are atomic (temp file plus rename), so a crash mid-write cannot truncate
 the file. Load and save failures are silent: a first run has no file, and lost
 history should not block the console. Up and Down walk the history like any
-other REPL. The on-disk format stores one item per line.
+other REPL. The interactive loop keeps the last 1000 entries in memory, and the
+on-disk format stores one item per line.
 
 Hosts that drive the console behind their own UI can persist the same file with
 `repl.LoadHistory(appName)` and `repl.SaveHistory(appName, lines)`.
@@ -270,14 +285,23 @@ if _, _, err := console.Eval("db.query('SELECT 1')"); err != nil {
 ```
 
 - `repl.NewConsole(env, mode)` builds a persistent console; `Console.Eval`
-  evaluates one line and reports whether the input needs a continuation.
+  evaluates one line and reports whether the input needs a continuation, and
+  `Console.Mode` reports the configured mode.
 - `repl.Eval(env, mode, line)` is the same evaluation without a console, for
-  one-shot use.
+  one-shot use. Teal evaluates sessionless there, so declarations do not persist
+  across lines; use `NewConsole` for cross-line state.
 - `repl.Run(repl.Options{...})` drives the full terminal UI: banner, history,
   completion, and mode switching. It wires `In`/`Out`/`ErrOut`, `AppName` (the
-  prompt prefix), and an optional `Banner`. A nil `Env` gets a bare, private Lua
-  environment; a scaffold passes its booted app environment instead, which is
-  what makes its installed modules reachable.
+  prompt prefix), an optional `Banner`, and `Interactive`. A nil `Env` gets a
+  bare, private Lua environment; a scaffold passes its booted app environment
+  instead, which is what makes its installed modules reachable.
+- `repl.Completer(env)` is the tab-completion `tuirepl.Completer`, exported for
+  hosts that embed `tui/components/repl.Model` and want the CLI's completion.
+
+Set `Interactive: false` (the zero value) for pipes, tests, and any non-TTY
+caller: the loop then uses a plain scanner with no history, completion, or mode
+switching. The shipped `repl` command turns `Interactive` on only when stdin is
+a terminal.
 
 ## Production caveat
 
@@ -301,3 +325,20 @@ lower environment, when you only need to look.
 - Events and queues are emit/publish-only from Lua. Subscribing still happens in
   Go, because callbacks into a Lua state need serialisation work that the
   runtime does not do yet.
+- Plain Teal scripts do not inherit the REPL's typed globals: `hex run script.tl`
+  compiles without `Environment.Types()` and fails to type-check `require` of a
+  Go module. The session behaviour, and how to work around it, is on
+  [[Lua runtime]].
+
+## References
+
+- GoDoc: [`hex/lua/repl`](https://pkg.go.dev/github.com/jordanbrauer/hex/lua/repl),
+  [`hex/lua`](https://pkg.go.dev/github.com/jordanbrauer/hex/lua),
+  [`hex/lua/teal`](https://pkg.go.dev/github.com/jordanbrauer/hex/lua/teal)
+- ADR-0007 (`docs/adr/0007-lua-runtime-only.md`) — the runtime the console runs
+  on.
+- ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) — the module descriptors
+  and stubs the Teal session type-checks against.
+- Tests: `lua/repl/repl_test.go`, `lua/repl/eval_test.go`,
+  `lua/repl/complete_test.go`, `tui/components/repl/repl_test.go`
+- Related: [[Lua runtime]], [[Lua bindings]], [[Lua plugins]]
