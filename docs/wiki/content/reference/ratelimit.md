@@ -191,10 +191,13 @@ srv.Echo().Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 })
 ```
 
-`c.RealIP()` reads forwarded headers (`X-Forwarded-For`, `X-Real-IP`) before the
-socket address. Only use it when a trusted proxy overwrites those headers;
-otherwise a direct client can spoof them and get a fresh bucket per request. For
-authenticated traffic, key by the user or tenant ID instead.
+`c.RealIP()` is the socket peer unless the Echo instance has an `IPExtractor`.
+Behind a trusted proxy, set `Echo().IPExtractor` to
+`echo.ExtractIPFromXFFHeader` (or `ExtractIPFromRealIPHeader`) with explicit
+trust options. Without an extractor, every request keys on the proxy address and
+collapses into one bucket; with one, an untrusted client can spoof the header
+unless the trust range is correct. For authenticated traffic, key by the user or
+tenant ID instead.
 
 Returning `429` with no body is enough for a machine client. If browsers or
 well-behaved clients should back off, add `Retry-After` — for a single bucket,
@@ -311,4 +314,6 @@ two and returns 429 on the third request from the same address.
 - GoDoc: [`hex/ratelimit`](https://pkg.go.dev/github.com/jordanbrauer/hex/ratelimit)
 - Upstream: [`golang.org/x/time/rate`](https://pkg.go.dev/golang.org/x/time/rate)
 - Tests: `ratelimit/ratelimit_test.go`
+- Guide: [[Deploy, observe and secure a hex app]] — middleware placement, key
+  choice, and trusted-proxy IP extraction.
 - Related: [[HTTP server]], [[Pool]], [[Logging]], [[Telemetry]]

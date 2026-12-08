@@ -983,6 +983,7 @@ Fixture hygiene is part of the gate:
   process-wide default the traps section warns about.
 - [[Build your first web app]] and [[Install and scaffold your first project]] —
   the scaffold this example mirrors, including its `main_test.go`.
-- [[Releasing hex]] — shipping the binary and its configuration today; a
-  deployment, telemetry, and security guide is not written yet.
+- [[Deploy, observe and secure a hex app]] — production config and secrets,
+  health and shutdown, telemetry, and security boundaries.
+- [[Releasing hex]] — shipping the binary and its configuration today.
 - [Guides](/guides/) — the rest of the task-oriented walkthroughs.

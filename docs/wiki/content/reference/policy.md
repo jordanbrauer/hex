@@ -380,4 +380,6 @@ adapter accepts it and immediately enforces the new row.
   adapter roadmap, and the fixture rule.
 - Tests: `policy/policy_test.go`, `policy/provider/provider_test.go`,
   `policy/lua/lua_test.go`
+- Guide: [[Deploy, observe and secure a hex app]] — the authorization
+  boundary, authenticated-subject rule, and production security posture.
 - Related: [[Providers]], [[Container]], [[Lua bindings]], [[Logging]]

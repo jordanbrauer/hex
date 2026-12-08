@@ -324,5 +324,8 @@ random on every run.
 - ADR-0024 (`docs/adr/0024-telemetry-log-correlation-bridge.md`) — the
   correlation-only logging bridge and its limits.
 - Tests: `telemetry/telemetry_test.go`, `telemetry/log_test.go`
+- Guide: [[Deploy, observe and secure a hex app]] — exporter choice, OTLP
+  environment variables, shutdown/flush, and trace-correlated logs in a running
+  service.
 - Related: [[Logging]], [[Build metadata]], [[Environments]], [[Configuration]],
   [[Providers]], [[Lua bindings]]

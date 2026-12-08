@@ -232,6 +232,8 @@ The Lua `log` module (`hex/log/lua`) exposes `debug`, `info`, `warn`, and
 - ADR-0014 (`docs/adr/0014-telemetry-wraps-otel.md`) — the telemetry wrapper
   whose deferred logger clause ADR-0024 supersedes.
 - Tests: `log/log_test.go`, `telemetry/log_test.go`, `log/lua/lua_test.go`
-- Guide: [[Install and scaffold your first project]] — where `log.Init` and the
+- Guides: [[Install and scaffold your first project]] — where `log.Init` and the
   log provider are wired into a scaffolded app.
+- [[Deploy, observe and secure a hex app]] — production log levels,
+  trace-correlated records, and the request logger's uncorrelated access lines.
 - Related: [[App]], [[Environments]], [[Lua bindings]]
