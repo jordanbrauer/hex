@@ -207,12 +207,18 @@ config directory (see [[Configuration]]). An app that supplies no disk config at
 all fails with
 `disk/provider: decode namespace "disk": config: unknown namespace "disk"`; a
 `disk` namespace with no `[disks.*]` tables fails with
-`disk/provider: namespace "disk" defines no disks`.
+`disk/provider: namespace "disk" defines no disks`. Both errors describe a
+source stack that contributes no `[disks.*]` tables: with
+`diskprovider.Configs()` in `Sources`, the embedded `default` and
+`[disks.local]` entry merge into the namespace, so the default comes from the
+embedded layer unless a later layer clears it. [[Cache and disk]] works through
+that merge and the one trap it creates for a multi-disk app.
 
-Which disk gets the bare `"disk"` binding follows three rules, in order: an
-explicit `default` wins (and must name a configured disk); otherwise a namespace
-with exactly one disk defaults to it; otherwise registration fails and lists the
-names, so a typo cannot silently become the default.
+Which disk gets the bare `"disk"` binding follows three rules, applied to the
+merged namespace: an explicit `default` wins (and must name a configured disk);
+otherwise a namespace with exactly one disk defaults to it; otherwise
+registration fails and lists the names, so a typo cannot silently become the
+default.
 
 Container bindings built from a configuration:
 
@@ -265,8 +271,8 @@ worse than a failed boot:
 
 | Situation | Error |
 |---|---|
-| Namespace defines no disks | `disk/provider: namespace "disk" defines no disks` |
-| Several disks, no `default` | `disk/provider: multiple disks configured ([media uploads]) but no default set` |
+| Namespace defines no disks (no framework defaults in `Sources`) | `disk/provider: namespace "disk" defines no disks` |
+| Several disks, no `default` (only when no layer sets one; with the embedded defaults merged, the message names `local` too) | `disk/provider: multiple disks configured ([local media uploads]) but no default set` |
 | `default` names a missing disk | `disk/provider: default "x" is not a configured disk` |
 | Unknown `driver` and no `Backend` | `disk/provider: disk "media": unknown driver "s3" (supply a Backend hook for custom drivers)` |
 | A disk is named `mounts` | `disk/provider: disk name "mounts" is reserved for the "disk.mounts" binding` |

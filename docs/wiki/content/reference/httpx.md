@@ -297,4 +297,4 @@ response and a non-nil error.
   [`hex/retry`](https://pkg.go.dev/github.com/jordanbrauer/hex/retry)
 - Upstream: [net/http Client](https://pkg.go.dev/net/http#Client)
 - Tests: `httpx/httpx_test.go`, `retry/retry_test.go`
-- Related: [[HTTP server]], [[Logging]], [[Configuration]]
+- Related: [[HTTP server]], [[Logging]], [[Configuration]], [[Retry]]

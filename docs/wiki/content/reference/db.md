@@ -174,7 +174,15 @@ Behaviour shared by both dialects:
 |---|---|---|
 | `Migrate` | Apply all pending Up migrations. | Returns `nil` when the schema is already current. |
 | `MigrateDown` | Roll back every applied migration. | Returns `nil` when nothing is applied. |
-| `MigrateSteps(n)` | Move `n` migrations: positive up, negative down. | Returns `nil` when there is nothing left to move in that direction. |
+| `MigrateSteps(n)` | Move `n` migrations: positive up, negative down. | `n = 0` returns `nil`; a step past either end errors (see below). |
+
+Stepping past the end is not a silent no-op. At the newest version (or at a
+version with no predecessor) the step fails with
+`sqlite: migrate steps 1: file does not exist`; asking for more down-steps than
+there are applied migrations fails with
+`sqlite: migrate steps -3: limit 2 short`. The Postgres driver reports the same
+golang-migrate errors through its own wrapper. `Migrate` and `MigrateDown` are
+the idempotent pair: they return `nil` when there is nothing to do.
 
 Each call builds a fresh migrator over an `iofs` source and never closes the
 caller's `*sql.DB`. The `iofs` source holds no external resources, so there is no

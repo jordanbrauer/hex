@@ -168,6 +168,9 @@ links, so the two pages above link to each other. An unresolved target renders
 muted and is reported as a missing page and a red link in the stats — a build
 signal, not a style choice.
 
+Those rules and the rest of the corpus conventions — frontmatter keys, voice,
+code blocks, callouts, citations — live in the [[Docs style guide]].
+
 ## Add a theme
 
 The renderer asks the theme for one template per page. This is the smallest

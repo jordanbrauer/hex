@@ -11,8 +11,7 @@ verified_until: 2027-06-08
 This site is part of the repository (`docs/wiki/content/`) and every page is
 reviewed like code. The rules below keep the docs predictable to read, cheap to
 maintain, and safe to change. They apply to every section — start, guides,
-concepts, reference, operations — and to the placeholder pages that have not
-been written yet.
+concepts, reference, operations — and to every page added to one later.
 
 ## Where a page lives
 
@@ -128,8 +127,9 @@ the built page if the distinction matters.
 - **Teal** — `teal`. Type annotations belong in the snippet, not in prose.
 - **Shell** — `bash` or `sh`. Show commands without the `$` prompt so they
   paste cleanly; put expected output in a separate `text` block.
-- **Config** — `toml` for `site.toml`, `hex.toml`, and provider config; `json`
-  only when the format is genuinely JSON. Frontmatter examples use `yaml`.
+- **Config** — `toml` for `site.toml`, `app.toml`, and provider config
+  (`server.toml`, `database.toml`, …); `json` only when the format is genuinely
+  JSON. Frontmatter examples use `yaml`.
 - **Terminal transcripts** — `text`, not an untyped fence. Legacy pages with
   bare fences are fixed when they are rewritten.
 
