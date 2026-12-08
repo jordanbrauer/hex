@@ -7,7 +7,38 @@ github_url = "https://github.com/jordanbrauer/hex"
 theme = "../theme"
 assets = "../public"
 
+# The user-facing information architecture. Order is the reading order: the
+# landing page and the header nav both render sections in the order declared
+# here. Entries belong to the longest matching prefix; a page whose slug no
+# prefix claims stays at its root URL and is not listed in a section index
+# (see content/reference/style-guide.md, "Where a page lives").
+#
+# start      — install, scaffold, mental model (first contact)
+# guides     — task-oriented walkthroughs ("how do I …?")
+# concepts   — the ideas behind the framework
+# reference  — breadth-first pages for every package
+# operations — running hex in production
+[[sections]]
+name = "start"
+prefix = "/start/"
+title = "Start here"
+
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Guides"
+
+[[sections]]
+name = "concepts"
+prefix = "/concepts/"
+title = "Concepts"
+
 [[sections]]
 name = "reference"
-prefix = "/"
+prefix = "/reference/"
 title = "Reference"
+
+[[sections]]
+name = "operations"
+prefix = "/operations/"
+title = "Operations"

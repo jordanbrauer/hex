@@ -1,7 +1,16 @@
 {{define "section"}}{{template "partials/header" .}}
 {{template "partials/breadcrumbs-section" .}}
-<h1 class="mb-6 text-4xl font-bold tracking-tight">{{.Section.Title}}</h1>
+{{/* Section index. Every section renders the same flat list (title + summary),
+     in the engine's title order — there is no curated ordering or prev/next
+     yet. Guides add their read time; an empty section shows the placeholder
+     state instead of a bare list so the nav stays usable while content lands. */}}
+<h1 class="mb-2 text-4xl font-bold tracking-tight">{{.Section.Title}}</h1>
+{{template "partials/section-intro" .Section}}
+{{if .Entries}}
 <ul class="m-0 list-disc pl-6">
-  {{range .Entries}}<li class="my-1.5"><a class="text-accent underline underline-offset-2" href="{{.Slug}}">{{.Title}}</a>{{with .Summary}}<span class="text-muted"> — {{.}}</span>{{end}}</li>{{end}}
+  {{range .Entries}}<li class="my-1.5"><a class="text-accent underline underline-offset-2" href="{{.Slug}}">{{.Title}}</a>{{with .Summary}}<span class="text-muted"> — {{.}}</span>{{end}}{{if eq $.Section.Name "guides"}} <span class="text-muted">· {{.ReadMinutes}} min</span>{{end}}</li>{{end}}
 </ul>
+{{else}}
+<p class="mt-8 rounded-hex border border-line bg-surface px-4 py-3 text-sm text-muted" data-section-empty>Coming soon — this section is being written.</p>
+{{end}}
 {{template "partials/footer" .}}{{end}}

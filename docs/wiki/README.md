@@ -12,7 +12,8 @@ nothing is published to GitHub Pages or a `gh-pages` branch.
 
 ```
 docs/wiki/
-├── content/        # markdown + frontmatter (welcome, repl, release), site.toml
+├── content/        # markdown + frontmatter by section (start, guides,
+│                   # concepts, reference, operations), site.toml
 ├── theme/          # Go templates, tokens (theme.toml), static CSS, favicons + web manifest
 ├── resources/      # frontend sources: js (palette, random, widgets), tailwind css
 ├── public/         # vite output — NOT committed
@@ -54,3 +55,17 @@ way, which is what `just docs` runs.
 The frontend scaffold was generated once with `hex make frontend` and has
 been owned by hand since — the same relationship any hex app has with its
 generated scaffolding.
+
+## Writing docs
+
+Content lives under `content/<section>/`; `content/site.toml` declares the
+sections and their order (start, guides, concepts, reference, operations).
+The authoring rules — frontmatter fields, voice, code blocks, cross-links,
+snippet verification, and what a docs review checks — live in the style
+guide page, [`content/reference/style-guide.md`](content/reference/style-guide.md)
+(served at `/reference/style-guide`).
+
+Pages that no section prefix claims still build at their root URL but are
+not listed in any section index; place new pages inside a section. The five
+original pages live at the content root until the migration ticket moves
+them.

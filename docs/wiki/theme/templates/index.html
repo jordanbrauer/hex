@@ -27,12 +27,22 @@
   {{range .Stats.WantedTargets}}<span class="wikilink wikilink--missing">{{.}}</span>{{end}}
 </div>
 {{end}}
-{{range .Sections}}
-<section class="mt-10">
-  <h2 class="mb-3 text-2xl font-bold"><a class="text-text no-underline hover:text-accent" href="{{.Section.Prefix}}">{{.Section.Title}}</a></h2>
-  <ul class="m-0 list-disc pl-6">
-    {{range .Entries}}<li class="my-1"><a class="text-accent underline underline-offset-2" href="{{.Slug}}">{{.Title}}</a>{{with .Summary}}<span class="text-muted"> — {{.}}</span>{{end}}</li>{{end}}
-  </ul>
-</section>
-{{end}}
+{{/* The information architecture, in site.toml order: start, guides, concepts,
+     reference, operations. Each block is a card; an empty section keeps its
+     place with a coming-soon note so the nav never points at a blank page. */}}
+<div class="mt-10 grid gap-5 sm:grid-cols-2">
+  {{range .Sections}}
+  <section class="rounded-hex border border-line bg-surface px-5 py-4" data-section="{{.Section.Name}}">
+    <h2 class="mb-1 text-2xl font-bold"><a class="text-text no-underline hover:text-accent" href="{{.Section.Prefix}}">{{.Section.Title}}</a></h2>
+    {{template "partials/section-intro" .Section}}
+    {{if .Entries}}
+    <ul class="m-0 mt-3 list-disc pl-5 text-sm">
+      {{range .Entries}}<li class="my-1"><a class="text-accent underline underline-offset-2" href="{{.Slug}}">{{.Title}}</a>{{with .Summary}}<span class="text-muted"> — {{.}}</span>{{end}}</li>{{end}}
+    </ul>
+    {{else}}
+    <p class="mt-3 text-sm text-muted" data-section-empty>Coming soon — this section is being written.</p>
+    {{end}}
+  </section>
+  {{end}}
+</div>
 {{template "partials/footer" .}}{{end}}

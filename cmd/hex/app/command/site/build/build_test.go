@@ -752,8 +752,8 @@ func assertManifest(t *testing.T, out string) {
 }
 
 // TestExport_docsSiteSelectsTheReferenceEntryLayout builds docs/wiki — the
-// dogfood site, whose only section is the root "reference" one — and checks
-// its entries render the reference branch of the shared per-section entry
+// dogfood site — and checks its top-level /repl entry, which no section prefix
+// claims, renders the reference branch of the shared per-section entry
 // template, so the docs theme cannot drift from the example that exercises
 // the guides branch.
 func TestExport_docsSiteSelectsTheReferenceEntryLayout(t *testing.T) {

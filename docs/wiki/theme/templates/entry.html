@@ -1,5 +1,5 @@
 {{define "entry"}}{{template "partials/header" .}}
-{{/* Per-section layout, theme-only: guides get the guide header and a numbered outline; every other section keeps the reference layout. data-entry-layout is the stable hook. */}}
+{{/* Per-section layout, theme-only: guides get the guide header and a numbered outline of their steps (the page-title h1 is skipped so the first step is 1); every other section keeps the reference layout. data-entry-layout is the stable hook. */}}
 {{$layout := "reference"}}{{if eq .Entry.Section.Name "guides"}}{{$layout = "guide"}}{{end}}
 <article class="entry" data-entry-layout="{{$layout}}">
   {{template "partials/breadcrumbs" .}}
@@ -15,10 +15,12 @@
     {{range .Entry.Infobox}}<dt class="font-semibold text-muted">{{.Label}}</dt><dd class="m-0">{{.HTML}}</dd>{{end}}
   </dl>
   {{end}}
-  {{if .Entry.TOC}}
+  {{/* A guide whose body carries only the page title has no steps to outline; hide the box rather than render an empty numbered list. */}}
+  {{$showTOC := false}}{{range .Entry.TOC}}{{if or (ne $layout "guide") (ne .Level 1)}}{{$showTOC = true}}{{end}}{{end}}
+  {{if $showTOC}}
   <nav class="toc mb-6 rounded-hex bg-surface px-4 py-3 text-sm" data-toc>
     <em class="text-muted">{{if eq $layout "guide"}}In this guide{{else}}On this page{{end}}</em>
-    {{if eq $layout "guide"}}<ol class="mt-1 list-decimal pl-5">{{range .Entry.TOC}}<li class="{{if eq .Level 3}}ml-4{{end}}"><a class="no-underline hover:text-accent" href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ol>{{else}}<ul class="mt-1 list-disc pl-5">{{range .Entry.TOC}}<li class="{{if eq .Level 3}}ml-4{{end}}"><a class="no-underline hover:text-accent" href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
+    {{if eq $layout "guide"}}<ol class="mt-1 list-decimal pl-5">{{range .Entry.TOC}}{{if ne .Level 1}}<li class="{{if eq .Level 3}}ml-4{{end}}"><a class="no-underline hover:text-accent" href="#{{.ID}}">{{.Text}}</a></li>{{end}}{{end}}</ol>{{else}}<ul class="mt-1 list-disc pl-5">{{range .Entry.TOC}}<li class="{{if eq .Level 3}}ml-4{{end}}"><a class="no-underline hover:text-accent" href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
   </nav>
   {{end}}
   <div class="content">{{.Entry.HTML}}</div>
