@@ -1,0 +1,600 @@
+---
+title: HTTP server
+summary: "The Echo v4 wrapper: options and defaults, middleware order, server lifecycle, embedded static serving, streaming-safe compression, health routes, and error handling."
+aliases: [web, hex/web, http server, echo, echo server, middleware, static assets, static files, spa fallback, compression, gzip, health check, readiness, graceful shutdown]
+tags: [reference, http]
+verified_until: 2027-06-08
+infobox:
+  package: "`hex/web`"
+  provider: "`hex/web/provider`"
+  config: "`server.*` ([[Configuration]])"
+  related: "[[Providers]], [[Logging]], [[Views]], [[Assets]]"
+---
+
+# HTTP server
+
+`hex/web` wraps [labstack/echo](https://echo.labstack.com/) v4. A `Server` owns
+one `*echo.Echo` pre-wired with hex's middleware stack, health and readiness
+routes, optional embedded static serving and compression, and graceful
+shutdown. You register your own routes on the underlying Echo instance.
+
+The scope is deliberately medium (ADR-0006,
+`docs/adr/0006-web-scope-medium.md`): hex owns the server, the shared middleware
+stack, the health endpoints, and the shutdown path. It does **not** prescribe a
+controller, router, or directory convention — those stay application decisions.
+Every hex app that serves HTTP uses this package; the [[Providers]] lifecycle
+decides when it starts and stops.
+
+hex wraps Echo v4. An Echo v5 migration is planned but not shipped, so the
+`*echo.Echo` and `echo.Context` types in your handlers are v4 types.
+
+## When to use it
+
+- The app's web provider constructs a `Server`, binds it under `"http"`, and
+  starts it during Boot.
+- A routes provider resolves `*web.Server` from the [[Container]] and registers
+  handlers on `Echo()`.
+- A self-contained binary mounts embedded CSS/JS/images with `Server.Static`
+  instead of shipping a `public/` directory.
+- A test drives a real handler chain with `srv.Echo().ServeHTTP(rec, req)`
+  without opening a port.
+
+Do not build a second server per app. One `Server` owns one Echo instance, one
+middleware stack, and one listener; a second one duplicates the health routes
+and the logging contract.
+
+## The mental model
+
+A `Server` is an `*echo.Echo` plus the `Options` it was built from:
+
+```text
+web.New(Options)
+  ├── echo.New()
+  ├── middleware, outermost first:
+  │     RequestID → request logger → [CORS] → [compression] → Recover
+  ├── GET /healthz, GET /readyz (unless disabled or renamed)
+  └── timeouts copied onto the http.Server
+
+Start()  → blocks in the accept loop
+Shutdown(ctx) → drains in-flight requests until ctx's deadline
+```
+
+Requests travel through the middleware chain in registration order, then reach
+the route. `Echo()` is the escape hatch for everything the wrapper does not
+model: routes, groups, `Renderer`, `HTTPErrorHandler`, additional middleware,
+Echo's own static middleware.
+
+There is one rule that governs response middleware (ADR-0018 §2,
+`docs/adr/0018-hex-web-static-and-compression.md`): **set status and headers
+before the response commits** — on the first body write, an explicit `Flush`,
+or the return of a headers-only handler. Writes after the commit are dropped.
+Compression obeys the same rule from the other direction: it decides
+`Content-Encoding` at commit time and never pre-sets it, so an error response
+produced after the handler unwinds is plain identity rather than a plaintext
+body advertising `gzip`.
+
+## Options
+
+`web.New` applies defaults to the zero value. Every field is optional.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `Address` | `string` | `":8080"` | Listen address, e.g. `":8080"` or `"127.0.0.1:3000"`. |
+| `ReadTimeout` | `time.Duration` | Echo's default (none) | Copied to `http.Server.ReadTimeout`. |
+| `WriteTimeout` | `time.Duration` | Echo's default (none) | Copied to `http.Server.WriteTimeout`. |
+| `IdleTimeout` | `time.Duration` | Echo's default (none) | Copied to `http.Server.IdleTimeout`. |
+| `HealthPath` | `string` | `"/healthz"` | Liveness route. `""` means default; `"-"` disables the route. |
+| `ReadyPath` | `string` | `"/readyz"` | Readiness route. Same conventions as `HealthPath`. |
+| `ReadyFn` | `func(context.Context) error` | `nil` | Runs on every readiness request. `nil` error is 200; an error is 503 with the error text as the body. |
+| `CORS` | `bool` | `false` | Enables Echo's default CORS middleware: `*` origins, methods `GET, HEAD, PUT, PATCH, POST, DELETE`. |
+| `CORSConfig` | `*echomw.CORSConfig` | `nil` | Custom CORS configuration; setting it enables CORS even when `CORS` is false. |
+| `DisableRequestID` | `bool` | `false` | Skips the `RequestID` middleware. |
+| `DisableRecover` | `bool` | `false` | Skips panic recovery. Do not set this in production. |
+| `Compression` | `bool` | `false` | Enables hex's streaming-safe gzip middleware. |
+| `DisableLogger` | `bool` | `false` | Skips the `hex/log` request logger. |
+
+CORS is opt-in: the zero value sends no CORS headers, because many hex services
+are internal-only. Set `CORS: true` or provide a `CORSConfig`.
+
+The `HealthPath`/`ReadyPath` conventional values deserve attention: an empty
+string selects the default route, and the sentinel `"-"` disables it. Setting a
+custom path replaces the default; it does not mount both.
+
+## API
+
+| Symbol | Signature | Notes |
+|---|---|---|
+| `New` | `func New(opts Options) *Server` | Applies defaults, middleware, health routes, and timeouts. Does not listen. |
+| `Echo` | `func (s *Server) Echo() *echo.Echo` | The escape hatch: routes, groups, `Renderer`, `HTTPErrorHandler`, extra middleware. |
+| `Address` | `func (s *Server) Address() string` | The configured listen address. |
+| `Start` | `func (s *Server) Start() error` | Blocks in the accept loop. Returns `http.ErrServerClosed` after a normal `Shutdown`. |
+| `Shutdown` | `func (s *Server) Shutdown(ctx context.Context) error` | Graceful drain bounded by `ctx`. |
+| `Static` | `func (s *Server) Static(o StaticOptions) error` | Mounts an `fs.FS` under a prefix. See below. |
+| `Options` | `type Options struct` | The table above. |
+| `StaticOptions` | `type StaticOptions struct` | See [Static serving](#static-serving). |
+
+`hex/web/provider` implements `provider.Shutdowner`, which is how its graceful
+drain is wired into [[App|hex.App]] shutdown. See [[Providers]] for the
+interface.
+
+## Middleware order
+
+`web.New` registers middleware with `Echo().Use`, so the first one registered is
+the outermost. With everything enabled the order is:
+
+```text
+RequestID → request logger (hex/log) → CORS → compression → Recover → route
+```
+
+Consequences worth knowing:
+
+- **Request ID first.** The logger reads `X-Request-ID` from the response and
+  emits it as `request_id`, so the ID exists before the log line is written.
+- **Recover is innermost.** A panic unwinds to `Recover`, which writes a 500
+  through the Echo response that compression has already wrapped; the body and
+  its encoding stay consistent. The logger sits outside and records status 500.
+- **Compression sits inside CORS and outside Recover**, so CORS headers are set
+  before compression commits the response.
+
+Middleware you add with `Echo().Use` runs after the built-in stack, in the order
+you register it. Middleware that augments a response must respect the
+header-commit rule above.
+
+The request logger writes one structured line per request through
+[[Logging|hex/log]]: `method`, `path`, `status`, `latency`, `remote_ip`, plus
+`request_id` when present and `error` when the handler returned one. Successful
+requests log at Info, 4xx at Warn, and 5xx or handler errors at Error.
+
+## Lifecycle
+
+`New` → `Start` → `Shutdown` (an excerpt from `main`; `home` is your handler and
+the imports are `context`, `errors`, `net/http`, `time`, and `hex/log`):
+
+```go
+srv := web.New(web.Options{Address: ":8080"})
+
+srv.Echo().GET("/", home)
+
+go func() {
+	if err := srv.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Error("http", "error", err)
+	}
+}()
+
+// ... later, on SIGINT/SIGTERM
+ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+defer cancel()
+
+_ = srv.Shutdown(ctx)
+```
+
+`Start` blocks until the listener stops, so a real app runs it in a goroutine.
+Treat `http.ErrServerClosed` as success: it is what the accept loop returns after
+`Shutdown`. `Shutdown` closes the listener and waits for in-flight requests,
+bounded by the context — give it a deadline in seconds, not a zero timeout.
+
+`hex/web/provider` wraps this pattern: `Register` builds the server and binds it
+(no I/O), `Boot` starts it in a goroutine, and `Shutdown` drains it and returns
+any listener error that `Start` reported earlier. `provider.ServeCommand()` adds
+a `serve` command that blocks on `SIGINT`/`SIGTERM` so the deferred app shutdown
+can drain the server.
+
+Register routes before the accept loop starts. Echo's router is a dynamic trie,
+but mutating it while requests are being dispatched is not race-free. A routes
+provider whose Boot runs after the web provider registers routes while the
+listener is already accepting; that works in practice — Echo's mux accepts new
+routes at runtime — but it is not a synchronization guarantee. When the route
+set is fixed at startup, register it in the web provider's `Configure` hook,
+which runs before `Boot` starts the listener.
+
+## Configuration
+
+The web provider reads the `server` namespace, using `ExtraOptions` to fill gaps
+and to OR the boolean flags. The embedded defaults are:
+
+```toml
+# server.toml contributed by hex/web/provider
+address = ":8080"
+read_timeout = "10s"
+write_timeout = "10s"
+idle_timeout = "60s"
+health_path = "/healthz"
+ready_path = "/readyz"
+cors = false
+disable_request_id = false
+disable_recover = false
+disable_logger = false
+```
+
+| Config key | Option it feeds |
+|---|---|
+| `server.address` | `Options.Address` |
+| `server.read_timeout` | `Options.ReadTimeout` |
+| `server.write_timeout` | `Options.WriteTimeout` |
+| `server.idle_timeout` | `Options.IdleTimeout` |
+| `server.health_path` | `Options.HealthPath` |
+| `server.ready_path` | `Options.ReadyPath` |
+| `server.cors` | `Options.CORS` |
+| `server.disable_request_id` | `Options.DisableRequestID` |
+| `server.disable_recover` | `Options.DisableRecover` |
+| `server.disable_logger` | `Options.DisableLogger` |
+
+Precedence depends on the value's type:
+
+- **Strings and durations** take the config value when non-empty (a zero
+  duration counts as absent); `ExtraOptions` is the fallback. Because the
+  embedded defaults set all of them, change `server.address` in your own
+  `config/server.toml` rather than setting `ExtraOptions.Address`.
+- **Boolean flags** (`cors`, `disable_request_id`, `disable_recover`,
+  `disable_logger`) are OR-ed: `ExtraOptions` can turn one on, but cannot turn
+  off a config value that is already `true`.
+
+`ExtraOptions` is also the place for values config cannot express: `ReadyFn` and
+`CORSConfig`.
+
+Compression is not part of that mapping. `ExtraOptions.Compression` is not
+copied onto the built `Options`, and no `server.*` key turns it on, so a
+provider-registered server runs without hex's compression middleware. Enable it
+by constructing `web.New(web.Options{Compression: true})` yourself, or add
+another compression middleware through `Configure`:
+
+```go
+func compressThroughProvider() *webprovider.Provider {
+	return &webprovider.Provider{
+		Configure: func(srv *web.Server) error {
+			srv.Echo().Use(echomw.Gzip())
+
+			return nil
+		},
+	}
+}
+```
+
+The snippet needs `echomw "github.com/labstack/echo/v4/middleware"` and
+`webprovider "github.com/jordanbrauer/hex/web/provider"`.
+
+The two are not equivalent. hex's middleware skips event streams, small declared
+bodies, and incompressible media types, and honours a handler-chosen encoding;
+Echo's `Gzip` buffers writes up to `MinLength` and does not special-case
+`text/event-stream`. Pick one deliberately rather than layering both.
+
+The provider also exposes:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `Binding` | `"http"` | Container name for the `*web.Server`. |
+| `Namespace` | `"server"` | Config namespace to read. |
+| `ExtraOptions` | zero | Values layered under config, as described above. |
+| `PublicDir` | `""` | When set, served at `/` with Echo's static middleware from the OS filesystem. |
+| `Configure` | `nil` | Runs after the server is built and before it is bound; receives the `*web.Server`. |
+
+`PublicDir` exists for a development `public/` directory. It serves OS paths, not
+an `fs.FS`; for a self-contained binary use `Server.Static` instead.
+
+The provider also exports `Configs()`, the embedded `server.toml` and
+`server.cue` pair. Add it to `config.Provider.Sources` before your own config
+directory when you want the defaults and schema layered (see
+[[Configuration]]).
+
+## Static serving
+
+`Server.Static` mounts an application-supplied `fs.FS` under a URL prefix
+(ADR-0018). Assets ship inside the binary when the app embeds them; nothing is
+read from the working directory.
+
+| `StaticOptions` field | Default | Meaning |
+|---|---|---|
+| `FS` | required | Filesystem to serve. Typically an `embed.FS`. |
+| `Prefix` | `"/static/"` | URL prefix. Missing leading or trailing slashes are added. |
+| `Cache` | `"no-cache"` | `Cache-Control` applied to served files. |
+| `SPAFallback` | `""` | File served with `no-cache` for unmatched paths under the prefix. Empty means unmatched paths 404. |
+
+Behaviour:
+
+- Requests are path-cleaned against a rooted path, so `..` segments collapse and
+  cannot escape the FS root.
+- Files are served with `http.ServeContent`, so `Range` and
+  `If-Modified-Since` work, `Content-Type` comes from the extension, and
+  `HEAD` is registered alongside `GET`.
+- A directory is treated as a miss, so it falls through to the SPA fallback.
+- Real files always win over the fallback. The fallback itself always
+  revalidates, because it references content-hashed assets that change beneath
+  it.
+- With no fallback, an unmatched path under the prefix is a 404.
+
+Give hashed filenames `Cache: "public, max-age=31536000, immutable"` and
+unhashed ones the default `no-cache`. The prefix itself does not redirect: a
+request to `/static` with the default prefix is a 404, not a 301.
+
+## Compression
+
+`Options.Compression` installs hex's gzip middleware. It is opt-in and enabled
+only through `web.New`, as described under [Configuration](#configuration).
+
+It never pre-sets `Content-Encoding`; the decision happens when the response
+commits, from the status and headers the handler has set. That is what makes an
+error response safe: a handler that returns an error without writing a body
+leaves the response uncommitted, Echo's error handler writes the 500 after the
+chain unwinds, and the body is plain identity — never a plaintext 500 that
+claims to be gzip.
+
+Skips and side effects:
+
+| Situation | Result |
+|---|---|
+| Client does not send `Accept-Encoding: gzip` | Identity body; `Vary: Accept-Encoding` is still set. |
+| Status below 200, `204`, or `304` | No encoding, and no compression `Vary`. |
+| Handler already set `Content-Encoding` | The handler's choice is preserved. |
+| `Content-Type: text/event-stream` | Never compressed, so SSE flushes incrementally. |
+| `HEAD` request | Never compressed. |
+| Declared `Content-Length` below 1024 bytes | Not compressed; the length stays valid. |
+| No declared `Content-Length` (chunked/streaming) | Compressed; buffering to decide would break streaming. |
+| Compressible media type | `text/*`, JSON, JavaScript, XML and the common `+xml` types, `application/wasm`, `image/svg+xml`. |
+| No `Content-Type` set yet | Compressed; the handler may not have sniffed. |
+| Other media types (`application/pdf`, images) | Not compressed. |
+| Body gzipped | `Content-Length` is dropped (it no longer describes the body). |
+
+`Flush` and `Hijack` pass through to the underlying `http.ResponseWriter`, and
+`Unwrap` lets `http.ResponseController` reach it, so streaming endpoints and
+websocket upgrades keep working. Gzip writers are pooled; a response that was
+committed is finished exactly once.
+
+## Health and readiness
+
+`web.New` mounts two `GET` routes:
+
+| Route | Body | Status |
+|---|---|---|
+| `/healthz` | `ok` | Always 200 while the process is serving. |
+| `/readyz` | `ready` | 200 when `ReadyFn` is nil or returns nil. |
+
+When `ReadyFn` returns an error, `/readyz` responds 503 with the error text as
+the body. Liveness answers "is the process up"; readiness answers "should the
+load balancer send traffic yet" — a database ping, a cache warm-up, a
+migrations-complete flag. Keep `ReadyFn` cheap and non-blocking where possible;
+it runs on every probe.
+
+Disable either route with `"-"`, or rename it. The provider maps
+`server.health_path` and `server.ready_path` onto the same conventions.
+
+## Error handling
+
+hex/web installs no custom `HTTPErrorHandler`. A handler that returns an error
+gets Echo's default behaviour: an `*echo.HTTPError` renders its status and
+message; any other error renders a 500. Recovered panics also render a 500, and
+the server keeps serving.
+
+That means mapping domain errors to statuses is your handler's job. The
+[[Validation]] page shows the pattern for turning a `hex/errors` code into a
+status, and [[Providers]] covers where a global mapper would live if you install
+one on `Echo().HTTPErrorHandler`.
+
+Error responses from a handler that already started writing cannot change the
+status or add headers — the commit rule again. Validate, authorize, and resolve
+dependencies before the first write.
+
+## Example
+
+This program starts a server on a free port, calls the health route and a
+parameterised route, then shuts it down. It is a real listener, not a recorder:
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/labstack/echo/v4"
+
+	"github.com/jordanbrauer/hex/web"
+)
+
+// freePort asks the kernel for an unused port, then releases it. A real
+// service uses a fixed address; examples need a port that is free in CI.
+func freePort() string {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+
+	addr := l.Addr().String()
+	_ = l.Close()
+
+	return addr
+}
+
+func main() {
+	srv := web.New(web.Options{
+		Address:       freePort(),
+		DisableLogger: true, // keep this example's output deterministic
+	})
+
+	srv.Echo().GET("/hello/:name", func(c echo.Context) error {
+		return c.String(http.StatusOK, "hi "+c.Param("name"))
+	})
+
+	go func() {
+		if err := srv.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			panic(err)
+		}
+	}()
+
+	base := "http://" + srv.Address()
+
+	// Wait for the accept loop. A real service waits on /readyz instead.
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if resp, err := http.Get(base + "/healthz"); err == nil {
+			_ = resp.Body.Close()
+
+			break
+		}
+	}
+
+	for _, path := range []string{"/healthz", "/hello/hex"} {
+		resp, err := http.Get(base + path)
+		if err != nil {
+			panic(err)
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		fmt.Printf("GET %s -> %d %q\n", path, resp.StatusCode, body)
+	}
+
+	// The example's client holds a keep-alive connection; close it so the
+	// graceful drain can finish immediately.
+	http.DefaultClient.CloseIdleConnections()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(ctx); err != nil {
+		panic(err)
+	}
+
+	fmt.Println("shutdown complete")
+}
+```
+
+```text
+GET /healthz -> 200 "ok"
+GET /hello/hex -> 200 "hi hex"
+shutdown complete
+```
+
+Static serving and compression work the same way without a listener — drive the
+Echo instance directly:
+
+```go
+package main
+
+import (
+	"compress/gzip"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing/fstest"
+
+	"github.com/labstack/echo/v4"
+
+	"github.com/jordanbrauer/hex/web"
+)
+
+func serve(srv *web.Server, path string, headers map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+
+	rec := httptest.NewRecorder()
+	srv.Echo().ServeHTTP(rec, req)
+
+	return rec
+}
+
+func main() {
+	dist := fstest.MapFS{
+		"css/app.css": {Data: []byte("body { color: rebeccapurple; }\n")},
+		"index.html":  {Data: []byte("<div id=app></div>\n")},
+	}
+
+	srv := web.New(web.Options{DisableLogger: true})
+	if err := srv.Static(web.StaticOptions{
+		FS:          dist,
+		Cache:       "public, max-age=31536000, immutable",
+		SPAFallback: "index.html",
+	}); err != nil {
+		panic(err)
+	}
+
+	rec := serve(srv, "/static/css/app.css", nil)
+	fmt.Printf("asset %d %q cache=%q\n", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
+
+	rec = serve(srv, "/static/settings/profile", nil)
+	fmt.Printf("fallback %d %q cache=%q\n", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
+
+	zipped := web.New(web.Options{Compression: true, DisableLogger: true})
+	zipped.Echo().GET("/json", func(c echo.Context) error {
+		return c.JSON(http.StatusOK, map[string]string{"data": strings.Repeat("hex-", 400)})
+	})
+	zipped.Echo().GET("/boom", func(c echo.Context) error {
+		return fmt.Errorf("kaboom")
+	})
+
+	rec = serve(zipped, "/json", map[string]string{"Accept-Encoding": "gzip"})
+	gz, _ := gzip.NewReader(rec.Body)
+	body, _ := io.ReadAll(gz)
+	fmt.Printf("compressed %d encoding=%q vary=%q body=%.12q...\n", rec.Code, rec.Header().Get("Content-Encoding"), rec.Header().Get("Vary"), body)
+
+	rec = serve(zipped, "/boom", map[string]string{"Accept-Encoding": "gzip"})
+	fmt.Printf("error %d encoding=%q body=%q\n", rec.Code, rec.Header().Get("Content-Encoding"), strings.TrimSpace(rec.Body.String()))
+}
+```
+
+```text
+asset 200 "body { color: rebeccapurple; }\n" cache="public, max-age=31536000, immutable"
+fallback 200 "<div id=app></div>\n" cache="no-cache"
+compressed 200 encoding="gzip" vary="Accept-Encoding" body="{\"data\":\"hex"...
+error 500 encoding="" body="{\"message\":\"Internal Server Error\"}"
+```
+
+## Failure modes
+
+| Situation | Result |
+|---|---|
+| `Start` cannot bind the address | Returns the listener error (`net.OpError`, usually `EADDRINUSE`). The provider logs it and reports it from `Shutdown`. |
+| `Start` returns after a normal `Shutdown` | `http.ErrServerClosed`; treat it as success. |
+| `Shutdown` context expires | Returns the context error. The listener is already closed; connections still draining are not forcibly closed. |
+| `Static` without `StaticOptions.FS` | `web: StaticOptions.FS is required`. |
+| `Static` request for a missing file, no fallback | 404. |
+| `Static` traversal attempt (`..`, encoded `..%2f`) | Collapses to a path inside the FS root; it cannot escape it. The collapsed name may still match a root-level file. |
+| `Static` request for a directory | Treated as a miss; falls through to the SPA fallback or 404. |
+| Handler panics, `DisableRecover` false | 500; server keeps serving. |
+| Handler panics, `DisableRecover` true | The panic reaches `net/http`, which closes the connection and logs to stderr. |
+| Handler errors under compression | Plaintext error body with no `Content-Encoding`. |
+| CORS not enabled | No `Access-Control-*` headers on any response. |
+| `ReadyFn` returns an error | 503 with the error text as the body. |
+| Route registered after `Start` while serving | Usually routed, but the registration races Echo's trie; register routes before the listener starts. |
+
+## Threading and ownership
+
+- The `Server` is safe to use concurrently once it is serving. `Echo()` is a
+  plain accessor for the underlying instance.
+- Echo's router is not safe to mutate concurrently with dispatch. Do all route
+  and middleware registration before `Start`.
+- The gzip writer pool is guarded by `sync.Pool`; per-request state lives on the
+  request's writer, so requests do not share encoding state.
+- The `Server` creates the listener and owns it. `Shutdown` (or the provider's
+  `Shutdown`) is the only correct way to stop it; abandoning `Start`'s goroutine
+  leaks the listener.
+- `Server` does not own the handler graph. Anything a handler allocates — a
+  database handle, a client — is owned by the provider that built it.
+- The request logger writes through the process-wide `hex/log` logger; see
+  [[Logging]] for the level and output contract.
+
+## References
+
+- GoDoc: [`hex/web`](https://pkg.go.dev/github.com/jordanbrauer/hex/web),
+  [`hex/web/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/web/provider)
+- Upstream: [Echo v4 documentation](https://echo.labstack.com/docs)
+- ADR-0006 (`docs/adr/0006-web-scope-medium.md`) — why the scope is a server plus
+  the standard middleware, not a routing convention.
+- ADR-0018 (`docs/adr/0018-hex-web-static-and-compression.md`) — embedded static
+  serving, the header-commit rule, and the streaming-safe compression contract.
+- Tests: `web/web_test.go`, `web/static_test.go`, `web/compress_test.go`
+- Guide: [[Install and scaffold your first project]] — `hex init --web`
+  scaffolds the server, the routes provider, and `config/server.toml`.
+- Example: `examples/swapi/app/provider/routes.go` registers routes on a
+  provider-built server; `examples/swapi/app/controller/controllers.go` renders
+  through [[Views]].
+- Related: [[Providers]], [[Container]], [[Configuration]], [[Logging]],
+  [[Views]], [[Assets]]
