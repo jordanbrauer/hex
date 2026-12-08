@@ -178,4 +178,5 @@ goroutines.
 - ADR-0016 (`docs/adr/0016-runtime-environment-first-class.md`) — the strict
   enum, aliases, detection order, and `.env.<env>` layering.
 - Tests: `env/env_test.go`, `hextest/hextest_test.go`
-- Related: [[App]], [[Providers]], [[Install and scaffold your first project]]
+- Related: [[App]], [[Providers]], [[Configure environments and secrets]],
+  [[Install and scaffold your first project]]

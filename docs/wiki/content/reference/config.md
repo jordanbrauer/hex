@@ -442,7 +442,8 @@ before `Load` so CUE validates the values the process will actually read.
   environment and `.env.<environment>` layering.
 - Tests: `config/config_test.go`, `config/env_overlay_test.go`,
   `config/schema_test.go`, `config/package_test.go`
-- Guide: [[Install and scaffold your first project]] — `config/`, `app/provider/config.go`,
-  and `hex publish`.
+- Guides: [[Install and scaffold your first project]] — `config/`,
+  `app/provider/config.go`, and `hex publish`; [[Configure environments and secrets]] —
+  layering, `.env` overlays, and secrets boundaries in a scaffold.
 - Related: [[Environments]], [[Providers]], [[App]], [[Container]],
   [[Feature flags]], [[Internationalisation]]
