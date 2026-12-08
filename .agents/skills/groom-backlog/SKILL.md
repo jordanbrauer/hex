@@ -48,7 +48,7 @@ board plus docs/ADR history is more context than one pass should hold.
 1. **Stale reference** — a path, package, flag, command or doc the ticket names no longer exists.
    Check `refs`, description, notes; `test -e <path>`; `grep -rn` for flags/commands. Known traps from
    past renames: `wiki/…` → `site/…`, `hex wiki` → `hex site`, `wiki.toml` → `site.toml`,
-   `--wiki-*` → `--hex-*`, `docs/release.md` → `docs/wiki/content/release.md`.
+   `--wiki-*` → `--hex-*`, `docs/release.md` → `docs/wiki/content/operations/releasing.md`.
 2. **Already implemented** — `git log --all --grep="TASK-N"` has a commit, or the described symbol/flag
    exists, while status is To Do. Code "seeming to exist" is not enough — need a commit or a live
    symbol/flag/behaviour.

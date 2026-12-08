@@ -45,7 +45,7 @@ func tabulate(t *lua.LTable) string {
 
 // prependIndexColumn adds a `#` column at column 0 with 0-indexed
 // row numbers, so tabulate output matches nushell-style listings
-// (see docs/wiki/content/repl.md for the reference shape).
+// (see docs/wiki/content/reference/lua/repl.md for the reference shape).
 func prependIndexColumn(cols []string, rows [][]string) ([]string, [][]string) {
 	newCols := make([]string, 0, len(cols)+1)
 	newCols = append(newCols, "#")

@@ -175,8 +175,9 @@ scanning `git log`.
 - **Update documentation** in the same PR. If you add or change public
   API, update the package doc comment. Follow the docs style guide
   ([`docs/wiki/content/reference/style-guide.md`](./docs/wiki/content/reference/style-guide.md)).
-  If you touch REPL behaviour, update `docs/wiki/content/repl.md`. If you make
-  a load-bearing decision, add an ADR under `docs/adr/`.
+  If you touch REPL behaviour, update
+  `docs/wiki/content/reference/lua/repl.md`. If you make a load-bearing
+  decision, add an ADR under `docs/adr/`.
 
 ## Code conventions
 

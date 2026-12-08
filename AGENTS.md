@@ -27,8 +27,8 @@ not the app template.
 - `docs/adr/` — architecture decisions that are locked in. Read the ADR
   covering the area you're touching before changing it. If your change
   invalidates an ADR, propose a new ADR to supersede it in the same PR.
-- `docs/wiki/content/repl.md` — user-facing REPL reference; keep in sync with
-  `lua/repl/` changes.
+- `docs/wiki/content/reference/lua/repl.md` — user-facing REPL reference;
+  keep in sync with `lua/repl/` changes.
 - `.agents/skills/` — Agent Skills (spec-compliant `SKILL.md`) for the
   repo's multi-step workflows: `add-hex-package`, `add-generator`,
   `cut-release`, `regen-manpages`, plus the backlog workflow:

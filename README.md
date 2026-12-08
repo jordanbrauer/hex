@@ -195,7 +195,8 @@ Runnable example apps under [`examples/`](./examples):
 - [`docs/adr/`](./docs/adr) — architecture decisions, numbered and
   written in past tense. Read the ADR covering the area you're touching
   before changing it.
-- [`docs/wiki/content/repl.md`](./docs/wiki/content/repl.md) — user-facing REPL reference.
+- [`docs/wiki/content/reference/lua/repl.md`](./docs/wiki/content/reference/lua/repl.md)
+  — user-facing REPL reference.
 - [`backlog/docs/`](./backlog/docs) — planning docs and design docs for
   work-in-flight proposals, tracked alongside tasks in the backlog.
 - [`CONTEXT.md`](./CONTEXT.md) — hex-specific vocabulary (App, Container,

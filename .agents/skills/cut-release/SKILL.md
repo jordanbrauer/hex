@@ -5,8 +5,8 @@ description: Cut a hex release — tag, GitHub Release, GoReleaser pipeline, Hom
 
 # Cut a hex release
 
-Canonical reference: `docs/wiki/content/release.md` — read it if anything here
-conflicts. The pipeline ships **the `hex` CLI only**; the library is
+Canonical reference: `docs/wiki/content/operations/releasing.md` — read it if
+anything here conflicts. The pipeline ships **the `hex` CLI only**; the library is
 consumed via `go get` against the same git tag.
 
 ## Sequence
@@ -48,7 +48,8 @@ or hit **Request** on the package page.
 - **Unsigned binaries are deliberate.** The formula uses `brews:` (not
   `homebrew_casks:`) so Homebrew's `tar` extraction drops the quarantine
   xattr — no Gatekeeper prompts, no notarisation. Don't "fix" this
-  without reading the Gatekeeper section of `docs/wiki/content/release.md`.
+  without reading the Gatekeeper section of
+  `docs/wiki/content/operations/releasing.md`.
 - **`build.Version()` feeds `hex init`.** The running CLI's version
   becomes the `require` line in scaffolded go.mod files. Builds without
   VCS info report `dev`, which scaffolds an invalid go.mod *on purpose*

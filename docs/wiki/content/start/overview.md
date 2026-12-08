@@ -1,7 +1,7 @@
 ---
 title: What hex is
 summary: "The mental model behind hex: an App, a Container, providers with a lifecycle, and a CLI that scaffolds and wires them."
-aliases: [start here, overview, introduction, what is hex]
+aliases: [start here, overview, introduction, what is hex, welcome, hex documentation]
 tags: [start, architecture]
 verified_until: 2027-06-08
 ---
@@ -98,6 +98,17 @@ The framework is a set of small packages that compose. Grouped by concern:
 - **Small utilities** — `clock`, `id`, `errors`, `hash`, and the rest of the
   helper packages.
 
+## This site
+
+The documentation you are reading is static content in the hex repository
+(`docs/wiki/content/`), built and served by the framework's own `site` engine —
+the same relationship `docs/man/` has with the CLI's manpages. `just docs-site`
+builds it with a freshly built `hex` binary; the site is a release artifact and
+is never embedded in the framework binary
+(`docs/adr/0023-frontend-is-generator-scaffolding.md`). Architecture decisions
+live in `docs/adr/`, rendered by any site you point at them; they are
+deliberately not part of this content tree.
+
 ## Where to go next
 
 - [[Install and scaffold your first project]] — install the CLI, run
@@ -110,5 +121,8 @@ The framework is a set of small packages that compose. Grouped by concern:
   every `hex init` and `hex make` flag.
 - [Operations](/operations/) — running hex for real: releases, telemetry,
   security.
-- [[REPL]] and [[Lua bindings]] — the scriptable runtime every scaffold wires
-  in.
+- [[REPL]] and [[Lua bindings]] — console into a booted app and expose your own
+  packages to Lua and Teal.
+- [[Site hooks]] — extend the build pipeline of the engine that renders this
+  site.
+- [[Releasing hex]] — how a hex release is cut, published, and installed.
