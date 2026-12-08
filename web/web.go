@@ -1,9 +1,9 @@
 // Package web is a hex-opinionated wrapper around labstack/echo/v4.
 //
 // A Server owns an *echo.Echo instance pre-wired with the hex-standard
-// middleware stack (request ID, panic recovery, CORS, structured logging
-// through hex/log) and health/readiness endpoints. Consumers register
-// routes on the underlying echo instance via Echo().
+// middleware stack (request ID, panic recovery, structured logging
+// through hex/log, opt-in CORS) and health/readiness endpoints. Consumers
+// register routes on the underlying echo instance via Echo().
 //
 // See ADR-0006 for scope decisions: hex/web is medium-scope. It owns the
 // server, middleware, health endpoints, and graceful shutdown. It does
@@ -39,7 +39,8 @@ import (
 )
 
 // Options configures a new Server. All fields are optional; the zero value
-// yields a Server listening on :8080 with the full middleware stack.
+// yields a Server listening on :8080 with the default middleware stack
+// (CORS and compression are opt-in; no Disable* switch is set).
 type Options struct {
 	// Address is the listen address (e.g. ":8080", "127.0.0.1:3000").
 	// Defaults to ":8080".
@@ -51,12 +52,12 @@ type Options struct {
 	WriteTimeout time.Duration
 	IdleTimeout  time.Duration
 
-	// HealthPath is the route that reports application liveness. Defaults
-	// to "/healthz". Set to "" to disable.
+	// HealthPath is the route that reports application liveness. Empty
+	// means the default, "/healthz"; set it to "-" to disable the route.
 	HealthPath string
 
-	// ReadyPath is the route that reports application readiness. Defaults
-	// to "/readyz". Set to "" to disable.
+	// ReadyPath is the route that reports application readiness. Empty
+	// means the default, "/readyz"; set it to "-" to disable the route.
 	ReadyPath string
 
 	// ReadyFn is invoked on ReadyPath. Return nil for 200 OK, or an error
@@ -64,8 +65,10 @@ type Options struct {
 	// 200.
 	ReadyFn func(context.Context) error
 
-	// CORS toggles the default CORS middleware. Defaults to true. Pass
-	// CORSConfig to customise; the default allows all origins/methods.
+	// CORS toggles the default CORS middleware. Opt-in: the zero value
+	// disables it. Set CORS true for the stock config (all origins and
+	// methods), or pass CORSConfig to customise — a non-nil CORSConfig
+	// also enables the middleware.
 	CORS       bool
 	CORSConfig *echomw.CORSConfig
 

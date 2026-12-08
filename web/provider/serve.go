@@ -18,8 +18,12 @@ import (
 // The web provider registers *web.Server during hex.App.Bootstrap and
 // starts the listener in its Boot phase, so by the time this command's
 // RunE fires the server is already accepting connections. RunE
-// therefore just blocks until SIGINT or SIGTERM, letting main.go's
-// deferred Shutdown drain the server gracefully.
+// therefore just blocks until SIGINT or SIGTERM and returns.
+//
+// RunE does not shut the server down. Graceful drain belongs to
+// app.Shutdown, which main must run before the process exits; a deferred
+// Shutdown is skipped when main ends through os.Exit, as the current
+// scaffold does.
 //
 // The command needs nothing from the kernel, so it takes no arguments —
 // consumer apps mount it next to ReplCommand/RunCommand, which do.
@@ -27,8 +31,11 @@ func ServeCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "serve",
 		Short: "Run the HTTP server in the foreground",
-		Long: "Blocks until SIGINT or SIGTERM is received, then hands off\n" +
-			"to the deferred app shutdown for graceful cleanup.\n\n" +
+		Long: "Blocks until SIGINT or SIGTERM is received, then returns.\n" +
+			"Shutdown is the app's job: the web provider drains the server\n" +
+			"from hex.App.Shutdown, which main must call before exiting.\n" +
+			"A deferred Shutdown is skipped when main ends through os.Exit\n" +
+			"(the current scaffold's shape).\n\n" +
 			"The web listener is started during app bootstrap (see the\n" +
 			"web provider's Boot); this command's only job is to keep\n" +
 			"the process alive.",

@@ -217,7 +217,8 @@ func (l *Local) Put(_ context.Context, p string, content []byte) error {
 	return os.WriteFile(full, content, l.opts.FileMode)
 }
 
-// Writer opens a streaming write. Close truncates any existing file.
+// Writer opens a streaming write. The file is opened with O_CREATE|O_TRUNC,
+// so an existing file is truncated at open, not on Close.
 func (l *Local) Writer(_ context.Context, p string) (io.WriteCloser, error) {
 	full, err := l.resolve(p)
 	if err != nil {

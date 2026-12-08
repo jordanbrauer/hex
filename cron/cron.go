@@ -69,8 +69,9 @@ func WithSeconds() Option {
 	}
 }
 
-// New returns a Cron with the given options. Timezone defaults to time.Local;
-// use robfig options via WithRobfigOption for advanced control.
+// New returns a Cron with the given options. The timezone is time.Local —
+// hex exposes no option for changing it; the options above (WithSeconds)
+// are the only scheduler knobs.
 func New(opts ...Option) *Cron {
 	c := &Cron{
 		byName: make(map[string]robcron.EntryID),

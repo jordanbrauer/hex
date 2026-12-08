@@ -13,12 +13,11 @@
 //	    And there should be 3 elements matching ".user-card"
 //	    And "button[data-testid=add-user]" should exist
 //
-//	  Scenario: bad credentials
-//	    When I post form to "/login":
-//	      | email    | user@example.com |
-//	      | password | wrong            |
+//	  Scenario: anonymous user is rejected
+//	    When I send header "Accept" = "application/json"
+//	    And I visit "/dashboard"
 //	    Then the response status should be 401
-//	    And I should see "bad credentials"
+//	    And I should see "unauthorized"
 //
 // Usage from a test:
 //
@@ -31,10 +30,16 @@
 //	    suite.Run()
 //	}
 //
-// The Client factory is called ONCE PER SCENARIO so each scenario
-// gets a fresh cookie jar and a clean request state. State that
-// should persist across scenarios (seeded rows, cached files, etc.)
-// belongs on the app itself, not the client.
+// The Client factory is called lazily, on the first step that needs a
+// client, and its result is reused for the whole suite — every scenario
+// in one suite shares the client's cookie jar, default headers, and last
+// response. Give each feature its own suite to isolate them, and keep
+// state that must persist across scenarios (seeded rows, cached files,
+// etc.) on the app itself, not the client.
+//
+// The vocabulary is request-and-assert only: no step sends a form or any
+// other request body, and no step runs JavaScript. Add those as custom
+// steps, or drop to webtest.Client directly.
 package bdd
 
 import (
@@ -45,15 +50,15 @@ import (
 )
 
 // Register attaches the standard webtest step vocabulary to suite.
-// factory is invoked once per scenario to build a fresh Client bound
-// to the app under test.
+// factory is invoked lazily, once per suite, to build the Client bound
+// to the app under test; every scenario in the suite shares it.
 //
 // Register does not run the suite — callers call suite.Run() when
 // they've added any additional app-specific steps.
 func Register(suite *bdd.Suite, factory func() *webtest.Client) {
-	// Client lifecycle. Every scenario gets a fresh one so cookies,
-	// last-response state, and default headers reset cleanly. The
-	// clientHolder lazily builds on the first step per scenario.
+	// Client lifecycle. The holder is created once per Register call, so
+	// the first step that runs builds the client and every later step —
+	// in every scenario of this suite — reuses it.
 	current := &clientHolder{factory: factory}
 
 	// Request steps.
@@ -136,8 +141,8 @@ func Register(suite *bdd.Suite, factory func() *webtest.Client) {
 	})
 }
 
-// clientHolder is the closure state that gives every step access
-// to the current scenario's Client, rebuilt lazily via factory.
+// clientHolder is the closure state that gives every step access to
+// the suite's Client, built lazily via factory on first use.
 type clientHolder struct {
 	factory func() *webtest.Client
 	client  *webtest.Client

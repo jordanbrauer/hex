@@ -270,8 +270,9 @@ func (e *Engine) Partial(w io.Writer, block string, data any) error {
 	return t.Execute(w, data)
 }
 
-// Names returns the sorted list of registered template names for
-// error messages and debugging.
+// Names returns the loaded template names, comma-joined in unspecified
+// (map-iteration) order, for error messages and debugging. Sort it
+// yourself when you need a stable order.
 func (e *Engine) Names() string {
 	if e == nil || e.tmpl == nil {
 		return "(none)"

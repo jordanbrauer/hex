@@ -13,11 +13,13 @@ func CleanPath(p string) (string, error) { return cleanPath(p) }
 
 // cleanPath validates and normalises a disk path.
 //
-//   - Empty strings, absolute paths, and paths containing "." or ".."
-//     segments are rejected (ErrInvalidPath).
+//   - Empty strings, absolute paths, and paths containing a ".." segment
+//     are rejected (ErrInvalidPath).
 //   - Backslashes are converted to forward slashes so Windows callers can
 //     use either separator.
-//   - Multiple consecutive slashes collapse to one.
+//   - Multiple consecutive slashes and "." segments are cleaned away
+//     ("a/./b" becomes "a/b"). A path that resolves to the disk root is
+//     returned as ".".
 //
 // Returned paths are always forward-slash-separated and relative.
 func cleanPath(p string) (string, error) {

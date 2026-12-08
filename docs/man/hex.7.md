@@ -65,7 +65,8 @@ these markers** — they are how **hex**(1) finds where to register new code.
 :   in `app/provider/routes.go` — HTTP route registrations.
 
 `// hex:repl`
-:   in `app/provider/repl_bindings.go` — Lua REPL module bindings.
+:   in `app/provider/repl_bindings.go` — Lua REPL module bindings. Reserved:
+    no generator writes here yet, so add bindings by hand above the marker.
 
 # COMMAND PLUGINS
 

@@ -17,13 +17,14 @@ import (
 )
 
 // ReplCommand returns a cobra `repl` command that opens an interactive
-// Teal/Lua REPL against the app's shared *hex/lua.Environment.
+// Teal, Lua or Fennel REPL against the app's shared *hex/lua.Environment.
 //
-// The REPL sees every Lua module registered by framework providers
-// (agent, and — as Phase 3 lands — db, config, cache, log, events,
-// queue, env) and by consumer providers (domain services). This is
-// the Tinker / Rails console / Phoenix IEx analogue for hex apps:
-// shell into a pod, inspect the live DB, prototype a script.
+// The REPL sees every Lua module installed by framework providers
+// (config, env, events and log from hex/lua/provider; db, cache, queue,
+// policy, disk, i18n, ai, search and site from their own providers) and
+// by consumer providers (domain services). This is the Tinker / Rails
+// console / Phoenix IEx analogue for hex apps: shell into a pod, inspect
+// the live DB, prototype a script.
 //
 // Consumer apps mount it under their root command; the scaffolder
 // wires it automatically. Wire it manually with:
@@ -31,9 +32,9 @@ import (
 //	rootCmd.AddCommand(luaprovider.ReplCommand(app))
 //
 // Mode selection precedence (highest to lowest):
-//  1. --mode flag on the command
-//  2. repl.mode in the app config
-//  3. Teal (framework default)
+//  1. --mode flag on the command (`teal`/`tl`, `lua`, `fennel`/`fnl`)
+//  2. repl.mode in the app config (a scaffold ships "fennel")
+//  3. Teal (code fallback when no mode is configured)
 //
 // A prod banner is added when app.Environment() reports Production.
 func ReplCommand(app *hex.App) *cobra.Command {
@@ -42,10 +43,12 @@ func ReplCommand(app *hex.App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "repl",
 		Short: "Interactive REPL wired to the app container",
-		Long: "Opens an interactive Teal (default) or Lua REPL against\n" +
-			"the app's shared Lua environment. Every module registered\n" +
-			"by framework and consumer providers is available via\n" +
-			"require(). Use `global x: T = v` in Teal mode to declare\n" +
+		Long: "Opens an interactive Teal, Lua or Fennel REPL against\n" +
+			"the app's shared Lua environment. The mode comes from\n" +
+			"--mode, then repl.mode in the config (a scaffold ships\n" +
+			"\"fennel\"), then the Teal code fallback. Every module\n" +
+			"registered by framework and consumer providers is available\n" +
+			"via require(). Use `global x: T = v` in Teal mode to declare\n" +
 			"variables that persist across lines.\n\n" +
 			"Exit with Ctrl+D, \"exit\", or \"quit\".",
 		Args: cobra.NoArgs,
@@ -72,13 +75,13 @@ func ReplCommand(app *hex.App) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&overrideMode, "mode", "", "override configured mode: teal | lua")
+	cmd.Flags().StringVar(&overrideMode, "mode", "", "override configured mode: teal (tl) | lua | fennel (fnl)")
 
 	return cmd
 }
 
 // resolveMode picks the REPL language: --mode flag first, then
-// config `repl.mode`, then the Teal default.
+// config `repl.mode`, then the Teal code fallback.
 func resolveMode(app *hex.App, override string) repl.Mode {
 	if m := parseMode(override); m != nil {
 		return *m

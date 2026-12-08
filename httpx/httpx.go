@@ -2,10 +2,15 @@
 //
 // It wraps *http.Client with:
 //
-//   - retries via hex/retry (exponential backoff, respects Retry-After),
+//   - retries via hex/retry (exponential backoff; a Retry-After header is
+//     not honoured),
 //   - default timeout,
-//   - structured request/response logging through hex/log,
-//   - a request-ID header for cross-service correlation.
+//   - structured request/response logging through hex/log.
+//
+// It does not inject a request-ID header, and it does not restrict retries
+// to idempotent methods: every method, POST included, is retried on the
+// configured status codes. Callers that need idempotency guarantees must
+// enforce them themselves.
 //
 // Consumers who need something the wrapper does not expose can reach the
 // underlying *http.Client via Client.Underlying.
@@ -55,9 +60,9 @@ type Options struct {
 	// MaxBackoff caps individual backoffs. Zero means 30s.
 	MaxBackoff time.Duration
 
-	// RetryOn is the set of HTTP status codes that trigger a retry
-	// (idempotent methods only). Zero-value defaults to
-	// {429, 500, 502, 503, 504}.
+	// RetryOn is the set of HTTP status codes that trigger a retry, for
+	// every method (idempotency is the caller's concern). Zero-value
+	// defaults to {429, 500, 502, 503, 504}.
 	RetryOn []int
 
 	// UserAgent, when non-empty, is set on every outbound request unless

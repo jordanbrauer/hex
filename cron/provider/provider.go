@@ -26,12 +26,6 @@ type Provider struct {
 	// Options is passed to cron.New (e.g. cron.WithSeconds()).
 	Options []cron.Option
 
-	// ShutdownTimeout caps the wait for in-flight jobs on Shutdown.
-	// Zero means "use the context passed to Shutdown as-is."
-	//
-	// Not currently used to add its own timeout because provider
-	// consumers already own the shutdown ctx — keeping it as a field
-	// leaves the door open.
 	sched *cron.Cron
 }
 

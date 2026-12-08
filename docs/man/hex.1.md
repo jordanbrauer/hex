@@ -648,10 +648,12 @@ hex publish web --force
 
 ## hex repl
 
-Opens an interactive Teal (default) or Lua REPL against
-the app's shared Lua environment. Every module registered
-by framework and consumer providers is available via
-require(). Use `global x: T = v` in Teal mode to declare
+Opens an interactive Teal, Lua or Fennel REPL against
+the app's shared Lua environment. The mode comes from
+--mode, then repl.mode in the config (a scaffold ships
+"fennel"), then the Teal code fallback. Every module
+registered by framework and consumer providers is available
+via require(). Use `global x: T = v` in Teal mode to declare
 variables that persist across lines.
 
 Exit with Ctrl+D, "exit", or "quit".
@@ -665,7 +667,7 @@ hex repl [flags]
 Options:
 
 `--mode` *string*
-:   override configured mode: teal | lua
+:   override configured mode: teal (tl) | lua | fennel (fnl)
 
 ## hex run
 

@@ -18,8 +18,13 @@ type (
 
 // NewTool constructs a typed agent tool. The input struct produces a
 // JSON schema via reflection; the handler runs when the model calls
-// the tool. Errors returned from the handler are surfaced to the
-// model as a tool error response (allowing recovery / retry).
+// the tool.
+//
+// A handler error is critical: the agent stops the turn immediately and
+// the model never sees the failure. To hand the model a recoverable tool
+// error, return ToolResponse{Type: "text", Content: message, IsError:
+// true} instead — that value is fed back as the tool's result and the
+// loop continues.
 //
 // Example:
 //

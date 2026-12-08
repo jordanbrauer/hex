@@ -23,7 +23,8 @@
 //   - Paths are always forward-slash-separated, regardless of host OS.
 //     The local driver translates to filepath.Separator internally.
 //   - Paths do not start with "/". They are relative to the disk's root.
-//   - "." and ".." segments are rejected as invalid — no path traversal.
+//   - ".." segments are rejected as invalid — no path traversal. "."
+//     segments are normalised away instead.
 //
 // Not-found semantics: every read-shaped method returns ErrNotFound when
 // the path does not exist. Consumers use errors.Is(err, disk.ErrNotFound)
@@ -41,8 +42,8 @@ import (
 // does not exist on the disk.
 var ErrNotFound = errors.New("disk: not found")
 
-// ErrInvalidPath is returned when a path is empty, absolute, or contains
-// traversal segments (".", "..").
+// ErrInvalidPath is returned when a path is empty, absolute, or contains a
+// traversal ("..") segment.
 var ErrInvalidPath = errors.New("disk: invalid path")
 
 // Disk is the driver-facing interface. Implementations must be safe for
@@ -73,8 +74,9 @@ type Disk interface {
 	// directories are created automatically.
 	Put(ctx context.Context, path string, content []byte) error
 
-	// Writer opens path for streaming writes. Any existing file is truncated
-	// when Close is called. Missing parent directories are created.
+	// Writer opens path for streaming writes. Any existing file is
+	// truncated when the writer is opened, not on Close. Missing parent
+	// directories are created.
 	Writer(ctx context.Context, path string) (io.WriteCloser, error)
 
 	// Delete removes the file at path. Deleting a missing file is not an
@@ -103,10 +105,10 @@ type Disk interface {
 
 	// -- addressing ---------------------------------------------------------
 
-	// URL returns a publicly reachable URL for path. Local disks may return
-	// a file:// URL or a URL prefix + path if the disk was configured with
-	// one; cloud disks return whatever their backend exposes as a public
-	// URL. Returns ErrNotSupported if the driver has no URL scheme.
+	// URL returns a publicly reachable URL for path. Local disks return the
+	// configured URL prefix plus the cleaned path, or ErrNotSupported when
+	// no prefix is set; cloud disks return whatever their backend exposes as
+	// a public URL.
 	URL(ctx context.Context, path string) (string, error)
 }
 

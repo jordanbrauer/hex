@@ -176,8 +176,9 @@ bounded by the context — give it a deadline in seconds, not a zero timeout.
 `hex/web/provider` wraps this pattern: `Register` builds the server and binds it
 (no I/O), `Boot` starts it in a goroutine, and `Shutdown` drains it and returns
 any listener error that `Start` reported earlier. `provider.ServeCommand()` adds
-a `serve` command that blocks on `SIGINT`/`SIGTERM` so the deferred app shutdown
-can drain the server.
+a `serve` command that blocks on `SIGINT`/`SIGTERM`; it does not shut anything
+down itself — draining is `hex.App.Shutdown`'s job, and a deferred `Shutdown` is
+skipped when `main` ends through `os.Exit` (see [[hex init]]).
 
 Register routes before the accept loop starts. Echo's router is a dynamic trie,
 but mutating it while requests are being dispatched is not race-free. A routes

@@ -6,6 +6,10 @@
 - **Related:** ADR-0017 (`hex/lua/plugin` discovery), decision-18 (design record), decision-14 (site hooks)
 - **Tracker:** milestone m-8; TASK-123 (this record); migrations TASK-104 (env/log/config/events/queue), TASK-124 (db), TASK-125 (ai), TASK-112 (site); follow-ups TASK-117, TASK-118, TASK-121; naming rule TASK-126
 
+> **Naming note:** this record predates the CLI rename and spells the
+> command `gen-lua`. The command is now `hex gen lua` (`gen-man` became
+> `hex gen man`). The historical spelling is kept in the text below.
+
 ## Decision
 
 We gave every framework Lua binding one Cobra-shaped module descriptor and

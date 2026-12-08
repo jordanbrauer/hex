@@ -1,7 +1,9 @@
 # hex/lua REPL defaults. Namespace is "repl".
 #
-# mode = "teal" | "lua"
-#   Interactive language for `<app> repl`. Teal by default; strict
-#   typechecking with a persistent session env. Set to "lua" for a
-#   looser Lua REPL — implicit globals allowed, no typechecker.
+# mode = "teal" | "lua" | "fennel"
+#   Interactive language for `<app> repl`. This file ships "fennel", so
+#   Fennel is the effective default for a scaffolded app. Teal gives
+#   strict typechecking with a persistent session env; "lua" is a looser
+#   REPL — implicit globals allowed, no typechecker. When the resolved
+#   config carries no mode at all, the code fallback is Teal.
 mode = "fennel"

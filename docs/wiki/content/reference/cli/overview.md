@@ -59,9 +59,9 @@ projects; the project's own binary (`go run . serve`, `myapp repl`) runs them.
 `ReplCommand` and `RunCommand`, and any app that registers that provider gets
 them under its own binary name. `hex run --check` validates a script's
 syntax/types without executing it, and `hex repl --mode teal|lua|fennel`
-overrides the configured mode for one session (the flag's help text lists only
-the two common ones; `fennel`/`fnl` and `tl` are accepted too, and an unknown
-value falls back to Teal without an error).
+overrides the configured mode for one session (the help lists `teal (tl)`,
+`lua` and `fennel (fnl)`; an unknown value is ignored, so the next source in
+the precedence chain — the configured mode, then Teal — wins).
 
 `gen` is hidden from `hex --help` because it regenerates this repository's own
 committed artifacts; `completion` is hidden by Cobra's default. Both still run

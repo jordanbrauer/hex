@@ -47,7 +47,8 @@ var configFS embed.FS
 
 // Configs returns the embedded default TOML + CUE files this provider
 // contributes to hex/config. Add it to hex/config.Provider.Sources to
-// pick up the "repl" namespace (mode = "teal" | "lua").
+// pick up the "repl" namespace (mode = "teal" | "lua" | "fennel";
+// the embedded default is "fennel").
 func Configs() fs.FS {
 	sub, err := fs.Sub(configFS, "config")
 	if err != nil {

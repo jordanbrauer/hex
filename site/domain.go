@@ -43,7 +43,8 @@ type Frontmatter struct {
 // Draft from an author's "draft: true"; an entry.finalized hook may replace
 // the whole set.
 type Flags struct {
-	// Draft marks a page the author considers unpublished.
+	// Draft marks a page the author considers unpublished. It does not
+	// hide or exclude the page from the build.
 	Draft bool
 }
 
@@ -126,7 +127,8 @@ type SiteInfo struct {
 }
 
 // Tag is a slugged category attached to one or more entries. Display
-// preserves authored casing; Slug is the URL form ("/tag/internal-platform").
+// preserves authored casing; Slug is the slugified form ("internal-platform"),
+// served at "/tag/internal-platform".
 type Tag struct {
 	Display string
 	Slug    string

@@ -40,8 +40,7 @@ func Register(suite *bdd.Suite, factory func() *webtest.Client)
 `Register` adds every step below to `suite` and returns. It does not run the
 suite; add your own steps, then call `suite.Run()`.
 
-The client lifecycle is the one detail to get right, because the package doc
-describes it more optimistically than the code behaves:
+The client lifecycle is the one detail to get right:
 
 - `factory` is called lazily on the first step that needs a client.
 - It is called **once per suite**, not once per scenario. The client — cookie
@@ -112,8 +111,8 @@ part of the expression; the phrase after the keyword is.
 
 These are current gaps, not planned behaviour:
 
-- **POST forms.** The package doc shows a `When I post form to "<path>":` step
-  with a data table; no such step exists. A feature that uses it fails with
+- **POST forms.** A `When I post form to "<path>":` step with a data table is
+  not registered. A feature that uses it fails with
   `cannot find step definition for step: When I post form to …`. Write it
   yourself (see the custom-step example below).
 - **Request bodies.** There is no step for a JSON, text, or raw body on

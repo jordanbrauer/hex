@@ -63,11 +63,11 @@ const (
 	// discarded. Useful in tests.
 	ExporterNone Exporter = iota
 	// ExporterStdout writes spans and metrics as JSON to stdout.
-	// Default for dev.
+	// Common choice for development.
 	ExporterStdout
 	// ExporterOTLP ships to an OTLP-compatible collector over gRPC.
-	// Production default. Endpoint is picked from OTEL_EXPORTER_OTLP_ENDPOINT
-	// environment variable per the OTel spec.
+	// Common choice for production. Endpoint is picked from
+	// OTEL_EXPORTER_OTLP_ENDPOINT environment variable per the OTel spec.
 	ExporterOTLP
 )
 
@@ -84,7 +84,10 @@ type Options struct {
 	// "dev", "staging", "production"). Optional.
 	Environment string
 
-	// Exporter selects the exporter. Defaults to ExporterStdout.
+	// Exporter selects the exporter. The zero value is ExporterNone, so
+	// telemetry is discarded unless an exporter is chosen explicitly; pass
+	// ExporterStdout or ExporterOTLP. (The telemetry provider's config
+	// defaults to "stdout".)
 	Exporter Exporter
 
 	// ResourceAttributes are additional key/value pairs attached to every

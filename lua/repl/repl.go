@@ -1,13 +1,13 @@
 // Package repl provides an interactive Read-Eval-Print Loop for
-// Teal and Lua sources, wired to a caller-provided *lua.Environment.
+// Teal, Lua and Fennel sources, wired to a caller-provided *lua.Environment.
 //
-// The framework's `hex repl` CLI uses this against a bare
-// environment. Scaffolded applications use it against their own
-// container's shared environment, so every Lua module registered by
-// framework providers (db, config, cache, log, events, queue, env,
-// ai/agent, ...) and by consumer providers (domain services) is
-// available at the prompt — the Tinker / Rails console / Phoenix
-// IEx pattern for hex apps.
+// The framework's `hex repl` CLI uses this against the CLI's own
+// kernel. Scaffolded applications use it against their container's
+// shared environment, so every Lua module registered by framework
+// providers (db, cache, config, disk, env, events, i18n, log, policy,
+// queue, search, site, ai, ...) and by consumer providers (domain
+// services) is available at the prompt — the Tinker / Rails console /
+// Phoenix IEx pattern for hex apps.
 //
 // Teal mode uses a persistent tl.init_env so declarations on one
 // line remain visible on subsequent lines (see hex/lua/teal.Session).
@@ -41,9 +41,9 @@ import (
 type Mode int
 
 const (
-	// ModeTeal evaluates input as Teal by default. This is the
-	// framework default — Teal's type-checker catches typos and
-	// mistakes in interactive sessions, and Teal source falls
+	// ModeTeal evaluates input as Teal. This is the zero value and the
+	// fallback when no mode is configured — Teal's type-checker catches
+	// typos and mistakes in interactive sessions, and Teal source falls
 	// through to Lua for expressions that don't need typing.
 	ModeTeal Mode = iota
 
@@ -99,7 +99,8 @@ func (m Mode) toLanguage() hexlua.Language {
 
 // Options configures a REPL run.
 type Options struct {
-	// Mode selects Teal (default) or Lua.
+	// Mode selects the language: Teal (the zero value and the fallback
+	// when no mode is configured), Lua, or Fennel.
 	Mode Mode
 
 	// In, Out, ErrOut are the REPL's I/O streams. Any zero value
