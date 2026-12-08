@@ -35,16 +35,11 @@ section index — place new pages in a section.
 
 The five original pages have moved into their sections: welcome became
 [[What hex is]] in `start/`, and the REPL, Lua bindings, site hooks, and release
-pages live under `reference/lua/`, `reference/site/`, and `operations/`. Four of
-the old slugs (`/welcome`, `/repl`, `/release`, `/hooks`) still build as
-one-paragraph legacy stubs that link to the canonical page, because the engine has
-no redirect route. `/lua-bindings` has no stub: that slug is also the canonical
-page's title, and a stub would shadow `[[Lua bindings]]` in the wikilink resolver
-(the first registration wins), so the old URL returns 404 until redirects exist.
-A `[[wikilink]]` that spells an old slug rather than a canonical title —
-`[[hooks]]` or `[[repl]]` — still lands on the stub, which links onward; prefer
-the canonical title (`[[Site hooks]]`, `[[REPL]]`). Do not add more root-level
-pages, and never grow a stub back into content.
+pages live under `reference/lua/`, `reference/site/`, and `operations/`. The old
+URLs (`/welcome`, `/repl`, `/release`, `/hooks`, `/lua-bindings`) are
+intentionally **404** until the site gains redirect support; no legacy stubs are
+kept. Do not add root-level compatibility pages — use aliases for wikilink/search
+compatibility and let the redirect feature handle URLs when it lands.
 
 ## Frontmatter
 
@@ -259,10 +254,9 @@ A docs review checks, in order:
 
 1. **Builds.** `just docs-site` succeeds, and the changed page appears in the
    built `index.html`, its section index, `search-index.json`, and `graph.json`.
-2. **Links.** Every wikilink resolves (no red links), every moved page keeps its
-   old URL or an alias, and no page is orphaned from the section indexes (the
-   documented legacy stubs at `/welcome`, `/repl`, `/release`, and `/hooks` are
-   the one exception: they sit at the content root by design).
+2. **Links.** Every wikilink resolves (no red links), moved pages carry aliases
+   for wikilink/search compatibility, and no page is orphaned from the section
+   indexes. Old URLs are allowed to 404 until redirect support lands.
 3. **Snippets.** Commands and code ran against the current tree; output matches.
 4. **Frontmatter.** Title and summary are real; aliases and tags are useful;
    `verified_until` is a date, not a wish.

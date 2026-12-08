@@ -67,9 +67,7 @@ guide page, [`content/reference/style-guide.md`](content/reference/style-guide.m
 
 Pages that no section prefix claims still build at their root URL but are
 not listed in any section index; place new pages inside a section. The five
-original pages moved into `start/`, `reference/`, and `operations/`; the
-`/welcome`, `/repl`, `/release`, and `/hooks` slugs remain as one-paragraph
-stubs that link to the canonical page, because the engine has no redirect
-route. `/lua-bindings` deliberately has no stub: the slug matches the canonical
-page's title, and a stub would shadow every `[[Lua bindings]]` link, so that
-old URL 404s until redirects exist.
+original pages moved into `start/`, `reference/`, and `operations/`; their old
+URLs (`/welcome`, `/repl`, `/release`, `/hooks`, `/lua-bindings`) intentionally
+404 until the site gains redirect support. No legacy stubs are kept — aliases
+cover wikilinks/search only.
