@@ -453,8 +453,10 @@ grep -o '2 pages · 2 links · 0 red' dist/index.html
 
 Pages are written as `<slug>/index.html` with root-relative links, which is what
 makes the output hostable at a domain root without a rewrite rule. `search/index.html`
-is a small client-side page over `/search-index.json`; `404.html` is the themed
-not-found page.
+is a small client-side page over `/search-index.json`: it matches the same
+fields the command palette uses (`title`, `aliases`, `summary`, `tags`,
+`infobox`, `body`) and links each hit's directory-style `url`. `404.html` is the
+themed not-found page.
 
 ## Serve it and watch changes
 

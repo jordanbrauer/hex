@@ -407,7 +407,9 @@ func writeFile(dir, rel string, fn func(io.Writer) error) error {
 }
 
 // staticSearchPage renders a self-contained client-side search page that
-// filters /search-index.json in the browser.
+// filters /search-index.json in the browser. Its fields mirror the index
+// payload's searchable documents (see render.SearchIndexJSON), and results
+// render through text nodes so page titles and summaries cannot inject HTML.
 func staticSearchPage(w io.Writer, siteTitle string) error {
 	page := `<!doctype html>
 <html lang="en">
@@ -422,30 +424,48 @@ func staticSearchPage(w io.Writer, siteTitle string) error {
 <form onsubmit="event.preventDefault();run()"><input id="q" type="search" placeholder="Search the docs…" autofocus></form>
 <ul id="results"></ul>
 <script>
-const idx = fetch('/search-index.json').then(r => r.json()).catch(() => ({docs: []}));
-function el(tag, text, href) {
+const INDEX_URL = '/search-index.json';
+// The searchable fields of each search-index.json document.
+const FIELDS = ['title', 'aliases', 'summary', 'tags', 'infobox', 'body'];
+const idx = fetch(INDEX_URL).then(r => r.json()).catch(() => ({docs: []}));
+function el(tag, text) {
   const e = document.createElement(tag);
   if (text) e.textContent = text;
-  if (href) { const a = document.createElement('a'); a.href = href; a.textContent = text; e.appendChild(a); }
   return e;
+}
+function haystack(doc) {
+  return FIELDS.map(f => doc[f] || '').join(' ').toLowerCase();
+}
+function result(doc) {
+  const li = el('li');
+  const a = document.createElement('a');
+  a.href = doc.url || doc.id || '/';
+  a.textContent = doc.title || doc.id || doc.url;
+  li.appendChild(a);
+  const snippet = doc.summary || (doc.body || '').slice(0, 140);
+  if (snippet) { const p = el('p', snippet); p.className = 'muted'; li.appendChild(p); }
+  return li;
+}
+function clear(out) {
+  while (out.firstChild) out.removeChild(out.firstChild);
 }
 function render(docs, q) {
   const out = document.getElementById('results');
-  out.innerHTML = '';
+  clear(out);
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = docs.filter(d => terms.every(t =>
-    ((d.t || '') + ' ' + (d.d || '') + ' ' + (d.x || '') + ' ' + (d.g || []).join(' ')).toLowerCase().includes(t)));
+  if (!terms.length) return;
+  const hits = docs.filter(d => {
+    const text = haystack(d);
+    return terms.every(t => text.includes(t));
+  });
   if (!hits.length) { out.appendChild(el('li', 'No results for “' + q + '”.')); return; }
   for (const d of hits.slice(0, 25)) {
-    const li = el('li');
-    li.appendChild(el('strong', d.t, d.s + '/'));
-    if (d.d) { const p = el('p', d.d); p.className = 'muted'; li.appendChild(p); }
-    out.appendChild(li);
+    out.appendChild(result(d));
   }
 }
 async function run() {
   const q = document.getElementById('q').value.trim();
-  if (!q) return;
+  if (!q) { clear(document.getElementById('results')); return; }
   render((await idx).docs || [], q);
 }
 </script>

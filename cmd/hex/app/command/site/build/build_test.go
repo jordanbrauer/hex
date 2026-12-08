@@ -9,6 +9,8 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +20,12 @@ import (
 // fixtureTheme is the shared test theme (copied from the former default
 // theme; the engine ships none).
 const fixtureTheme = "../testdata/theme"
+
+var (
+	searchFieldsDeclRE  = regexp.MustCompile(`const FIELDS = \[([^\]]*)\]`)
+	searchFieldNameRE   = regexp.MustCompile(`'([^']+)'`)
+	legacySearchFieldRE = regexp.MustCompile(`\bd\.[tdsxg]\b`)
+)
 
 // writeContent builds a small content tree in a temp dir.
 func writeContent(t *testing.T) string {
@@ -134,6 +142,181 @@ func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
 	if entry := read("guides/getting-started/index.html"); !strings.Contains(entry, "data-toc") {
 		t.Error("entry page missing the TOC scroll-spy hook")
 	}
+}
+
+// TestExport_staticSearchPageFindsIndexedEntries guards the static export's
+// client-side search against the search-index.json contract. The emitted page
+// must read the same document fields the renderer writes, so a built site can
+// find a known term and link its exported URL; the legacy d.t/d.d/… accessors
+// returned nothing.
+func TestExport_staticSearchPageFindsIndexedEntries(t *testing.T) {
+	content := filepath.Join("..", "testdata", "search-content")
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{
+		Dir: content, Out: out, Title: "Search & Rescue", ThemeDir: fixtureTheme,
+	}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	payload := readSearchIndex(t, out)
+
+	doc := searchDocByTitle(payload.Docs, "Deep dive")
+	if doc == nil {
+		t.Fatalf("search-index.json has no Deep dive document: %v", payload.Docs)
+	}
+
+	// AC #2: the index contract is unchanged — every indexed field the page
+	// needs is present under its established name.
+	for _, field := range []string{"id", "url", "title", "summary", "aliases", "tags", "infobox", "body"} {
+		if doc[field] == "" {
+			t.Errorf("Deep dive search document lost %q: %v", field, doc)
+		}
+	}
+
+	page := readAsset(t, out, "search/index.html")
+
+	// AC #1: the page declares the contract's searchable fields.
+	fields := staticSearchFields(t, page)
+
+	wantFields := []string{"title", "aliases", "summary", "tags", "infobox", "body"}
+	if !slices.Equal(fields, wantFields) {
+		t.Errorf("static search FIELDS = %v, want the index contract %v", fields, wantFields)
+	}
+
+	if legacy := legacySearchFieldRE.FindString(page); legacy != "" {
+		t.Errorf("static search page still reads the legacy field accessor %q", legacy)
+	}
+
+	// The filter itself must build its haystack from those fields with an empty
+	// fallback (a document without aliases or tags must not match "undefined").
+	for _, want := range []string{
+		"FIELDS.map(f => doc[f] || '')",
+		"const text = haystack(d);",
+		"return terms.every(t => text.includes(t));",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("static search page no longer filters on the index fields: missing %q", want)
+		}
+	}
+
+	// Results link the document's exported URL and display its title.
+	if !strings.Contains(page, "a.href = doc.url") || !strings.Contains(page, "a.textContent = doc.title") {
+		t.Error("static search results should link doc.url and display doc.title")
+	}
+
+	// Run the page's contract against the emitted payload: the known term only
+	// exists in the fixture page's searchable fields.
+	hits := searchDocsByFields(payload.Docs, fields, "quuxfinder")
+	if len(hits) != 1 {
+		t.Fatalf("contract search for quuxfinder = %d hits, want 1: %v", len(hits), hits)
+	}
+
+	if hits[0]["title"] != "Deep dive" {
+		t.Errorf("hit title = %q, want Deep dive", hits[0]["title"])
+	}
+
+	if hits[0]["url"] != "/guides/deep-dive/" {
+		t.Errorf("hit url = %q, want the exported directory-style URL", hits[0]["url"])
+	}
+
+	// The linked URL resolves in the export.
+	hitPage := filepath.Join(filepath.FromSlash(strings.Trim(hits[0]["url"], "/")), "index.html")
+	if readAsset(t, out, hitPage) == "" {
+		t.Errorf("search hit url %q has no exported page", hits[0]["url"])
+	}
+
+	// Escaping: results build text nodes from the payload, never HTML, and the
+	// page title is escaped.
+	if !strings.Contains(page, "textContent") || strings.Contains(page, "innerHTML") {
+		t.Error("static search page should render results as text nodes, not HTML")
+	}
+
+	if !strings.Contains(page, "<title>Search · Search &amp; Rescue</title>") {
+		t.Errorf("static search page title is not escaped: %.200q", page)
+	}
+
+	if !strings.Contains(page, "No results for") {
+		t.Error("static search page lost its empty state")
+	}
+}
+
+// searchIndexPayload is the /search-index.json document shape.
+type searchIndexPayload struct {
+	Docs []map[string]string `json:"docs"`
+}
+
+// readSearchIndex decodes an exported site's search-index.json.
+func readSearchIndex(t *testing.T, out string) searchIndexPayload {
+	t.Helper()
+
+	var payload searchIndexPayload
+
+	if err := json.Unmarshal([]byte(readAsset(t, out, "search-index.json")), &payload); err != nil {
+		t.Fatalf("search-index.json is not valid JSON: %v", err)
+	}
+
+	return payload
+}
+
+// searchDocByTitle returns the document with the given title, or nil.
+func searchDocByTitle(docs []map[string]string, title string) map[string]string {
+	for _, doc := range docs {
+		if doc["title"] == title {
+			return doc
+		}
+	}
+
+	return nil
+}
+
+// staticSearchFields extracts the exported search page's FIELDS contract.
+func staticSearchFields(t *testing.T, page string) []string {
+	t.Helper()
+
+	match := searchFieldsDeclRE.FindStringSubmatch(page)
+	if match == nil {
+		t.Fatalf("static search page has no FIELDS contract: %.400q", page)
+	}
+
+	var fields []string
+
+	for _, quoted := range searchFieldNameRE.FindAllStringSubmatch(match[1], -1) {
+		fields = append(fields, quoted[1])
+	}
+
+	return fields
+}
+
+// searchDocsByFields applies the page's field contract to index documents.
+func searchDocsByFields(docs []map[string]string, fields []string, query string) []map[string]string {
+	terms := strings.Fields(strings.ToLower(query))
+
+	var hits []map[string]string
+
+	for _, doc := range docs {
+		parts := make([]string, 0, len(fields))
+		for _, field := range fields {
+			parts = append(parts, doc[field])
+		}
+
+		if matchesAllTerms(strings.ToLower(strings.Join(parts, " ")), terms) {
+			hits = append(hits, doc)
+		}
+	}
+
+	return hits
+}
+
+// matchesAllTerms reports whether text contains every term.
+func matchesAllTerms(text string, terms []string) bool {
+	for _, term := range terms {
+		if !strings.Contains(text, term) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func TestExport_writesTheLinkGraph(t *testing.T) {
