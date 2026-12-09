@@ -45,8 +45,9 @@ The visible symptoms are:
 3. `public/` means both source and output depending on the frontend mode.
 4. The scaffold serves `public/` from the OS filesystem and does not use
    `hex/asset`; docs/site does.
-5. Docs templates and content live in a repo-level docs project rather than
-   being owned by the app that generates the docs.
+5. Docs source is split from the generated artifact: content/theme/frontend
+   live in a repo-level project rather than next to the app's generated
+   manpages and reference pipeline.
 6. Jade is supported by `view` and `site` but not by the generator, and the
    current per-file preprocessor cannot resolve includes/extends.
 7. Generated reference documentation (decision-22) has no site source seam
@@ -106,6 +107,35 @@ manpages.
 
 ---
 
+## 4.1 Owner-aligned direction (2026-12-08)
+
+The following planning choices are settled for the first frontend slice. They
+do not authorize implementation or settle the remaining site-binding/Jade work.
+
+- Built frontend URLs are under `/assets/`; `/` remains the hand-authored
+  public root (favicon, robots, uploads, SPA fallback).
+- All build output lives under the application's `dist/`:
+  `dist/web/` for the app frontend, `dist/wiki/` for the complete docs artifact.
+- App frontend source is collocated under `web/`:
+  `web/views/`, `web/resources/`, `web/public/`, with `package.json` and the
+  build config beside them.
+- Docs source is collocated under `docs/wiki/` next to `docs/man/`:
+  `content/`, `theme/`, `resources/`, `package.json` and the build config.
+  `docs/wiki/public` disappears as an intermediate output.
+- `public/` is hand-authored source served at `/`; it is not build output.
+- `asset` accepts a disk-backed `Source`; generated apps must not hardcode
+  `os.DirFS`. `hex/disk` provides the configured storage; an `fs.FS` adapter
+  remains for embedded assets and theme files.
+- `web/provider` mounts the configured asset set at `/assets`, binds
+  `"assets"`, and no longer owns `PublicDir`.
+- `web.Static` remains for hand-authored `web/public` files and SPA fallback.
+- Stable asset paths come first. Logical-key Vite manifest resolution and
+  immutable hashing are a later `asset` feature.
+- `site/provider` resolving `"assets"` and unioning theme assets is deferred
+  until the shared app/docs asset work.
+
+---
+
 ## 5. Ownership model
 
 ### 5.1 Source
@@ -114,9 +144,12 @@ Source is hand-authored and app-owned:
 
 - hand-written guides, concepts, reference prose;
 - the docs theme/templates;
-- the docs frontend source (`resources/`, `package.json`, build config);
-- the app frontend source;
-- manpage intros/footers (embedded in `cmd/hex` today).
+- the docs frontend source (`docs/wiki/resources/`, `package.json`, build
+  config);
+- the app frontend source (`web/resources/`, `public/`, `package.json`, build
+  config);
+- manpage intros/footers (embedded in `cmd/hex` today) and generated manpage
+  sources under `docs/man/`.
 
 For hex itself, the app is `cmd/hex`. For a consumer, it is their binary.
 
@@ -160,13 +193,13 @@ What is missing is app-owned docs source plus the derived-reference pipeline.
 
 | Contract | Owns | Does not own |
 |---|---|---|
-| `web` | HTTP transport, middleware, arbitrary static/SPA mounting | built-asset semantics, docs, templates |
-| `asset` | built frontend FS, URL resolution, manifest, cache, MIME | template rendering, content |
+| `web` | HTTP transport, middleware, mounting the configured asset set, arbitrary static/SPA files | asset source/storage, docs, templates |
+| `asset` | built frontend `Source` (disk or FS), URL resolution, manifest, cache, MIME | template rendering, content, disk configuration |
 | `view` | template sets, extensions/preprocessors, funcs, data files, dialect, Render/Partial | HTTP, asset serving, site content |
 | `site` | content sources, generated entries, special pages, indexes, graph/search/lexicon, renderer | app views, framework themes, frontend build |
 | `theme` | a site view bundle: templates, theme assets, tokens, funcs | content, frontend build |
 | `gen` | derived artifacts from app surface | serving, rendering, theme |
-| `cmd/hex` | hex's own app: commands, docs source, embedded intros | framework mechanism |
+| `cmd/hex` | hex's own app: commands, embedded intros | framework mechanism, docs source |
 
 ### 6.1 Container bindings
 
@@ -179,8 +212,9 @@ A shared binding story makes an app and a docs site composable:
 "site"     *site.Site
 ```
 
-Open question: whether `site/provider` should require an explicit `Assets`
-field, resolve `"assets"`, or both (explicit wins).
+`web/provider` owns mounting the `"assets"` binding. Whether `site/provider`
+requires an explicit `Assets` field, resolves `"assets"`, or both (explicit
+wins) is deferred until the theme-union design.
 
 ### 6.2 Site sources
 
@@ -210,65 +244,86 @@ general special-page contract:
 
 This is a site-engine concern, not a frontend-generator concern.
 
+### 6.4 Asset source
+
+`asset` should not read an OS path directly. It accepts a narrow read source:
+
+```go
+type Source interface {
+    Get(ctx context.Context, path string) ([]byte, error)
+    Reader(ctx context.Context, path string) (io.ReadCloser, error)
+    Size(ctx context.Context, path string) (int64, error)
+    LastModified(ctx context.Context, path string) (time.Time, error)
+}
+```
+
+`disk.Disk` satisfies this read subset. An `fs.FS` adapter covers embedded
+assets and theme files. `hex/disk/provider` owns disk configuration; `asset`
+owns serving, manifest lookup and URL mapping. Generated apps resolve a
+configured disk (for example `dist/web`) through the container instead of
+calling `os.DirFS`.
+
 ---
 
-## 7. Recommended layout and URLs
+## 7. Agreed layout and URLs
 
-These are proposals, not accepted decisions.
+These are owner-aligned planning choices, not implementation authorization.
 
 ### 7.1 App
 
 ```text
 myapp/
+├── web/
+│   ├── views/
+│   ├── resources/             # CSS/JS/TS source
+│   ├── public/                # hand-authored static served at /
+│   ├── package.json
+│   └── vite.config.js
+├── dist/
+│   └── web/                   # generated frontend served at /assets
 ├── app/
-├── web/views/                 # app templates
-├── resources/                 # frontend source
-├── public/                    # built output
-├── package.json
-└── vite.config.js
+└── docs/                      # optional docs project
 ```
 
 ### 7.2 Hex's own docs
 
 ```text
-cmd/hex/
-├── docs/                      # app-owned docs source (location TBD)
-│   ├── content/
-│   ├── theme/
-│   └── frontend/
-└── ...
+docs/
+├── man/                       # generated manpage sources
+└── wiki/
+    ├── content/               # hand-written content
+    ├── theme/                 # templates + theme assets
+    ├── resources/             # docs frontend source
+    ├── package.json
+    └── vite.config.js
+
+dist/
+└── wiki/                      # complete docs artifact
 ```
 
-or a top-level app-owned `docs/` source tree. The source may be embedded in
-`cmd/hex` or read from disk; that is an open question. It is not framework
-code and must not live inside `hex/site`.
+The docs source stays next to `docs/man/`; it is not moved into `cmd/hex`.
+A consumer app uses the same `docs/wiki/` layout.
 
-### 7.3 Consumer docs
+### 7.3 URLs
 
 ```text
-myapp/
-├── docs/
-│   ├── content/
-│   ├── theme/
-│   └── frontend/
-└── ...
+/assets/*     built frontend output (stable paths first)
+/*            hand-authored public files, favicon, robots, uploads, SPA fallback
 ```
 
-`hex make docs` can scaffold this once; the app owns it thereafter.
+The app scaffold moves from `/css`, `/js`, `/vendor` to `/assets/` and uses
+`asset()` in templates. It is a breaking change, but hex is pre-1.0.
 
-### 7.4 URLs
+### 7.4 Build flow
 
-```text
-/assets/*     built frontend output (hashed in production)
-/*            favicon, robots.txt, uploads, SPA fallback
-```
-
-This implies moving the app scaffold from `/css`, `/js`, `/vendor` to
-`/assets/` and using `asset()` in templates. It is a breaking change, but hex
-is pre-1.0. The alternative is two permanent conventions.
-
-`public/` should always be generated output. In plain-JS mode, source should
-live under `resources/` and be copied/bundled into `public/`.
+- App: `web/resources` → `dist/web`; `dist/web` is the disk source for
+  `asset`; `web/public` is served at `/` by `web.Static`.
+- Docs: `docs/wiki/resources` builds directly to `dist/wiki/assets`;
+  `hex site build` writes HTML/JSON into `dist/wiki` while preserving
+  `assets/`. Theme assets are copied by the site build.
+- There is no `docs/wiki/public` or `dist/wiki-assets` intermediate.
+- `dist/` is entirely generated and gitignored. A plain app has `dist/web`;
+  a docs project adds `dist/wiki`.
 
 ---
 
@@ -281,6 +336,7 @@ hex gen man
 hex gen lua
 hex site serve
 hex site build
+hex site serve
 hex make frontend
 ```
 
@@ -312,6 +368,9 @@ Open questions:
   or built only in CI/release?
 - Does `hex gen docs` work from an installed binary, or only in-repo/CI?
 - How do consumer apps mount the visible `gen` group and their docs source?
+- Does `hex site build` preserve an existing `dist/wiki/assets` tree, or build
+  HTML to a temporary directory and swap it in? The docs frontend must not need
+  a separate intermediate directory.
 
 ---
 
@@ -394,16 +453,18 @@ Illustrative only.
 
 ```text
 myapp/
-├── web/views/{layouts,pages}
-├── resources/{css,js}
-├── public/
-├── app/provider/{web,assets,view}.go
-└── package.json
+├── web/
+│   ├── views/{layouts,pages}
+│   ├── resources/{css,js}
+│   ├── public/
+│   ├── package.json
+│   └── vite.config.js
+├── dist/web/
+└── app/provider/{web,view}.go
 ```
 
 ```go
-provider.Web(),       // "http"
-provider.Assets(),    // "assets", mounts /assets/*
+provider.Web(),       // "http", mounts /assets from the configured disk
 provider.View(),      // "view", injects asset()
 ```
 
@@ -412,8 +473,11 @@ provider.View(),      // "view", injects asset()
 ```
 
 ```text
-/assets/css/app-8f3a1c.css
+/assets/css/app.css
 ```
+
+The web provider resolves the configured asset source; it does not call
+`os.DirFS` in application code.
 
 ### 11.2 Same app with Jade
 
@@ -422,7 +486,7 @@ hex make frontend --templating jade --ts
 ```
 
 ```pug
-//- web/views/layouts/main.jade
+//- web/views/layouts/main.pug
 doctype html
 html(lang="en")
   head
@@ -437,20 +501,24 @@ Same assets, same `/assets` URLs, same provider wiring.
 
 ```text
 docs/
-├── content/
-├── theme/
-├── frontend/
-└── public/
+├── man/
+└── wiki/
+    ├── content/
+    ├── theme/
+    ├── resources/
+    └── package.json
 ```
 
 ```bash
+# docs frontend build (Vite/Tailwind; build-time only)
+pnpm --dir docs/wiki run build       # emits dist/wiki/assets
 hex gen docs
-hex site serve docs/content
-hex site build docs/content --out dist/docs
+hex site serve docs/wiki/content
+hex site build docs/wiki/content --out dist/wiki
 ```
 
 ```text
-dist/docs/
+dist/wiki/
 ├── index.html
 ├── guides/...
 ├── reference/cli/make-lua/index.html
@@ -461,17 +529,19 @@ dist/docs/
 └── graph.json
 ```
 
+`hex site build` preserves `dist/wiki/assets`; there is no intermediate docs
+frontend directory.
+
 ### 11.4 App + docs in one binary
 
 ```go
-provider.Web(),
-provider.Assets(),    // shared "assets"
+provider.Web(),       // one HTTP server, one /assets mount
 provider.View(),      // app views
 
 siteprovider.Provider{
     Source: docs.Content,
     Theme:  docs.Theme,
-    Assets: assets,     // or resolve "assets"
+    Assets: assets,     // explicit; "assets" fallback is a later design
     Prefix: "/docs/",   // prerequisite for coexistence
 },
 ```
@@ -502,9 +572,12 @@ binaries. Same contracts, different deployment.
 - `hex/introspect` or equivalent manifest.
 - `hex/gen docs` and `hex gen openapi`.
 - `hex make docs`.
-- App-owned hex docs source; docs/wiki source still lives as a repo project.
+- App-owned docs artifact generation; docs source is collocated at
+  `docs/wiki/`.
 - Site content-source seam and general special-page registry.
-- Canonical app asset binding and `PublicDir` replacement.
+- Disk-backed `asset.Source`, `web/provider` asset mounting, and `PublicDir`
+  removal.
+- `site build` merge/preserve behavior for `dist/wiki/assets`.
 - FS-aware Jade adapter and generator option.
 - Consumer docs artifact command and tests.
 - Code-reference layer (deliberately later).
@@ -533,23 +606,25 @@ Epic-level map for grooming:
 
 ### B. Frontend contract
 
-- Canonical `resources/` → `public/` → `/assets/`.
-- `asset` binding and `view` asset funcs.
-- Scaffold uses `asset`; `PublicDir` deprecated/dev-only.
+- Collocate `web/{views,resources,public}` and build to `dist/web`.
+- `/assets` canonical; `/` is hand-authored public/SPA.
+- Disk-backed `asset.Source`; `web/provider` mounts and binds `"assets"`.
+- Remove `PublicDir`; keep `web.Static` for public/SPA.
+- Stable paths first; logical-key manifest/hashing later.
 - Update examples, docs, tests.
 
 ### C. Docs source ownership
 
-- Move hex's own docs source under the app (`cmd/hex/docs` or agreed).
-- Decide embed vs on-disk.
-- `hex make docs` scaffolds consumer docs source/theme/frontend.
+- Keep docs source at `docs/wiki/` next to `docs/man/`.
+- `docs/wiki/resources` builds directly to `dist/wiki/assets`.
+- `hex make docs` scaffolds consumer `docs/wiki/` source.
 - Keep the framework content/theme/asset-free.
 
 ### D. Generated docs artifacts
 
 - `gen docs` merges manifest entries with hand content.
 - `gen openapi` artifact.
-- `site build` remains renderer/exporter.
+- `site build` writes `dist/wiki` while preserving `assets/`.
 - Drift/CI policy.
 
 ### E. Introspection
@@ -573,33 +648,36 @@ Epic-level map for grooming:
 
 ## 14. Grooming agenda
 
-Settle these before creating tasks:
+The frontend/asset layout is now owner-aligned. Settle these remaining items
+before creating implementation tasks:
 
-1. **Docs source location/embedding**
-   - `cmd/hex/docs` embedded, or a top-level app-owned `docs/` tree on disk?
-   - Must `hex gen docs` work from an installed binary, or only in-repo/CI?
+1. **Asset source API**
+   - Confirm the `asset.Source` method set and `fs.FS` adapter.
+   - Decide how `disk.URL`/context and template `asset()` URL resolution work.
+   - Confirm the generated disk config (`dist/web`) and dev/prod embedded FS.
 
-2. **Generated reference policy**
+2. **Site asset binding**
+   - Does `site/provider` resolve `"assets"` and union theme assets, or take a
+     complete explicit set?
+   - How are theme assets and frontend assets merged and overridden?
+
+3. **Docs build merge**
+   - Does `hex site build` preserve `dist/wiki/assets` in place, or use a
+     temporary tree and swap?
+   - How are stale HTML pages removed without deleting assets?
+
+4. **Generated reference policy**
    - Build-time only, or committed generated Markdown with a drift gate?
    - Is the manifest committed?
 
-3. **Command shape**
+5. **Command shape**
    - `hex gen docs` vs `hex docs build`;
    - does `gen docs` emit source, a full artifact, or both;
    - how it composes with `site build/serve`.
 
-4. **Site source model**
+6. **Site source model**
    - merged generated FS first vs virtual entries;
    - special-page declaration and theme rendering.
-
-5. **Theme ownership**
-   - app-owned and scaffolded via `hex make docs`;
-   - confirm no framework default theme (decision-11).
-
-6. **Frontend contract**
-   - canonical `/assets/`, `public` output-only;
-   - `PublicDir` fate;
-   - `"assets"` binding and site fallback.
 
 7. **Jade**
    - `viewjade.New(fsys)`/loader shape;
@@ -617,12 +695,15 @@ Settle these before creating tasks:
 
 ## 15. Suggested sequence
 
-1. Write this document and proposed decisions — no code.
+1. Write this document and record the agreed frontend contract — no code.
 2. Groom into epics/tasks; reconcile existing tickets.
-3. Frontend contract — independent, can land first.
-4. Docs source ownership + `make docs` — before generated reference.
-5. `gen docs` + introspection — CLI first; Lua/OpenAPI after m-7/m-8.
-6. Site source/special pages — alongside introspection; API tab in m-7.
+3. Frontend asset slice: `asset.Source`, disk config, `web/provider` mounting,
+   collocated `web/` source, `dist/web`, stable paths. This is independent of
+   Jade and introspection.
+4. Docs source/build slice: collocate `docs/wiki`, build to `dist/wiki/assets`,
+   preserve assets during `site build`, remove the intermediate.
+5. Site asset binding/theme union — after the frontend and docs slices.
+6. `gen docs` + introspection — CLI first; Lua/OpenAPI after m-7/m-8.
 7. Jade adoption — external fork Phase 1, then hex adapter, then generator.
 8. Code reference — after decision-22 is implemented and proven.
 
