@@ -30,8 +30,8 @@ same routes without opening one. The mental model behind the files is in
   it.
 
 This guide scaffolds the JavaScript frontend flavour. It is the smallest
-scaffold that already has views and a `public/` directory, so there is no
-invented build step: the files below are the ones `hex init` writes.
+scaffold that already has views and a collocated `web/` source tree, so there is
+no invented build step: the files below are the ones `hex init` writes.
 
 ## Scaffold the app
 
@@ -48,8 +48,10 @@ hex init webapp --module example.com/webapp --db sqlite --web --frontend js --ye
   an initial migration pair.
 - `--web` adds the Echo HTTP server provider, the routes provider, and the
   `app/controller/` package.
-- `--frontend js` adds the view engine, a starter layout and page, the
-  `public/` directory, and the frontend tooling. It requires `--web`.
+- `--frontend js` adds the view engine, a starter layout and page, the `web/`
+  source tree (`views/`, `resources/`, `public/`, `package.json`, build
+  config), and the `dist/web` disk the web provider mounts. It requires
+  `--web`.
 - `--yes` takes the flag values instead of prompting. Drop it to answer the
   module path, binary name, database, and component questions yourself; the
   flags pre-select the answers.
@@ -114,15 +116,20 @@ webapp/
 │   └── migrations/
 │       ├── 00000000000000_init.up.sql
 │       └── 00000000000000_init.down.sql
-├── web/views/
-│   ├── layouts/main.gotmpl
-│   ├── pages/home.gotmpl
-│   └── views.go
-├── public/
-│   ├── .gitkeep
-│   └── js/app.js
-├── resources/css/app.css
-├── package.json
+├── web/
+│   ├── views/
+│   │   ├── layouts/main.gotmpl
+│   │   ├── pages/home.gotmpl
+│   │   └── views.go
+│   ├── resources/
+│   │   ├── css/app.css
+│   │   └── js/app.js
+│   ├── public/
+│   │   └── .gitkeep
+│   ├── package.json
+│   ├── biome.json
+│   └── vitest.config.js
+├── dist/web/                   # frontend build output (gitignored)
 ├── go.mod
 └── justfile
 ```
@@ -133,12 +140,16 @@ The files that matter for this guide:
   exits with the command's status.
 - `app/boot.go` is the provider registry. Its list order is the boot order, and
   `// hex:providers` marks where new providers are inserted.
-- `app/provider/web.go` constructs the HTTP server and serves `public/` at the
-  site root through `web.Static`.
+- `app/provider/web.go` constructs the HTTP server; `app/provider/frontend.go`
+  mounts the built frontend from the configured disk and serves `web/public/`
+  at the site root through `web.Static`.
 - `app/provider/routes.go` owns route registration above `// hex:routes`.
 - `app/provider/view.go` installs the view engine into the server.
+- `app/provider/disk.go` binds `config/disk.toml`, the local disk rooted at
+  `dist/web`. It must register before `app/provider/web.go`, which resolves it.
 - `web/views/` holds the embedded templates; `web/views/views.go` is the
-  `//go:embed` that puts them in the binary.
+  `//go:embed` that puts them in the binary. `web/resources/` is CSS/JS source
+  and `web/public/` is hand-authored static files.
 - `config/` holds per-namespace TOML, and `config/schema.cue` is where your own
   constraints go. See [[Configuration]].
 
@@ -353,10 +364,10 @@ is an ordinary `html/template` file that calls a `content` block:
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ .Title }}</title>
-    <link rel="stylesheet" href="/css/app.css">
-    <script src="/vendor/htmx.min.js" defer></script>
-    <script src="/vendor/cdn.min.js" defer></script>
-    <script src="/js/app.js" defer></script>
+    <link rel="stylesheet" href="{{ asset "css/app.css" }}">
+    <script src="{{ asset "vendor/htmx.min.js" }}" defer></script>
+    <script src="{{ asset "vendor/cdn.min.js" }}" defer></script>
+    <script src="{{ asset "js/app.js" }}" defer></script>
 </head>
 <body class="min-h-screen bg-slate-50 text-slate-900">
     {{ block "content" . }}{{ end }}
@@ -466,52 +477,63 @@ the `Partial` path for fragments.
 
 ## Serve static assets
 
-The scaffold serves `public/` at the site root. `app/provider/web.go` mounts it
-with `web.Static`, the hand-authored-files and SPA path:
+The scaffold splits static files by ownership. Built frontend output goes to
+`dist/web` and is served under `/assets`; hand-authored files live in
+`web/public` and are served at `/`. Templates never hard-code either path: the
+view provider injects an `asset` function that resolves names through
+`hex/asset`.
+
+`config/disk.toml` points a local disk at the build output:
+
+```toml
+default = "web"
+
+[disks.web]
+driver = "local"
+root = "dist/web"
+```
+
+`app/provider/disk.go` binds it, and `app/provider/frontend.go` builds the asset
+set from it:
+
+```go
+func assetsFromDisk(app provider.Application) (*asset.Assets, error) {
+	built, err := container.Make[disk.Disk](app, "disk.web")
+	if err != nil {
+		return nil, err
+	}
+
+	return asset.New(asset.Options{Source: built})
+}
+
+func publicFiles(srv *web.Server) error {
+	return srv.Static(web.StaticOptions{FS: os.DirFS("web/public"), Prefix: "/"})
+}
+```
+
+`app/provider/web.go` attaches both hooks to the provider:
 
 ```go
 func Web() *provider.Provider {
 	return &provider.Provider{
-		Namespace: "server",
-		Configure: func(srv *web.Server) error {
-			return srv.Static(web.StaticOptions{FS: os.DirFS("public"), Prefix: "/"})
-		},
+		Namespace:  "server",
+		AssetsFrom: assetsFromDisk,
+		Configure:  publicFiles,
+		// hex:web-provider
 	}
 }
 ```
 
-The snippet needs `"os"` and `"github.com/jordanbrauer/hex/web"` in the
-imports. `web.Static` serves an `fs.FS`, so an `//go:embed public` works the same
-way and drops the working-directory dependency.
-
-Built frontend output is a separate concern. When the app has a `*asset.Assets`,
-`hex/web/provider` mounts it under `/assets/` and templates reference files with
-`asset "..."` (see [[Assets]] and [[HTTP server]]). The starter has no
-`dist/web`, so it keeps `public/` on `web.Static`.
-
-`public/js/app.js` is served as-is, which is why the starter page can load it
-without a build:
-
-```bash
-curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://localhost:8080/js/app.js
-```
-
-```text
-200 text/javascript; charset=utf-8
-```
-
-The stylesheet is compiled from `resources/css/app.css` into
-`public/css/app.css`. Install the frontend dependencies and build it with the
-scaffolded `justfile`:
+`--frontend js` writes nothing to `dist/web` until you build it. Install the
+frontend dependencies and run the scaffolded `justfile`:
 
 ```bash
 just install-fe
 ```
 
 ```text
-pnpm install
+cd web && pnpm install
 ...
-pnpm exec cpy 'node_modules/htmx.org/dist/htmx.min.js' 'node_modules/alpinejs/dist/cdn.min.js' public/vendor/ --flat
 ```
 
 ```bash
@@ -519,39 +541,47 @@ just build-fe
 ```
 
 ```text
+rm -rf dist/web
 just sync-fe
-pnpm exec cpy 'node_modules/htmx.org/dist/htmx.min.js' 'node_modules/alpinejs/dist/cdn.min.js' public/vendor/ --flat
-pnpm exec tailwindcss -i ./resources/css/app.css -o ./public/css/app.css --minify
+cd web && pnpm exec cpy 'node_modules/htmx.org/dist/htmx.min.js' 'node_modules/alpinejs/dist/cdn.min.js' ../dist/web/vendor/ --flat
+cd web && pnpm exec cpy 'resources/js/app.js' ../dist/web/js/ --flat
+cd web && pnpm exec tailwindcss -i ./resources/css/app.css -o ../dist/web/css/app.css --minify
 ≈ tailwindcss v4.3.5
 
 Done in 37ms
 ```
 
-After the build, the stylesheet and the vendored htmx script are real files:
+After the build, the stylesheet, the app script, and the vendored htmx script
+are real files under `/assets`:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://localhost:8080/css/app.css
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/vendor/htmx.min.js
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://localhost:8080/assets/css/app.css
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://localhost:8080/assets/js/app.js
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/assets/vendor/htmx.min.js
 ```
 
 ```text
 200 text/css; charset=utf-8
+200 text/javascript; charset=utf-8
 200
 ```
 
-The scaffold's `public/` path is the app-owned static directory. `hex/asset` is
-the separate package for a bundler that emits a Vite manifest with hashed
-filenames; this scaffold does not use it. [[Assets]] covers the manifest and
+Everything under `dist/` is generated and gitignored: the app builds there, and
+goreleaser writes its release tree there too. `web/public/` is the hand-authored
+side — put a `favicon.ico`, `robots.txt`, uploads, or an SPA entry point there
+and it is served at `/` without a build step. [[Assets]] covers the manifest and
 cache-header options, and [[HTTP server]] covers `Static` and SPA fallbacks.
 
-If you scaffolded with `--web` only, `hex make frontend` adds the view
-templates, the `public/` files, and the frontend tooling files, and registers
-the view provider above `// hex:providers`. It appends the frontend ignore rules
-to the existing `.gitignore` without needing `--force`; pass `--force` only to
-overwrite template files an earlier run already wrote. It does not add the
-starter home routes or the scaffold's `install-fe` and `build-fe` justfile
-recipes; register the routes yourself, or start from the `--frontend` scaffold
-as this guide does. [[hex make]] has the full list of files and flags.
+If you scaffolded with `--web` only, `hex make frontend` adds the `web/` source
+tree, `config/disk.toml`, the `app/provider/{disk,frontend}.go` files, and the
+wiring: `provider.Disk()` above `provider.Web()` in `app/boot.go`, `AssetsFrom`
+and `Configure` above the `// hex:web-provider` marker, and `provider.View()`
+above `// hex:providers`. It appends the frontend ignore rules to the existing
+`.gitignore` without needing `--force`; pass `--force` only to overwrite
+template files an earlier run already wrote. It does not add the starter home
+routes or the scaffold's `install-fe` and `build-fe` justfile recipes; register
+the routes yourself, or start from the `--frontend` scaffold as this guide does.
+[[hex make]] has the full list of files and flags.
 
 ## Add an HTTP test
 

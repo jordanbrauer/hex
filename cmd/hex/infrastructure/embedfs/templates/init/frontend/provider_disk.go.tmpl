@@ -1,0 +1,15 @@
+package provider
+
+import (
+	"github.com/jordanbrauer/hex/disk/provider"
+)
+
+// Disk binds this app's configured disks (config/disk.toml) into the
+// container. The web provider resolves the "disk.web" disk to mount the
+// built frontend, so Disk must be registered before Web in app/boot.go
+// (`hex make frontend` inserts it there).
+func Disk() *provider.Provider {
+	return &provider.Provider{
+		Namespace: "disk",
+	}
+}

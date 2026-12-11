@@ -1,9 +1,9 @@
 {
-    "name": "{{.BinaryName}}",
+    "name": "{{.BinaryName}}-web",
     "private": true,
     "type": "module",
     "packageManager": "pnpm@9.15.0",
-    "description": "Frontend deps for {{.Name}}. Task orchestration lives in the justfile — run `just` to list recipes; `just dev-fe`, `just build-fe`, `just lint-fe`, etc. call the tools installed here via `pnpm exec`.",
+    "description": "Frontend source for {{.Name}} — views in web/views, CSS/JS in web/resources, hand-authored static files in web/public. The build writes dist/web; task orchestration lives in the justfile (`just build-fe`, `just dev-fe`, `just lint-fe`), which calls the tools installed here via `pnpm exec`.",
     "dependencies": {
         "alpinejs": "^3.14.9",
         "htmx.org": "^2.0.4"

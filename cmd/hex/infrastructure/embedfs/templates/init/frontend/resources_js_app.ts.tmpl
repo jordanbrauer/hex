@@ -1,6 +1,6 @@
 // Vite-bundled TypeScript entry. Alpine + htmx are pulled from
-// node_modules; vite tree-shakes what isn't used. The layout only
-// references /js/app.js — no /vendor/ paths in TS mode.
+// node_modules; vite tree-shakes what isn't used. The build lands in
+// dist/web/js/app.js, which the layout loads through asset().
 
 import "htmx.org";
 import Alpine from "alpinejs";

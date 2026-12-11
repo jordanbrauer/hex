@@ -31,6 +31,7 @@ func Boot(kernel *hex.App) error {
 		provider.Log(),
 		provider.Lua(),
 		provider.Database(),
+		provider.Disk(),
 		provider.Web(),
 		provider.View(),
 		&provider.Routes{},

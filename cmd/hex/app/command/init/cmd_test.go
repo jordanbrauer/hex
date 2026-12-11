@@ -212,9 +212,9 @@ func TestInit_frontendReadmeDocumentsPNPM(t *testing.T) {
 			}
 		}
 
-		pkg := mustRead(t, filepath.Join(project, "package.json"))
+		pkg := mustRead(t, filepath.Join(project, "web", "package.json"))
 		if !strings.Contains(pkg, `"packageManager": "pnpm@9.15.0"`) {
-			t.Errorf("package.json should pin pnpm via packageManager:\n%s", pkg)
+			t.Errorf("web/package.json should pin pnpm via packageManager:\n%s", pkg)
 		}
 	})
 
@@ -287,38 +287,190 @@ func TestInit_mainShutsTheKernelDownOnExit(t *testing.T) {
 	}
 }
 
-// TestInit_frontendGitignoreTracksSourcesAndIgnoresBuildOutput proves the
-// scaffold's .gitignore ignores only generated frontend output per variant: the
-// no-build variant's public/js/app.js is hand-written source, the Vite variant's
-// public/js files are build output.
-func TestInit_frontendGitignoreTracksSourcesAndIgnoresBuildOutput(t *testing.T) {
-	t.Run("js", func(t *testing.T) {
-		project := runInit(t, "example", "--yes", "--web", "--frontend", "js")
+// TestInit_frontendCollocatesItsWebSourceTree proves the scaffold keeps one web
+// source tree: views, resources, public, and the package/build config all live
+// under web/, and no root resources/ or public/ output directory exists.
+func TestInit_frontendCollocatesItsWebSourceTree(t *testing.T) {
+	project := runInit(t, "example", "--yes", "--web", "--frontend", "ts")
 
-		gitignore := mustRead(t, filepath.Join(project, ".gitignore"))
-		for _, want := range []string{"node_modules/", "public/css/app.css", "public/vendor/"} {
-			if !strings.Contains(gitignore, want) {
-				t.Errorf(".gitignore missing %q:\n%s", want, gitignore)
+	for _, rel := range []string{
+		"web/package.json",
+		"web/biome.json",
+		"web/vitest.config.js",
+		"web/tsconfig.json",
+		"web/vite.config.js",
+		"web/resources/css/app.css",
+		"web/resources/js/app.ts",
+		"web/views/views.go",
+		"web/views/layouts/main.gotmpl",
+		"web/views/pages/home.gotmpl",
+		"web/public/.gitkeep",
+		"config/disk.toml",
+		"app/provider/disk.go",
+		"app/provider/frontend.go",
+	} {
+		if _, err := os.Stat(filepath.Join(project, rel)); err != nil {
+			t.Errorf("scaffold missing %s: %v", rel, err)
+		}
+	}
+
+	for _, stale := range []string{"resources", "public", "package.json", "vite.config.js", "tsconfig.json"} {
+		if _, err := os.Stat(filepath.Join(project, stale)); err == nil {
+			t.Errorf("%s must not exist at the project root; the frontend lives under web/", stale)
+		}
+	}
+
+	// The Vite build writes dist/web, and the project never serves web/public
+	// as build output: it is hand-authored source mounted at /.
+	vite := mustRead(t, filepath.Join(project, "web", "vite.config.js"))
+	for _, want := range []string{`outDir: "../dist/web"`, "publicDir: false"} {
+		if !strings.Contains(vite, want) {
+			t.Errorf("web/vite.config.js missing %q:\n%s", want, vite)
+		}
+	}
+
+	web := mustRead(t, filepath.Join(project, "app", "provider", "web.go"))
+	for _, want := range []string{"AssetsFrom: assetsFromDisk,", "Configure:  publicFiles,"} {
+		if !strings.Contains(web, want) {
+			t.Errorf("app/provider/web.go missing %q:\n%s", want, web)
+		}
+	}
+
+	frontend := mustRead(t, filepath.Join(project, "app", "provider", "frontend.go"))
+	for _, want := range []string{`container.Make[disk.Disk](app, "disk.web")`, `os.DirFS("web/public")`} {
+		if !strings.Contains(frontend, want) {
+			t.Errorf("app/provider/frontend.go missing %q:\n%s", want, frontend)
+		}
+	}
+
+	if strings.Contains(web, `os.DirFS("public")`) || strings.Contains(frontend, `os.DirFS("public")`) || strings.Contains(frontend, "PublicDir") {
+		t.Error("generated wiring still reads a root public/ directory or PublicDir")
+	}
+
+}
+
+// TestInit_frontendRegistersTheDiskBeforeTheWebProvider proves the frontend's
+// boot order: the disk that serves dist/web resolves during the web provider's
+// Register, so it must be registered before it, and no registration is
+// duplicated.
+func TestInit_frontendRegistersTheDiskBeforeTheWebProvider(t *testing.T) {
+	project := runInit(t, "example", "--yes", "--web", "--frontend", "ts")
+
+	boot := mustRead(t, filepath.Join(project, "app", "boot.go"))
+
+	diskAt := strings.Index(boot, "provider.Disk(),")
+	if diskAt < 0 {
+		t.Fatalf("app/boot.go does not register provider.Disk():\n%s", boot)
+	}
+
+	if webAt := strings.Index(boot, "provider.Web(),"); diskAt > webAt {
+		t.Errorf("provider.Disk() must register before provider.Web():\n%s", boot)
+	}
+
+	viewAt := strings.Index(boot, "provider.View(),")
+	if viewAt < diskAt {
+		t.Errorf("app/boot.go does not register provider.View() after provider.Disk():\n%s", boot)
+	}
+
+	for _, registration := range []string{"provider.Disk(),", "provider.View(),"} {
+		if got := strings.Count(boot, registration); got != 1 {
+			t.Errorf("%q registered %d times, want 1:\n%s", registration, got, boot)
+		}
+	}
+
+	if !strings.Contains(boot, "// hex:providers") {
+		t.Errorf("app/boot.go lost the providers marker:\n%s", boot)
+	}
+}
+
+// TestInit_frontendTemplatesUseTheAssetContract proves the generated views reach
+// assets through asset() under /assets instead of the retired /css, /js and
+// /vendor URLs.
+func TestInit_frontendTemplatesUseTheAssetContract(t *testing.T) {
+	for _, flavour := range []string{"js", "ts"} {
+		t.Run(flavour, func(t *testing.T) {
+			project := runInit(t, "example", "--yes", "--web", "--frontend", flavour)
+
+			layout := mustRead(t, filepath.Join(project, "web", "views", "layouts", "main.gotmpl"))
+
+			if !strings.Contains(layout, `asset "css/app.css"`) {
+				t.Errorf("layout does not reference its stylesheet through asset():\n%s", layout)
 			}
+
+			if flavour == "ts" && !strings.Contains(layout, `asset "js/app.js"`) {
+				t.Errorf("ts layout does not reference its bundle through asset():\n%s", layout)
+			}
+
+			if flavour == "js" && !strings.Contains(layout, `asset "vendor/htmx.min.js"`) {
+				t.Errorf("js layout does not reference vendored htmx through asset():\n%s", layout)
+			}
+
+			for _, hardcoded := range []string{`href="/css/`, `src="/js/`, `src="/vendor/`} {
+				if strings.Contains(layout, hardcoded) {
+					t.Errorf("layout hard-codes %q instead of using asset():\n%s", hardcoded, layout)
+				}
+			}
+		})
+	}
+}
+
+// TestInit_frontendGitignoreIgnoresOnlyGeneratedOutput proves the scaffold's
+// .gitignore ignores the generated dist/ tree — the frontend build and
+// goreleaser both write there — and tracks the hand-authored web/ sources.
+func TestInit_frontendGitignoreIgnoresOnlyGeneratedOutput(t *testing.T) {
+	for _, flavour := range []string{"js", "ts"} {
+		t.Run(flavour, func(t *testing.T) {
+			project := runInit(t, "example", "--yes", "--web", "--frontend", flavour)
+
+			gitignore := mustRead(t, filepath.Join(project, ".gitignore"))
+			for _, want := range []string{"/dist/", "node_modules/"} {
+				if !strings.Contains(gitignore, want) {
+					t.Errorf(".gitignore missing %q:\n%s", want, gitignore)
+				}
+			}
+
+			for _, unwanted := range []string{"public/", "resources/", "web/"} {
+				if strings.Contains(gitignore, unwanted) {
+					t.Errorf(".gitignore ignores %q, which is hand-authored source:\n%s", unwanted, gitignore)
+				}
+			}
+		})
+	}
+}
+
+// TestInit_frontendJustfileBuildsDistWeb proves both flavours' build-fe recipe
+// writes dist/web only — the Tailwind CLI and the cpy copies in the no-build
+// variant included — and that dev/clean follow the collocated layout.
+func TestInit_frontendJustfileBuildsDistWeb(t *testing.T) {
+	js := mustRead(t, filepath.Join(runInit(t, "example", "--yes", "--web", "--frontend", "js"), "justfile"))
+	for _, want := range []string{
+		"rm -rf dist/web",
+		"cd web && pnpm exec tailwindcss -i ./resources/css/app.css -o ../dist/web/css/app.css",
+		"cd web && pnpm exec cpy 'resources/js/app.js' ../dist/web/js/ --flat",
+		"../dist/web/vendor/",
+		"[ -d web/node_modules ]",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("js justfile missing %q:\n%s", want, js)
+		}
+	}
+
+	ts := mustRead(t, filepath.Join(runInit(t, "example", "--yes", "--web", "--frontend", "ts"), "justfile"))
+	for _, want := range []string{"cd web && pnpm exec vite build", "cd web && pnpm install", "cd web && pnpm exec biome check ."} {
+		if !strings.Contains(ts, want) {
+			t.Errorf("ts justfile missing %q:\n%s", want, ts)
+		}
+	}
+
+	for name, justfile := range map[string]string{"js": js, "ts": ts} {
+		if strings.Contains(justfile, "./public/") || strings.Contains(justfile, "public/vendor") {
+			t.Errorf("%s justfile still builds into public/", name)
 		}
 
-		for _, unwanted := range []string{"public/js/", "public/js/app.js"} {
-			if strings.Contains(gitignore, unwanted) {
-				t.Errorf(".gitignore ignores %q, which the JS variant writes as source:\n%s", unwanted, gitignore)
-			}
+		if !strings.Contains(justfile, "rm -rf bin/ tmp/ dist/") {
+			t.Errorf("%s justfile clean does not remove dist/", name)
 		}
-	})
-
-	t.Run("ts", func(t *testing.T) {
-		project := runInit(t, "example", "--yes", "--web", "--frontend", "ts")
-
-		gitignore := mustRead(t, filepath.Join(project, ".gitignore"))
-		for _, want := range []string{"public/js/app.js", "public/js/manifest.json", "public/css/app.css"} {
-			if !strings.Contains(gitignore, want) {
-				t.Errorf(".gitignore missing Vite output %q:\n%s", want, gitignore)
-			}
-		}
-	})
+	}
 }
 
 // TestInit_replConfigShipsFennelDefault proves the published repl.toml keeps the

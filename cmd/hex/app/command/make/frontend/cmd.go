@@ -9,6 +9,7 @@
 package frontend
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"fmt"
@@ -109,7 +110,23 @@ func (o Options) Validate() error {
 type renderer interface {
 	RenderFile(ctx context.Context, templatePath, target string, data any, opts generator.Options) (generator.Action, error)
 	WireMarker(path, marker, insertion, detail string, opts generator.Options) (*generator.Action, error)
+	WireBefore(path, anchor, insertion, detail string, opts generator.Options) (*generator.Action, error)
+	PreflightWire(path, marker, alias, importPath, insertion string) error
 }
+
+// Markers, anchors, and insertions the frontend wiring uses. webProviderMarker
+// sits inside the web provider's literal; providersMarker is the app's generic
+// registration point; webProviderAnchor is the call whose registered provider
+// resolves the disk, so the disk provider must precede it.
+const (
+	webProviderMarker    = "// hex:web-provider"
+	providersMarker      = "// hex:providers"
+	webProviderAnchor    = "provider.Web(),"
+	diskInsertion        = "provider.Disk(),"
+	viewInsertion        = "provider.View(),"
+	assetsFromInsertion  = "AssetsFrom: assetsFromDisk,"
+	publicFilesInsertion = "Configure: publicFiles,"
+)
 
 // TemplateData feeds the shared init/frontend templates.
 type TemplateData struct {
@@ -189,8 +206,8 @@ func modulePath(dir string) string {
 	return "example.com/app"
 }
 
-// Generate writes the frontend scaffolding into opts.Dir and wires the View
-// provider when app/boot.go exposes the providers marker.
+// Generate writes the frontend scaffolding into opts.Dir and wires it into
+// the app.
 func Generate(ctx context.Context, svc renderer, opts Options, data TemplateData) error {
 	if err := opts.Validate(); err != nil {
 		return err
@@ -198,21 +215,117 @@ func Generate(ctx context.Context, svc renderer, opts Options, data TemplateData
 
 	data.FrontendTS = opts.TS
 
+	if err := preflightWiring(opts.Dir, svc); err != nil {
+		return err
+	}
+
 	gopts := generator.Options{Force: opts.Force}
 
+	// config/disk.toml is the app's own disk configuration, not a frontend
+	// template: an app that already configures disks keeps them (it only needs
+	// a [disks.web] entry rooted at dist/web) instead of losing them to
+	// --force.
+	diskConfig := filepath.Join(opts.Dir, "config", "disk.toml")
+	_, diskErr := os.Stat(diskConfig)
+	keepDiskConfig := diskErr == nil
+
 	for _, spec := range FileSpecs(opts) {
+		if keepDiskConfig && spec.Target == diskConfig {
+			continue
+		}
+
 		if _, err := svc.RenderFile(ctx, spec.Template, spec.Target, data, gopts); err != nil {
 			return err
 		}
 	}
 
-	if err := AppendGitignore(opts.Dir, opts.TS, gopts); err != nil {
+	if err := AppendGitignore(opts.Dir, gopts); err != nil {
 		return err
 	}
 
-	boot := filepath.Join(opts.Dir, "app", "boot.go")
-	if _, err := os.Stat(boot); err == nil {
-		if _, err := svc.WireMarker(boot, "// hex:providers", "provider.View(),", "registered web view provider", gopts); err != nil {
+	return Wire(svc, opts.Dir, gopts)
+}
+
+// preflightWiring refuses a project the wiring cannot reach before any file is
+// written — a partial scaffold is worse than none. Only an existing app/boot.go
+// commits the run to wiring; a non-hex directory gets files and nothing else.
+func preflightWiring(dir string, svc renderer) error {
+	boot := filepath.Join(dir, "app", "boot.go")
+	if _, err := os.Stat(boot); err != nil {
+		return nil //nolint:nilerr // no boot.go means no hex app to wire into; the files still make sense
+	}
+
+	web := filepath.Join(dir, "app", "provider", "web.go")
+	if _, err := os.Stat(web); err != nil {
+		return fmt.Errorf("frontend: %s not found; the frontend mounts its build through the web provider — scaffold the project with `hex init --web` first", web)
+	}
+
+	if err := svc.PreflightWire(web, webProviderMarker, "", "", assetsFromInsertion); err != nil {
+		return fmt.Errorf("%w (add the marker to app/provider/web.go, or copy the provider from a fresh `hex init --web` scaffold)", err)
+	}
+
+	if err := svc.PreflightWire(boot, providersMarker, "", "", viewInsertion); err != nil {
+		return err
+	}
+
+	return svc.PreflightWire(boot, webProviderAnchor, "", "", diskInsertion)
+}
+
+// webHooks are the fields the frontend sets on the web provider, each with the
+// value identifier that means it is already wired. Presence is matched on the
+// identifier alone: gofmt re-aligns the value column when another provider
+// field is longer, so the inserted line's spacing is not stable.
+var webHooks = []struct {
+	insertion string
+	present   string
+	detail    string
+}{
+	{assetsFromInsertion, "assetsFromDisk,", "mounted the built frontend asset set"},
+	{publicFilesInsertion, "publicFiles,", "served hand-authored web/public files"},
+}
+
+// Wire registers the generated frontend with the app. The disk that serves
+// dist/web has to register before the web provider, which resolves it during
+// its own Register, so it is inserted above provider.Web() rather than above
+// the providers marker; the web provider gains the two hooks
+// app/provider/frontend.go defines; the view provider goes above the marker.
+// Every step is idempotent, so hex init (which renders the same tree in one
+// pass) and a later `hex make frontend` converge on the same files.
+func Wire(svc renderer, dir string, opts generator.Options) error {
+	boot := filepath.Join(dir, "app", "boot.go")
+	if _, err := os.Stat(boot); err != nil {
+		return nil //nolint:nilerr // no boot.go: the files are written but there is nothing to wire into
+	}
+
+	if err := wireWebProvider(svc, filepath.Join(dir, "app", "provider", "web.go"), opts); err != nil {
+		return err
+	}
+
+	if _, err := svc.WireBefore(boot, webProviderAnchor, diskInsertion, "registered the frontend disk provider", opts); err != nil {
+		return err
+	}
+
+	if _, err := svc.WireMarker(boot, providersMarker, viewInsertion, "registered web view provider", opts); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// wireWebProvider sets the hooks above the web provider's marker, skipping the
+// ones already present.
+func wireWebProvider(svc renderer, path string, opts generator.Options) error {
+	source, err := os.ReadFile(path) //nolint:gosec // G304: path is inside the project directory being generated
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+
+	for _, hook := range webHooks {
+		if bytes.Contains(source, []byte(hook.present)) {
+			continue
+		}
+
+		if _, err := svc.WireMarker(path, webProviderMarker, hook.insertion, hook.detail, opts); err != nil {
 			return err
 		}
 	}
@@ -220,34 +333,27 @@ func Generate(ctx context.Context, svc renderer, opts Options, data TemplateData
 	return nil
 }
 
-// gitignoreEntries are the frontend build and install outputs
-// AppendGitignore adds to .gitignore. They match what `hex init --frontend`
-// uses, split by variant: the no-build JS variant's public/js/app.js is
-// hand-written source, so only Tailwind's output and the installed dependencies
-// are ignored, while the TS variant's public/js files are Vite build output.
-func gitignoreEntries(ts bool) []string {
-	entries := []string{
+// gitignoreEntries are the frontend install and build outputs
+// AppendGitignore adds to .gitignore. The build writes dist/ (dist/web), which
+// is generated output for the whole app — goreleaser uses the same directory —
+// so one ignore line covers every variant; nothing under web/ is generated.
+func gitignoreEntries() []string {
+	return []string{
 		"node_modules/",
 		"pnpm-debug.log",
 		"npm-debug.log",
 		"yarn-error.log",
-		"public/css/app.css",
+		"/dist/",
 	}
-
-	if ts {
-		entries = append(entries, "public/js/app.js", "public/js/manifest.json")
-	}
-
-	return append(entries, "public/vendor/")
 }
 
-// AppendGitignore adds the frontend build and install outputs missing from
+// AppendGitignore adds the frontend install and build outputs missing from
 // dir/.gitignore, creating the file when absent. Appending is idempotent and
 // never refuses an existing .gitignore: `hex make frontend` runs against a
 // project `hex init` already gave one, and the files it just wrote must stay
 // trackable. opts.DryRun suppresses the write; Force is irrelevant here because
 // the merge preserves every existing line.
-func AppendGitignore(dir string, ts bool, opts generator.Options) error {
+func AppendGitignore(dir string, opts generator.Options) error {
 	path := filepath.Join(dir, ".gitignore")
 
 	current, err := os.ReadFile(path) //nolint:gosec // G304: path is inside the project directory being generated
@@ -262,7 +368,7 @@ func AppendGitignore(dir string, ts bool, opts generator.Options) error {
 
 	var missing []string
 
-	for _, e := range gitignoreEntries(ts) {
+	for _, e := range gitignoreEntries() {
 		if !have[e] {
 			missing = append(missing, e)
 		}
@@ -298,34 +404,39 @@ type FileSpec struct {
 }
 
 // FileSpecs lists the frontend template→target jobs for the chosen flavour.
-// Shared with hex init --frontend so both generators emit the same set.
+// Shared with hex init --frontend so both generators emit the same set. The
+// source tree is collocated under web/: package.json and the build config sit
+// beside views/, resources/, and public/, and the build writes dist/web.
 func FileSpecs(opts Options) []FileSpec {
 	const base = "templates/init/frontend"
 
-	dir := opts.Dir
+	web := filepath.Join(opts.Dir, "web")
 
 	specs := []FileSpec{
-		{base + "/package.json.tmpl", filepath.Join(dir, "package.json")},
-		{base + "/biome.json.tmpl", filepath.Join(dir, "biome.json")},
-		{base + "/vitest.config.js.tmpl", filepath.Join(dir, "vitest.config.js")},
-		{base + "/resources_css_app.css.tmpl", filepath.Join(dir, "resources", "css", "app.css")},
-		{base + "/web_views_layouts_main.gotmpl.tmpl", filepath.Join(dir, "web", "views", "layouts", "main.gotmpl")},
-		{base + "/web_views_pages_home.gotmpl.tmpl", filepath.Join(dir, "web", "views", "pages", "home.gotmpl")},
-		{base + "/web_views_embed.go.tmpl", filepath.Join(dir, "web", "views", "views.go")},
-		{base + "/provider_view.go.tmpl", filepath.Join(dir, "app", "provider", "view.go")},
-		{base + "/controller_home.go.tmpl", filepath.Join(dir, "app", "controller", "home.go")},
-		{base + "/public_gitkeep.tmpl", filepath.Join(dir, "public", ".gitkeep")},
+		{base + "/package.json.tmpl", filepath.Join(web, "package.json")},
+		{base + "/biome.json.tmpl", filepath.Join(web, "biome.json")},
+		{base + "/vitest.config.js.tmpl", filepath.Join(web, "vitest.config.js")},
+		{base + "/resources_css_app.css.tmpl", filepath.Join(web, "resources", "css", "app.css")},
+		{base + "/web_views_layouts_main.gotmpl.tmpl", filepath.Join(web, "views", "layouts", "main.gotmpl")},
+		{base + "/web_views_pages_home.gotmpl.tmpl", filepath.Join(web, "views", "pages", "home.gotmpl")},
+		{base + "/web_views_embed.go.tmpl", filepath.Join(web, "views", "views.go")},
+		{base + "/public_gitkeep.tmpl", filepath.Join(web, "public", ".gitkeep")},
+		{base + "/provider_view.go.tmpl", filepath.Join(opts.Dir, "app", "provider", "view.go")},
+		{base + "/provider_disk.go.tmpl", filepath.Join(opts.Dir, "app", "provider", "disk.go")},
+		{base + "/provider_frontend.go.tmpl", filepath.Join(opts.Dir, "app", "provider", "frontend.go")},
+		{base + "/disk.toml.tmpl", filepath.Join(opts.Dir, "config", "disk.toml")},
+		{base + "/controller_home.go.tmpl", filepath.Join(opts.Dir, "app", "controller", "home.go")},
 	}
 
 	if opts.TS {
 		specs = append(specs,
-			FileSpec{base + "/tsconfig.json.tmpl", filepath.Join(dir, "tsconfig.json")},
-			FileSpec{base + "/vite.config.js.tmpl", filepath.Join(dir, "vite.config.js")},
-			FileSpec{base + "/resources_js_app.ts.tmpl", filepath.Join(dir, "resources", "js", "app.ts")},
+			FileSpec{base + "/tsconfig.json.tmpl", filepath.Join(web, "tsconfig.json")},
+			FileSpec{base + "/vite.config.js.tmpl", filepath.Join(web, "vite.config.js")},
+			FileSpec{base + "/resources_js_app.ts.tmpl", filepath.Join(web, "resources", "js", "app.ts")},
 		)
 	} else {
 		specs = append(specs,
-			FileSpec{base + "/public_js_app.js.tmpl", filepath.Join(dir, "public", "js", "app.js")},
+			FileSpec{base + "/resources_js_app.js.tmpl", filepath.Join(web, "resources", "js", "app.js")},
 		)
 	}
 

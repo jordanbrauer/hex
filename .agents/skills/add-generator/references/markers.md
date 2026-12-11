@@ -6,6 +6,8 @@ in the scaffolded app's tree:
 - `// hex:providers` in `app/boot.go`
 - `// hex:commands` in `app/command/root.go`
 - `// hex:routes` in `app/provider/routes.go`
+- `// hex:web-provider` in `app/provider/web.go` (fields on the web
+  provider's literal, written by `hex make frontend`)
 - `// hex:lua-modules` in `app/lua/catalog.go` (`hex make lua` app entries;
   framework modules arrive from `framework.ReadOnly()` and are filtered
   rather than commented out)
@@ -26,6 +28,12 @@ Rules:
   duplicate. If you change `WireMarker`, verify this property explicitly.
 - If a marker is missing from the target file, the generator reports it
   and tells the user to wire manually — it never guesses a location.
+- `Service.WireBefore` inserts above a bare **code line** anchor instead of
+  a marker comment. Use it only when registration order is a hard
+  requirement rather than a convention — e.g. `hex make frontend` puts
+  `provider.Disk(),` above `provider.Web(),` because the web provider
+  resolves that disk during its own `Register`, and `// hex:providers`
+  sits at the end of the list.
 - When editing scaffolder templates, keep each marker on its own line,
   unindented from the pattern the generator expects. When editing a
   scaffolded app (including `examples/swapi`), never delete the markers —

@@ -742,11 +742,16 @@ func scaffold(ctx context.Context, svc *generator.Service, cfg initConfig, opts 
 		actions = append(actions, act)
 	}
 
-	// The frontend ignore rules live in one place, shared with
-	// `hex make frontend`, so a scaffold and a later adoption of the
-	// frontend stack cannot drift apart.
+	// The frontend ignore rules and the provider wiring live in one place,
+	// shared with `hex make frontend`, so a scaffold and a later adoption of
+	// the frontend stack cannot drift apart. Wire registers the disk provider
+	// ahead of the web provider that resolves it.
 	if cfg.HasFrontend() {
-		if err := makefrontend.AppendGitignore(cfg.Directory, cfg.FrontendTS(), opts); err != nil {
+		if err := makefrontend.AppendGitignore(cfg.Directory, opts); err != nil {
+			return actions, err
+		}
+
+		if err := makefrontend.Wire(svc, cfg.Directory, opts); err != nil {
 			return actions, err
 		}
 	}
@@ -911,11 +916,11 @@ func databaseFiles(cfg initConfig) []fileSpec {
 	}
 }
 
-// frontendFiles emits the frontend toolchain + web/views/public/
-// scaffolding when --frontend is enabled. Shared between js and ts
-// modes; TS-only files are gated inside the template via .FrontendTS.
+// frontendFiles emits the frontend source tree under web/ plus the provider
+// wiring that mounts its dist/web build. Shared between js and ts modes; the
+// TS-only files are gated inside the templates via .FrontendTS.
 func frontendFiles(cfg initConfig) []fileSpec {
-	specs := make([]fileSpec, 0, 13)
+	specs := make([]fileSpec, 0, 16)
 
 	for _, spec := range makefrontend.FileSpecs(cfg.frontendOptions()) {
 		specs = append(specs, fileSpec{spec.Template, spec.Target})

@@ -1,0 +1,11 @@
+# hex/disk configuration for the built frontend.
+#
+# `just build-fe` writes the frontend build to dist/web. The web provider
+# resolves the "disk.web" disk during Register and mounts it under
+# /assets, so nothing serves dist/web by path and nothing under dist/ is
+# committed.
+default = "web"
+
+[disks.web]
+driver = "local"
+root = "dist/web"

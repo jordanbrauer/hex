@@ -16,9 +16,9 @@ build:
     DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     go build -ldflags "-X github.com/jordanbrauer/hex/examples/swapi/app/build.version=$VERSION -X github.com/jordanbrauer/hex/examples/swapi/app/build.commit=$COMMIT -X github.com/jordanbrauer/hex/examples/swapi/app/build.date=$DATE" -o bin/swapi .
 
-# Build the frontend assets (CSS, TypeScript, vendored libs).
+# Build the frontend into dist/web (served under /assets).
 build-fe:
-    pnpm exec vite build
+    cd web && pnpm exec vite build
 
 # Build everything (Go binary + frontend assets).
 build-all: build-fe build
@@ -47,35 +47,35 @@ check: vet race
 
 # Frontend recipes ---------------------------------------------------
 
-# Install pnpm dependencies + copy vendored libs into public/vendor.
+# Install pnpm dependencies (writes web/pnpm-lock.yaml — commit it).
 install-fe:
-    pnpm install
+    cd web && pnpm install
 
 # Watch + rebuild frontend assets on change (Ctrl+C to stop).
 dev-fe:
-    pnpm exec vite build --watch
+    cd web && pnpm exec vite build --watch
 
-# Copy vendored htmx + alpine from node_modules into public/vendor/.
-# In TS mode vite bundles htmx + alpine into public/js/app.js, so
+# Copy vendored htmx + alpine from node_modules into dist/web/vendor.
+# In TS mode vite bundles htmx + alpine into dist/web/js/app.js, so
 # this recipe is only meaningful in JS mode.
 sync-fe:
-    @echo "sync-fe is a no-op in TS mode; htmx + alpine are bundled by vite into /js/app.js"
+    @echo "sync-fe is a no-op in TS mode; htmx + alpine are bundled by vite into dist/web/js/app.js"
 
 # Lint JS/TS/CSS with biome.
 lint-fe:
-    pnpm exec biome check .
+    cd web && pnpm exec biome check .
 
 # Auto-fix formatting.
 format-fe:
-    pnpm exec biome format --write .
+    cd web && pnpm exec biome format --write .
 
 # Run frontend tests with vitest.
 test-fe:
-    pnpm exec vitest run
+    cd web && pnpm exec vitest run
 
 # Watch frontend tests.
 test-fe-watch:
-    pnpm exec vitest
+    cd web && pnpm exec vitest
 # Run the app in dev mode. Rebuilds + restarts on Go / template /
 # config changes via air. Runs alongside the frontend watcher.
 #
@@ -85,10 +85,10 @@ dev:
     #!/usr/bin/env bash
     set -uo pipefail
     trap 'kill 0' EXIT
-    if [ -d node_modules ]; then
+    if [ -d web/node_modules ]; then
         just dev-fe &
     else
-        echo "note: node_modules missing; skipping frontend watcher. Run 'just install-fe' first." >&2
+        echo "note: web/node_modules missing; skipping frontend watcher. Run 'just install-fe' first." >&2
     fi
     air &
     wait
@@ -99,6 +99,5 @@ run:
 
 # Remove build artefacts.
 clean:
-    rm -rf bin/ tmp/
+    rm -rf bin/ tmp/ dist/
     go clean -testcache
-    rm -rf public/css/app.css public/vendor/ public/js/app.js public/js/manifest.json

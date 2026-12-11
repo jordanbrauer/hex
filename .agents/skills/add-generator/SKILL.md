@@ -14,9 +14,12 @@ editing anything under `cmd/hex/domain/generator`,
 - `cmd/hex/domain/generator/` — pure domain, no I/O:
   - `Blueprint` = `[]FileSpec` (template → target path, both
     `text/template`-rendered) + `[]WireSpec` (file, marker, insertion).
-  - `Service` — `Apply`, `RenderFile`, `WireMarker`, `WireImport`,
-    `PromoteImport`, `Mkdirp`; every mutation returns an `Action` record
-    so `--dry-run` and `--json` reporting work uniformly.
+  - `Service` — `Apply`, `RenderFile`, `WireMarker`, `WireBefore`,
+    `WireImport`, `PromoteImport`, `PreflightWire`, `Mkdirp`; every mutation
+    returns an `Action` record so `--dry-run` and `--json` reporting work
+    uniformly. `WireBefore` is the order-sensitive variant: it inserts above a
+    bare code line when a registration must precede another (see
+    `references/markers.md`).
   - `Repository` — port for blueprint/template lookup.
   - Template funcs: `pascal`, `camel`, `snake`, `pluralise`, …
 - `cmd/hex/infrastructure/embedfs/` — the built-in adapter: the

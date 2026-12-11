@@ -1,0 +1,15 @@
+# hex/disk configuration for the built frontend.
+#
+# `just build-fe` writes the frontend build to dist/web. The web provider
+# resolves the "disk.web" disk during Register and mounts it under
+# /assets, so templates reference files through asset(); nothing serves
+# dist/web directly and nothing under dist/ is committed.
+#
+# This namespace is app-owned: the app needs one disk for its build
+# output, not hex/disk's general storage defaults. Add more [disks.*]
+# tables here (and a "default") when the app grows storage of its own.
+default = "web"
+
+[disks.web]
+driver = "local"
+root = "dist/web"

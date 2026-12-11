@@ -1,26 +1,26 @@
 package provider
 
 import (
-	"os"
-
-	"github.com/jordanbrauer/hex/web"
 	"github.com/jordanbrauer/hex/web/provider"
 )
 
 // Web wires an HTTP server (echo). Routes are not registered here —
 // app/provider/routes.go owns route registration, and `hex make
 // controller` wires new handlers into that file above the
-// `// hex:routes` marker. Use Configure on the returned provider for
-// server-level tweaks (middleware, health hooks).
+// `// hex:routes` marker.
 //
-// Hand-authored public files are served at / through web.Static. Built
-// frontend output belongs under /assets: configure the provider's Assets
-// field once the app builds to dist/web.
+// The built frontend (dist/web, written by `just build-fe`) is mounted
+// under /assets from the configured disk; hand-authored files in
+// web/public serve at /.
+//
+// The `// hex:web-provider` marker inside the provider literal is where
+// `hex make frontend` wires the asset set and public mount. Keep it on
+// its own line.
 func Web() *provider.Provider {
 	return &provider.Provider{
-		Namespace: "server",
-		Configure: func(srv *web.Server) error {
-			return srv.Static(web.StaticOptions{FS: os.DirFS("public"), Prefix: "/"})
-		},
+		Namespace:  "server",
+		AssetsFrom: assetsFromDisk,
+		Configure:  publicFiles,
+		// hex:web-provider
 	}
 }

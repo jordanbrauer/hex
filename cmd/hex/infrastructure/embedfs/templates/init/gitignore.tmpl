@@ -8,7 +8,7 @@ coverage.*
 .DS_Store
 .env
 .env.local
-{{ if .Goreleaser }}
-# GoReleaser build output
+
+# Generated build output — the frontend build (dist/web) and
+# goreleaser's release tree. Regenerate, never commit.
 /dist/
-{{ end -}}

@@ -35,6 +35,12 @@ Run `hex make:<cmd> --help` for the full flag set, or `man hex` for all of them.
 - `domain/` — business logic; depends on nothing outside itself
 - `infrastructure/` — adapters implementing domain ports
 - `config/` — TOML config, `schema.cue`, env map (see `man 5 hex`)
+{{- if .HasFrontend }}
+- `web/` — frontend source: `views/` (Go templates), `resources/` (CSS/JS/TS),
+  `public/` (hand-authored static files served at `/`), `package.json` + build
+  config. `just build-fe` writes `dist/web` (gitignored), which is mounted under
+  `/assets`; templates use `asset()`, never hard-coded URLs
+{{- end }}
 {{- if eq .Dialect "sqlite" }}
 - `data/` — SQLite database files (gitignored; the `.gitkeep` is tracked)
 {{- end }}
@@ -51,6 +57,10 @@ on its own line:
 - `// hex:commands` in `app/command/root.go`
 {{- if .Web}}
 - `// hex:routes` in `app/provider/routes.go`
+{{- end}}
+{{- if .HasFrontend}}
+- `// hex:web-provider` in `app/provider/web.go` — where `hex make frontend`
+  wires the built-frontend asset set and the `web/public` static mount
 {{- end}}
 - `// hex:repl` in `app/provider/repl_bindings.go` — a reserved insertion point,
   not generator-wired: add REPL bindings above it by hand

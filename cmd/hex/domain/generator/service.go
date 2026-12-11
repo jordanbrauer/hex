@@ -270,15 +270,45 @@ func (s *Service) Mkdirp(dir string, opts Options) (*Action, error) {
 // insertion (trimmed) already appears in path, it records a "skip"
 // action instead of inserting again. Under opts.DryRun it validates
 // read-only that the marker exists and does not touch disk.
+//
+// A .go target is gofmt-formatted after insertion when the result parses, so
+// wired fields and registrations land aligned instead of leaving the project's
+// fmt-check dirty.
 func (s *Service) WireMarker(path, marker, insertion, detail string, opts Options) (*Action, error) {
+	return s.wireAbove(path, marker, insertion, detail, "marker", opts)
+}
+
+// WireBefore inserts insertion above the bare code line anchor in path, the
+// same way WireMarker inserts above a marker comment. Use it for registrations
+// whose order is a hard requirement rather than a generator convention: a
+// provider resolved by another provider during Register must appear before it,
+// and the // hex:providers marker sits at the end of the list. The anchor must
+// be the first non-whitespace token on its line (e.g. "provider.Web(),").
+// Idempotent: an insertion that already appears records a "skip". Under
+// opts.DryRun it validates read-only that the anchor exists.
+func (s *Service) WireBefore(path, anchor, insertion, detail string, opts Options) (*Action, error) {
+	return s.wireAbove(path, anchor, insertion, detail, "anchor", opts)
+}
+
+// wireAbove is the shared implementation of WireMarker and WireBefore; kind
+// names the bare line the insertion goes above in error messages.
+func (s *Service) wireAbove(path, marker, insertion, detail, kind string, opts Options) (*Action, error) {
 	source, err := os.ReadFile(path) //nolint:gosec // G304: path is a trusted generator blueprint under the project root
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 
-	wired, changed, err := addInsertionToSource(source, marker, insertion)
+	wired, changed, err := insertAboveLine(source, marker, insertion, kind)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+
+	if changed && strings.HasSuffix(path, ".go") {
+		// Best effort: a file the generator cannot parse is left as wired,
+		// which is what PreflightWire exists to catch before any write.
+		if formatted, ferr := format.Source(wired); ferr == nil {
+			wired = formatted
+		}
 	}
 
 	if opts.DryRun {
@@ -511,7 +541,14 @@ func markerLineIndex(lines []string, marker string) (int, string) {
 // keeping the marker line's indentation. changed is false when the exact text
 // is already present — an idempotent no-op that leaves source untouched.
 func addInsertionToSource(source []byte, marker, insertion string) (out []byte, changed bool, err error) {
-	if bytes.Contains(source, bytes.TrimSpace([]byte(insertion))) {
+	return insertAboveLine(source, marker, insertion, "marker")
+}
+
+// insertAboveLine inserts insertion above the first bare line equal to marker.
+// kind names the marker in the not-found error ("marker" for a marker comment,
+// "anchor" for a code line).
+func insertAboveLine(source []byte, marker, insertion, kind string) (out []byte, changed bool, err error) {
+	if containsInsertion(source, bytes.TrimSpace([]byte(insertion))) {
 		return source, false, nil
 	}
 
@@ -519,7 +556,7 @@ func addInsertionToSource(source []byte, marker, insertion string) (out []byte, 
 
 	markerLine, indent := markerLineIndex(lines, marker)
 	if markerLine < 0 {
-		return nil, false, fmt.Errorf("marker %q not found as a bare line", marker)
+		return nil, false, fmt.Errorf("%s %q not found as a bare line", kind, marker)
 	}
 
 	block := indent + strings.TrimLeft(insertion, "\r\n\t ")
@@ -529,6 +566,25 @@ func addInsertionToSource(source []byte, marker, insertion string) (out []byte, 
 	wired = append(wired, lines[markerLine:]...)
 
 	return []byte(strings.Join(wired, "\n")), true, nil
+}
+
+// containsInsertion reports whether source already carries insertion. It falls
+// back to a whitespace-insensitive comparison because a wired .go target is
+// gofmt-formatted, and gofmt re-aligns a struct literal's values when another
+// field is longer — the raw text is then not a stable identity for an inserted
+// field.
+func containsInsertion(source, insertion []byte) bool {
+	if bytes.Contains(source, insertion) {
+		return true
+	}
+
+	return strings.Contains(squeezeSpace(string(source)), squeezeSpace(string(insertion)))
+}
+
+// squeezeSpace collapses every whitespace run to one space, so two differently
+// formatted stretches of source compare equal.
+func squeezeSpace(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // addImport inserts importPath into path's import block if not already

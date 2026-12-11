@@ -1,11 +1,6 @@
 package provider
 
 import (
-{{- if .HasFrontend }}
-	"os"
-
-	"github.com/jordanbrauer/hex/web"
-{{- end }}
 	"github.com/jordanbrauer/hex/web/provider"
 )
 
@@ -14,16 +9,13 @@ import (
 // controller` wires new handlers into that file above the
 // `// hex:routes` marker. Use Configure on the returned provider for
 // server-level tweaks (middleware, health hooks).
+//
+// The `// hex:web-provider` marker inside the provider literal is where
+// `hex make frontend` wires the built-frontend asset set (AssetsFrom) and
+// the hand-authored web/public files (Configure). Keep it on its own line.
 func Web() *provider.Provider {
 	return &provider.Provider{
 		Namespace: "server",
-{{- if .HasFrontend }}
-		// The frontend build writes to public/; serve those files at / with
-		// web.Static. Built assets move under /assets when the frontend
-		// layout moves to dist/web.
-		Configure: func(srv *web.Server) error {
-			return srv.Static(web.StaticOptions{FS: os.DirFS("public"), Prefix: "/"})
-		},
-{{- end }}
+		// hex:web-provider
 	}
 }

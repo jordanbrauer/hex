@@ -51,6 +51,13 @@ A hex project has a fixed shape. Each directory has one responsibility.
 `lib/`
 :   Local utility packages that are not domain logic.
 
+`web/`
+:   The frontend source, when the app has one: `views/` (Go templates),
+    `resources/` (CSS/JS/TS source), and `public/` (hand-authored static files
+    served at `/`), with `package.json` and the build config beside them. The
+    build writes `dist/web`, which the web provider serves under `/assets`; the
+    whole `dist/` tree is generated and gitignored.
+
 # MARKER COMMENTS
 
 Generators auto-wire new code by inserting a line above a marker comment. The
@@ -67,6 +74,10 @@ these markers** — they are how **hex**(1) finds where to register new code.
 
 `// hex:routes`
 :   in `app/provider/routes.go` — HTTP route registrations.
+
+`// hex:web-provider`
+:   in `app/provider/web.go` — the built-asset set and the hand-authored
+    `web/public` mount on the web provider, written by **hex make frontend**.
 
 `// hex:repl`
 :   in `app/provider/repl_bindings.go` — Lua REPL module bindings. Reserved:

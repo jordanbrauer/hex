@@ -1,6 +1,7 @@
 package generator_test
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
@@ -115,6 +116,179 @@ func TestWireMarker_missingMarkerErrorsInDryRun(t *testing.T) {
 
 	if _, err := newService().WireMarker(path, "// hex:providers", "&X{},", "", generator.Options{DryRun: true}); err == nil {
 		t.Errorf("expected an error for a missing marker in dry-run")
+	}
+}
+
+// TestWireMarker_formatsGoTargets proves a Go target comes back gofmt-clean
+// after wiring, so a project's own fmt-check does not fail on an inserted field
+// or registration.
+func TestWireMarker_formatsGoTargets(t *testing.T) {
+	src := `package provider
+
+func Web() *provider.Provider {
+	return &provider.Provider{
+		Namespace: "server",
+		// hex:web-provider
+	}
+}
+`
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "web.go")
+
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The insertion's spacing is deliberately wrong; gofmt must align it with
+	// the existing field.
+	if _, err := newService().WireMarker(path, "// hex:web-provider", "AssetsFrom: assetsFromDisk,", "", generator.Options{}); err != nil {
+		t.Fatalf("WireMarker: %v", err)
+	}
+
+	wired, err := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+
+	formatted, err := format.Source(wired)
+	if err != nil {
+		t.Fatalf("wired file does not parse: %v\n%s", err, wired)
+	}
+
+	if !bytes.Equal(wired, formatted) {
+		t.Errorf("wired file is not gofmt-formatted:\n%s", wired)
+	}
+}
+
+// TestWireMarker_idempotentAcrossFormatting proves a wired struct field is not
+// inserted twice when gofmt has re-aligned the literal's value column between
+// runs — the spacing is not a stable identity for the insertion.
+func TestWireMarker_idempotentAcrossFormatting(t *testing.T) {
+	src := `package provider
+
+func Web() *provider.Provider {
+	return &provider.Provider{
+		Namespace:  "server",
+		AssetsFrom: assetsFromDisk,
+		// hex:web-provider
+	}
+}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "web.go")
+
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := newService().WireMarker(path, "// hex:web-provider", "Configure: publicFiles,", "", generator.Options{}); err != nil {
+		t.Fatalf("WireMarker: %v", err)
+	}
+
+	act, err := newService().WireMarker(path, "// hex:web-provider", "Configure: publicFiles,", "", generator.Options{})
+	if err != nil {
+		t.Fatalf("second WireMarker: %v", err)
+	}
+
+	if act == nil || act.Kind != "skip" {
+		t.Errorf("expected a skip on the second run, got %+v", act)
+	}
+
+	wired, _ := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
+	if got := strings.Count(string(wired), "Configure:"); got != 1 {
+		t.Errorf("field inserted %d times, want 1:\n%s", got, wired)
+	}
+}
+
+// -- WireBefore: ordered insertion ---------------------------------------
+
+// TestWireBefore_insertsAboveTheAnchor proves an order-sensitive registration
+// lands above a bare code line rather than above the providers marker at the
+// end of the list.
+func TestWireBefore_insertsAboveTheAnchor(t *testing.T) {
+	src := `package app
+
+func Boot() error {
+	return kernel.Register(
+		provider.Log(),
+		provider.Web(),
+		// hex:providers
+	)
+}
+`
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "boot.go")
+
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	act, err := newService().WireBefore(path, "provider.Web(),", "provider.Disk(),", "registered the disk", generator.Options{})
+	if err != nil {
+		t.Fatalf("WireBefore: %v", err)
+	}
+
+	if act == nil || act.Kind != "wire" {
+		t.Errorf("expected a wire action, got %+v", act)
+	}
+
+	wired, err := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+
+	if diskAt, webAt := strings.Index(string(wired), "provider.Disk(),"), strings.Index(string(wired), "provider.Web(),"); diskAt < 0 || diskAt > webAt {
+		t.Errorf("provider.Disk() at %d is not before provider.Web() at %d:\n%s", diskAt, webAt, wired)
+	}
+}
+
+// TestWireBefore_idempotent proves a second ordered wire records a skip and
+// keeps one registration.
+func TestWireBefore_idempotent(t *testing.T) {
+	src := `package app
+
+func Boot() error {
+	return kernel.Register(
+		provider.Disk(),
+		provider.Web(),
+	)
+}
+`
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "boot.go")
+
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	act, err := newService().WireBefore(path, "provider.Web(),", "provider.Disk(),", "", generator.Options{})
+	if err != nil {
+		t.Fatalf("WireBefore: %v", err)
+	}
+
+	if act == nil || act.Kind != "skip" {
+		t.Errorf("expected a skip action, got %+v", act)
+	}
+
+	wired, _ := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
+	if got := strings.Count(string(wired), "provider.Disk(),"); got != 1 {
+		t.Errorf("registration duplicated (%d):\n%s", got, wired)
+	}
+}
+
+// TestWireBefore_missingAnchorErrors proves an ordered wire into a file without
+// the anchor fails loudly, naming an anchor rather than a marker.
+func TestWireBefore_missingAnchorErrors(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "boot.go")
+	_ = os.WriteFile(path, []byte("package app\n"), 0o600)
+
+	_, err := newService().WireBefore(path, "provider.Web(),", "provider.Disk(),", "", generator.Options{})
+	if err == nil || !strings.Contains(err.Error(), `anchor "provider.Web()," not found`) {
+		t.Errorf("WireBefore error = %v, want a missing-anchor error", err)
 	}
 }
 

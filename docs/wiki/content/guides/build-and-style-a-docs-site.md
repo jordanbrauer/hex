@@ -570,27 +570,32 @@ find . -type f | sort
 ```text
 ./.gitignore
 ./app/controller/home.go
+./app/provider/disk.go
+./app/provider/frontend.go
 ./app/provider/view.go
-./biome.json
-./package.json
-./public/.gitkeep
-./resources/css/app.css
-./resources/js/app.ts
-./tsconfig.json
-./vite.config.js
-./vitest.config.js
+./config/disk.toml
+./web/biome.json
+./web/package.json
+./web/public/.gitkeep
+./web/resources/css/app.css
+./web/resources/js/app.ts
+./web/tsconfig.json
 ./web/views/layouts/main.gotmpl
 ./web/views/pages/home.gotmpl
 ./web/views/views.go
+./web/vite.config.js
+./web/vitest.config.js
 ```
 
 Run in a bare directory, the command skips the `app/boot.go` wiring and falls
 back to `example.com/app` for generated imports; the tree above is what it wrote.
-The generated `vite.config.js` reads inputs from `resources/` and writes
-`public/css/app.css` and `public/js/app.js`. In a scaffolded app the command also
-wires `provider.View()` above `// hex:providers`; an app that serves its own
-docs can mount `hex/site/provider` on the same kernel and hand it that `public/`
-directory as assets.
+The frontend source is collocated under `web/`, and `web/vite.config.js` reads
+inputs from `web/resources/` and writes `../dist/web/css/app.css` and
+`../dist/web/js/app.js`. In a scaffolded app the command also wires
+`provider.Disk()` above `provider.Web()`, `AssetsFrom`/`Configure` above the
+`// hex:web-provider` marker, and `provider.View()` above `// hex:providers`. An
+app that serves its own docs can mount `hex/site/provider` on the same kernel
+and hand it the configured asset set.
 
 ### In a docs-only project
 

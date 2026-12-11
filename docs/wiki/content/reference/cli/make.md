@@ -380,43 +380,62 @@ an existing project can adopt it later. Each option accepts one value today
 (`tailwind`, `alpine-htmx`, `gohtml`, `vitest`); anything else fails before
 writing.
 
+The source tree is collocated under `web/`, and the build writes `dist/web`,
+which the web provider mounts under `/assets`:
+
 | Files | js | ts |
 |---|---|---|
-| `package.json`, `biome.json`, `vitest.config.js` | yes | yes |
-| `resources/css/app.css` | yes | yes |
+| `web/package.json`, `web/biome.json`, `web/vitest.config.js` | yes | yes |
+| `web/resources/css/app.css` | yes | yes |
+| `web/resources/js/app.js` | yes | never |
 | `web/views/layouts/main.gotmpl`, `web/views/pages/home.gotmpl`, `web/views/views.go` | yes | yes |
-| `app/provider/view.go`, `app/controller/home.go` | yes | yes |
-| `public/.gitkeep`, `public/js/app.js` | yes | `.gitkeep` only |
-| `tsconfig.json`, `vite.config.js`, `resources/js/app.ts` | no | yes |
+| `web/public/.gitkeep` | yes | yes |
+| `web/tsconfig.json`, `web/vite.config.js`, `web/resources/js/app.ts` | never | yes |
+| `app/provider/view.go`, `app/provider/disk.go`, `app/provider/frontend.go`, `app/controller/home.go` | yes | yes |
+| `config/disk.toml` | yes | yes |
 
-It also wires `provider.View(),` above `// hex:providers` and appends the
-frontend build and install outputs to `.gitignore`, creating the file when
-absent. The entries are the ones `hex init --frontend` writes, split by variant:
+`app/provider/frontend.go` holds the two hooks the web provider uses:
+`assetsFromDisk` builds the asset set from the `disk.web` disk (rooted at
+`dist/web` in `config/disk.toml`) and `publicFiles` serves `web/public` at `/`
+through `web.Static`. The generated layout references built files with
+`asset "css/app.css"`, never a hard-coded `/css`, `/js`, or `/vendor` URL.
 
-| Variant | Ignored |
-|---|---|
-| js | `node_modules/`, the package-manager debug logs, `public/css/app.css`, `public/vendor/` |
-| ts | the same plus Vite's `public/js/app.js` and `public/js/manifest.json` |
+It also wires the generators' registrations and appends the frontend ignore
+rules to `.gitignore`, creating the file when absent:
 
-`public/js/app.js` is hand-written source in the js variant and Vite output in
-the ts variant, so only the ts variant ignores it. The starter leaves Vite's
-manifest off; the `public/js/manifest.json` entry is there for projects that
-turn it on. The append is idempotent and never refuses an existing `.gitignore`,
-so adopting the frontend in a project `hex init` already gave one needs no
-`--force`. It only adds missing lines: switching an existing project from
-`--ts` back to the js variant leaves the old `public/js/app.js` ignore line in
-place, so delete it if you make that switch.
+| Wiring | Where | Notes |
+|---|---|---|
+| `provider.Disk(),` | above `provider.Web(),` in `app/boot.go` | the web provider resolves the disk during its own `Register`, so the order is a hard requirement |
+| `AssetsFrom: assetsFromDisk,` and `Configure: publicFiles,` | above `// hex:web-provider` in `app/provider/web.go` | the built-asset mount and the hand-authored `web/public` mount |
+| `provider.View(),` | above `// hex:providers` in `app/boot.go` | installs the renderer and the `asset()` template func |
 
-The wiring happens after every file is written, and it is the one step that
-fails rather than degrading: a `app/boot.go` that exists but has lost the marker
-stops the run with the files already on disk:
+The `.gitignore` entries are `node_modules/`, the package-manager debug logs,
+and `/dist/` — the generated build tree, which goreleaser shares. Nothing under
+`web/` is ignored: `web/resources` and `web/public` are hand-authored source and
+`dist/web` is output. The append is idempotent and never refuses an existing
+`.gitignore`, so adopting the frontend in a project `hex init` already gave one
+needs no `--force`.
+
+Every wiring step is preflighted before a file is written, so a project that
+cannot be wired is refused instead of partially scaffolded. The frontend mounts
+its build through the web provider, so an `app/boot.go` with no
+`app/provider/web.go` stops the run up front — and so does a provider that has
+lost its `// hex:web-provider` or `// hex:providers` marker:
 
 ```text
-error: app/boot.go: marker "// hex:providers" not found as a bare line
+error: app/provider/web.go: marker "// hex:web-provider" not found as a bare line (add the marker to app/provider/web.go, or copy the provider from a fresh `hex init --web` scaffold)
 ```
 
-Restore the marker and re-run. With no `app/boot.go` at all (a non-hex
-directory), the wiring is skipped silently and only the files are written.
+Restore the marker and re-run; every step is idempotent, so a re-run with
+`--force` never duplicates a registration. A pre-existing file the generator
+would overwrite still aborts the run after the earlier files were written unless
+you pass `--force`. `config/disk.toml` is the exception: it is the app's own
+disk configuration, so an existing one is kept as-is and must gain its own
+`[disks.web]` entry rooted at `dist/web`. With no `app/boot.go` at all (a
+non-hex directory), the wiring is skipped silently and only the files are
+written. The `justfile` recipes (`install-fe`, `build-fe`, `dev-fe`, ...) come
+from `hex init --frontend`; an adopted project runs `pnpm --dir web …` directly
+or copies the recipes in.
 
 `pnpm` is pinned through `package.json`'s `packageManager` field, so Node 22's
 bundled corepack provisions the exact version. Install dependencies with

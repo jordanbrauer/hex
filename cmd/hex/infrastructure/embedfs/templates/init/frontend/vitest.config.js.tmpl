@@ -1,5 +1,7 @@
 import { defineConfig } from "vitest/config";
 
+// Tests live next to the frontend source under web/resources (and, for
+// hand-authored public scripts, web/public). Run them with `just test-fe`.
 export default defineConfig({
     test: {
         include: [

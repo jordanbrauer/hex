@@ -14,7 +14,7 @@ entrypoint = "./tmp/main"
 args_bin = ["serve"]
 {{- end }}
 include_ext = ["go", "gotmpl", "toml", "yaml", "env", "sql", "cue"]
-exclude_dir = ["bin", "data", "tmp", "public", "node_modules", "resources", ".git"]
+exclude_dir = ["bin", "data", "tmp", "dist", "node_modules", ".git"]
 exclude_regex = ["_test\\.go$", "\\.!"]
 kill_delay = "500ms"
 stop_on_error = true

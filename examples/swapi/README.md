@@ -66,6 +66,8 @@ domain/        Film, Person, Planet, Species, Starship, Vehicle
 infrastructure/  SQL-backed read model (Repo)
 testdata/      swapi.db
 web/views/     Go html/templates (layouts/ + pages/)
+web/resources/ frontend CSS/TS source (just build-fe → dist/web)
+web/public/    hand-authored static files served at /
 ```
 
 ## Data source

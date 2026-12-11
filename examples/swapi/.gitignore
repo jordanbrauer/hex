@@ -14,8 +14,6 @@ pnpm-debug.log
 npm-debug.log
 yarn-error.log
 
-# Frontend build output — regenerate via `pnpm build`
-public/css/app.css
-public/js/app.js
-public/js/manifest.json
-public/vendor/
+# Generated build output — the frontend build (dist/web) and
+# goreleaser's release tree. Regenerate, never commit.
+/dist/

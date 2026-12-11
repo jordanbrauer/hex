@@ -16,6 +16,11 @@ Scaffolded by [hex](https://github.com/jordanbrauer/hex).
 ├── infrastructure/               # driver adapters (SQL repos, HTTP clients)
 ├── lib/                          # local utility packages
 ├── config/                       # TOML configuration + schema.cue
+{{- if .HasFrontend }}
+├── web/                          # frontend source: views/, resources/, public/,
+│                                 #   package.json + build config
+├── dist/web/                     # frontend build output (gitignored)
+{{- end }}
 {{- if eq .Dialect "sqlite" }}
 ├── data/                         # SQLite database files (gitignored; .gitkeep tracked)
 {{- end }}
@@ -45,15 +50,21 @@ Install the watcher once:
 go install github.com/air-verse/air@latest
 ```
 {{ if .HasFrontend }}
-Frontend dependencies are managed with pnpm. `package.json` pins the
+Frontend dependencies are managed with pnpm. `web/package.json` pins the
 version through `packageManager`, so Node 22's bundled corepack provisions
 it (`corepack enable` once, or prefix commands with `corepack pnpm`).
 Install them before the first frontend build or watch — this writes
-`pnpm-lock.yaml`, which you commit:
+`web/pnpm-lock.yaml`, which you commit:
 
 ```bash
-pnpm install          # or: just install-fe
+pnpm install --dir web   # or: just install-fe
 ```
+
+The frontend source lives under `web/`: `views/` (Go templates),
+`resources/` (CSS/JS/TS), and `public/` (hand-authored static files served
+at `/`). `just build-fe` writes the build to `dist/web`, which the web
+provider mounts under `/assets`; templates reference files through
+`asset()`, never a hard-coded URL.
 {{ end }}
 Then:
 
@@ -62,8 +73,8 @@ just dev              # watch mode (Ctrl+C to stop)
 just run              # one-shot, no watching
 just build            # produce bin/{{.BinaryName}}
 {{- if .HasFrontend }}
-just install-fe       # install pnpm deps + vendor libs
-just build-fe         # produce public/{css,js}/*
+just install-fe       # install pnpm deps (web/pnpm-lock.yaml is committed)
+just build-fe         # produce dist/web/* (css + {{ if .FrontendTS }}js{{ else }}js + vendor{{ end }})
 just build-all        # both binary + frontend
 {{- end }}
 ```

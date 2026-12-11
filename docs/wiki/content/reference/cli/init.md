@@ -158,12 +158,29 @@ its config:
 | `--i18n` | `app/provider/i18n.go`, `locales/en/LC_MESSAGES/messages.po`, `locales/locales.go` |
 | `--featureflag` | `app/provider/featureflag.go`, `flags/flags.yaml`, `flags/flags.go` |
 
-`--frontend js` adds a no-build stack: `package.json`, `biome.json`,
-`vitest.config.js`, `resources/css/app.css`, `public/js/app.js`,
-`web/views/{layouts/main.gotmpl,pages/home.gotmpl,views.go}`,
-`app/provider/view.go`, `app/controller/home.go`, and `public/.gitkeep`.
-`--frontend ts` swaps the inline script for `tsconfig.json`, `vite.config.js`,
-and `resources/js/app.ts`, and a later `just build-fe` writes `public/`.
+`--frontend js` adds a no-build stack collocated under `web/`:
+`web/package.json`, `web/biome.json`, `web/vitest.config.js`,
+`web/resources/css/app.css`, `web/resources/js/app.js`,
+`web/views/{layouts/main.gotmpl,pages/home.gotmpl,views.go}`, `web/public/.gitkeep`,
+`app/provider/{view,disk,frontend}.go`, `app/controller/home.go`, and
+`config/disk.toml`. `--frontend ts` swaps the inline script for
+`web/tsconfig.json`, `web/vite.config.js`, and `web/resources/js/app.ts`, and a
+later `just build-fe` writes `dist/web`.
+
+The frontend turns on the built-asset path, which adds two provider
+registrations to `app/boot.go` beyond the view provider:
+
+- `provider.Disk()` binds the `dist/web` disk from `config/disk.toml`; it is
+  registered before `provider.Web()`, which resolves it during its own
+  `Register`.
+- `provider.Web()` gains `AssetsFrom` (the asset set mounted under `/assets`)
+  and `Configure` (the `web/public` mount at `/`) above its
+  `// hex:web-provider` marker.
+
+Templates reference built files through `asset()` — `asset "css/app.css"` — so
+no `/css`, `/js`, or `/vendor` URL is hard-coded. `web/public/` is
+hand-authored source served at `/`; it is never build output. Everything under
+`dist/` is generated and gitignored.
 
 `--github` adds `.github/workflows/release.yml`.
 
@@ -177,6 +194,7 @@ generator contract, not documentation, and never get deleted:
 | `// hex:providers` | `app/boot.go` | `hex make provider`, `hex make lua --provider`, `hex make frontend` |
 | `// hex:commands` | `app/command/root.go` | `hex make command`, `hex make lua` |
 | `// hex:routes` | `app/provider/routes.go` | `hex make controller` |
+| `// hex:web-provider` | `app/provider/web.go` | `hex make frontend` |
 | `// hex:repl` | `app/provider/repl_bindings.go` | nothing yet — bind Lua REPL modules by hand |
 
 A marker counts only as the first non-whitespace token on its own line. A

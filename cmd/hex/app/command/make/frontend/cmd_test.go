@@ -19,8 +19,9 @@ func newService(t *testing.T) *generator.Service {
 	return generator.NewService(embedfs.New())
 }
 
-// project seeds a minimal hex project (go.mod + boot.go with the providers
-// marker) so generation has somewhere to wire into.
+// project seeds a minimal hex project so generation has somewhere to wire into:
+// a go.mod, a boot.go with the providers marker and the web provider registered,
+// and the web provider file the frontend mounts its build through.
 func project(t *testing.T) string {
 	t.Helper()
 
@@ -32,11 +33,22 @@ func project(t *testing.T) string {
 
 func Boot(kernel any) error {
 	return kernel.Register(
+		provider.Log(),
+		provider.Web(),
 		// hex:providers
 	)
 }
 `,
-		".gitignore": "dist/\n",
+		"app/provider/web.go": `package provider
+
+func Web() *provider.Provider {
+	return &provider.Provider{
+		Namespace: "server",
+		// hex:web-provider
+	}
+}
+`,
+		".gitignore": "/dist/\n",
 	}
 
 	for name, body := range files {
@@ -54,69 +66,170 @@ func Boot(kernel any) error {
 	return dir
 }
 
-func TestGenerate_defaultFlavourWritesTheFrontendProject(t *testing.T) {
-	dir := project(t)
+// generate writes the frontend into dir with the given flavour, failing the
+// test on any error.
+func generate(t *testing.T, dir string, ts bool) {
+	t.Helper()
 
 	opts := frontend.DefaultOptions()
 	opts.Dir = dir
+	opts.TS = ts
 	opts.Force = true
 
 	if err := frontend.Generate(context.Background(), newService(t), opts,
 		frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
+}
 
-	read := func(rel string) string {
-		t.Helper()
+// assertContains fails the test when dir/rel is missing any of wants.
+func assertContains(t *testing.T, dir, rel string, wants ...string) {
+	t.Helper()
 
-		data, err := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
-		if err != nil {
-			t.Fatalf("missing %s: %v", rel, err)
-		}
+	body := readFile(t, dir, rel)
 
-		return string(data)
-	}
-
-	pkg := read("package.json")
-	for _, want := range []string{`"alpinejs"`, `"htmx.org"`, `"tailwindcss"`, `"vitest"`, `"packageManager": "pnpm@9.15.0"`} {
-		if !strings.Contains(pkg, want) {
-			t.Errorf("package.json missing %q", want)
+	for _, want := range wants {
+		if !strings.Contains(body, want) {
+			t.Errorf("%s missing %q:\n%s", rel, want, body)
 		}
 	}
+}
 
-	if views := read("web/views/layouts/main.gotmpl"); !strings.Contains(views, "htmx") {
-		t.Errorf("layout missing htmx wiring: %.200q", views)
+// assertAbsent fails the test when any dir/rel exists.
+func assertAbsent(t *testing.T, dir string, rels ...string) {
+	t.Helper()
+
+	for _, rel := range rels {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err == nil {
+			t.Errorf("%s must not exist", rel)
+		}
+	}
+}
+
+// assertPresent fails the test when any dir/rel is missing.
+func assertPresent(t *testing.T, dir string, rels ...string) {
+	t.Helper()
+
+	for _, rel := range rels {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+			t.Errorf("missing %s: %v", rel, err)
+		}
+	}
+}
+
+// TestGenerate_collocatesTheFrontendUnderWeb proves the frontend source lives in
+// one web/ tree, with the package and build config beside views, resources and
+// public — and nothing written to a root resources/ or public/ tree.
+func TestGenerate_collocatesTheFrontendUnderWeb(t *testing.T) {
+	dir := project(t)
+
+	generate(t, dir, false)
+
+	assertPresent(t, dir,
+		"web/package.json",
+		"web/biome.json",
+		"web/vitest.config.js",
+		"web/resources/js/app.js",
+		"web/resources/css/app.css",
+		"web/views/views.go",
+		"web/public/.gitkeep",
+	)
+
+	assertAbsent(t, dir, "resources", "public", "package.json", "vite.config.js")
+
+	assertContains(t, dir, "web/package.json",
+		`"alpinejs"`, `"htmx.org"`, `"tailwindcss"`, `"vitest"`, `"packageManager": "pnpm@9.15.0"`)
+	assertContains(t, dir, "web/views/layouts/main.gotmpl", `asset "css/app.css"`)
+	assertContains(t, dir, "app/provider/view.go", "viewprovider")
+}
+
+// TestGenerate_configuresTheDistWebDisk proves the build output is a configured
+// disk the web provider resolves, not a directory the app serves by path.
+func TestGenerate_configuresTheDistWebDisk(t *testing.T) {
+	dir := project(t)
+
+	generate(t, dir, false)
+
+	assertContains(t, dir, "config/disk.toml", `default = "web"`, `[disks.web]`, `root = "dist/web"`)
+	assertContains(t, dir, "app/provider/frontend.go",
+		`container.Make[disk.Disk](app, "disk.web")`, `os.DirFS("web/public")`)
+}
+
+// TestGenerate_keepsAnExistingDiskConfig proves config/disk.toml is treated as
+// the app's own configuration: an app that already defines disks keeps them
+// through --force and adds its own [disks.web] entry.
+func TestGenerate_keepsAnExistingDiskConfig(t *testing.T) {
+	dir := project(t)
+
+	own := `default = "uploads"
+
+[disks.uploads]
+driver = "local"
+root = "storage/uploads"
+`
+
+	path := filepath.Join(dir, "config", "disk.toml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatalf("mkdir: %v", err)
 	}
 
-	if provider := read("app/provider/view.go"); !strings.Contains(provider, "viewprovider") {
-		t.Errorf("view provider missing: %.200q", provider)
+	if err := os.WriteFile(path, []byte(own), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
 	}
 
-	// Wired above the providers marker.
-	boot := read("app/boot.go")
-	if !strings.Contains(boot, "provider.View(),") {
-		t.Errorf("View provider not wired into boot.go:\n%s", boot)
+	generate(t, dir, false)
+
+	if got := readFile(t, dir, "config/disk.toml"); got != own {
+		t.Errorf("config/disk.toml was overwritten:\n%s", got)
+	}
+}
+
+// TestGenerate_wiresTheProviderOrderAndHooks proves the disk registers before
+// the web provider that resolves it, the web provider gains both frontend hooks,
+// and the view provider lands above the providers marker.
+func TestGenerate_wiresTheProviderOrderAndHooks(t *testing.T) {
+	dir := project(t)
+
+	generate(t, dir, false)
+
+	boot := readFile(t, dir, "app/boot.go")
+
+	diskAt := strings.Index(boot, "provider.Disk(),")
+	if diskAt < 0 {
+		t.Fatalf("app/boot.go does not register provider.Disk():\n%s", boot)
+	}
+
+	if webAt := strings.Index(boot, "provider.Web(),"); diskAt > webAt {
+		t.Errorf("provider.Disk() must register before provider.Web():\n%s", boot)
 	}
 
 	markerAt := strings.Index(boot, "// hex:providers")
-	wiredAt := strings.Index(boot, "provider.View(),")
-	if markerAt < 0 || wiredAt > markerAt {
-		t.Errorf("wiring not above the marker")
+	if viewAt := strings.Index(boot, "provider.View(),"); markerAt < 0 || viewAt > markerAt {
+		t.Errorf("provider.View() is not wired above the providers marker:\n%s", boot)
 	}
 
-	// gitignore got the build outputs appended without losing its entry,
-	// and without ignoring public/js/app.js — hand-written source in the
-	// no-build variant.
-	gitignore := read(".gitignore")
-	for _, want := range []string{"dist/", "node_modules/", "public/css/app.css", "public/vendor/"} {
+	assertContains(t, dir, "app/provider/web.go",
+		"AssetsFrom: assetsFromDisk,", "Configure:  publicFiles,", "// hex:web-provider")
+}
+
+// TestGenerate_ignoresOnlyGeneratedOutput proves .gitignore ignores the
+// generated dist/ tree and keeps the hand-authored web/ sources tracked.
+func TestGenerate_ignoresOnlyGeneratedOutput(t *testing.T) {
+	dir := project(t)
+
+	generate(t, dir, false)
+
+	gitignore := readFile(t, dir, ".gitignore")
+
+	for _, want := range []string{"/dist/", "node_modules/"} {
 		if !strings.Contains(gitignore, want) {
 			t.Errorf(".gitignore missing %q:\n%s", want, gitignore)
 		}
 	}
 
-	for _, unwanted := range []string{"public/js/", "public/js/app.js"} {
+	for _, unwanted := range []string{"web/", "public/", "resources/"} {
 		if strings.Contains(gitignore, unwanted) {
-			t.Errorf(".gitignore ignores %q, which the JS variant writes as source:\n%s", unwanted, gitignore)
+			t.Errorf(".gitignore ignores %q, which is hand-authored source:\n%s", unwanted, gitignore)
 		}
 	}
 }
@@ -134,27 +247,27 @@ func TestGenerate_tsVariantEmitsViteAndTypescript(t *testing.T) {
 		t.Fatalf("Generate: %v", err)
 	}
 
-	for _, rel := range []string{"vite.config.js", "tsconfig.json", "resources/js/app.ts"} {
+	for _, rel := range []string{"web/vite.config.js", "web/tsconfig.json", "web/resources/js/app.ts"} {
 		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
 			t.Errorf("TS variant missing %s: %v", rel, err)
 		}
 	}
 
-	if _, err := os.Stat(filepath.Join(dir, "public/js/app.js")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, "web/resources/js/app.js")); err == nil {
 		t.Error("TS variant must not emit the no-build plain-JS entry")
 	}
 
-	// Vite owns public/js in the TS variant, so its outputs are ignored —
-	// but the hand-written inputs under resources/ stay tracked.
-	gitignore := readFile(t, dir, ".gitignore")
-	for _, want := range []string{"public/js/app.js", "public/js/manifest.json", "public/css/app.css"} {
-		if !strings.Contains(gitignore, want) {
-			t.Errorf(".gitignore missing Vite output %q:\n%s", want, gitignore)
+	// Vite writes ../dist/web; the config must not use publicDir or a public/
+	// outDir, which would make web/public build output.
+	vite := readFile(t, dir, "web/vite.config.js")
+	for _, want := range []string{`outDir: "../dist/web"`, "publicDir: false"} {
+		if !strings.Contains(vite, want) {
+			t.Errorf("vite.config.js missing %q:\n%s", want, vite)
 		}
 	}
 
-	if strings.Contains(gitignore, "public/js/\n") {
-		t.Errorf(".gitignore ignores the whole public/js directory:\n%s", gitignore)
+	if strings.Contains(vite, `outDir: "public"`) {
+		t.Errorf("vite.config.js still builds into public/:\n%s", vite)
 	}
 }
 
@@ -196,7 +309,7 @@ func TestGenerate_appendsGitignoreWithoutForce(t *testing.T) {
 	}
 
 	gitignore := readFile(t, dir, ".gitignore")
-	if !strings.Contains(gitignore, "dist/") {
+	if !strings.Contains(gitignore, "/dist/") {
 		t.Errorf("append dropped the pre-existing entry:\n%s", gitignore)
 	}
 
@@ -205,12 +318,88 @@ func TestGenerate_appendsGitignoreWithoutForce(t *testing.T) {
 	}
 
 	// A later adoption of the same stack appends nothing.
-	if err := frontend.AppendGitignore(dir, false, generator.Options{}); err != nil {
+	if err := frontend.AppendGitignore(dir, generator.Options{}); err != nil {
 		t.Fatalf("second AppendGitignore: %v", err)
 	}
 
 	if got := strings.Count(readFile(t, dir, ".gitignore"), "# Frontend build output"); got != 1 {
 		t.Errorf("second run appended the block again (%d headers)", got)
+	}
+}
+
+// TestGenerate_wiringIsIdempotent proves re-running the generator with --force
+// rewrites the files but never duplicates a registration: the disk stays before
+// the web provider, and the provider hooks and view registration appear once.
+func TestGenerate_wiringIsIdempotent(t *testing.T) {
+	dir := project(t)
+
+	opts := frontend.DefaultOptions()
+	opts.Dir = dir
+	opts.Force = true
+
+	generate := func() {
+		t.Helper()
+
+		if err := frontend.Generate(context.Background(), newService(t), opts,
+			frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+	}
+
+	generate()
+
+	boot := readFile(t, dir, "app/boot.go")
+	web := readFile(t, dir, "app/provider/web.go")
+
+	generate()
+
+	for name, body := range map[string]string{"app/boot.go": boot, "app/provider/web.go": web} {
+		path := filepath.Join(dir, name)
+
+		data, err := os.ReadFile(path) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+
+		if string(data) != body {
+			t.Errorf("%s changed on the second run:\n--- before\n%s\n--- after\n%s", name, body, data)
+		}
+	}
+
+	for insertion, want := range map[string]int{
+		"provider.Disk(),":            1,
+		"provider.View(),":            1,
+		"AssetsFrom: assetsFromDisk,": 1,
+		"Configure:  publicFiles,":    1,
+	} {
+		if got := strings.Count(boot+web, insertion); got != want {
+			t.Errorf("%q appears %d times, want %d", insertion, got, want)
+		}
+	}
+}
+
+// TestGenerate_refusesAProjectWithoutAWebProvider proves the generator fails
+// before writing anything when there is no web provider to mount its build
+// through, rather than leaving a tree that cannot serve its own frontend.
+func TestGenerate_refusesAProjectWithoutAWebProvider(t *testing.T) {
+	dir := project(t)
+
+	if err := os.Remove(filepath.Join(dir, "app", "provider", "web.go")); err != nil {
+		t.Fatalf("remove web provider: %v", err)
+	}
+
+	opts := frontend.DefaultOptions()
+	opts.Dir = dir
+	opts.Force = true
+
+	err := frontend.Generate(context.Background(), newService(t), opts,
+		frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"})
+	if err == nil || !strings.Contains(err.Error(), "web provider") {
+		t.Fatalf("Generate without a web provider = %v, want a web-provider error", err)
+	}
+
+	if _, statErr := os.Stat(filepath.Join(dir, "web", "package.json")); statErr == nil {
+		t.Error("Generate wrote files before refusing the project")
 	}
 }
 
@@ -238,7 +427,7 @@ func TestGenerate_skipsWiringWhenBootIsAbsent(t *testing.T) {
 		t.Fatalf("Generate: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(dir, "package.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "web", "package.json")); err != nil {
 		t.Errorf("generation failed without boot.go: %v", err)
 	}
 }

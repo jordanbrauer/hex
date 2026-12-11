@@ -1,21 +1,20 @@
 import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 
-// Vite drives the frontend build for TS mode. Inputs live under
-// resources/, outputs land under public/ so they can be served by
-// hex/web (public serves at /).
+// Vite drives the frontend build for TS mode. It runs from web/: inputs
+// live under web/resources/, and the build lands in ../dist/web so the
+// web provider can serve it under /assets. web/public is hand-authored
+// source served at / — Vite must not copy it or empty a directory that
+// owns it, hence publicDir: false.
 //
 // Consumers who want dev-server HMR can add `server: { origin: ... }`
-// and reference bundled paths via vite's manifest.json. Out of scope
-// for the starter — production build only.
+// here. Out of scope for the starter — production build only.
 export default defineConfig({
     plugins: [tailwindcss()],
-    // outDir is public/, so disable vite's default publicDir behaviour
-    // to avoid the "outDir === publicDir" warning.
     publicDir: false,
     build: {
-        outDir: "public",
-        emptyOutDir: false,
+        outDir: "../dist/web",
+        emptyOutDir: true,
         manifest: false,
         rollupOptions: {
             input: {
