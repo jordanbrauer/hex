@@ -3,16 +3,23 @@
 //
 // hex does not build, bundle, hash, or manifest anything here. The
 // application produces its frontend with its own toolchain (esbuild, Vite,
-// …) and hands this package the output root via Options.FS — an os.DirFS in
-// development, or an fs.FS the application embeds if it chooses. When the
-// bundler emits Vite's standard manifest, asset() resolves logical entry
-// names to the hashed output files; otherwise names pass through unchanged.
+// …) and hands this package the output through an asset.Source: a configured
+// hex/disk disk in the common case, or an fs.FS wrapped with FromFS when the
+// output is embedded or comes from a theme. When the bundler emits Vite's
+// standard manifest, asset() resolves logical entry names to the hashed
+// output files; otherwise names pass through unchanged.
 //
 // Cache behavior: Immutable marks production output (hashed filenames) as
 // long-lived-immutable; without it, responses are no-cache for development.
+//
+// URL behavior: URL returns URLBase + the normalized Prefix + the
+// manifest-or-passthrough path. An empty URLBase keeps the URL
+// root-relative; a configured CDN or object-storage base is explicit and
+// never inferred from the disk.
 package asset
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,37 +29,140 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 )
 
 // DefaultPrefix is the URL prefix assets are served under.
 const DefaultPrefix = "/assets/"
 
+// Source is the narrow read surface asset needs from a built-output tree.
+// Both hex/disk.Disk and the adapter returned by FromFS satisfy it. Paths are
+// forward-slash-separated, relative to the source root, and never start with
+// a slash.
+type Source interface {
+	// Get reads the entire file at path into memory. The package uses it for
+	// small files such as a bundler manifest.
+	Get(ctx context.Context, path string) ([]byte, error)
+
+	// Reader opens the file at path for streaming reads. The caller must
+	// Close it.
+	Reader(ctx context.Context, path string) (io.ReadCloser, error)
+
+	// Size returns the byte length of the file at path. It must return an
+	// error for a missing path or a directory; the handler relies on that to
+	// reject directory requests.
+	Size(ctx context.Context, path string) (int64, error)
+
+	// LastModified returns the modification time of the file at path.
+	LastModified(ctx context.Context, path string) (time.Time, error)
+}
+
+// FromFS adapts an fs.FS to a Source. Use it for embedded output
+// (//go:embed all:dist), theme files, or a union of filesystems; a nil fs.FS
+// yields a nil Source, which New rejects.
+func FromFS(fsys fs.FS) Source {
+	if fsys == nil {
+		return nil
+	}
+
+	return fsSource{fsys: fsys}
+}
+
+// fsSource adapts an fs.FS to the Source read surface.
+type fsSource struct {
+	fsys fs.FS
+}
+
+// Get reads the file at path.
+func (s fsSource) Get(_ context.Context, name string) ([]byte, error) {
+	return fs.ReadFile(s.fsys, name)
+}
+
+// Reader opens the file at path, rejecting directories.
+func (s fsSource) Reader(_ context.Context, name string) (io.ReadCloser, error) {
+	f, err := s.fsys.Open(name)
+	if err != nil {
+		return nil, err
+	}
+
+	st, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+
+		return nil, err
+	}
+
+	if st.IsDir() {
+		_ = f.Close()
+
+		return nil, fmt.Errorf("asset: %q is a directory", name)
+	}
+
+	return f, nil
+}
+
+// Size reports the file's byte length, rejecting directories.
+func (s fsSource) Size(_ context.Context, name string) (int64, error) {
+	st, err := fs.Stat(s.fsys, name)
+	if err != nil {
+		return 0, err
+	}
+
+	if st.IsDir() {
+		return 0, fmt.Errorf("asset: %q is a directory", name)
+	}
+
+	return st.Size(), nil
+}
+
+// LastModified reports the file's modification time, rejecting directories.
+func (s fsSource) LastModified(_ context.Context, name string) (time.Time, error) {
+	st, err := fs.Stat(s.fsys, name)
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	if st.IsDir() {
+		return time.Time{}, fmt.Errorf("asset: %q is a directory", name)
+	}
+
+	return st.ModTime(), nil
+}
+
 // Options configures a set of served assets.
 type Options struct {
-	// FS is the built-output root supplied by the application — the
-	// framework never assumes embedding. Required.
-	FS fs.FS
+	// Source is the built-output root supplied by the application — a
+	// configured hex/disk disk, or FromFS over an embedded or merged
+	// filesystem. Required.
+	Source Source
 
 	// Prefix is the URL prefix the handler serves under. Defaults to
 	// "/assets/".
 	Prefix string
 
+	// URLBase is prepended to Prefix when URL resolves a name, e.g. an
+	// explicit "https://cdn.example.com" for a CDN deployment. Empty keeps
+	// URLs root-relative. Trailing slashes are trimmed.
+	URLBase string
+
 	// Immutable enables long-lived immutable caching (production builds
 	// with content-hashed filenames). Leave false in development.
 	Immutable bool
 
-	// ManifestPath is the bundler manifest inside FS, when the toolchain
-	// emits one (Vite: "manifest.json" or ".vite/manifest.json"). Empty
-	// disables manifest resolution and makes URL() pass names through.
+	// ManifestPath is the bundler manifest inside Source, relative to the
+	// source root, when the toolchain emits one (Vite: "manifest.json" or
+	// ".vite/manifest.json"). Empty disables manifest resolution and makes
+	// URL() pass names through.
 	ManifestPath string
 }
 
 // Assets serves one application's built frontend.
 type Assets struct {
-	fsys      fs.FS
+	source    Source
 	prefix    string
+	urlBase   string
 	immutable bool
-	manifest  map[string]string // manifest key → file path within FS
+	manifest  map[string]string // manifest key → file path within Source
 }
 
 // viteEntry is the standard Vite manifest entry shape this package reads.
@@ -62,8 +172,8 @@ type viteEntry struct {
 
 // New validates the options and loads the bundler manifest when configured.
 func New(opts Options) (*Assets, error) {
-	if opts.FS == nil {
-		return nil, errors.New("asset: Options.FS is required")
+	if opts.Source == nil {
+		return nil, errors.New("asset: Options.Source is required")
 	}
 
 	prefix := opts.Prefix
@@ -79,10 +189,15 @@ func New(opts Options) (*Assets, error) {
 		prefix += "/"
 	}
 
-	a := &Assets{fsys: opts.FS, prefix: prefix, immutable: opts.Immutable}
+	a := &Assets{
+		source:    opts.Source,
+		prefix:    prefix,
+		urlBase:   strings.TrimRight(opts.URLBase, "/"),
+		immutable: opts.Immutable,
+	}
 
 	if opts.ManifestPath != "" {
-		manifest, err := loadManifest(opts.FS, opts.ManifestPath)
+		manifest, err := loadManifest(opts.Source, opts.ManifestPath)
 		if err != nil {
 			return nil, err
 		}
@@ -94,8 +209,8 @@ func New(opts Options) (*Assets, error) {
 }
 
 // loadManifest reads a standard Vite manifest into key → file pairs.
-func loadManifest(fsys fs.FS, path string) (map[string]string, error) {
-	data, err := fs.ReadFile(fsys, path)
+func loadManifest(src Source, path string) (map[string]string, error) {
+	data, err := src.Get(context.Background(), path)
 	if err != nil {
 		return nil, fmt.Errorf("asset: read manifest %s: %w", path, err)
 	}
@@ -118,15 +233,17 @@ func loadManifest(fsys fs.FS, path string) (map[string]string, error) {
 // URL resolves a template asset reference. With a manifest loaded, name is
 // the manifest key (e.g. "src/app.js") and resolves to the hashed output;
 // otherwise it is served as-is under the prefix. Leading slashes are
-// tolerated on either form.
+// tolerated on either form. The result is URLBase + prefix + path, where
+// URLBase is whatever the application configured (empty for root-relative
+// URLs).
 func (a *Assets) URL(name string) string {
 	name = strings.TrimPrefix(name, "/")
 
 	if file, ok := a.manifest[name]; ok {
-		return a.prefix + strings.TrimPrefix(file, "/")
+		return a.urlBase + a.prefix + strings.TrimPrefix(file, "/")
 	}
 
-	return a.prefix + name
+	return a.urlBase + a.prefix + name
 }
 
 // Prefix returns the normalized URL prefix (with leading and trailing
@@ -134,7 +251,7 @@ func (a *Assets) URL(name string) string {
 func (a *Assets) Prefix() string { return a.prefix }
 
 // Handler serves the built files under the prefix with the configured cache
-// behavior. Unknown paths 404; requests cannot escape the FS root.
+// behavior. Unknown paths 404; requests cannot escape the source root.
 func (a *Assets) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean("/"+strings.TrimPrefix(r.URL.Path, a.prefix)), "/")
@@ -144,7 +261,16 @@ func (a *Assets) Handler() http.Handler {
 			return
 		}
 
-		f, err := a.fsys.Open(name)
+		// Source has no Stat: Size is the contract's file-vs-directory
+		// check, so a directory request is a 404 rather than a 200 followed
+		// by a copy error.
+		if _, err := a.source.Size(r.Context(), name); err != nil {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		f, err := a.source.Reader(r.Context(), name)
 		if err != nil {
 			http.NotFound(w, r)
 
@@ -152,13 +278,6 @@ func (a *Assets) Handler() http.Handler {
 		}
 
 		defer func() { _ = f.Close() }()
-
-		st, err := f.Stat()
-		if err != nil || st.IsDir() {
-			http.NotFound(w, r)
-
-			return
-		}
 
 		if a.immutable {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")

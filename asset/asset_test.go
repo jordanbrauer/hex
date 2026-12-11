@@ -1,18 +1,29 @@
 package asset_test
 
 import (
+	"context"
 	"embed"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
 	"github.com/jordanbrauer/hex/asset"
+	"github.com/jordanbrauer/hex/disk"
+	"github.com/jordanbrauer/hex/disk/local"
 )
 
 //go:embed testdata
 var testdataFS embed.FS
+
+// disk.Disk satisfies the narrow Source without hex/asset importing hex/disk
+// in production: the framework's storage contract is enough.
+var _ asset.Source = disk.Disk(nil)
 
 func distFS(t *testing.T) fs.FS {
 	t.Helper()
@@ -25,6 +36,12 @@ func distFS(t *testing.T) fs.FS {
 	return s
 }
 
+func distSource(t *testing.T) asset.Source {
+	t.Helper()
+
+	return asset.FromFS(distFS(t))
+}
+
 func get(t *testing.T, a *asset.Assets, path string) *httptest.ResponseRecorder {
 	t.Helper()
 
@@ -34,8 +51,90 @@ func get(t *testing.T, a *asset.Assets, path string) *httptest.ResponseRecorder 
 	return rec
 }
 
+func TestSource_fromFSReadsFilesAndRejectsDirectories(t *testing.T) {
+	src := asset.FromFS(distFS(t))
+	ctx := context.Background()
+
+	data, err := src.Get(ctx, "assets/plain.js")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if !strings.Contains(string(data), `console.log("plain")`) {
+		t.Errorf("Get = %.60q, want the fixture bytes", data)
+	}
+
+	r, err := src.Reader(ctx, "assets/plain.js")
+	if err != nil {
+		t.Fatalf("Reader: %v", err)
+	}
+
+	streamed, err := io.ReadAll(r)
+	_ = r.Close()
+
+	if err != nil || string(streamed) != string(data) {
+		t.Errorf("Reader = %.60q (err %v), want Get bytes", streamed, err)
+	}
+
+	size, err := src.Size(ctx, "assets/plain.js")
+	if err != nil || size != int64(len(data)) {
+		t.Errorf("Size = %d (err %v), want %d", size, err, len(data))
+	}
+
+	if _, err := src.LastModified(ctx, "assets/plain.js"); err != nil {
+		t.Errorf("LastModified: %v", err)
+	}
+
+	stamped := fstest.MapFS{"a.txt": {Data: []byte("x"), ModTime: time.Unix(1700000000, 0)}}
+	if mod, err := asset.FromFS(stamped).LastModified(ctx, "a.txt"); err != nil || !mod.Equal(time.Unix(1700000000, 0)) {
+		t.Errorf("LastModified = %v (err %v), want the fixture time", mod, err)
+	}
+
+	if _, err := src.Size(ctx, "assets"); err == nil {
+		t.Error("Size(directory) = nil error, want rejection")
+	}
+
+	if _, err := src.Reader(ctx, "assets"); err == nil {
+		t.Error("Reader(directory) = nil error, want rejection")
+	}
+}
+
+func TestSource_diskBackedServesManifestAndFiles(t *testing.T) {
+	root, err := filepath.Abs("testdata/dist")
+	if err != nil {
+		t.Fatalf("abs testdata/dist: %v", err)
+	}
+
+	d, err := local.New(local.Options{Root: root})
+	if err != nil {
+		t.Fatalf("local.New: %v", err)
+	}
+
+	a, err := asset.New(asset.Options{Source: d, ManifestPath: "manifest.json", Immutable: true})
+	if err != nil {
+		t.Fatalf("New with disk.Disk: %v", err)
+	}
+
+	if got := a.URL("src/app.js"); got != "/assets/assets/app-4f2c1a.js" {
+		t.Errorf("URL with disk source = %q, want manifest resolution", got)
+	}
+
+	rec := get(t, a, a.URL("src/app.js"))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `console.log("app")`) {
+		t.Fatalf("GET disk-backed asset = %d %.80q", rec.Code, rec.Body.String())
+	}
+
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("Cache-Control = %q, want immutable", cc)
+	}
+
+	if rec := get(t, a, "/assets/assets"); rec.Code != http.StatusNotFound {
+		t.Errorf("disk-backed directory = %d, want 404", rec.Code)
+	}
+}
+
 func TestURL_resolvesViteManifestEntries(t *testing.T) {
-	a, err := asset.New(asset.Options{FS: distFS(t), ManifestPath: "manifest.json"})
+	a, err := asset.New(asset.Options{Source: distSource(t), ManifestPath: "manifest.json"})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -54,7 +153,7 @@ func TestURL_resolvesViteManifestEntries(t *testing.T) {
 }
 
 func TestURL_withoutManifestPassesNamesThrough(t *testing.T) {
-	a, err := asset.New(asset.Options{FS: distFS(t)})
+	a, err := asset.New(asset.Options{Source: distSource(t)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -68,9 +167,101 @@ func TestURL_withoutManifestPassesNamesThrough(t *testing.T) {
 	}
 }
 
+func TestURL_appliesURLBaseDeterministically(t *testing.T) {
+	cases := []struct {
+		name     string
+		base     string
+		manifest bool
+		asset    string
+		want     string
+	}{
+		{
+			name:     "CDN base with trailing slash",
+			base:     "https://cdn.example.com/",
+			manifest: true,
+			asset:    "src/app.js",
+			want:     "https://cdn.example.com/assets/assets/app-4f2c1a.js",
+		},
+		{
+			name:     "CDN base without trailing slash",
+			base:     "https://cdn.example.com",
+			manifest: true,
+			asset:    "src/app.js",
+			want:     "https://cdn.example.com/assets/assets/app-4f2c1a.js",
+		},
+		{
+			name:     "base with a path prefix",
+			base:     "https://static.example.com/site/",
+			manifest: false,
+			asset:    "assets/plain.js",
+			want:     "https://static.example.com/site/assets/assets/plain.js",
+		},
+		{
+			name:     "no base stays root-relative",
+			base:     "",
+			manifest: false,
+			asset:    "assets/plain.js",
+			want:     "/assets/assets/plain.js",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := asset.Options{Source: distSource(t), URLBase: tc.base}
+			if tc.manifest {
+				opts.ManifestPath = "manifest.json"
+			}
+
+			a, err := asset.New(opts)
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+
+			if got := a.URL(tc.asset); got != tc.want {
+				t.Errorf("URL(%q) = %q, want %q", tc.asset, got, tc.want)
+			}
+
+			if a.Prefix() != "/assets/" {
+				t.Errorf("Prefix() = %q, want /assets/ (URLBase must not change it)", a.Prefix())
+			}
+		})
+	}
+}
+
+func TestURL_manifestDropsEmptyFilesAndSurfacesMalformedJSON(t *testing.T) {
+	tree := fstest.MapFS{
+		"manifest.json": {
+			Data: []byte(`{
+				"src/app.js": {"file": ""},
+				"src/theme.css": {"file": "assets/theme.css"}
+			}`),
+		},
+		"assets/theme.css": {Data: []byte("body{}\n")},
+	}
+
+	a, err := asset.New(asset.Options{Source: asset.FromFS(tree), ManifestPath: "manifest.json"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	if got := a.URL("src/app.js"); got != "/assets/src/app.js" {
+		t.Errorf("URL(empty manifest file) = %q, want passthrough", got)
+	}
+
+	if got := a.URL("src/theme.css"); got != "/assets/assets/theme.css" {
+		t.Errorf("URL(manifest entry) = %q", got)
+	}
+
+	bad := fstest.MapFS{"manifest.json": {Data: []byte(`{`)}}
+
+	if _, err := asset.New(asset.Options{Source: asset.FromFS(bad), ManifestPath: "manifest.json"}); err == nil {
+		t.Error("New with malformed manifest = nil error, want rejection")
+	}
+}
+
 func TestHandler_servesFilesWithCacheBehavior(t *testing.T) {
-	prod, _ := asset.New(asset.Options{FS: distFS(t), Immutable: true})
-	dev, _ := asset.New(asset.Options{FS: distFS(t)})
+	prod, _ := asset.New(asset.Options{Source: distSource(t), Immutable: true})
+	dev, _ := asset.New(asset.Options{Source: distSource(t)})
 
 	rec := get(t, prod, "/assets/assets/app-4f2c1a.js")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `console.log("app")`) {
@@ -92,7 +283,7 @@ func TestHandler_servesFilesWithCacheBehavior(t *testing.T) {
 }
 
 func TestHandler_headAndUnknownAndTraversal(t *testing.T) {
-	a, _ := asset.New(asset.Options{FS: distFS(t)})
+	a, _ := asset.New(asset.Options{Source: distSource(t)})
 
 	rec := httptest.NewRecorder()
 	a.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/assets/assets/plain.js", nil))
@@ -105,6 +296,10 @@ func TestHandler_headAndUnknownAndTraversal(t *testing.T) {
 		t.Errorf("unknown asset = %d, want 404", rec.Code)
 	}
 
+	if rec := get(t, a, "/assets/assets"); rec.Code != http.StatusNotFound {
+		t.Errorf("directory = %d, want 404", rec.Code)
+	}
+
 	if rec := get(t, a, "/assets/../../secret"); rec.Code != http.StatusNotFound {
 		t.Errorf("traversal = %d, want 404", rec.Code)
 	}
@@ -112,10 +307,14 @@ func TestHandler_headAndUnknownAndTraversal(t *testing.T) {
 
 func TestNew_validatesAndNormalizes(t *testing.T) {
 	if _, err := asset.New(asset.Options{}); err == nil {
-		t.Error("New without FS = nil error, want rejection")
+		t.Error("New without Source = nil error, want rejection")
 	}
 
-	a, err := asset.New(asset.Options{FS: distFS(t), Prefix: "static"})
+	if _, err := asset.New(asset.Options{Source: asset.FromFS(nil)}); err == nil {
+		t.Error("New with nil FromFS Source = nil error, want rejection")
+	}
+
+	a, err := asset.New(asset.Options{Source: distSource(t), Prefix: "static"})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -124,7 +323,7 @@ func TestNew_validatesAndNormalizes(t *testing.T) {
 		t.Errorf("Prefix() = %q, want /static/", a.Prefix())
 	}
 
-	if _, err := asset.New(asset.Options{FS: distFS(t), ManifestPath: "missing.json"}); err == nil {
+	if _, err := asset.New(asset.Options{Source: distSource(t), ManifestPath: "missing.json"}); err == nil {
 		t.Error("New with missing manifest = nil error, want rejection")
 	}
 }

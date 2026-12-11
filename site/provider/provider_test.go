@@ -87,7 +87,7 @@ func bootWith(
 		t.Fatalf("fixture theme: %v", err)
 	}
 
-	assets, err := asset.New(asset.Options{FS: fixture.Assets(), Immutable: true})
+	assets, err := asset.New(asset.Options{Source: asset.FromFS(fixture.Assets()), Immutable: true})
 	if err != nil {
 		t.Fatalf("fixture assets: %v", err)
 	}

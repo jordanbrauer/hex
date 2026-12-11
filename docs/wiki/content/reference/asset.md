@@ -1,6 +1,6 @@
 ---
 title: Assets
-summary: "Serving an application-built frontend from an fs.FS: prefix normalisation, Vite manifest resolution, immutable versus revalidating cache headers, and the asset() template helper."
+summary: "Serving an application-built frontend from an asset.Source (a hex/disk disk or an fs.FS adapter): prefix normalisation, Vite manifest resolution, URLBase, immutable versus revalidating cache headers, and the asset() template helper."
 aliases: [asset, hex/asset, static frontend, built assets, vite manifest, asset manifest, asset resolution, asset()]
 tags: [reference, frontend]
 verified_until: 2027-06-08
@@ -14,8 +14,9 @@ infobox:
 
 `hex/asset` serves an application's built frontend files and resolves template
 asset URLs. The application runs its own bundler — Vite, esbuild, anything that
-emits files — and hands this package the output root as an `fs.FS`. The package
-adds two things:
+emits files — and hands this package the output through an `asset.Source`: a
+configured `hex/disk` disk in the common case, or an `fs.FS` wrapped with
+`asset.FromFS` for embedded output and theme files. The package adds two things:
 
 - an `http.Handler` that serves files under a URL prefix with a
   development-or-production cache policy;
@@ -23,12 +24,16 @@ adds two things:
   standard `manifest.json` when the bundler emits one.
 
 hex does not build, bundle, hash, or define a manifest format (decision-11;
-ADR-0023, `docs/adr/0023-frontend-is-generator-scaffolding.md`). The asset root
-is the app's choice: `os.DirFS("dist")` in development, an `//go:embed all:dist`
-FS in a single-binary deploy. The framework never requires or assumes embedding.
+ADR-0023, `docs/adr/0023-frontend-is-generator-scaffolding.md`). The source is
+the app's choice: a local disk rooted at `dist/web` in development, a disk
+configured through `hex/disk/provider`, or an `//go:embed all:dist` FS wrapped
+with `FromFS` in a single-binary deploy. The framework never requires or assumes
+embedding. App providers should resolve a configured disk from the container
+rather than calling `os.DirFS`; `hex/disk/provider` owns disk configuration,
+`hex/asset` owns serving and URL mapping.
 
 The vocabulary is exact: an **Asset** is a built frontend file served from an
-application-supplied filesystem. Do not call it a static file or a resource — in
+application-supplied source. Do not call it a static file or a resource — in
 hex, `Static` names the embedded serving path in [[HTTP server|hex/web]] and an
 asset is the frontend build output.
 
@@ -36,10 +41,12 @@ asset is the frontend build output.
 
 - The app's frontend build emits hashed filenames, and templates need to
   reference the current `app-4f2c1a.js` without hard-coding the hash.
-- A production binary embeds `dist/` and serves it with a year-long immutable
-  cache, while development serves the same tree with revalidation.
+- A production binary embeds `dist/` and serves it through `FromFS` with a
+  year-long immutable cache, while development serves the same tree from a
+  configured disk with revalidation.
 - A site or theme project needs one handler for theme files plus built frontend
-  output; `hex site serve` merges them into one FS and mounts this handler.
+  output; the site assets loader merges them into one `fs.FS` and adapts it with
+  `FromFS`.
 
 Do not use it for assets that need an SPA fallback or range requests — use
 `Server.Static` from [[HTTP server|hex/web]] for those. Do not use it as a build
@@ -48,11 +55,11 @@ manifest.
 
 ## The mental model
 
-The FS root is the bundler's output directory, and the URL prefix is where the
-handler serves it:
+The source root is the bundler's output directory, and the URL prefix is where
+the handler serves it:
 
 ```text
-dist/                                  FS root
+dist/                                  Source root
   manifest.json                        optional Vite manifest
   assets/app-4f2c1a.js                 hashed output
   assets/theme-09ab12.css
@@ -61,12 +68,16 @@ dist/                                  FS root
 served at /assets/…                    prefix (default "/assets/")
 ```
 
-`URL` is a pure string mapping:
+`URL` is a pure string mapping: `URLBase + Prefix + path`, where `URLBase` is
+empty by default and never inferred from the disk.
 
 ```text
 URL("src/app.js")     → manifest["src/app.js"].file → "/assets/assets/app-4f2c1a.js"
 URL("favicon.ico")    → no manifest entry           → "/assets/favicon.ico"
 URL("/src/app.js")    → leading slash trimmed first → same as above
+
+URLBase "https://cdn.example.com"
+URL("src/app.js")                                 → "https://cdn.example.com/assets/assets/app-4f2c1a.js"
 ```
 
 The manifest is read once in `New`, and only Vite's `file` field is used. The
@@ -81,10 +92,11 @@ the prefix. That is the esbuild/plain-output case.
 
 | `Options` field | Default | Meaning |
 |---|---|---|
-| `FS` | required | The built-output root, supplied by the application. |
+| `Source` | required | The built-output read source, supplied by the application: a `hex/disk` disk or `FromFS(fsys)`. |
 | `Prefix` | `"/assets/"` | URL prefix the handler serves under. Leading and trailing slashes are added when missing. |
+| `URLBase` | `""` | Prepended to `Prefix` by `URL`, e.g. an explicit `https://cdn.example.com`. Trailing slashes are trimmed. Empty keeps URLs root-relative. |
 | `Immutable` | `false` | `true` sets `Cache-Control: public, max-age=31536000, immutable`; `false` sets `no-cache`. |
-| `ManifestPath` | `""` | Manifest inside `FS` (Vite: `manifest.json` or `.vite/manifest.json`). Empty disables manifest resolution. |
+| `ManifestPath` | `""` | Manifest inside the source (Vite: `manifest.json` or `.vite/manifest.json`). Empty disables manifest resolution. |
 
 `Immutable` describes the filenames, not the environment: enable it only when
 every served file is content-hashed. An unhashed `app.css` behind a year-long
@@ -94,15 +106,21 @@ immutable cache stays stale until the URL changes.
 
 | Symbol | Signature | Notes |
 |---|---|---|
-| `New` | `func New(opts Options) (*Assets, error)` | Validates `FS`, normalises the prefix, loads and parses the manifest when configured. |
+| `Source` | `type Source interface` | The narrow read surface: `Get`, `Reader`, `Size`, `LastModified`. Satisfied by `disk.Disk` and `FromFS`. |
+| `FromFS` | `func FromFS(fsys fs.FS) Source` | Adapts an embedded, theme, or merged `fs.FS` to a `Source`; a nil FS yields a nil `Source`. |
+| `New` | `func New(opts Options) (*Assets, error)` | Validates `Source`, normalises the prefix, loads and parses the manifest when configured. |
 | `URL` | `func (a *Assets) URL(name string) string` | Resolves a template asset reference to a served URL. |
 | `Prefix` | `func (a *Assets) Prefix() string` | The normalised prefix, with leading and trailing slashes. |
 | `Handler` | `func (a *Assets) Handler() http.Handler` | Serves files under the prefix. |
 | `DefaultPrefix` | `const DefaultPrefix = "/assets/"` | The prefix used when `Options.Prefix` is empty. |
-| `Assets` | `type Assets struct` | The set: FS, prefix, cache mode, manifest map. |
+| `Assets` | `type Assets struct` | The set: source, prefix, URL base, cache mode, manifest map. |
 
 `Assets` has no exported fields. It is constructed once and read-only
 afterwards, so `URL` and `Handler` are safe to call concurrently.
+
+`LastModified` is part of the `Source` contract so every source exposes
+consistent metadata; the current handler does not emit `Last-Modified` or
+conditional responses.
 
 ## Serving behaviour
 
@@ -114,8 +132,8 @@ serves the remainder:
 | `GET /assets/assets/app-4f2c1a.js` | 200, file bytes, `Content-Type: text/javascript; charset=utf-8`, cache header from `Immutable`. |
 | `HEAD` on the same path | 200 with headers and an empty body. |
 | `GET /assets/missing.js` | 404. |
-| `GET /assets/../secret` | Cleaned to a path inside the FS root; it cannot escape. A root-level `secret` file would be served. |
-| Path that resolves to a directory | 404. |
+| `GET /assets/../secret` | Cleaned to a path inside the source root; it cannot escape. A root-level `secret` file would be served. |
+| Path that resolves to a directory | 404; `Source.Size` must reject directories, which keeps the directory response from becoming a 200 with a copy error. |
 | Any method other than `HEAD` | Served like `GET`; there is no method filter beyond the body skip. |
 
 Content types are mapped explicitly for `.js`, `.mjs`, `.css`, `.svg`, `.woff2`,
@@ -135,7 +153,13 @@ Unlike `web.Static`, there is no SPA fallback: an unknown asset path is always a
 
 Mount the handler on the Echo instance and use `URL` as a template func. The
 `asset` func name is a convention, not a built-in — `hex/view` accepts any
-`template.FuncMap`:
+`template.FuncMap`.
+
+An app provider resolves the configured disk from the container
+(`container.Make[disk.Disk](app, "disk.web")`) and passes it as `Options.Source`.
+Point a disk at `dist/web` in the disk config instead of calling `os.DirFS` in
+app code; use `asset.FromFS` only for embedded output or a merged theme tree.
+Set `URLBase` only when URLs must point at a CDN or object-storage host.
 
 ```go
 package wiring
@@ -151,9 +175,10 @@ import (
 	"github.com/jordanbrauer/hex/web"
 )
 
-// mount serves dist under /assets/ and exposes asset() to templates.
-func mount(dist, views fs.FS) error {
-	assets, err := asset.New(asset.Options{FS: dist, Immutable: true})
+// mount serves the built frontend under /assets/ and exposes asset() to
+// templates. src is a configured disk.Disk or asset.FromFS(...).
+func mount(src asset.Source, views fs.FS) error {
+	assets, err := asset.New(asset.Options{Source: src, Immutable: true})
 	if err != nil {
 		return err
 	}
@@ -178,12 +203,12 @@ A template then writes `<script src="{{ asset "src/app.js" }}"></script>`, and t
 resolved value changes with the bundler's hash.
 
 Documentation sites use the same wiring, spread across the CLI and the provider:
-`hex site serve`'s layout resolver merges the theme's assets with the built
-frontend into one FS (`sitecfg.LoadAssets`), the site provider mounts the
-resulting handler under `Prefix()+"*"`, and passes `Assets.URL` to the renderer
-as the theme's `asset` function. A theme then references its own files and the
-built frontend through one resolution path. See [[Site rendering and themes]]
-for the theme contract and [[Site hooks]] for the build-side hook registry.
+`sitecfg.LoadAssets` merges the theme's assets with the built frontend into one
+`fs.FS` and adapts it with `FromFS`, the site provider mounts the resulting
+handler under `Prefix()+"*"`, and passes `Assets.URL` to the renderer as the
+theme's `asset` function. A theme then references its own files and the built
+frontend through one resolution path. See [[Site rendering and themes]] for the
+theme contract and [[Site hooks]] for the build-side hook registry.
 
 ## The frontend boundary
 
@@ -203,8 +228,8 @@ boundary ADR-0023 draws — the work belongs in the app's build.
 ## Example
 
 This program uses an in-memory Vite-style output tree (trimmed to the manifest
-fields this package reads), resolves two entries,
-serves one, and shows the passthrough and dev-cache cases:
+fields this package reads), resolves two entries, serves one, and shows the
+passthrough and dev-cache cases:
 
 ```go
 package main
@@ -229,7 +254,7 @@ func main() {
 	}
 
 	a, err := asset.New(asset.Options{
-		FS:           dist,
+		Source:       asset.FromFS(dist),
 		ManifestPath: "manifest.json",
 		Immutable:    true, // production: hashed filenames
 	})
@@ -252,7 +277,7 @@ func main() {
 	fmt.Println("missing ->", rec.Code)
 
 	// Without a manifest, names pass through under the prefix.
-	dev, err := asset.New(asset.Options{FS: dist})
+	dev, err := asset.New(asset.Options{Source: asset.FromFS(dist)})
 	if err != nil {
 		panic(err)
 	}
@@ -274,27 +299,33 @@ no manifest: /assets/assets/app-4f2c1a.js
 
 | Situation | Result |
 |---|---|
-| `New` without `FS` | `asset: Options.FS is required`. |
+| `New` without `Source` | `asset: Options.Source is required`. |
 | `ManifestPath` set but missing | `asset: read manifest <path>: …`. |
 | Manifest is malformed JSON | `asset: parse manifest <path>: …`. |
 | Manifest entry has an empty `file` | The entry is dropped; `URL` falls back to the passthrough form. |
 | `URL` name has no manifest entry | Passthrough under the prefix — a typo becomes a 404 at request time, not a startup error. |
-| `URL` resolves to a file the FS does not contain | 404 when served. |
+| `URL` resolves to a file the source does not contain | 404 when served. |
 | `Immutable: true` with unhashed filenames | Clients cache the old file for a year; the URL must change when the content does. |
 | Request outside the prefix | The handler strips nothing and looks up the cleaned path; usually 404. |
-| Traversal attempt | Cleaned against a rooted path; it cannot escape the FS root, so it can only resolve inside it. |
+| Traversal attempt | Cleaned against a rooted path; it cannot escape the source root, so it can only resolve inside it. |
 | Range or conditional request | Ignored; the whole file is returned with 200. |
 
 ## Threading and ownership
 
-- `Assets` is immutable after `New`: the FS reference, prefix, cache flag, and
-  manifest map are set once. `URL` and `Handler` are safe for concurrent use.
-- The handler streams the file into the response; it owns the opened file and
-  closes it per request (deferred), including the `HEAD` path.
-- The FS is the application's. Reloading it on change is the app's job (a dev
-  server typically rebuilds and restarts); there is no watcher here.
+- `Assets` is immutable after `New`: the source reference, prefix, URL base,
+  cache flag, and manifest map are set once. `URL` and `Handler` are safe for
+  concurrent use.
+- The handler streams the file into the response; it owns the opened reader and
+  closes it per request (deferred), including the `HEAD` path. It calls
+  `Source.Size` first so a directory is a 404, not a 200 with a copy error.
+- The source is the application's. Reloading it on change is the app's job (a
+  dev server typically rebuilds and restarts); there is no watcher here. A
+  disk-backed source reads through `hex/disk`'s path rules and not-found
+  sentinel; an `fs.FS` source keeps `fs.FS` path rules.
 - The manifest map is not refreshed. A rebuild that changes hashes while the
   process is running keeps serving the old URLs until restart.
+- `URLBase` is static configuration. `hex/asset` never calls `disk.URL` or any
+  other disk method to guess a public base — a CDN host is an explicit choice.
 
 ## References
 

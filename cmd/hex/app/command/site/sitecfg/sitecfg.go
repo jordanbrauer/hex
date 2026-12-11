@@ -324,7 +324,7 @@ func LoadAssets(th theme.Theme, dev bool, frontendDir string) (*asset.Assets, er
 	// caching belongs to hashed filenames; that is tracked separately.
 	_ = dev
 
-	return asset.New(asset.Options{FS: union(fsys)})
+	return asset.New(asset.Options{Source: asset.FromFS(union(fsys))})
 }
 
 // union resolves files from the first filesystem that has them; earlier
