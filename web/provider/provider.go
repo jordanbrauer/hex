@@ -4,9 +4,22 @@
 // the container under "http", starts it in a background goroutine
 // during Boot, and gracefully shuts it down during Shutdown.
 //
-// Consumers register routes from another provider that resolves "http"
-// out of the container during its own Boot, or by holding a reference
-// to the *Server via a factory-level closure.
+// When a built frontend is configured through Assets (or constructed by
+// AssetsFrom), Register also mounts its handler under Assets.Prefix() —
+// normally "/assets/" — and binds the *asset.Assets under "assets" so other
+// packages resolve the same set. The provider owns no public directory:
+// hand-authored files and the SPA fallback stay with Server.Static, which the
+// application mounts itself.
+//
+// Provider order: register this provider before any provider that resolves
+// "http" or "assets" during its own Register. Scaffolded route providers resolve
+// "http" in Register, and view/provider resolves "http" to install the renderer
+// and, when the app has built assets, "assets" to inject the asset() template
+// func. A provider that only resolves "http" during Boot can register later.
+//
+// Consumers that register routes from another provider therefore list that
+// provider after this one; a provider may also hold a reference to the *Server
+// through a factory-level closure instead of resolving "http".
 package provider
 
 import (
@@ -18,12 +31,20 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/labstack/echo/v4"
+
+	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/config"
 	"github.com/jordanbrauer/hex/container"
 	hexlog "github.com/jordanbrauer/hex/log"
 	"github.com/jordanbrauer/hex/provider"
 	"github.com/jordanbrauer/hex/web"
 )
+
+// assetsBinding is the container key the configured asset set is bound under.
+// It is a shared contract: view/provider resolves it today, and the site
+// provider's theme-union work (TASK-165) resolves the same key.
+const assetsBinding = "assets"
 
 //go:embed config
 var configFS embed.FS
@@ -53,12 +74,18 @@ type Provider struct {
 	// ExtraOptions extend the web.Options built from config.
 	ExtraOptions web.Options
 
-	// PublicDir, when non-empty, is served at / via echo.Static. Use
-	// this to expose a compiled `public/` directory of CSS, JS, and
-	// images alongside your Go routes. Route order matters — static
-	// files are matched by path, so explicit routes registered on
-	// the same path (e.g. `/`) win.
-	PublicDir string
+	// Assets is the application's built frontend asset set. When non-nil,
+	// Register mounts its handler under Assets.Prefix() and binds it as
+	// "assets". Nil is valid: the app has no built frontend, and
+	// hand-authored public files go through web.Server.Static.
+	Assets *asset.Assets
+
+	// AssetsFrom builds the asset set during Register when Assets is nil.
+	// Use it when the source is itself a container binding — a configured
+	// hex/disk disk, for example — so application code never hard-codes an
+	// OS path. Returning (nil, nil) leaves the app without built assets; an
+	// error aborts Register.
+	AssetsFrom func(app provider.Application) (*asset.Assets, error)
 
 	// Configure runs at the end of Register — receives the Server for
 	// server-level adjustments (middleware, CORS, health hooks) before
@@ -86,8 +113,19 @@ func (p *Provider) Register(app provider.Application) error {
 	opts := p.buildOptions(store)
 	p.server = web.New(opts)
 
-	if p.PublicDir != "" {
-		p.server.Echo().Static("/", p.PublicDir)
+	assets, err := p.assetSet(app)
+	if err != nil {
+		return err
+	}
+
+	if assets != nil {
+		handler := echo.WrapHandler(assets.Handler())
+		p.server.Echo().GET(assets.Prefix()+"*", handler)
+		p.server.Echo().HEAD(assets.Prefix()+"*", handler)
+
+		app.Singleton(assetsBinding, func(*container.Container) (any, error) {
+			return assets, nil
+		})
 	}
 
 	if p.Configure != nil {
@@ -141,6 +179,26 @@ func (p *Provider) Shutdown(ctx context.Context, app provider.Application) error
 	default:
 		return nil
 	}
+}
+
+// assetSet returns the configured asset set, constructing it through
+// AssetsFrom when Assets is nil. A nil result means the app has no built
+// frontend.
+func (p *Provider) assetSet(app provider.Application) (*asset.Assets, error) {
+	if p.Assets != nil {
+		return p.Assets, nil
+	}
+
+	if p.AssetsFrom == nil {
+		return nil, nil
+	}
+
+	assets, err := p.AssetsFrom(app)
+	if err != nil {
+		return nil, fmt.Errorf("web/provider: build assets: %w", err)
+	}
+
+	return assets, nil
 }
 
 // buildOptions reads config into a web.Options and layers ExtraOptions

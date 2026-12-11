@@ -1,5 +1,11 @@
 # ADR 0018 — hex/web: embedded static assets + correct compression
 
+> **Superseded in part by [ADR-0027](0027-web-provider-asset-mounting.md):**
+> `web/provider.PublicDir` was removed. `Server.Static` remains the
+> hand-authored public-files and SPA path, and `hex/web/provider` now mounts a
+> configured `asset.Assets` and binds it as `"assets"`. The rest of this ADR
+> stands.
+
 - **Status:** Accepted
 - **Provenance:** drafted in the `wiki` repo's engine plan; moved here on acceptance (Track-1 plan material now lives only in this repo). Plan docs live in `backlog/docs/zine/`.
 - **Package:** `github.com/jordanbrauer/hex/web`

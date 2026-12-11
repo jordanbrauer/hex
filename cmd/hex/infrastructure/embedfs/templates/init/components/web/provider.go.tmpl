@@ -1,6 +1,11 @@
 package provider
 
 import (
+{{- if .HasFrontend }}
+	"os"
+
+	"github.com/jordanbrauer/hex/web"
+{{- end }}
 	"github.com/jordanbrauer/hex/web/provider"
 )
 
@@ -13,7 +18,12 @@ func Web() *provider.Provider {
 	return &provider.Provider{
 		Namespace: "server",
 {{- if .HasFrontend }}
-		PublicDir: "public",
+		// The frontend build writes to public/; serve those files at / with
+		// web.Static. Built assets move under /assets when the frontend
+		// layout moves to dist/web.
+		Configure: func(srv *web.Server) error {
+			return srv.Static(web.StaticOptions{FS: os.DirFS("public"), Prefix: "/"})
+		},
 {{- end }}
 	}
 }

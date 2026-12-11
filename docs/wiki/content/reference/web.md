@@ -34,8 +34,11 @@ hex wraps Echo v4. An Echo v5 migration is planned but not shipped, so the
   starts it during Boot.
 - A routes provider resolves `*web.Server` from the [[Container]] and registers
   handlers on `Echo()`.
-- A self-contained binary mounts embedded CSS/JS/images with `Server.Static`
-  instead of shipping a `public/` directory.
+- The app has a built frontend (Vite, esbuild, …): the web provider mounts the
+  configured `*asset.Assets` under its prefix and binds it as `"assets"`; see
+  [[Assets]].
+- A self-contained binary ships hand-authored public files and an SPA fallback
+  with `Server.Static` instead of reading a `public/` directory from disk.
 - A test drives a real handler chain with `srv.Echo().ServeHTTP(rec, req)`
   without opening a port.
 
@@ -266,11 +269,27 @@ The provider also exposes:
 | `Binding` | `"http"` | Container name for the `*web.Server`. |
 | `Namespace` | `"server"` | Config namespace to read. |
 | `ExtraOptions` | zero | Values layered under config, as described above. |
-| `PublicDir` | `""` | When set, served at `/` with Echo's static middleware from the OS filesystem. |
+| `Assets` | `nil` | The built frontend asset set. When set, its handler is mounted under `Assets.Prefix()` and the set is bound as `"assets"`. |
+| `AssetsFrom` | `nil` | Builds the asset set during `Register` when `Assets` is nil — the seam for a source resolved out of the container. Returning `(nil, nil)` means no built frontend. |
 | `Configure` | `nil` | Runs after the server is built and before it is bound; receives the `*web.Server`. |
 
-`PublicDir` exists for a development `public/` directory. It serves OS paths, not
-an `fs.FS`; for a self-contained binary use `Server.Static` instead.
+`Assets` is how built frontend output reaches the server. The provider owns the
+mount and the `"assets"` binding; `hex/asset` owns serving and URL resolution.
+`AssetsFrom` exists so a generated app can pull a configured `hex/disk` disk out
+of the container and build the set during `Register`, instead of hard-coding an
+OS path. An explicit `Assets` wins over `AssetsFrom`.
+
+With neither field set, the provider binds no `"assets"` and mounts nothing.
+That is a valid configuration, not an error: hand-authored files keep going
+through `Server.Static`.
+
+Provider order matters. Register `hex/web/provider` before any provider that
+resolves `"http"` or `"assets"` during its own `Register`.
+`hex/view/provider` resolves `"http"` to install the renderer and, when
+`"assets"` is bound, injects the `asset` template func from the same set.
+
+There is no `PublicDir`. A public directory is an `fs.FS` mounted with
+`Server.Static`, which also carries the SPA fallback.
 
 The provider also exports `Configs()`, the embedded `server.toml` and
 `server.cue` pair. Add it to `config.Provider.Sources` before your own config
@@ -280,8 +299,8 @@ directory when you want the defaults and schema layered (see
 ## Static serving
 
 `Server.Static` mounts an application-supplied `fs.FS` under a URL prefix
-(ADR-0018). Assets ship inside the binary when the app embeds them; nothing is
-read from the working directory.
+(ADR-0018). Hand-authored files ship inside the binary when the app embeds them;
+nothing is read from the working directory unless the app passes `os.DirFS`.
 
 | `StaticOptions` field | Default | Meaning |
 |---|---|---|
@@ -306,6 +325,43 @@ Behaviour:
 Give hashed filenames `Cache: "public, max-age=31536000, immutable"` and
 unhashed ones the default `no-cache`. The prefix itself does not redirect: a
 request to `/static` with the default prefix is a 404, not a 301.
+
+## Built assets
+
+The provider mounts a configured asset set rather than owning a public
+directory:
+
+```go
+func Web() *webprovider.Provider {
+	return &webprovider.Provider{
+		Namespace: "server",
+		Assets:    assets, // asset.New over a configured disk or asset.FromFS
+	}
+}
+```
+
+The snippet needs `webprovider "github.com/jordanbrauer/hex/web/provider"`; see
+[[Assets]] for constructing the set. Prefer `AssetsFrom` when the source is a
+container binding — a configured disk rooted at `dist/web`, for example — so no
+filesystem path is hard-coded in app code.
+
+`AssetsFrom` runs during `Register`, after the config provider but in the same
+phase as every other provider's `Register`. A binding it resolves (a
+`hex/disk` disk, for example) must therefore be registered by an earlier
+provider. Construction may read the bundler manifest through the source, so a
+missing or malformed manifest fails startup rather than the first request.
+
+| Binding | Type | Owner |
+|---|---|---|
+| `"http"` | `*web.Server` | `hex/web/provider` |
+| `"assets"` | `*asset.Assets` | `hex/web/provider`, only when a set is configured |
+
+The set is mounted under `Assets.Prefix()` (default `/assets/`) for `GET` and
+`HEAD`, with the cache policy and manifest resolution from [[Assets]]. When
+`hex/view/provider` registers after the web provider, templates get the
+corresponding `asset` func (see [[Views]]). Without a configured set none of
+this appears: `Server.Static` keeps the hand-authored public files and the SPA
+fallback.
 
 ## Compression
 

@@ -34,10 +34,11 @@ type StaticOptions struct {
 	SPAFallback string
 }
 
-// Static mounts embedded asset serving on the server per ADR-0018: assets
-// come from an fs.FS (not the OS filesystem), so self-contained binaries
-// can ship their own assets. The OS-path PublicDir behaviour on the
-// provider remains for dev workflows.
+// Static mounts embedded static-file serving on the server per ADR-0018:
+// files come from an fs.FS (not the OS filesystem), so self-contained
+// binaries can ship their own. It is the hand-authored public-files and SPA
+// fallback path; built frontend output is hex/asset's job, mounted by
+// hex/web/provider under an asset prefix.
 //
 // Requests are path-cleaned before lookup; traversal segments cannot
 // escape the FS root. Files are served via http.ServeContent, so Range

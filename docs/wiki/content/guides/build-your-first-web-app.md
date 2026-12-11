@@ -134,7 +134,7 @@ The files that matter for this guide:
 - `app/boot.go` is the provider registry. Its list order is the boot order, and
   `// hex:providers` marks where new providers are inserted.
 - `app/provider/web.go` constructs the HTTP server and serves `public/` at the
-  site root through `PublicDir`.
+  site root through `web.Static`.
 - `app/provider/routes.go` owns route registration above `// hex:routes`.
 - `app/provider/view.go` installs the view engine into the server.
 - `web/views/` holds the embedded templates; `web/views/views.go` is the
@@ -466,17 +466,28 @@ the `Partial` path for fragments.
 
 ## Serve static assets
 
-The scaffold serves `public/` directly. `app/provider/web.go` passes the
-directory to the web provider, which mounts it with Echo's static middleware:
+The scaffold serves `public/` at the site root. `app/provider/web.go` mounts it
+with `web.Static`, the hand-authored-files and SPA path:
 
 ```go
 func Web() *provider.Provider {
 	return &provider.Provider{
 		Namespace: "server",
-		PublicDir: "public",
+		Configure: func(srv *web.Server) error {
+			return srv.Static(web.StaticOptions{FS: os.DirFS("public"), Prefix: "/"})
+		},
 	}
 }
 ```
+
+The snippet needs `"os"` and `"github.com/jordanbrauer/hex/web"` in the
+imports. `web.Static` serves an `fs.FS`, so an `//go:embed public` works the same
+way and drops the working-directory dependency.
+
+Built frontend output is a separate concern. When the app has a `*asset.Assets`,
+`hex/web/provider` mounts it under `/assets/` and templates reference files with
+`asset "..."` (see [[Assets]] and [[HTTP server]]). The starter has no
+`dist/web`, so it keeps `public/` on `web.Static`.
 
 `public/js/app.js` is served as-is, which is why the starter page can load it
 without a build:

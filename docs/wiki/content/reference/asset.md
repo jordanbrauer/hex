@@ -151,9 +151,11 @@ Unlike `web.Static`, there is no SPA fallback: an unknown asset path is always a
 
 ## Wiring it up
 
-Mount the handler on the Echo instance and use `URL` as a template func. The
-`asset` func name is a convention, not a built-in — `hex/view` accepts any
-`template.FuncMap`.
+Mount the handler on the Echo instance and use `URL` as a template func. In a
+hex app the providers do both: `hex/web/provider` mounts the set under
+`Prefix()` and binds it as `"assets"`, and `hex/view/provider` injects the
+standard `asset` func from that binding. The snippet below is the primitive
+wiring those providers use; you need it only when building a server by hand.
 
 An app provider resolves the configured disk from the container
 (`container.Make[disk.Disk](app, "disk.web")`) and passes it as `Options.Source`.
@@ -217,8 +219,9 @@ Four concerns have adjacent jobs; keep them apart:
 | Concern | Owner |
 |---|---|
 | Bundling, hashing, writing `dist/`, emitting the manifest | The application's toolchain, generated as scaffolding by the hex CLI. |
-| Serving that output and resolving names to URLs | `hex/asset`. |
-| Serving an embedded FS with a cache string and optional SPA fallback | `web.Server.Static`. |
+| Serving that output, resolving names to URLs, and the `"assets"` binding | `hex/asset` (mechanism) and `hex/web/provider` (mount and binding). |
+| Injecting `asset()` into templates | `hex/view/provider`, from the `"assets"` binding; `hex/view` itself stays storage-agnostic. |
+| Serving an embedded FS with a cache string and optional SPA fallback | `web.Server.Static` for hand-authored public files and SPA entry points. |
 | Documentation site build, theme contract, search index | `hex/site` (see [[Site engine]], [[Site rendering and themes]]). |
 
 `hex/asset` is deliberately the middle row only. If you find yourself wanting a

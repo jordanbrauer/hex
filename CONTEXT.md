@@ -180,7 +180,7 @@ One markdown file loaded by `hex/content` — path, slug, untyped frontmatter pl
 _Avoid_: Entry
 
 **Asset**:
-A built frontend file (JS/CSS/image) served through `hex/asset` from an application-supplied `asset.Source` — a `hex/disk` disk or an `fs.FS` adapter — with `asset()` resolution for templates.
+A built frontend file (JS/CSS/image) served through `hex/asset` from an application-supplied `asset.Source` — a `hex/disk` disk or an `fs.FS` adapter — with `asset()` resolution for templates. `hex/web/provider` mounts the configured set under its prefix and binds it as `"assets"`; `hex/view/provider` injects `asset()` from that binding. `web.Static` is the separate hand-authored public-files and SPA path.
 _Avoid_: Static file, resource
 
 **Layout** (site):

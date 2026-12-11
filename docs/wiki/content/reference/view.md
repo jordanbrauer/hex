@@ -95,7 +95,7 @@ a `func(*config)`, applied before parsing.
 
 | Option | Meaning |
 |---|---|
-| `WithFuncs(funcs template.FuncMap)` | Funcs available in every template. Set at construction; there is no per-render func map. |
+| `WithFuncs(funcs template.FuncMap)` | Funcs available in every template. Set at construction; there is no per-render func map. Calls accumulate — a later call overrides a same-named func and keeps the rest. |
 | `WithExtension(ext string)` | Accept files ending in `ext` as raw `html/template` source. Call once per extension. |
 | `WithPreprocessor(ext string, fn Preprocessor)` | Accept `ext` and run `fn` on its source before parsing. |
 | `WithDir(dir string)` | Scan this subdirectory of the FS instead of the root. |
@@ -161,6 +161,27 @@ the container during `Register` and fails if it is absent. The provider:
 | `FS` | required | Template filesystem, usually `//go:embed`. |
 | `Dir` | `""` | Subdirectory to scan; empty means the FS root. |
 | `Options` | `nil` | Extra `view.Option` values, e.g. `WithFuncs`. |
+
+### Asset URLs in templates
+
+When `hex/web/provider` has mounted a built frontend, it binds the set as
+`"assets"`. This provider optionally resolves that binding during its own
+`Register` and injects the standard `asset` func:
+
+```text
+{{ asset "css/app.css" }}  →  /assets/css/app.css
+```
+
+The name resolves through `asset.Assets.URL`, so a Vite manifest or a configured
+`URLBase` applies without any app code (see [[Assets]]). `hex/view` itself stays
+unaware of asset storage: the func is a plain `template.FuncMap` entry the
+provider adds.
+
+The dependency is optional in both directions. Without an `"assets"` binding the
+engine is built with no `asset` func — a template that calls it fails at parse
+time, which is a startup error, not a silent wrong URL. `WithFuncs` calls merge,
+so an app's own funcs and the injected `asset` coexist; an app func with the same
+name wins.
 
 Then a handler renders a page:
 

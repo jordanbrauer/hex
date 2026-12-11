@@ -51,9 +51,25 @@ type config struct {
 	dir   string
 }
 
-// WithFuncs registers template funcs available in every template.
+// WithFuncs registers template funcs available in every template. Calls
+// accumulate: a later call overrides an earlier func with the same name, and
+// funcs from earlier calls stay registered. That is what lets a provider
+// inject its own funcs (view/provider adds asset()) without a consumer's
+// WithFuncs silently dropping them.
 func WithFuncs(funcs template.FuncMap) Option {
-	return func(c *config) { c.funcs = funcs }
+	return func(c *config) {
+		if len(funcs) == 0 {
+			return
+		}
+
+		if c.funcs == nil {
+			c.funcs = template.FuncMap{}
+		}
+
+		for name, fn := range funcs {
+			c.funcs[name] = fn
+		}
+	}
 }
 
 // WithExtension registers a template file extension. Files ending
