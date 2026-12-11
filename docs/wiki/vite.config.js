@@ -3,9 +3,9 @@ import tailwindcss from "@tailwindcss/vite";
 
 // Docs-site frontend build: inputs under resources/, output straight into the
 // release artifact at dist/wiki/assets (relative to docs/wiki). There is no
-// docs/wiki/public intermediate: content/site.toml points `hex site build` and
-// `hex site serve` at the same directory (`assets =
-// "../../../dist/wiki/assets"`, relative to content/), and `hex site build`
+// docs/wiki/public intermediate: content/site.toml points `hex gen docs` and
+// `hex gen docs --serve` at the same directory (`assets =
+// "../../../dist/wiki/assets"`, relative to content/), and `hex gen docs`
 // preserves <out>/assets across the swap.
 export default defineConfig({
   plugins: [tailwindcss()],

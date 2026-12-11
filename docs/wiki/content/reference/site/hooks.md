@@ -17,15 +17,16 @@ The site engine exposes its build pipeline through one registry of **filters** a
 observes a lifecycle point and returns nothing. Hooks come from Go or Lua, and both
 sides drive the same registry.
 
-Hooks run at **build and reload time only** — never per request. `hex site serve`
-builds once and rebuilds on watcher reloads; `hex site build` renders through the
-same `site.Build` path, so pages cannot drift. The static export carries no
-registry, though: hooks are registered in an app kernel, so they apply to
-in-process builds (serve, or an app calling `site.Build` with `Options.Hooks`) and
-not to the CLI's `hex site build`. The engine is described in ADR-0022
-(`docs/adr/0022-wiki-engine-in-framework.md`) and its data model in [[Site
-engine]]; hooks are its build-time extension seam. [[Build and style a docs site]]
-shows the build they hook into and why the CLI's static export carries no
+Hooks run at **build and reload time only** — never per request. `hex gen
+docs --serve` builds once and rebuilds on watcher reloads; `hex gen docs`
+renders through the same `site.Build` path, so pages cannot drift. The static
+export carries no registry, though: hooks are registered in an app kernel, so
+they apply to in-process builds (serve, or an app calling `site.Build` with
+`Options.Hooks`) and not to the CLI's `hex gen docs` artifact. The engine is
+described in ADR-0022 (`docs/adr/0022-wiki-engine-in-framework.md`) and its data
+model in [[Site engine]]; hooks are its build-time extension seam. [[Build and
+style a docs site]] shows the build they hook into and why the CLI's static
+export carries no
 registry.
 
 ## Registering a Go hook

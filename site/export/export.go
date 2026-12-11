@@ -3,9 +3,9 @@
 // theme supplies one, a 404, search-index.json, graph.json, and the theme and
 // project frontend assets.
 //
-// It is the reusable static half of the site commands. `hex gen docs` is the
-// app-facing entry point, and `hex site build` wraps the same Export for its
-// one-off CLI form; both compose site.Build and site/render, so the artifact
+// It is the reusable static half of the docs tooling. `hex gen docs` is the
+// app-facing entry point; both it and the live preview (`hex gen docs --serve`,
+// via hex/site/preview) compose site.Build and site/render, so the artifact
 // cannot drift from what a served site returns. There is no second docs
 // pipeline: config resolution comes from hex/site/sitecfg, so a project that
 // previews correctly also exports correctly.

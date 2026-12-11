@@ -69,23 +69,23 @@ frontend-example:
 frontend-watch:
     cd docs/wiki && pnpm install --silent && pnpm run dev
 
-# Build the documentation site artifact (frontend + hex site build) and assert
+# Build the documentation site artifact (frontend + hex gen docs) and assert
 # every file the site promises exists. Writes dist/wiki/ — a release artifact,
 # never committed and never published: the `docs-site` CI job runs this on every
 # push to main and every PR to verify the site builds, and the release workflow
 # runs it to attach hex-docs-site-<tag>.tar.gz to the GitHub Release (no Pages,
 # no gh-pages). Theme and assets come from docs/wiki/content/site.toml, so no
 # --theme/--assets flags here; the frontend has already written
-# dist/wiki/assets, which `hex site build` preserves. Keep the build sequence
+# dist/wiki/assets, which `hex gen docs` preserves. Keep the build sequence
 # here, not in YAML, so CI, release and contributors cannot disagree.
 docs-site: frontend bin
     #!/usr/bin/env bash
     set -euo pipefail
 
-    # `hex site build` swaps --out in after a successful render, so the
+    # `hex gen docs` swaps --out in after a successful render, so the
     # assertions below can only pass on files this run produced (plus the
     # docs frontend's preserved assets/).
-    ./hex site build docs/wiki/content --out dist/wiki
+    ./hex gen docs --out dist/wiki
     just assert-site dist/wiki
 
     echo ""
@@ -96,12 +96,12 @@ docs-site: frontend bin
 # `docs-site` CI job runs this so the reference consumer project (frontend,
 # theme, declared site.toml layout) cannot drift from the engine. Writes
 # dist/wiki-example/ — a build artifact, never committed; the frontend has
-# already written dist/wiki-example/assets, which `hex site build` preserves.
+# already written dist/wiki-example/assets, which `hex gen docs` preserves.
 example-site: frontend-example bin
     #!/usr/bin/env bash
     set -euo pipefail
 
-    ./hex site build examples/wiki/content --out dist/wiki-example
+    ./hex gen docs --dir examples/wiki/content --out dist/wiki-example
     just assert-site dist/wiki-example
 
     echo "→ dist/wiki-example built and verified"
@@ -121,11 +121,11 @@ assert-site dir:
         fi
     done
 
-# Serve the documentation site locally (frontend build, then hex site serve).
+# Serve the documentation site locally (frontend build, then hex gen docs --serve).
 # This is what you want while reading/writing docs: http://localhost:8080
 docs-serve: frontend bin
     @echo "→ http://localhost:8080"
-    ./hex site serve docs/wiki/content --dev
+    ./hex gen docs --serve --dev
 
 # Shorthand: `just docs` serves the site.
 alias docs := docs-serve

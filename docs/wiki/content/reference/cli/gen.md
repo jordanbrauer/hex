@@ -1,7 +1,7 @@
 ---
 title: hex gen
-summary: "Regenerate the artifacts derived from code — manpage markdown from the Cobra tree, Lua Teal stubs from module descriptors — and build the docs site artifact; the hidden group on hex, the visible commands a consumer app mounts, and the drift gates that keep the committed artifacts honest."
-aliases: [hex gen command, gen man, gen lua, gen docs, manpage generation, teal stub generation, docs artifact]
+summary: "Regenerate the artifacts derived from code — manpage markdown from the Cobra tree, Lua Teal stubs from module descriptors — and build or live-preview the docs site; the hidden group on hex, the visible commands a consumer app mounts, and the drift gates that keep the committed artifacts honest."
+aliases: [hex gen command, gen man, gen lua, gen docs, gen docs serve, manpage generation, teal stub generation, docs artifact, docs preview]
 tags: [reference, cli]
 verified_until: 2027-06-08
 infobox:
@@ -14,9 +14,10 @@ infobox:
 
 `hex gen` regenerates the artifacts hex derives from code: the manpage
 markdown that documents the command tree, the Teal type stubs that describe the
-Lua surface, and the static docs site. Manpages and stubs are committed, so
-both can drift — the group exists so they cannot drift silently. The docs
-artifact is build output, so it is regenerated freely.
+Lua surface, and the static docs site. It also serves that docs site for
+development. Manpages and stubs are committed, so both can drift — the group
+exists so they cannot drift silently. The docs artifact is build output, so it
+is regenerated freely.
 
 The group is **hidden** on the `hex` CLI: it is maintainer tooling, and it is
 excluded from `hex --help` and from the manpage it generates. It still runs
@@ -29,11 +30,12 @@ when named. A scaffolded application mounts the part it needs *visibly*, as
   (`gen man`) or a Lua module descriptor (`gen lua`), instead of editing
   `docs/man/*.md` or `*.d.tl` by hand.
 - In the hex repository, to build this wiki's artifact into `dist/wiki`
-  (`gen docs`), preserving the frontend output under `dist/wiki/assets`.
+  (`gen docs`), preserving the frontend output under `dist/wiki/assets`, or to
+  preview it live while writing (`gen docs --serve --watch`).
 - In a scaffolded app, to regenerate that app's own Teal stubs after changing
   a module descriptor.
 - In a consumer app that mounts `gen.Options{Docs: …}`, to build its docs
-  project into `dist/wiki`.
+  project into `dist/wiki`, or to serve it live with `--serve`.
 - When a release build fails the docs gate: run the generator, commit the diff.
 
 Never hand-edit a generated page or stub. The next regeneration overwrites it,
@@ -113,14 +115,24 @@ descriptor model behind it.
 ```text
 hex gen docs [flags]
 
---out string   output directory for the docs artifact (default "dist/wiki")
+--dir string      docs content tree (default "docs/wiki/content")
+--out string      output directory for the docs artifact (default "dist/wiki";
+                  ignored with --serve)
+--title string    site title
+--theme string    theme directory
+--assets string   built frontend directory
+--serve           serve the docs site instead of writing the artifact
+--watch           rebuild on content changes (default: on with --dev)
+--addr string     listen address (default ":8080")
+--dev             watch by default
+--mcp             expose the site's read-only MCP tools on /mcp
 ```
 
-Builds the application's docs source — the content tree, its theme, and the
-built frontend directory declared in its `site.toml` — into the complete static
-site: the index, every entry, section and tag page, the A–Z lexicon, stats when
-the theme supplies a stats template, a 404, `search-index.json`, `graph.json`,
-and the theme and project frontend assets:
+By default the command builds the application's docs source — the content tree,
+its theme, and the built frontend directory declared in its `site.toml` — into
+the complete static site: the index, every entry, section and tag page, the A–Z
+lexicon, stats when the theme supplies a stats template, a 404,
+`search-index.json`, `graph.json`, and the theme and project frontend assets:
 
 ```bash
 hex gen docs
@@ -136,13 +148,51 @@ build, an existing `dist/wiki/assets` is preserved, and stale pages from an
 earlier run never survive. See [[Build and style a docs site]] for the source
 and frontend layout.
 
+With `--serve` the same source boots a dedicated site application — config,
+search, site, and web providers, plus `mcp` with `--mcp` — and serves the
+rendered site on `--addr` until interrupted:
+
+```bash
+hex gen docs --serve
+hex gen docs --serve --watch
+```
+
+`--watch` polls the content tree and rebuilds after a quiet period; each rebuild
+is swapped in behind the running routes, so in-flight requests finish against
+the page they started with. A broken edit is reported at info level and the
+previous site keeps serving. `--dev` turns watching on unless `--watch=false`
+is passed. The preview writes no artifact, so `--out` is ignored. Assets are
+always served revalidating (no-cache) because their URLs are not content-hashed
+yet. The serve-only flags — `--watch`, `--addr`, `--dev`, `--mcp` — fail with
+`error: gen docs: --watch requires --serve` when passed without `--serve`.
+
+Live rebuilds poll the markdown tree's mtimes and sizes every 500ms. An edit
+starts a rebuild only after 300ms of quiet, so an editor save burst coalesces
+into one rebuild; a burst that never goes quiet still rebuilds at least every
+two seconds. With `--verbose` (or `--log-level info`), the startup line
+describes the resolved site, requests are logged, and each rebuild logs the
+number of changed files and the resulting entry count; the default log level is
+silent. Watching covers markdown edits, additions, and deletions only: the
+sections, theme, and assets layout are resolved at startup, so adding a
+top-level section directory, moving the theme, or editing `site.toml` needs a
+restart. With `--mcp` the preview also exposes the site's four read-only tools
+at `/mcp` (see [[MCP]]).
+
 `gen docs` is hidden on the `hex` CLI like the rest of the group, where it reads
 this repository's `docs/wiki/content`. An application opts in by mounting the
 group with `gen.Options{Docs: &gen.DocsOptions{…}}`; with no `DocsOptions` the
 subcommand is not mounted, so an app that only generates stubs keeps its
 narrow command tree. All paths resolve against the working directory, and
 nothing is embedded in the binary: run it from the application root, and an
-installed `hex` reads the app's docs source where it is invoked.
+installed `hex` reads the app's docs source where it is invoked. `--dir` is the
+same override for either mode, which is how a docs-only project (like
+`examples/wiki`) builds with the CLI rather than an app of its own.
+
+The retired `hex site build` and `hex site serve` commands map onto this one
+with no alias: `--dir` takes the old positional `[dir]` argument, `--out` keeps
+its meaning, and every preview flag kept its name. [[hex publish]] records the
+migration table. `hex/site` remains the library and provider behind the
+command.
 
 ## In a scaffolded app
 
@@ -217,6 +267,8 @@ no separate drift check to remember.
 ## Where to go next
 
 - [[CLI]] — the tree these pages are generated from.
+- [[hex publish]] — config publishing, repl/run, and the retired `hex site`
+  commands.
 - [[hex make]] — `make lua` and the app catalogue wiring.
 - [[Lua bindings]] — descriptors, stubs, and the `(value, err)` convention.
 - [[Lua plugins]] — repo-local commands, including how they show up in `gen man`.

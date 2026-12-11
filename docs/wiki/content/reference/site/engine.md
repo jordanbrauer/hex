@@ -1,7 +1,7 @@
 ---
 title: Site engine
 summary: "Build an immutable, cross-linked documentation site from a markdown tree: the entry model, sections, tags, lexicon, graph, stats, search index, config surfaces, routes, and static export."
-aliases: [hex/site, site engine, docs engine, documentation site, wiki engine, site build, site serve, site model]
+aliases: [hex/site, site engine, docs engine, documentation site, wiki engine, gen docs, gen docs serve, site build, site serve, site model]
 tags: [reference, site]
 verified_until: 2027-06-08
 infobox:
@@ -20,7 +20,7 @@ fulltext index. It is the framework's docs engine (ADR-0022,
 
 The package **produces data, not routes**. A built `site.Site` is immutable
 in-memory data; `hex/site/provider` mounts it on [[HTTP server|hex/web]], and the
-`hex site build` CLI command exports the same data as static files. Content
+`hex gen docs` CLI command exports the same data as static files. Content
 loading, frontmatter parsing, and markdown rendering come from [[Content]];
 indexing comes from [[Search]]. What this package adds is the documentation
 opinion — entries, sections, tags, backlinks, freshness, and the link graph —
@@ -33,8 +33,8 @@ plus wikilink and callout extenders over content's pipeline.
 - To reuse the model without its routes: call `site.Build` directly and read
   entries, tags, stats, or search from memory in your own handler or CLI.
 - To script or extend a build: register [[Site hooks]] from Go or Lua.
-- To use the CLI: `hex site serve` for a live site, `hex site build` for a static
-  export ([[hex site and publish]]). Neither needs a hex application of its own;
+- To use the CLI: `hex gen docs --serve` for a live site, `hex gen docs` for
+  a static export ([[hex gen]]). Neither needs a hex application of its own;
   [[Build and style a docs site]] walks the whole path from a content tree to a
   themed, searchable artifact.
 
@@ -272,8 +272,8 @@ layers. Do not move keys between them.
 
 ### The content tree's `site.toml`
 
-This is an optional file inside the content directory, read by the `hex site`
-CLI (`sitecfg.LoadSiteFile`). It describes a project on disk: identity,
+This is an optional file inside the content directory, read by the `hex gen docs`
+command (`sitecfg.LoadSiteFile`). It describes a project on disk: identity,
 sections, markdown pipeline, index budget, and the theme/assets layout.
 
 ```toml
@@ -309,8 +309,8 @@ index_budget = 0
 | `theme` | `<dir>/theme`, then `<dir>/../theme` | Theme directory, relative to the content directory. |
 | `assets` | `<dir>/../public`, then `<dir>/public` | Built frontend copied or served under `/assets/`. |
 | `sections` | discovered first-level directories | Explicit section list; overrides discovery. |
-| `markdown.*` | docs pipeline (see above) | `[markdown]` overrides for the CLI's pipeline. |
-| `search.index_budget` | 256 KiB | Byte budget for `search-index.json`. |
+| `markdown.*` | docs pipeline (see above) | `[markdown]` overrides for the `gen docs` export; the `--serve` preview follows the provider's `content` config namespace instead. |
+| `search.index_budget` | 256 KiB | Byte budget for `search-index.json` in the export. |
 
 An explicit `--theme`, `--assets`, or `--title` flag beats this file. A relative
 `theme` or `assets` path is resolved against the content directory, never the
@@ -466,7 +466,7 @@ snapshot, so a reload changes what the URL serves without re-mounting routes.
 When the theme ships a `500` template, 5xx responses render it through the
 current snapshot; without one, the server keeps its default error handling.
 
-`hex site build` writes the same pages as files:
+`hex gen docs` writes the same pages as files:
 
 ```text
 out/
@@ -485,10 +485,10 @@ out/
 ```
 
 The static export runs the same `site.Build` + `render.Renderer` path as
-`hex site serve`, so pages cannot drift. It carries **no hook registry**: hooks
+`hex gen docs --serve`, so pages cannot drift. It carries **no hook registry**: hooks
 are app-kernel state, so they apply to in-process builds (serve, or an app
 calling `site.Build` with `Options.Hooks`) and not to the CLI's
-`hex site build`. The browser search index is a separate artifact from the
+`hex gen docs` artifact. The browser search index is a separate artifact from the
 server-side index; it is built by the renderer, budgeted, and capped per
 document (see [[Site rendering and themes]]).
 
@@ -505,7 +505,7 @@ document (see [[Site rendering and themes]]).
 | `search.document` changes the document ID | build error |
 | `site.entries` names an unknown or duplicate slug | build error |
 | A theme is missing a page template | render error for that page; `HasPage` reports it |
-| `hex site build` output is `"."`, `".."`, `"/"`, or empty | refused before writing |
+| `hex gen docs` output is `"."`, `".."`, `"/"`, or empty | refused before writing |
 | Resolve `site` before Bootstrap | the provider's "the site is not built yet" error; resolving it without the provider registered is `container: binding "site" not found` |
 | A reload fails | previous snapshot keeps serving; the error is returned to the watcher |
 
@@ -526,14 +526,17 @@ document (see [[Site rendering and themes]]).
 ## References
 
 - GoDoc: [`hex/site`](https://pkg.go.dev/github.com/jordanbrauer/hex/site),
-  [`hex/site/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/site/provider)
+  [`hex/site/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/site/provider),
+  [`hex/site/preview`](https://pkg.go.dev/github.com/jordanbrauer/hex/site/preview)
 - ADR-0022 (`docs/adr/0022-wiki-engine-in-framework.md`) — the docs engine lives
-  in the framework; decision-13 renamed the CLI group `hex site`.
+  in the framework; decision-13 renamed the CLI group `hex site`, and TASK-164
+  retired it in favour of `hex gen docs`.
 - ADR-0023 (`docs/adr/0023-frontend-is-generator-scaffolding.md`) — the engine
   embeds no theme, CSS, or JavaScript.
 - ADR-0019 (`docs/adr/0019-hex-content.md`) — content loading;
   ADR-0020 (`docs/adr/0020-hex-search.md`) — indexing.
 - Tests: `site/build_test.go`, `site/graph_test.go`, `site/wikilinks_test.go`,
-  `site/provider/provider_test.go`, `site/export/export_test.go`
+  `site/provider/provider_test.go`, `site/export/export_test.go`,
+  `site/preview/preview_test.go`
 - Related: [[Content]], [[Search]], [[Site rendering and themes]],
   [[Site hooks]], [[MCP]], [[Configuration]], [[Providers]]

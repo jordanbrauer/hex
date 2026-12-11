@@ -16,7 +16,7 @@ import (
 
 // TestProvider_graphRouteMatchesTheBuildArtifact pins the two serving paths
 // together: for the same content, GET /api/graph returns exactly the bytes
-// `hex site build` writes to graph.json.
+// `hex gen docs` writes to graph.json.
 func TestProvider_graphRouteMatchesTheBuildArtifact(t *testing.T) {
 	stub, _, _ := boot(t, false, false)
 
@@ -89,7 +89,7 @@ func TestProvider_graphRouteMatchesTheBuildArtifact(t *testing.T) {
 
 // TestProvider_statsRouteMatchesTheBuildArtifact pins AC1's "identical data":
 // for the same content and theme, GET /stats renders the same stats body that
-// `hex site build` writes to stats/index.html. The page chrome differs by
+// `hex gen docs` writes to stats/index.html. The page chrome differs by
 // design (served assets are hashed, site identity comes from config), so the
 // comparison is the content region from the stats heading to the end of main.
 func TestProvider_statsRouteMatchesTheBuildArtifact(t *testing.T) {

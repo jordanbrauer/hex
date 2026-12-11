@@ -168,7 +168,7 @@ An HTTP endpoint registered with the echo server. hex/web owns the server, middl
 _Avoid_: Endpoint (used for connection targets), Handler (that's the func under the route).
 
 **Site**:
-A built, immutable documentation site — pages, sections, tags, lexicon, stats and search index produced from a content tree by `hex/site`. Served by `hex site serve`, exported by `hex site build` and `hex gen docs`.
+A built, immutable documentation site — pages, sections, tags, lexicon, stats and search index produced from a content tree by `hex/site`. Served by `hex gen docs --serve`, exported by `hex gen docs`.
 _Avoid_: Wiki (pre-decision-13 name), docs app
 
 **Entry**:
@@ -184,7 +184,7 @@ A built frontend file (JS/CSS/image) served through `hex/asset` from an applicat
 _Avoid_: Static file, resource
 
 **Layout** (site):
-A content tree's resolved theme and built-frontend (assets) directories. One resolution — `--theme`/`--assets` flag, then the content `site.toml`'s `theme`/`assets` keys, then the conventional sibling dirs — feeds `hex site serve`, `hex site build` and `hex gen docs`.
+A content tree's resolved theme and built-frontend (assets) directories. One resolution — `--theme`/`--assets` flag, then the content `site.toml`'s `theme`/`assets` keys, then the conventional sibling dirs — feeds `hex gen docs --serve` and `hex gen docs`.
 _Avoid_: Config (the Layout is resolved paths, not the file), theme dir / assets dir (those are its parts)
 
 **Hook** (site):

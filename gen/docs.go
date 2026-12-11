@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jordanbrauer/hex/site/export"
+	"github.com/jordanbrauer/hex/site/preview"
 )
 
 // DefaultDocsDir is the docs content tree the `docs` command reads when
@@ -20,7 +21,8 @@ const DefaultDocsDir = "docs/wiki/content"
 const DefaultDocsOut = "dist/wiki"
 
 // DocsOptions configures the `docs` command: the application's docs source and
-// the directory the complete static artifact is written to.
+// the directory the complete static artifact is written to, or the layout the
+// live preview serves.
 //
 // Unlike the man and Lua generators, the docs command does not derive its
 // input from the command tree; it renders the application's own documentation
@@ -49,68 +51,143 @@ type DocsOptions struct {
 	AssetsDir string
 
 	// Out is the default output directory; the --out flag overrides it.
-	// Empty means DefaultDocsOut ("dist/wiki").
+	// Empty means DefaultDocsOut ("dist/wiki"). Ignored by the live
+	// preview, which writes no artifact.
 	Out string
 }
 
 // newDocsCommand builds the `docs` subcommand: it renders the application's
 // docs source into the complete static site artifact through hex/site/export,
-// the same static exporter `hex site build` uses.
+// or serves the same source live through hex/site/preview when --serve is set.
+// Both share hex/site/sitecfg's layout resolution and the same renderer; the
+// preview follows the provider's config defaults, while the static exporter
+// also applies the content tree's site.toml markdown and search overrides.
 func newDocsCommand(o Options) *cobra.Command {
-	var out string
+	flags := &docsFlags{}
+
+	defaultDir := o.Docs.Dir
+	if defaultDir == "" {
+		defaultDir = DefaultDocsDir
+	}
 
 	defaultOut := o.Docs.Out
 	if defaultOut == "" {
 		defaultOut = DefaultDocsOut
 	}
 
-	short := "Build the documentation site artifact"
+	short := "Build or serve the documentation site"
 	if o.Hidden {
-		short = "Regenerate the documentation site artifact (internal)"
+		short = "Regenerate or serve the documentation site (internal)"
 	}
 
 	cmd := &cobra.Command{
 		Use:    "docs",
 		Short:  short,
 		Hidden: o.Hidden,
-		Long: "Build the documentation site artifact.\n\n" +
-			"Reads the application's docs source — the content tree, its theme, and the\n" +
-			"frontend build directory declared in its site.toml — and renders the\n" +
-			"complete static site into OUT: the index, every entry, section and tag page,\n" +
-			"the A-Z lexicon, stats when the theme supplies a stats template, a 404,\n" +
-			"search-index.json, graph.json, and the theme and project frontend assets.\n\n" +
+		Long: "Build or serve the documentation site.\n\n" +
+			"By default the command reads the application's docs source — the content tree,\n" +
+			"its theme, and the frontend build directory declared in its site.toml — and\n" +
+			"renders the complete static site into OUT: the index, every entry, section and\n" +
+			"tag page, the A-Z lexicon, stats when the theme supplies a stats template, a\n" +
+			"404, search-index.json, graph.json, and the theme and project frontend assets.\n\n" +
 			"The output directory is replaced only after a successful build, and an\n" +
 			"existing OUT/assets directory is preserved, so a docs frontend can build\n" +
 			"straight into it with no intermediate output; stale pages from an earlier\n" +
 			"run never survive. Pages use root-relative links, so host the artifact at\n" +
 			"the domain root.\n\n" +
+			"With --serve the same source boots an in-process site application and serves\n" +
+			"the rendered site on --addr instead of writing OUT. --watch rebuilds on content\n" +
+			"changes, swapping the new site in behind the running routes; a broken edit is\n" +
+			"reported at info level and the previous site keeps serving. --dev turns\n" +
+			"watching on unless --watch=false is passed; assets are always served\n" +
+			"revalidating. --mcp additionally exposes the site's read-only MCP tools.\n" +
+			"--serve-only flags (--watch, --addr, --dev, --mcp) are rejected without\n" +
+			"--serve, and --out is ignored with it.\n\n" +
 			"Paths resolve against the working directory: run the command from the\n" +
 			"application root. Nothing is embedded in the binary, so an installed hex\n" +
 			"still reads the app's docs source where it is invoked.",
+		Example: "  # Build the complete artifact into dist/wiki (the default)\n" +
+			"  hex gen docs\n\n" +
+			"  # Preview on :8080, rebuilding while you edit\n" +
+			"  hex gen docs --serve --watch\n\n" +
+			"  # Build another project's docs source\n" +
+			"  hex gen docs --dir path/to/docs --out dist/wiki",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			dir := o.Docs.Dir
-			if dir == "" {
-				dir = DefaultDocsDir
-			}
-
-			if err := export.Export(cmd.Context(), export.Options{
-				Dir:       dir,
-				Out:       out,
-				Title:     o.Docs.Title,
-				ThemeDir:  o.Docs.ThemeDir,
-				AssetsDir: o.Docs.AssetsDir,
-			}); err != nil {
-				return fmt.Errorf("gen docs: %w", err)
-			}
-
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "→", out)
-
-			return nil
+			return flags.run(cmd)
 		},
 	}
 
-	cmd.Flags().StringVar(&out, "out", defaultOut, "output directory for the docs artifact")
+	cmd.Flags().StringVar(&flags.dir, "dir", defaultDir, "docs content tree")
+	cmd.Flags().StringVar(&flags.out, "out", defaultOut, "output directory for the docs artifact (ignored with --serve)")
+	cmd.Flags().StringVar(&flags.title, "title", o.Docs.Title, "site title (default: site.toml, else the humanized directory name)")
+	cmd.Flags().StringVar(&flags.themeDir, "theme", o.Docs.ThemeDir, "theme directory (default: site.toml theme, else <dir>/theme, else <dir>/../theme)")
+	cmd.Flags().StringVar(&flags.assetsDir, "assets", o.Docs.AssetsDir, "built frontend directory (default: site.toml assets, else the sibling public directories)")
+	cmd.Flags().BoolVar(&flags.serve, "serve", false, "serve the docs site in the foreground instead of writing the artifact")
+	cmd.Flags().BoolVar(&flags.watch, "watch", false, "rebuild on content changes (requires --serve; default: on with --dev)")
+	cmd.Flags().StringVar(&flags.address, "addr", ":8080", "listen address (requires --serve)")
+	cmd.Flags().BoolVar(&flags.dev, "dev", false, "watch by default (requires --serve)")
+	cmd.Flags().BoolVar(&flags.withMCP, "mcp", false, "expose the site's read-only MCP tools at the configured path (requires --serve)")
 
 	return cmd
+}
+
+// docsFlags holds one `gen docs` invocation's resolved flag values.
+type docsFlags struct {
+	dir       string
+	out       string
+	title     string
+	themeDir  string
+	assetsDir string
+	address   string
+	serve     bool
+	watch     bool
+	dev       bool
+	withMCP   bool
+}
+
+// run dispatches to the live preview or the static artifact build, rejecting
+// preview-only flags in artifact mode and resolving --dev's watch default.
+func (f *docsFlags) run(cmd *cobra.Command) error {
+	if !f.serve {
+		for _, name := range []string{"watch", "addr", "dev", "mcp"} {
+			if cmd.Flags().Changed(name) {
+				return fmt.Errorf("gen docs: --%s requires --serve", name)
+			}
+		}
+
+		if err := export.Export(cmd.Context(), export.Options{
+			Dir:       f.dir,
+			Out:       f.out,
+			Title:     f.title,
+			ThemeDir:  f.themeDir,
+			AssetsDir: f.assetsDir,
+		}); err != nil {
+			return fmt.Errorf("gen docs: %w", err)
+		}
+
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "→", f.out)
+
+		return nil
+	}
+
+	// --dev turns watching on unless the user chose explicitly.
+	if !cmd.Flags().Changed("watch") {
+		f.watch = f.dev
+	}
+
+	if err := preview.Serve(cmd.Context(), preview.Options{
+		Dir:       f.dir,
+		Addr:      f.address,
+		Title:     f.title,
+		ThemeDir:  f.themeDir,
+		AssetsDir: f.assetsDir,
+		Dev:       f.dev,
+		Watch:     f.watch,
+		MCP:       f.withMCP,
+	}); err != nil {
+		return fmt.Errorf("gen docs: %w", err)
+	}
+
+	return nil
 }

@@ -21,7 +21,7 @@ the hooks serving started with.
 Filters are strict: the callback returns the replacement value, and an error or
 a wrong type fails the build. Actions are tolerant: a Lua error is logged and
 the remaining actions still run. Hooks run at build and reload time, never per
-request — `hex site serve` builds once and again on watcher reloads.
+request — `hex gen docs --serve` builds once and again on watcher reloads.
 
 Contexts are explicit documented tables (`page`, `site_context`), not reflected
 Go structs. They are read-only by convention: a filter changes the corpus by

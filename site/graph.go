@@ -141,7 +141,7 @@ func (g Graph) WithNodes(nodes ...GraphNode) Graph {
 	return out
 }
 
-// JSON encodes the graph as the payload `hex site build` writes to graph.json
+// JSON encodes the graph as the payload `hex gen docs` writes to graph.json
 // and serving layers return from GET /api/graph. Every path that ships a graph
 // payload calls this one encoder, so the artifact and the route cannot drift.
 func (g Graph) JSON() ([]byte, error) {

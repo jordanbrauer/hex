@@ -12,7 +12,7 @@
 // providers after this one are part of the very first build — mounts the
 // rendered routes, including the provider-owned GET /stats page, which themes
 // render through their "stats" template, the search index, the link graph
-// (GET /api/graph, the same payload `hex site build` writes as graph.json),
+// (GET /api/graph, the same payload `hex gen docs` writes as graph.json),
 // and the resolved asset set on the hex/web server ("http"). 5xx responses
 // render the theme's "500" page when the theme ships one, and fall back to
 // echo's default error response when it does not. Shutdown closes the site's
@@ -50,8 +50,9 @@
 //
 // The site and renderer live in a swappable snapshot: Reload rebuilds them
 // from Source and atomically replaces the pair, and every mounted route and
-// MCP tool reads the current snapshot per request. That is how `hex site
-// serve --watch` picks up content edits without dropping in-flight responses.
+// MCP tool reads the current snapshot per request. That is how
+// `hex gen docs --serve --watch` picks up content edits without dropping
+// in-flight responses.
 //
 // Search: when a hex/search Opener is bound as "search" (register
 // search/provider), the site indexes through it — driver selected by config
@@ -305,9 +306,9 @@ func (p *Provider) newSnapshot(ctx context.Context) (*snapshot, error) {
 
 // Reload rebuilds the site and renderer from the provider's source tree and
 // atomically swaps them in. On error the previous snapshot stays active and
-// keeps serving; callers (the CLI's content watcher) log the error and retry
-// on the next change. A successful swap runs the site.reloaded action against
-// the new snapshot.
+// keeps serving; callers (the site/preview content watcher) log the error and
+// retry on the next change. A successful swap runs the site.reloaded action
+// against the new snapshot.
 //
 // The registry froze at Boot, so a reload rebuilds through exactly the hooks
 // serving started with.
@@ -803,7 +804,7 @@ func (p *Provider) mountJSONRoutes(e *echo.Echo) {
 		return s.renderer.SearchIndexJSON()
 	})
 
-	// The link graph: the same payload `hex site build` writes as
+	// The link graph: the same payload `hex gen docs` writes as
 	// graph.json, from the same encoder (render.Renderer.GraphJSON, which
 	// adds the provider-owned stats route when the theme renders it).
 	p.serveJSON(e, "/api/graph", func(s *snapshot) ([]byte, error) {

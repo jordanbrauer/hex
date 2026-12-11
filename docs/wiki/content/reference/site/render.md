@@ -15,8 +15,8 @@ infobox:
 `hex/site/render` turns a built [[Site engine|site]] into HTML through a theme,
 and `hex/site/theme` defines what a theme is. The renderer owns the view models,
 the parsed template set, and the JSON payloads a site serves or exports. It is
-handler-free: `hex/site/provider` and the `hex site` CLI both call the same
-methods, so served and exported pages cannot drift.
+handler-free: `hex/site/provider` and `hex gen docs` (build and preview) call the
+same methods, so served and exported pages cannot drift.
 
 A theme is an `fs.FS` (embed-friendly) plus design tokens and template
 functions, and themes are **overlayable**: a brand layer can override a subset
@@ -30,8 +30,8 @@ templates and Jade/Pug sources coexist.
 
 - In a hex app, register `hex/site/provider` with a `theme.Theme` and let it
   mount the rendered routes.
-- With the CLI, `hex site serve` renders live and `hex site build` writes the
-  same output as files.
+- With the CLI, `hex gen docs --serve` renders live and `hex gen docs` writes
+  the same output as files.
 - Directly, when you want pages or payloads without the provider's routes:
   `render.New(site, render.Options{Theme: th})` then call `Index`, `Entry`, or
   `SearchIndexJSON`.

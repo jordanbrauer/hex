@@ -58,6 +58,37 @@ A hex project has a fixed shape. Each directory has one responsibility.
     build writes `dist/web`, which the web provider serves under `/assets`; the
     whole `dist/` tree is generated and gitignored.
 
+# DOCUMENTATION
+
+A project that publishes a documentation site collocates its source under
+`docs/wiki/`, beside the rendered manpage sources in `docs/man/`:
+
+`docs/wiki/content/`
+:   Markdown entries with frontmatter, plus the optional `site.toml` that
+    declares identity, sections, and the theme/assets layout.
+
+`docs/wiki/theme/`
+:   The site's theme: templates, design tokens, and static assets.
+
+`docs/wiki/resources/`
+:   The docs frontend source, with `package.json` and the build config beside
+    it. The frontend builds straight into `dist/wiki/assets`; there is no
+    `docs/wiki/public` intermediate.
+
+`dist/wiki/`
+:   The complete generated docs artifact: pages, `search-index.json`,
+    `graph.json`, and the theme and frontend assets. It is build output, never
+    committed.
+
+Build the artifact with **hex gen docs** (defaults: `docs/wiki/content` to
+`dist/wiki`). Preview it on `:8080` with **hex gen docs --serve**; `--watch`
+rebuilds on content changes, and `--dev` watches by default. Assets are always
+served revalidating, so theme edits show up on reload. The artifact preserves
+an existing `dist/wiki/assets`, so the frontend build and the site build do not
+overwrite each other. The retired **hex site build** and **hex site serve**
+commands map onto **gen docs** with no alias; the `hex/site` packages remain the
+library and provider behind the command.
+
 # MARKER COMMENTS
 
 Generators auto-wire new code by inserting a line above a marker comment. The

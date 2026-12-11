@@ -1,24 +1,30 @@
-// Package serve implements `hex site serve`: boot a hex app in-process
-// pointed at a markdown tree and serve the rendered documentation site in
-// the foreground. With --watch (on by default under --dev) it polls the
-// content tree and rebuilds the site on change. With --mcp it exposes the
-// site's read-only MCP tools at the configured endpoint (default /mcp).
-package serve
+// Package preview serves a documentation site for development: it boots a
+// complete hex application in-process around a markdown content tree and serves
+// the rendered site in the foreground, rebuilding it when the content changes.
+//
+// It is the live half of the site tooling. `hex gen docs --serve` is the
+// app-facing entry point, and `hex gen docs --serve --watch` rebuilds on
+// content edits; both reuse the same sitecfg layout resolution and
+// site/provider snapshot swap as the static artifact, so a project that
+// previews correctly also exports correctly. The preview boots the site
+// through site/provider's config namespace; the static exporter additionally
+// applies the content tree's site.toml markdown and search overrides.
+//
+// The kernel is dedicated to the preview: config, search, optional MCP, site,
+// and web providers, in that order. The CLI that mounts the command keeps its
+// own kernel untouched.
+package preview
 
 import (
 	"context"
-	_ "embed"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/spf13/cobra"
 
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/asset"
@@ -31,80 +37,10 @@ import (
 	searchprovider "github.com/jordanbrauer/hex/search/provider"
 	"github.com/jordanbrauer/hex/site"
 	siteprovider "github.com/jordanbrauer/hex/site/provider"
+	"github.com/jordanbrauer/hex/site/sitecfg"
 	"github.com/jordanbrauer/hex/site/theme"
 	webprovider "github.com/jordanbrauer/hex/web/provider"
-
-	"github.com/jordanbrauer/hex/site/sitecfg"
 )
-
-//go:embed long.md
-var longFile string
-
-//go:embed example.sh
-var exampleFile string
-
-var (
-	long    = strings.TrimRight(longFile, "\n")
-	example = strings.TrimRight(exampleFile, "\n")
-)
-
-// New builds `hex site serve`. The CLI's own kernel (app) is not used: this
-// command boots a dedicated site kernel so the rest of the CLI stays a plain
-// scaffolder.
-func New(app *hex.App) *cobra.Command {
-	_ = app
-
-	cmd := new(cobra.Command)
-
-	cmd.Use = "serve [dir]"
-	cmd.Short = "Serve a documentation site from a markdown tree"
-	cmd.Long = long
-	cmd.Example = example
-	cmd.Args = cobra.MaximumNArgs(1)
-
-	var (
-		addr      string
-		title     string
-		themeDir  string
-		assetsDir string
-		dev       bool
-		watch     bool
-		withMCP   bool
-	)
-
-	cmd.Flags().StringVar(&addr, "addr", ":8080", "listen address")
-	cmd.Flags().StringVar(&title, "title", "", "site title (default: site.toml, else the humanized directory name)")
-	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory (default: site.toml theme, else <dir>/theme, else <dir>/../theme)")
-	cmd.Flags().StringVar(&assetsDir, "assets", "", "built frontend directory to serve under /assets/ (default: site.toml assets, else <dir>/../public, else <dir>/public)")
-	cmd.Flags().BoolVar(&dev, "dev", false, "disable asset hashing and caching")
-	cmd.Flags().BoolVar(&watch, "watch", false, "rebuild on content changes (default: on with --dev)")
-	cmd.Flags().BoolVar(&withMCP, "mcp", false, "expose the site's read-only MCP tools at the configured path (default \"/mcp\")")
-
-	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		dir := "content"
-		if len(args) == 1 {
-			dir = args[0]
-		}
-
-		// --dev turns watching on unless the user chose explicitly.
-		if !cmd.Flags().Changed("watch") {
-			watch = dev
-		}
-
-		return Serve(cmd.Context(), Options{
-			Dir:       dir,
-			Addr:      addr,
-			Title:     title,
-			ThemeDir:  themeDir,
-			AssetsDir: assetsDir,
-			Dev:       dev,
-			Watch:     watch,
-			MCP:       withMCP,
-		})
-	}
-
-	return cmd
-}
 
 // Options configures Serve.
 type Options struct {
@@ -129,11 +65,12 @@ type Options struct {
 	// then <Dir>/public.
 	AssetsDir string
 
-	// Dev disables asset hashing and caching.
+	// Dev marks the preview as a development session. The site's assets
+	// are always served revalidating (their URLs are not content-hashed
+	// yet), so the command layer uses Dev to turn watching on by default.
 	Dev bool
 
-	// Watch rebuilds the site when content files change. The --watch flag
-	// sets it, defaulting to on when --dev is passed.
+	// Watch rebuilds the site when content files change.
 	Watch bool
 
 	// MCP exposes the site's read-only MCP tools (search_wiki, get_entry,
@@ -143,17 +80,18 @@ type Options struct {
 	MCP bool
 }
 
-// Serve boots the site application described by opts and blocks until
-// SIGINT or SIGTERM, then shuts the kernel down.
+// Serve boots the site application described by opts and blocks until ctx is
+// cancelled or the process receives SIGINT or SIGTERM, then shuts the kernel
+// down.
 func Serve(ctx context.Context, opts Options) error {
-	in, err := resolveServeInputs(opts)
+	in, err := resolveInputs(opts)
 	if err != nil {
 		return err
 	}
 
 	siteProvider := &siteprovider.Provider{Source: in.source, Theme: in.brand, Assets: in.assets}
 
-	kernel, err := bootSite(ctx, opts, in, siteProvider)
+	kernel, err := boot(ctx, opts, in, siteProvider)
 	if err != nil {
 		return err
 	}
@@ -179,8 +117,8 @@ func Serve(ctx context.Context, opts Options) error {
 	return nil
 }
 
-// serveInputs is the resolved site description Serve boots the kernel from.
-type serveInputs struct {
+// inputs is the resolved site description the kernel is booted from.
+type inputs struct {
 	source   fs.FS
 	title    string
 	sections []site.Section
@@ -189,20 +127,20 @@ type serveInputs struct {
 	assets   *asset.Assets
 }
 
-// resolveServeInputs loads site.toml, sections, theme, assets and layout, and
-// fills in the defaults a flagless serve relies on.
-func resolveServeInputs(opts Options) (*serveInputs, error) {
+// resolveInputs loads site.toml, sections, theme, assets and layout, and fills
+// in the defaults a flagless preview relies on.
+func resolveInputs(opts Options) (*inputs, error) {
 	dir := opts.Dir
 
 	source := os.DirFS(dir)
 
 	if _, err := fs.Stat(source, "."); err != nil {
-		return nil, fmt.Errorf("site serve: content directory %q: %w", dir, err)
+		return nil, fmt.Errorf("site preview: content directory %q: %w", dir, err)
 	}
 
 	siteFile, err := sitecfg.LoadSiteFile(dir)
 	if err != nil {
-		return nil, fmt.Errorf("site serve: %w", err)
+		return nil, fmt.Errorf("site preview: %w", err)
 	}
 
 	title := opts.Title
@@ -216,24 +154,24 @@ func resolveServeInputs(opts Options) (*serveInputs, error) {
 
 	sections, err := sitecfg.ResolveSections(siteFile, source)
 	if err != nil {
-		return nil, fmt.Errorf("site serve: scan %q: %w", dir, err)
+		return nil, fmt.Errorf("site preview: scan %q: %w", dir, err)
 	}
 
 	layout := sitecfg.ResolveLayout(dir, siteFile, opts.ThemeDir, opts.AssetsDir)
 
 	brand, err := sitecfg.LoadTheme(layout.Theme)
 	if err != nil {
-		return nil, fmt.Errorf("site serve: %w", err)
+		return nil, fmt.Errorf("site preview: %w", err)
 	}
 
 	// Serve the theme's static assets plus the project's built frontend
 	// when it has one (dev mode is no-cache).
 	assets, err := sitecfg.LoadAssets(brand, opts.Dev, layout.Assets)
 	if err != nil {
-		return nil, fmt.Errorf("site serve: %w", err)
+		return nil, fmt.Errorf("site preview: %w", err)
 	}
 
-	return &serveInputs{
+	return &inputs{
 		source:   source,
 		title:    title,
 		sections: sections,
@@ -243,9 +181,9 @@ func resolveServeInputs(opts Options) (*serveInputs, error) {
 	}, nil
 }
 
-// bootSite registers and bootstraps the in-process site kernel: config,
-// search, optional mcp, site, web — in that order.
-func bootSite(ctx context.Context, opts Options, in *serveInputs, siteProvider *siteprovider.Provider) (*hex.App, error) {
+// boot registers and bootstraps the in-process site kernel: config, search,
+// optional mcp, site, web — in that order.
+func boot(ctx context.Context, opts Options, in *inputs, siteProvider *siteprovider.Provider) (*hex.App, error) {
 	cfg := memFS{
 		"site.toml":   []byte(sitecfg.SiteConfig(in.title, opts.Dev, in.sections)),
 		"server.toml": []byte(sitecfg.ServerConfig(opts.Addr)),
@@ -287,18 +225,18 @@ func bootSite(ctx context.Context, opts Options, in *serveInputs, siteProvider *
 	kernel := hex.New()
 
 	if err := kernel.Register(providers...); err != nil {
-		return nil, fmt.Errorf("site serve: register providers: %w", err)
+		return nil, fmt.Errorf("site preview: register providers: %w", err)
 	}
 
 	if err := kernel.Bootstrap(ctx); err != nil {
-		return nil, fmt.Errorf("site serve: bootstrap: %w", err)
+		return nil, fmt.Errorf("site preview: bootstrap: %w", err)
 	}
 
 	return kernel, nil
 }
 
 // logServing records the resolved site description.
-func logServing(opts Options, in *serveInputs) {
+func logServing(opts Options, in *inputs) {
 	logArgs := []any{
 		"dir", opts.Dir, "addr", opts.Addr, "title", in.title, "sections", len(in.sections), "theme", in.layout.Theme,
 	}
@@ -318,7 +256,7 @@ func logMCP(kernel *hex.App, opts Options) error {
 
 	server, err := container.Make[*mcp.Server](kernel, "mcp")
 	if err != nil {
-		return fmt.Errorf("site serve: resolve mcp server: %w", err)
+		return fmt.Errorf("site preview: resolve mcp server: %w", err)
 	}
 
 	hexlog.Info("site: MCP endpoint exposed",

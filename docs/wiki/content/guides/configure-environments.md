@@ -461,7 +461,6 @@ The boundary is the source of the value, not the file extension:
   heuristic.
 - [[Feature flags]] — runtime toggles that must not be modelled as config.
 - [[App in tests]] — `hextest.NewApp`, which pins the environment to test.
-- [[hex site and publish]] — `hex publish` for a framework provider's config
-  files.
+- [[hex publish]] — `hex publish` for a framework provider's config files.
 - [[Install and scaffold your first project]] — the scaffold this guide starts
   from, including the checkout-build workaround.

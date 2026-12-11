@@ -87,7 +87,7 @@ Point a browser at <http://localhost:8080>.
 | MCP transport (streamable HTTP) | [`mcp`](./mcp), [`mcp/provider`](./mcp/provider) |
 | Frontend asset serving + `asset()` resolution | [`asset`](./asset) |
 | LLM agent wrapper (Anthropic/OpenAI factories) | [`ai`](./ai), [`ai/provider`](./ai/provider) |
-| Documentation/site engine + `hex site` CLI | [`site`](./site), [`site/theme`](./site/theme), [`site/render`](./site/render), [`site/provider`](./site/provider), [`site/lua`](./site/lua), [`site/export`](./site/export), [`site/sitecfg`](./site/sitecfg) |
+| Documentation/site engine + `hex gen docs` | [`site`](./site), [`site/theme`](./site/theme), [`site/render`](./site/render), [`site/provider`](./site/provider), [`site/lua`](./site/lua), [`site/export`](./site/export), [`site/preview`](./site/preview), [`site/sitecfg`](./site/sitecfg) |
 | TUI primitives | [`tui`](./tui) |
 | Small utilities | [`clock`](./clock), [`id`](./id), [`errors`](./errors), [`hash`](./hash), [`retry`](./retry), [`ratelimit`](./ratelimit), [`httpx`](./httpx), [`validate`](./validate), [`env`](./env), [`build`](./build) |
 | Scaffolder CLI | [`cmd/hex`](./cmd/hex) |
@@ -171,7 +171,7 @@ Runnable example apps under [`examples/`](./examples):
 - [`examples/swapi`](./examples/swapi) — a Star Wars API demo, scaffolded
   via `hex init`, serving the classic SWAPI dataset out of a SQLite file.
 - [`examples/wiki`](./examples/wiki) — a complete documentation site
-  (content + brand theme, no Go code) served by `hex site serve/build`:
+  (content + brand theme, no Go code) built and previewed by `hex gen docs`:
   frontmatter structure, wikilinks, callouts, infoboxes, freshness,
   tags, theming, and its own frontend project (⌘K command palette over
   FlexSearch, theme toggle, code copy, TOC scroll-spy, random-page link) —

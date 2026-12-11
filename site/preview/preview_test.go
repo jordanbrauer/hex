@@ -1,4 +1,4 @@
-package serve_test
+package preview_test
 
 import (
 	"context"
@@ -16,15 +16,15 @@ import (
 	mcpclient "github.com/mark3labs/mcp-go/client"
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 
-	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/serve"
+	"github.com/jordanbrauer/hex/site/preview"
 )
 
 // fixtureTheme and fixtureLayout are the shared site fixtures the static
-// exporter owns (hex/site/export/testdata). The serve command borrows them
-// until TASK-164 retires it.
+// exporter owns (hex/site/export/testdata), so the preview and the artifact
+// are exercised against the same theme and layout.
 const (
-	fixtureTheme  = "../../../../../../site/export/testdata/theme"
-	fixtureLayout = "../../../../../../site/export/testdata/layout/site.toml"
+	fixtureTheme  = "../export/testdata/theme"
+	fixtureLayout = "../export/testdata/layout/site.toml"
 )
 
 // freePort reserves and releases a local port, yielding an address the
@@ -107,7 +107,7 @@ func TestServe_rendersTheContentTree(t *testing.T) {
 
 	errCh := make(chan error, 1)
 
-	go func() { errCh <- serve.Serve(ctx, serve.Options{Dir: dir, Addr: addr, Title: "Test Docs"}) }()
+	go func() { errCh <- preview.Serve(ctx, preview.Options{Dir: dir, Addr: addr, Title: "Test Docs"}) }()
 
 	waitFor(t, base+"/")
 
@@ -159,7 +159,7 @@ func TestServe_rendersTheContentTree(t *testing.T) {
 }
 
 func TestServe_rejectsMissingContentDirectory(t *testing.T) {
-	err := serve.Serve(context.Background(), serve.Options{Dir: filepath.Join(os.TempDir(), "definitely-not-here-wiki"), Addr: freePort(t)})
+	err := preview.Serve(context.Background(), preview.Options{Dir: filepath.Join(os.TempDir(), "definitely-not-here-wiki"), Addr: freePort(t)})
 	if err == nil || !strings.Contains(err.Error(), "content directory") {
 		t.Fatalf("Serve with missing dir = %v, want content-directory error", err)
 	}
@@ -317,6 +317,24 @@ func (c *logCapture) all() []string {
 	return append([]string(nil), c.messages...)
 }
 
+// waitForLog waits until a captured line contains message, so a test can react
+// to the actual rebuild instead of sleeping for a fixed interval.
+func waitForLog(t *testing.T, c *logCapture, message string) {
+	t.Helper()
+
+	deadline := time.Now().Add(10 * time.Second)
+
+	for time.Now().Before(deadline) {
+		if c.has(message) {
+			return
+		}
+
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	t.Fatalf("log never contained %q: %v", message, c.all())
+}
+
 func TestServe_watchRebuildsOnContentChange(t *testing.T) {
 	dir := writeContent(t)
 	addr := freePort(t)
@@ -328,7 +346,7 @@ func TestServe_watchRebuildsOnContentChange(t *testing.T) {
 	errCh := make(chan error, 1)
 
 	go func() {
-		errCh <- serve.Serve(ctx, serve.Options{Dir: dir, Addr: addr, Title: "Test Docs", Watch: true})
+		errCh <- preview.Serve(ctx, preview.Options{Dir: dir, Addr: addr, Title: "Test Docs", Watch: true})
 	}()
 
 	waitFor(t, base+"/guides/getting-started")
@@ -363,7 +381,7 @@ func TestServe_watchKeepsThePreviousSiteOnBrokenEdit(t *testing.T) {
 	errCh := make(chan error, 1)
 
 	go func() {
-		errCh <- serve.Serve(ctx, serve.Options{Dir: dir, Addr: addr, Title: "Test Docs", Watch: true})
+		errCh <- preview.Serve(ctx, preview.Options{Dir: dir, Addr: addr, Title: "Test Docs", Watch: true})
 	}()
 
 	capture := captureLogs(t)
@@ -372,12 +390,7 @@ func TestServe_watchKeepsThePreviousSiteOnBrokenEdit(t *testing.T) {
 
 	rewrite(t, dir, "guides/getting-started.md", "---\ntitle: [unterminated\n---\n\nBody\n")
 
-	// Long enough for a poll, the debounce, and a failed rebuild.
-	time.Sleep(3 * time.Second)
-
-	if !capture.has("site: rebuild failed; serving the previous site") {
-		t.Error("broken edit never reached a rebuild attempt (no failure logged)")
-	}
+	waitForLog(t, capture, "site: rebuild failed; serving the previous site")
 
 	if capture.has("site: rebuilt") {
 		t.Error("broken edit rebuilt the site")
@@ -392,9 +405,7 @@ func TestServe_watchKeepsThePreviousSiteOnBrokenEdit(t *testing.T) {
 	rewrite(t, dir, "guides/getting-started.md", "---\ntitle: Getting Started\n---\n\n# Getting Started\n\nRecovered after the failure.\n")
 	waitForBody(t, base+"/guides/getting-started", "Recovered after the failure.")
 
-	if !capture.has("site: rebuilt") {
-		t.Error("recovery edit did not log a rebuild")
-	}
+	waitForLog(t, capture, "site: rebuilt")
 
 	cancel()
 
@@ -408,81 +419,6 @@ func TestServe_watchKeepsThePreviousSiteOnBrokenEdit(t *testing.T) {
 	}
 }
 
-func TestServe_devFlagTurnsWatchingOn(t *testing.T) {
-	dir := writeContent(t)
-	addr := freePort(t)
-	base := "http://" + addr
-
-	cmd := serve.New(nil)
-	cmd.SilenceUsage = true
-	cmd.SilenceErrors = true
-	cmd.SetArgs([]string{dir, "--addr", addr, "--dev", "--title", "Test Docs"})
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	errCh := make(chan error, 1)
-
-	go func() { errCh <- cmd.ExecuteContext(ctx) }()
-
-	waitFor(t, base+"/guides/getting-started")
-
-	// No --watch flag: --dev alone must enable the watcher.
-	rewrite(t, dir, "guides/getting-started.md", "---\ntitle: Getting Started\n---\n\n# Getting Started\n\nWatching because of the dev flag.\n")
-	waitForBody(t, base+"/guides/getting-started", "Watching because of the dev flag.")
-
-	cancel()
-
-	select {
-	case err := <-errCh:
-		if err != nil {
-			t.Errorf("ExecuteContext returned error: %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("serve command did not shut down after context cancel")
-	}
-}
-
-func TestServe_watchFlagCanBeDisabledUnderDev(t *testing.T) {
-	dir := writeContent(t)
-	addr := freePort(t)
-	base := "http://" + addr
-
-	cmd := serve.New(nil)
-	cmd.SilenceUsage = true
-	cmd.SilenceErrors = true
-	cmd.SetArgs([]string{dir, "--addr", addr, "--dev", "--watch=false", "--title", "Test Docs"})
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	errCh := make(chan error, 1)
-
-	go func() { errCh <- cmd.ExecuteContext(ctx) }()
-
-	waitFor(t, base+"/guides/getting-started")
-
-	rewrite(t, dir, "guides/getting-started.md", "---\ntitle: Getting Started\n---\n\n# Getting Started\n\nShould not appear.\n")
-
-	// Long enough for a poll and a debounce, had watching been on.
-	time.Sleep(2 * time.Second)
-
-	if page := getPage(t, base+"/guides/getting-started"); strings.Contains(page, "Should not appear.") {
-		t.Error("--watch=false still rebuilt the site")
-	}
-
-	cancel()
-
-	select {
-	case err := <-errCh:
-		if err != nil {
-			t.Errorf("ExecuteContext returned error: %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("serve command did not shut down after context cancel")
-	}
-}
-
 // mcpInitializeBody is a minimal JSON-RPC initialize request, as a raw
 // streamable-HTTP client would POST it.
 const mcpInitializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"serve-test","version":"0"}}}`
@@ -490,7 +426,7 @@ const mcpInitializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params
 // startServe boots serve in the background, waits for the site to answer on
 // its address, and returns that base URL plus a stop function that cancels
 // the context and waits for the kernel to drain.
-func startServe(t *testing.T, opts serve.Options) (string, func() error) {
+func startServe(t *testing.T, opts preview.Options) (string, func() error) {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -498,7 +434,7 @@ func startServe(t *testing.T, opts serve.Options) (string, func() error) {
 
 	errCh := make(chan error, 1)
 
-	go func() { errCh <- serve.Serve(ctx, opts) }()
+	go func() { errCh <- preview.Serve(ctx, opts) }()
 
 	base := "http://" + opts.Addr
 	deadline := time.Now().Add(5 * time.Second)
@@ -596,7 +532,7 @@ func postJSON(t *testing.T, url, body string) (int, string) {
 func TestServe_mcpFlagOffLeavesNoMCPRoute(t *testing.T) {
 	capture := captureLogs(t)
 
-	base, stop := startServe(t, serve.Options{
+	base, stop := startServe(t, preview.Options{
 		Dir: writeContent(t), Addr: freePort(t), Title: "Test Docs",
 	})
 
@@ -624,7 +560,7 @@ func TestServe_mcpFlagExposesTheSiteTools(t *testing.T) {
 	addr := freePort(t)
 	capture := captureLogs(t)
 
-	base, stop := startServe(t, serve.Options{
+	base, stop := startServe(t, preview.Options{
 		Dir: writeContent(t), Addr: addr, Title: "Test Docs", MCP: true,
 	})
 
@@ -705,7 +641,7 @@ func TestServe_assetsAreRevalidatedNotImmutable(t *testing.T) {
 
 	errCh := make(chan error, 1)
 
-	go func() { errCh <- serve.Serve(ctx, serve.Options{Dir: dir, Addr: addr}) }()
+	go func() { errCh <- preview.Serve(ctx, preview.Options{Dir: dir, Addr: addr}) }()
 
 	waitFor(t, base+"/")
 
@@ -794,7 +730,7 @@ func writeStylesheet(t *testing.T, dir, marker string) {
 func TestServe_zeroFlagsServesTheSiblingLayout(t *testing.T) {
 	content := writeSiblingProject(t)
 
-	base, stop := startServe(t, serve.Options{Dir: content, Addr: freePort(t)})
+	base, stop := startServe(t, preview.Options{Dir: content, Addr: freePort(t)})
 
 	if css := getPage(t, base+"/assets/css/app.css"); !strings.Contains(css, "sibling stylesheet") {
 		t.Errorf("GET /assets/css/app.css = %q, want the sibling public/ stylesheet", css)
@@ -827,7 +763,7 @@ func TestServe_zeroFlagsServesTheLayoutDeclaredInSiteToml(t *testing.T) {
 	writeStylesheet(t, filepath.Join(root, "bundle"), "configured stylesheet")
 	writeSiteToml(t, content, fixtureLayout)
 
-	base, stop := startServe(t, serve.Options{Dir: content, Addr: freePort(t)})
+	base, stop := startServe(t, preview.Options{Dir: content, Addr: freePort(t)})
 
 	if css := getPage(t, base+"/assets/css/app.css"); !strings.Contains(css, "configured stylesheet") {
 		t.Errorf("GET /assets/css/app.css = %q, want the site.toml-declared bundle stylesheet", css)
@@ -861,7 +797,7 @@ func TestServe_reportsTheMissingThemeWhenNothingResolves(t *testing.T) {
 	dir := t.TempDir()
 	writeContentFile(t, dir, "index.md", "---\ntitle: Home\n---\n\nBody.\n")
 
-	err := serve.Serve(context.Background(), serve.Options{Dir: dir, Addr: freePort(t)})
+	err := preview.Serve(context.Background(), preview.Options{Dir: dir, Addr: freePort(t)})
 	if err == nil || !strings.Contains(err.Error(), "theme") {
 		t.Fatalf("Serve with no theme = %v, want a missing-theme error", err)
 	}

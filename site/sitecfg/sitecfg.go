@@ -1,10 +1,10 @@
-// Package sitecfg holds the config shared by the site commands: section
+// Package sitecfg holds the config shared by the docs pipeline: section
 // discovery from a content tree, the theme/assets layout resolution, the
 // generated site/server TOML namespaces, and display-name humanization.
 //
-// It is the one place `hex site serve`, `hex site build`, and `hex gen docs`
-// resolve a documentation project's layout, so a project that previews
-// correctly also builds correctly — whichever command renders it.
+// It is the one place `hex gen docs` (the static artifact) and
+// `hex gen docs --serve` (the live preview) resolve a documentation project's
+// layout, so a project that previews correctly also builds correctly.
 package sitecfg
 
 import (
@@ -185,7 +185,7 @@ func ResolveSections(sf *SiteFile, source fs.FS) ([]site.Section, error) {
 }
 
 // Layout is a content tree's resolved theme and assets directories, in the
-// form the site commands use them.
+// form the docs pipeline uses them.
 type Layout struct {
 	// Theme is the directory the site renders through. Always set; a
 	// layout that resolves nothing names the conventional <dir>/theme path

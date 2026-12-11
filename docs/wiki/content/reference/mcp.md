@@ -29,8 +29,8 @@ directly and mount `Handler()` on any `net/http` mux.
 
 - To expose an application's capabilities to MCP clients (editor agents, chat
   assistants, automation) over HTTP.
-- To give a documentation site read-only search and page-fetch tools: `hex
-  site serve --mcp` registers the [[Site engine|site's]] four tools for you.
+- To give a documentation site read-only search and page-fetch tools: `hex gen
+  docs --serve --mcp` registers the [[Site engine|site's]] four tools for you.
 - To script a tool surface from Lua or an AI agent: the transport stays the
   same, the tools stay yours.
 - To mount the handler somewhere other than hex/web: any `net/http` mux works.
@@ -312,8 +312,8 @@ directly; the response reports the configured server name and version.
 When an MCP server is bound, `hex/site/provider` registers four tools in its
 Boot. They only read the provider's current snapshot, but they are registered
 without mcp-go annotations, so a client's `tools/list` does not report a
-`readOnlyHint`. `hex site serve --mcp` turns the endpoint on for a CLI-served
-site; without the flag the site opens no MCP endpoint.
+`readOnlyHint`. `hex gen docs --serve --mcp` turns the endpoint on for a
+CLI-served site; without the flag the site opens no MCP endpoint.
 
 | Tool | Arguments | Result |
 |---|---|---|

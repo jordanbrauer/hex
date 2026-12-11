@@ -308,10 +308,13 @@ are read as `content.gfm`, `content.highlight`, and so on. The provider builds
 the loader in `Register`, so consumers can resolve it during their own
 `Register`. It has no Boot or Shutdown work: a loader opens nothing.
 
-The `hex site` CLI does **not** use this provider. It builds its own
-`content.Loader` through `site.Build` and resolves the pipeline from the content
-tree's `site.toml [markdown]` table (see [[Site engine]]). Both paths apply the
-same defaults; the difference is where the overrides live.
+The `hex gen docs` command does **not** use this provider when it writes the
+static artifact. It builds its own `content.Loader` through `site.Build` and
+resolves the pipeline from the content tree's `site.toml [markdown]` table (see
+[[Site engine]]). The `hex gen docs --serve` preview is the exception: it boots
+`site/provider`, so it follows the provider's `content` config namespace and
+ignores the content tree's `[markdown]`/`[search]` overrides. Both paths apply
+the same defaults; the difference is where the overrides live.
 
 ## Failure modes
 

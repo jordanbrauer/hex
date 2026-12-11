@@ -1,16 +1,16 @@
 # Site identity and structure for the site example.
-# hex site discovers sections from top-level dirs by default; this file
+# hex gen docs discovers sections from top-level dirs by default; this file
 # makes them explicit and adds a root section for top-level pages.
 
 title = "hex wiki demo"
 description = "A documentation site built with hex/site — frontmatter, wikilinks, callouts, search, and a brand theme."
 github_url = "https://github.com/jordanbrauer/hex"
 
-# Project layout, relative to this content directory: `hex site serve` and
-# `hex site build` need no --theme/--assets flags. The frontend builds straight
+# Project layout, relative to this content directory: `hex gen docs --serve` and
+# `hex gen docs` need no --theme/--assets flags. The frontend builds straight
 # into the example artifact (examples/wiki → dist/wiki-example/assets at the
 # repo root), which is the same <out>/assets directory
-# `hex site build --out dist/wiki-example` preserves.
+# `hex gen docs --dir examples/wiki/content --out dist/wiki-example` preserves.
 theme = "../theme"
 assets = "../../../dist/wiki-example/assets"
 

@@ -109,7 +109,7 @@ documentation-site archive — those belong to a hex release, not to your app.
 [[Releasing hex]] covers that pipeline, including the manpage render and the
 `hex-docs-site-<tag>.tar.gz` artifact.
 
-If your app publishes its own documentation, `hex site build` emits a static
+If your app publishes its own documentation, `hex gen docs` emits a static
 directory you can serve or archive; see [[Site engine]]. That is separate from
 the binary and from hex's release artifacts.
 

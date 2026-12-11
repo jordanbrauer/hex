@@ -1,8 +1,7 @@
 # wiki example
 
 A complete documentation site — content tree, brand theme, and its own
-frontend project, **no Go code** — served or built by the `hex site`
-commands.
+frontend project, **no Go code** — built and previewed by `hex gen docs`.
 
 ```
 examples/wiki/
@@ -23,9 +22,9 @@ examples/wiki/
 
 The built frontend does not live in the project: Vite writes straight into the
 repository's generated artifact at `dist/wiki-example/assets`, and
-`hex site build` renders the pages beside it at `dist/wiki-example`. There is
+`hex gen docs` renders the pages beside it at `dist/wiki-example`. There is
 no `examples/wiki/public` intermediate. The frontend build empties the assets
-directory before writing, so run the site build after it (as `just example-site`
+directory before writing, so run `hex gen docs` after it (as `just example-site`
 does) to restore the theme's files.
 
 ## Run it
@@ -36,11 +35,11 @@ From the repository root:
 # Build the frontend once (needs Node 22 + pnpm — corepack provides the pinned version)
 (cd examples/wiki && pnpm install --frozen-lockfile && pnpm run build)
 
-# Live-ish preview
-hex site serve examples/wiki/content --dev
+# Live preview
+hex gen docs --dir examples/wiki/content --serve --dev
 
 # Static site
-hex site build examples/wiki/content --out dist/wiki-example
+hex gen docs --dir examples/wiki/content --out dist/wiki-example
 ```
 
 `hex` here is a fresh build of this repository (`just bin`), not the
@@ -73,5 +72,5 @@ overrides the declared one.
   numbered "In this guide" outline while other sections keep the
   reference layout — no engine change.
 
-Hex's own docs site is the *dogfood* site (`hex site serve docs/wiki/content`);
+Hex's own docs site is the *dogfood* site (`hex gen docs --serve`);
 this example is the *demo* site that shows the feature set on purpose.

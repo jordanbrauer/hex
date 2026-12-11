@@ -22,7 +22,7 @@ docs/wiki/
 ```
 
 The built frontend does not live here. Vite writes straight into the
-repository's generated artifact, `dist/wiki/assets`, and `hex site build`
+repository's generated artifact, `dist/wiki/assets`, and `hex gen docs`
 renders the pages beside it at `dist/wiki` — there is no `docs/wiki/public`
 intermediate. `dist/` is gitignored, so a fresh checkout has no built output.
 The frontend build empties `dist/wiki/assets` before writing, so run the site
@@ -34,14 +34,14 @@ back beside the bundle.
 From the repository root:
 
 ```sh
-just docs-site                   # pnpm install --frozen-lockfile + vite build, hex site build, artifact checks
+just docs-site                   # pnpm install --frozen-lockfile + vite build, hex gen docs, artifact checks
 ```
 
 The recipe builds the frontend (Vite → `dist/wiki/assets`), builds `./hex`,
-runs `hex site build docs/wiki/content --out dist/wiki`, and fails unless
+runs `hex gen docs --out dist/wiki`, and fails unless
 `index.html`, `search-index.json`, `graph.json`, `assets/css/app.css`,
 `assets/js/app.js`, and `stats/index.html` all exist and are non-empty. The
-site build preserves `dist/wiki/assets` while replacing every page, so the
+build preserves `dist/wiki/assets` while replacing every page, so the
 frontend never needs a separate output directory. CI runs exactly this recipe
 (plus `just example-site` for the demo project) in the `docs-site` job, so a
 local pass means the docs half of that job passes too.
@@ -55,12 +55,12 @@ pnpm install --frozen-lockfile   # reproducible install; drop the flag to update
 pnpm run build                   # vite → ../../dist/wiki/assets
 
 cd ../..                         # back to the repository root
-go run ./cmd/hex site build docs/wiki/content --out dist/wiki
+go run ./cmd/hex gen docs --out dist/wiki
 ```
 
 The content's `site.toml` declares the project layout — `theme = "../theme"`
 and `assets = "../../../dist/wiki/assets"`, relative to `content/` — so no
-`--theme`/`--assets` flags are needed. `hex site serve` resolves the same
+`--theme`/`--assets` flags are needed. `hex gen docs --serve` resolves the same
 way, which is what `just docs` runs.
 
 The frontend scaffold was generated once with `hex make frontend` and has

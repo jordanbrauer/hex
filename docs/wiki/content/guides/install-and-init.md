@@ -270,8 +270,9 @@ outside a project. `cd` into the scaffold and run it again.
 - [[hex init]] — every scaffold flag and prompt, the generated layout, and the
   traps around version pinning and `--force`.
 - [[hex make]] — every generator, the files it writes, and the marker contract.
-- [[hex site and publish]] — serve docs, export a static site, publish framework
-  configs.
+- [[hex gen]] — build or live-preview a docs site (`gen docs`).
+- [[hex publish]] — publish framework configs, and the retired `hex site`
+  commands.
 - [Reference](/reference/) — the package pages and the generated manpages.
 - [Concepts](/concepts/) — the App, Container, Binding, Provider, and
   Bootstrap vocabulary in depth.

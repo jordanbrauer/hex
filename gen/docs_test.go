@@ -2,12 +2,19 @@ package gen_test
 
 import (
 	"bytes"
+	"context"
+	"io"
 	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -372,4 +379,307 @@ func childNames(cmd *cobra.Command) []string {
 	slices.Sort(names)
 
 	return names
+}
+
+// TestNew_mountsTheDocsPreviewFlags proves the docs subcommand exposes the
+// artifact flags plus the live-preview flags, with the agreed defaults: the
+// configured docs tree and output, and the conventional :8080 address.
+func TestNew_mountsTheDocsPreviewFlags(t *testing.T) {
+	docs := &gen.DocsOptions{Dir: docsContent(), Out: filepath.Join(t.TempDir(), "dist")}
+	sub := findChild(gen.New(gen.Options{Docs: docs}), "docs")
+
+	if sub == nil {
+		t.Fatal("gen has no docs subcommand")
+	}
+
+	for flag, want := range map[string]string{
+		"dir":   docs.Dir,
+		"out":   docs.Out,
+		"watch": "false",
+		"serve": "false",
+		"dev":   "false",
+		"mcp":   "false",
+		"addr":  ":8080",
+	} {
+		f := sub.Flags().Lookup(flag)
+		if f == nil {
+			t.Errorf("gen docs has no --%s flag", flag)
+
+			continue
+		}
+
+		if f.DefValue != want {
+			t.Errorf("gen docs --%s default = %q, want %q", flag, f.DefValue, want)
+		}
+	}
+
+	// With no configured docs tree, --dir still shows the app-facing default.
+	unset := findChild(gen.New(gen.Options{Docs: &gen.DocsOptions{}}), "docs")
+	if flag := unset.Flags().Lookup("dir"); flag == nil || flag.DefValue != gen.DefaultDocsDir {
+		t.Errorf("gen docs --dir default = %v, want %q", flag, gen.DefaultDocsDir)
+	}
+}
+
+// TestDocsCommand_honoursTheDirFlag proves --dir points the artifact build at
+// another project's docs tree, the way the retired `hex site build [dir]`
+// argument did.
+func TestDocsCommand_honoursTheDirFlag(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "dist")
+
+	group := gen.New(gen.Options{Docs: &gen.DocsOptions{Dir: filepath.Join(t.TempDir(), "no-such-docs")}})
+
+	execute(t, group, "docs", "--dir", docsContent(), "--out", out)
+
+	if index := readFile(t, out, "index.html"); !strings.Contains(index, "Fixture docs") {
+		t.Errorf("--dir did not override the docs source: %.300q", index)
+	}
+}
+
+// TestDocsCommand_serveOnlyFlagsRequireServe keeps the flag contract honest:
+// the preview flags do nothing in artifact mode, so passing one without
+// --serve is an error instead of a silent no-op.
+func TestDocsCommand_serveOnlyFlagsRequireServe(t *testing.T) {
+	for _, flag := range []string{"--watch", "--dev", "--mcp", "--addr=:9090"} {
+		t.Run(flag, func(t *testing.T) {
+			group := gen.New(gen.Options{Docs: &gen.DocsOptions{Dir: docsContent(), Out: filepath.Join(t.TempDir(), "dist")}})
+
+			var out bytes.Buffer
+
+			group.SetArgs([]string{"docs", flag})
+			group.SetOut(&out)
+			group.SetErr(&out)
+
+			err := group.Execute()
+			if err == nil || !strings.Contains(err.Error(), "requires --serve") {
+				t.Fatalf("gen docs %s = %v, want a --serve requirement", flag, err)
+			}
+		})
+	}
+}
+
+// TestDocsCommand_serveServesTheDocsSource proves --serve boots the preview
+// kernel for the configured docs source and writes no artifact: --out is
+// ignored, so serving can never overwrite a release artifact by accident.
+func TestDocsCommand_serveServesTheDocsSource(t *testing.T) {
+	addr := freePort(t)
+	out := filepath.Join(t.TempDir(), "dist")
+
+	group := gen.New(gen.Options{Docs: &gen.DocsOptions{Dir: docsContent(), Out: out}})
+	group.SetArgs([]string{"docs", "--serve", "--addr", addr, "--title", "Fixture preview"})
+
+	stop := startDocs(t, group)
+	base := "http://" + addr
+
+	waitForBody(t, base+"/", "Fixture preview")
+	waitForBody(t, base+"/", "Guides")
+	waitForBody(t, base+"/guides/getting-started", "Install the fixture")
+
+	if err := stop(); err != nil {
+		t.Errorf("gen docs --serve returned error: %v", err)
+	}
+
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Errorf("gen docs --serve wrote the artifact (stat err = %v)", err)
+	}
+}
+
+// TestDocsCommand_serveWatchRebuildsOnContentChange proves --serve --watch
+// rebuilds the live site when a content file changes, without a restart.
+func TestDocsCommand_serveWatchRebuildsOnContentChange(t *testing.T) {
+	app := t.TempDir()
+	copyTree(t, docsFixture, app)
+
+	content := filepath.Join(app, "docs", "wiki", "content")
+	addr := freePort(t)
+
+	group := gen.New(gen.Options{Docs: &gen.DocsOptions{Dir: content}})
+	group.SetArgs([]string{"docs", "--serve", "--watch", "--addr", addr})
+
+	stop := startDocs(t, group)
+	url := "http://" + addr + "/guides/getting-started"
+
+	waitForBody(t, url, "Install the fixture")
+
+	body := "---\ntitle: Getting Started\ntags: [intro]\n---\n\n# Getting Started\n\nEdited while the preview was serving.\n"
+	if err := os.WriteFile(filepath.Join(content, "guides", "getting-started.md"), []byte(body), 0o600); err != nil { //nolint:gosec // G306: scratch fixture copy, not served
+		t.Fatalf("rewrite entry: %v", err)
+	}
+
+	waitForBody(t, url, "Edited while the preview was serving.")
+
+	if err := stop(); err != nil {
+		t.Errorf("gen docs --serve --watch returned error: %v", err)
+	}
+}
+
+// TestDocsCommand_serveDevTurnsWatchingOn proves --dev maps to the retired
+// `hex site serve --dev` behaviour: watching is on unless --watch was chosen
+// explicitly, so editing content rebuilds without a --watch flag.
+func TestDocsCommand_serveDevTurnsWatchingOn(t *testing.T) {
+	app := t.TempDir()
+	copyTree(t, docsFixture, app)
+
+	content := filepath.Join(app, "docs", "wiki", "content")
+	addr := freePort(t)
+
+	group := gen.New(gen.Options{Docs: &gen.DocsOptions{Dir: content}})
+	group.SetArgs([]string{"docs", "--serve", "--dev", "--addr", addr})
+
+	stop := startDocs(t, group)
+	url := "http://" + addr + "/guides/getting-started"
+
+	waitForBody(t, url, "Install the fixture")
+
+	body := "---\ntitle: Getting Started\ntags: [intro]\n---\n\n# Getting Started\n\nWatching because dev mode was requested.\n"
+	if err := os.WriteFile(filepath.Join(content, "guides", "getting-started.md"), []byte(body), 0o600); err != nil { //nolint:gosec // G306: scratch fixture copy, not served
+		t.Fatalf("rewrite entry: %v", err)
+	}
+
+	waitForBody(t, url, "Watching because dev mode was requested.")
+
+	if err := stop(); err != nil {
+		t.Errorf("gen docs --serve --dev returned error: %v", err)
+	}
+}
+
+// TestDocsCommand_serveWatchFalseDisablesWatching proves an explicit
+// --watch=false wins over --dev's watch default: the preview boots without the
+// content watcher, so an edit cannot rebuild the served site.
+func TestDocsCommand_serveWatchFalseDisablesWatching(t *testing.T) {
+	sink := captureLogs(t)
+	addr := freePort(t)
+
+	group := gen.New(gen.Options{Docs: &gen.DocsOptions{Dir: docsContent()}})
+	group.SetArgs([]string{"docs", "--serve", "--dev", "--watch=false", "--addr", addr, "--title", "No watch"})
+
+	stop := startDocs(t, group)
+
+	waitForBody(t, "http://"+addr+"/", "No watch")
+
+	if sink.has("site: watching for content changes") {
+		t.Error("--dev --watch=false started the content watcher")
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("gen docs --serve --dev --watch=false returned error: %v", err)
+	}
+}
+
+// startDocs runs the gen group with its prepared args on a cancellable context
+// and returns a stop function that cancels it and waits for the command to
+// return.
+func startDocs(t *testing.T, group *cobra.Command) func() error {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	errCh := make(chan error, 1)
+
+	go func() { errCh <- group.ExecuteContext(ctx) }()
+
+	return func() error {
+		cancel()
+
+		select {
+		case err := <-errCh:
+			return err
+		case <-time.After(10 * time.Second):
+			t.Fatal("gen docs did not shut down after context cancel")
+
+			return nil
+		}
+	}
+}
+
+// freePort reserves and releases a local port, yielding an address the preview
+// server can bind.
+func freePort(t *testing.T) string {
+	t.Helper()
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve port: %v", err)
+	}
+
+	addr := l.Addr().String()
+	_ = l.Close()
+
+	return addr
+}
+
+// captureLogs records slog messages for the rest of the test, so a command
+// test can assert which preview lifecycle lines were emitted.
+func captureLogs(t *testing.T) *logSink {
+	t.Helper()
+
+	sink := &logSink{}
+	previous := slog.Default()
+
+	slog.SetDefault(slog.New(sink))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	return sink
+}
+
+// logSink is a minimal slog.Handler that keeps the recorded messages.
+type logSink struct {
+	mu       sync.Mutex
+	messages []string
+}
+
+func (s *logSink) Enabled(context.Context, slog.Level) bool { return true }
+
+func (s *logSink) Handle(_ context.Context, r slog.Record) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.messages = append(s.messages, r.Message)
+
+	return nil
+}
+
+func (s *logSink) WithAttrs([]slog.Attr) slog.Handler { return s }
+
+func (s *logSink) WithGroup(string) slog.Handler { return s }
+
+// has reports whether a recorded message contains message.
+func (s *logSink) has(message string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, m := range s.messages {
+		if strings.Contains(m, message) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// waitForBody polls url until its body contains want or the deadline passes.
+func waitForBody(t *testing.T, url, want string) {
+	t.Helper()
+
+	deadline := time.Now().Add(10 * time.Second)
+
+	var last string
+
+	for time.Now().Before(deadline) {
+		resp, err := http.Get(url) //nolint:bodyclose,gosec // closed below; URL is the local preview the test just started
+		if err == nil {
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+
+			last = string(body)
+
+			if resp.StatusCode == http.StatusOK && strings.Contains(last, want) {
+				return
+			}
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	t.Fatalf("%s never contained %q (last body: %.300q)", url, want, last)
 }

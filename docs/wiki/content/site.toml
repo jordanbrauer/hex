@@ -2,11 +2,11 @@ title = "hex"
 description = "Public documentation for the hex Go framework, served by hex/site."
 github_url = "https://github.com/jordanbrauer/hex"
 
-# Project layout, relative to this content directory: `hex site serve`,
-# `hex site build` and `hex gen docs` need no --theme/--assets flags. The
+# Project layout, relative to this content directory: `hex gen docs --serve`
+# and `hex gen docs` need no --theme/--assets flags. The
 # frontend builds straight into the release artifact (docs/wiki →
 # dist/wiki/assets at the repo root), which is the same <out>/assets directory
-# `hex gen docs --out dist/wiki` (and `hex site build`) preserves, so there is
+# `hex gen docs --out dist/wiki` preserves, so there is
 # no docs/wiki/public intermediate.
 theme = "../theme"
 assets = "../../../dist/wiki/assets"

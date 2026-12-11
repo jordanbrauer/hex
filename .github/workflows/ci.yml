@@ -107,7 +107,7 @@ jobs:
 
   # docs-site: build the documentation frontend from scratch and assert the
   # built site artifact. The build sequence (pnpm install --frozen-lockfile +
-  # vite in docs/wiki, then `hex site build`) lives in `just docs-site`, which
+  # vite in docs/wiki, then `hex gen docs`) lives in `just docs-site`, which
   # also asserts the artifact, so CI, the release workflow, and contributors run
   # exactly one implementation. Vite writes straight into the artifact's
   # dist/wiki/assets; `dist/` is gitignored, so a fresh checkout proves the site

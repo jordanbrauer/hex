@@ -2,7 +2,7 @@
 //
 // It owns the view models, the parsed template set, and the
 // /search-index.json payload — the seam between the handler-free engine core
-// and any serving layer (site/provider, the CLI's `hex site` commands). It also
+// and any serving layer (site/provider, `hex gen docs`). It also
 // owns the theme-visible page contract: which pages a theme supplies
 // (HasPage), the provider-owned stats page (Stats, StatsPage, StatsSlug), and
 // the link-graph payload extended with the non-content routes the theme can
@@ -32,7 +32,7 @@ const assetPrefix = "/assets/"
 const StatsPage = "stats"
 
 // StatsSlug is the route the site provider mounts for the stats page and the
-// path `hex site build` exports it under (StatsSlug without its leading slash,
+// path `hex gen docs` exports it under (StatsSlug without its leading slash,
 // then /index.html).
 const StatsSlug = "/stats"
 
@@ -58,7 +58,7 @@ type Options struct {
 	Now func() time.Time
 
 	// StaticURLs makes the search index emit directory-style URLs
-	// ("/guides/x/") matching hex site build's output. Serve leaves it
+	// ("/guides/x/") matching hex gen docs output. Serve leaves it
 	// false ("/guides/x").
 	StaticURLs bool
 
@@ -504,7 +504,7 @@ func (r *Renderer) EntriesSortedByTitle() []*site.Entry {
 // Graph returns the site's link graph extended with the non-content routes
 // this renderer can render. The provider-owned stats page is a node when the
 // theme supplies the stats template — the same guard that decides whether
-// `hex site build` writes stats/index.html — so the graph never lists a page
+// `hex gen docs` writes stats/index.html — so the graph never lists a page
 // the site does not serve. The route adds no edges: nothing in the corpus
 // links to it through a wikilink, and red links stay entry-only. A route slug
 // that collides with an entry keeps the entry's node (WithNodes ignores the

@@ -7,16 +7,16 @@ verified_until: 2027-06-08
 infobox:
   command: "`hex`"
   package: "`hex/cli`"
-  related: "[[hex init]], [[hex make]], [[hex gen]], [[hex site and publish]], [[Lua plugins]]"
+  related: "[[hex init]], [[hex make]], [[hex gen]], [[hex publish]], [[Lua plugins]]"
 ---
 
 # CLI
 
 `hex` is the scaffolding CLI for the hex framework, and one module
 (`github.com/jordanbrauer/hex/cmd/hex`) is the whole binary: the same process
-scaffolds projects, generates code, publishes framework configs, and serves a
-[[Site engine|documentation site]]. There is no plugin daemon and no network
-call at startup.
+scaffolds projects, generates code, publishes framework configs, and builds or
+previews a [[Site engine|documentation site]] through `hex gen docs`. There
+is no plugin daemon and no network call at startup.
 
 The command tree is built with Cobra through `hex/cli`, exactly the way
 `hex init` wires a scaffolded app's tree. That is deliberate: what you learn
@@ -25,7 +25,7 @@ same `cli.Root` and mounts framework commands ([[REPL|repl]], `run`, `serve`)
 from the same providers.
 
 This page is the map. Each visible group has its own page — [[hex init]],
-[[hex make]], [[hex gen]], [[hex site and publish]] — and the generated manpages
+[[hex make]], [[hex gen]], [[hex publish]] — and the generated manpages
 carry the same content in `man` form for every visible command (the hidden
 `gen` group is excluded; see [[hex gen]]).
 
@@ -46,9 +46,8 @@ projects; the project's own binary (`go run . serve`, `myapp repl`) runs them.
 |---|---|---|---|
 | `hex init [name]` | scaffolder | Creates a complete hex project. | [[hex init]] |
 | `hex make <generator>` | scaffolder | Adds code and wires it into an existing project. | [[hex make]] |
-| `hex publish [component]` | scaffolder | Copies a framework provider's config files into `config/`. | [[hex site and publish]] |
-| `hex site serve \| build` | tool | Serves or statically exports a markdown documentation site. | [[hex site and publish]] |
-| `hex gen man \| lua \| docs` | tool (hidden) | Regenerates manpages and Teal stubs, and builds the docs site artifact. | [[hex gen]] |
+| `hex publish [component]` | scaffolder | Copies a framework provider's config files into `config/`. | [[hex publish]] |
+| `hex gen man \| lua \| docs` | tool (hidden) | Regenerates manpages and Teal stubs, and builds or serves the docs site artifact. | [[hex gen]] |
 | `hex repl` | framework | Interactive Teal/Lua/Fennel console against the CLI's kernel. | [[REPL]] |
 | `hex run [file]` | framework | Runs a Lua/Teal/Fennel script against the CLI's kernel. | [[Lua runtime]] |
 | `hex help [command]` | Cobra | Prints help for the tree or one command. | — |
@@ -67,7 +66,8 @@ the precedence chain — the configured mode, then Teal — wins).
 artifacts; `completion` is hidden by Cobra's default. Both still run when
 named, and both are excluded from the generated manpage — a hidden group's
 subcommands are skipped with it. `gen man` and `gen lua` write committed
-sources; `gen docs` writes the `dist/wiki` build artifact.
+sources; `gen docs` writes the `dist/wiki` build artifact, and
+`gen docs --serve` previews the same source live.
 
 The CLI's own kernel registers only the Lua and generator providers — no config
 store, no database. So `hex repl` has no `repl.mode` to read and starts in Teal
@@ -127,7 +127,6 @@ Available Commands:
   publish     Copy a framework provider's config files into config/
   repl        Interactive REPL wired to the app container
   run         Run a Lua/Teal/Fennel script against the app container
-  site        Serve and build documentation sites from markdown
 
 Flags:
   -e, --env string         override the environment for this command
@@ -226,7 +225,7 @@ provider, both documented in [[hex make]].
 - [[hex init]] — scaffold a project, and the version/`--force` traps.
 - [[hex make]] — every generator, its files, and the marker contract.
 - [[hex gen]] — manpages and Teal stubs, generated versus hand-authored.
-- [[hex site and publish]] — site serve/build and config publishing.
+- [[hex publish]] — config publishing, repl/run, and the retired site commands.
 - [[Install and scaffold your first project]] — the guided path from install to
   a running route.
 - [[Lua plugins]] — the `.hex/command` convention behind plugin commands.

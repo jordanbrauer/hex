@@ -7,7 +7,8 @@
 // extenders over its pipeline — and indexing comes from hex/search. The
 // package performs no I/O beyond the supplied source and imports no web
 // framework or provider: it produces data, not routes. Serving lives in
-// site/provider; standalone usage lives in the hex CLI's `hex site` commands.
+// site/provider (inside an app kernel) and site/preview (the standalone
+// development preview behind `hex gen docs --serve`).
 //
 // Example:
 //

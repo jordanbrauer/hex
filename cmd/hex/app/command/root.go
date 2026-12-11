@@ -18,7 +18,6 @@ import (
 	initcmd "github.com/jordanbrauer/hex/cmd/hex/app/command/init"
 	makegroup "github.com/jordanbrauer/hex/cmd/hex/app/command/make"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/publish"
-	"github.com/jordanbrauer/hex/cmd/hex/app/command/site"
 	"github.com/jordanbrauer/hex/cmd/hex/infrastructure/embedfs"
 	"github.com/jordanbrauer/hex/gen"
 	"github.com/jordanbrauer/hex/gen/framework"
@@ -62,7 +61,6 @@ func Root(app *hex.App) *cobra.Command {
 		initcmd.New(app),
 		publish.New(app),
 		makegroup.New(app),
-		site.New(app),
 		// hex:commands
 	)
 
@@ -71,8 +69,9 @@ func Root(app *hex.App) *cobra.Command {
 	// (including gen itself) attached, so the generated reference is complete.
 	// The group is hidden on the CLI; consumer apps mount their own visible
 	// catalogue (TASK-129). `gen docs` reads the repo's collocated docs source
-	// (docs/wiki) and writes the release artifact dist/wiki; consumers mount
-	// the same command with their own DocsOptions.
+	// (docs/wiki) and writes the release artifact dist/wiki; with --serve it
+	// previews the same source live. Consumers mount the same command with
+	// their own DocsOptions.
 	root.AddCommand(gen.New(gen.Options{
 		Hidden: true,
 		Root:   root,

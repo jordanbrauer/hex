@@ -64,7 +64,7 @@ repository Pages setting.
   static host.
 
 Both call the same justfile recipes — `just docs-site` owns the frontend build,
-the `hex site build` invocation, and the artifact assertions, and
+the `hex gen docs` invocation, and the artifact assertions, and
 `just example-site` does the same for the demo — so local runs, CI, and releases
 cannot drift. Run them locally before touching the theme or frontend; a pass
 locally means the `docs-site` job passes too.

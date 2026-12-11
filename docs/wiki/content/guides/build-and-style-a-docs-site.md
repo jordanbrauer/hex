@@ -1,6 +1,6 @@
 ---
 title: Build and style a docs site
-summary: "Create a markdown content tree with sections, wikilinks, and tags; give it a theme and a built frontend; then serve, export, and ship the static site with the hex CLI."
+summary: "Create a markdown content tree with sections, wikilinks, and tags; give it a theme and a built frontend; then preview, export, and ship the static site with the hex CLI."
 aliases: [docs site, docs site guide, build a docs site, style a docs site, site theming, docs site frontend, site walkthrough]
 tags: [guides, site, docs]
 owner: "@jordanbrauer"
@@ -9,7 +9,7 @@ verified_until: 2027-06-08
 
 # Build and style a docs site
 
-`hex site serve` and `hex site build` turn a directory of markdown into a
+`hex gen docs --serve` and `hex gen docs` turn a directory of markdown into a
 documentation site: entries, sections, tags, an A–Z lexicon, backlinks, a
 wikilink graph, and a search index. Neither command needs a hex application or
 a Go module — the site is content, a theme, and optionally a built frontend.
@@ -25,7 +25,7 @@ theme in `docs/wiki/theme/` is a larger version of the theme below.
 - The `hex` CLI built from this checkout (`just bin` writes `./hex`). The guide
   writes `hex`; read it as `./hex` unless you ran `just install`.
 - An empty parent directory for the scratch site. No `go.mod` is involved.
-- Node.js 22 and `pnpm` only for the optional frontend step. Every `hex site`
+- Node.js 22 and `pnpm` only for the optional frontend step. Every `hex gen docs`
   command is Go-only.
 
 The engine behind the commands is [[Site engine]]; the template contract is
@@ -49,8 +49,8 @@ Write `content/site.toml`:
 cat > content/site.toml <<'EOF'
 title = "Acme Docs"
 
-# Layout, relative to this content directory. `hex site serve` and
-# `hex site build` resolve both without flags.
+# Layout, relative to this content directory. `hex gen docs --serve` and
+# `hex gen docs` resolve both without flags.
 theme = "../theme"
 assets = "../public"
 
@@ -356,7 +356,7 @@ EOF
 
 Finally, the stylesheet reads the generated custom properties. `theme/assets/`
 is copied into the exported `assets/` directory and served under `/assets/` by
-`hex site serve`:
+`hex gen docs --serve`:
 
 ````bash
 cat > theme/assets/site.css <<'EOF'
@@ -385,14 +385,16 @@ that template file defines two names.
 Export the site. `--out` is replaced only after a successful build — pages are
 rendered into a temporary tree and swapped in, and an existing `assets/`
 directory is kept — so stale pages never survive while a frontend build that
-writes straight into `dist/assets` does; the default is `dist`:
+writes straight into `dist/assets` does. This guide exports to `dist`
+(the `gen docs` default is `dist/wiki`):
 
 ```bash
-hex site build content --out dist
+hex gen docs --dir content --out dist
 ```
 
-The command prints nothing on success. The artifact is the full site — pages,
-section and tag indexes, search and graph payloads, the theme's assets:
+The command prints the artifact directory on success. The artifact is the full
+site — pages, section and tag indexes, search and graph payloads, the theme's
+assets:
 
 ```bash
 find dist -type f | sort
@@ -462,15 +464,17 @@ themed not-found page.
 
 ## Serve it and watch changes
 
-`hex site serve` renders the same site live and blocks in the foreground. `--dev`
-turns on watching and disables caching:
+`hex gen docs --serve` renders the same site live and blocks in the
+foreground. `--dev` turns on watching (assets are always revalidated, so theme
+edits show up on reload):
 
 ```bash
-hex site serve content --dev
+hex gen docs --dir content --serve --dev
 ```
 
-It prints nothing on a successful start and listens on `:8080` by default. From
-a second terminal, check the routes and the alias behaviour:
+It is silent by default — pass `--verbose` (or `--log-level info`) to see the
+resolved site and request logs — and listens on `:8080` by default. From a
+second terminal, check the routes and the alias behaviour:
 
 ```bash
 for path in / /guides/ /guides/getting-started /reference/cli /tags /tag/setup \
@@ -614,10 +618,10 @@ directory while replacing the pages. From the `docs/wiki` project root:
 pnpm install --frozen-lockfile
 pnpm run build                    # vite → ../../dist/wiki/assets
 cd ../..                          # repository root
-hex site build docs/wiki/content --out dist/wiki
+hex gen docs --dir docs/wiki/content --out dist/wiki
 ```
 
-The first two commands are the project's own toolchain, not hex. `hex site build`
+The first two commands are the project's own toolchain, not hex. `hex gen docs`
 only consumes the output directory — here, the same one it writes pages beside.
 The example project mirrors this with `dist/wiki-example/assets`.
 
@@ -648,14 +652,14 @@ manifest-backed resolver as `render.Options.Asset` when your bundler emits one;
 Hooks are the build pipeline's filters and actions: rewrite markdown, drop a
 page, reorder the site, re-extract a TOC, run a side effect after a render.
 They are **kernel state**, registered from Go or Lua before the build freezes the
-registry. That has one consequence for this guide: `hex site build` carries no
-hook registry, so hooks apply to `hex site serve` and to an app that calls
-`site.Build` with `Options.Hooks` — not to the CLI's static export.
+registry. That has one consequence for this guide: `hex gen docs` carries no
+hook registry, so hooks apply only to an app that calls `site.Build` with
+`Options.Hooks` — not to the CLI's artifact or preview.
 
 A `:::name` shortcode is a markdown extension shipped by `hex/site/lua`. The
 site provider attaches it when the app binds `site.blocks` — which
 `hex/site/lua/provider` does — so blocks render in an app build that installs
-that provider. Neither `hex site serve` nor `hex site build` registers a Lua
+that provider. Neither `hex gen docs --serve` nor `hex gen docs` registers a Lua
 provider, so a `:::name` block in a CLI build stays literal text. Blocks need no
 hook registry. Both mechanisms run build or reload time only, never per request.
 The hook catalogue, Go and Lua registration examples, contexts, priority rules,
@@ -669,7 +673,7 @@ one) followed by the export:
 
 ```bash
 pnpm run build
-hex site build content --out dist
+hex gen docs --dir content --out dist
 ```
 
 Then publish `dist/` at a domain root. Because the export uses root-relative
@@ -698,11 +702,11 @@ the conventional siblings (`<content>/theme` then `<content>/../theme`;
 is an error:
 
 ```bash
-hex site build content --theme missing-theme --out /tmp/no-site
+hex gen docs --dir content --theme missing-theme --out /tmp/no-site
 ```
 
 ```text
-error: site export: site: theme "missing-theme" (pass --theme, set theme in site.toml, or add a theme/ dir next to your content): theme: templates dir: open .: no such file or directory
+error: gen docs: site export: site: theme "missing-theme" (pass --theme, set theme in site.toml, or add a theme/ dir next to your content): theme: templates dir: open .: no such file or directory
 ```
 
 A set flag is returned verbatim, so a typo is a clear error rather than a silent
@@ -717,7 +721,7 @@ theme's assets ship, and only the frontend's own URLs 404. On the scratch site,
 `public/` does not exist yet, so the export contains just the theme's stylesheet:
 
 ```bash
-hex site build content --out dist
+hex gen docs --dir content --out dist
 find dist/assets -type f | sort
 ```
 
@@ -731,7 +735,7 @@ files:
 ```bash
 mkdir -p public/css
 printf 'body { background: #fafafa; }\n' > public/css/app.css
-hex site build content --out dist
+hex gen docs --dir content --out dist
 find dist/assets -type f | sort
 ```
 
@@ -769,7 +773,7 @@ the artifact stays inside the budget rather than growing without bound. Set
 
 ```bash
 perl -pi -e 's/index_budget = 0/index_budget = 400/' content/site.toml
-hex site build content --out dist
+hex gen docs --dir content --out dist
 wc -c dist/search-index.json
 grep -o '"id":"[^"]*"' dist/search-index.json
 ```
@@ -795,7 +799,7 @@ undeclared directory and one at the content root:
 mkdir -p content/notes
 printf '%s\n' '---' 'title: Loose note' 'summary: "No section."' '---' '' '# Loose note' > content/notes/loose.md
 printf '%s\n' '---' 'title: Orphan' 'summary: "Root page."' '---' '' '# Orphan' > content/orphan.md
-hex site build content --out dist
+hex gen docs --dir content --out dist
 ls dist/notes/loose/index.html dist/orphan/index.html
 grep -o '{"slug":"/notes/loose"[^}]*}' dist/graph.json
 ```
@@ -828,7 +832,7 @@ writes its own `search/index.html`. Test whichever mode you ship.
   site builds on.
 - [[Search]] — the server-side index, drivers, and query modes behind `/search`.
 - [[Assets]] — the serving layer, Vite manifest resolution, and cache policy.
-- [[hex site and publish]] — every CLI flag and the resolution rules these
-  commands share.
+- [[hex gen]] — every `gen docs` flag and the resolution rules these commands
+  share.
 - [[Releasing hex]] — the release artifact and its CI job.
 - [Guides](/guides/) — the rest of the task-oriented walkthroughs.

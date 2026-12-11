@@ -167,8 +167,8 @@ with their own catalogue (TASK-129).
 
 ```
 just frontend       # pnpm install --frozen-lockfile + build the docs/wiki frontend (NOT committed; CI does this)
-just docs-site      # frontend + hex site build → dist/wiki, verified; CI: every push to main + PRs
-just example-site   # examples/wiki frontend + site build → dist/wiki-example, verified (CI)
+just docs-site      # frontend + hex gen docs → dist/wiki, verified; CI: every push to main + PRs
+just example-site   # examples/wiki frontend + hex gen docs → dist/wiki-example, verified (CI)
 just build          # go build ./... (compile check; writes no binaries)
 just examples       # build + vet + test every example module under examples/
 just bin            # go build -o hex ./cmd/hex — the runnable CLI

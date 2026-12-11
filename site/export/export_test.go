@@ -457,7 +457,7 @@ func TestExport_firstBuildCreatesTheOutputTree(t *testing.T) {
 }
 
 // TestExport_preservesAssetsAndDropsStalePages covers the rebuild contract: a
-// docs frontend builds straight into <out>/assets, so a later site build must
+// docs frontend builds straight into <out>/assets, so a later export must
 // carry that tree over while dropping every page and payload the new content
 // no longer produces.
 func TestExport_preservesAssetsAndDropsStalePages(t *testing.T) {

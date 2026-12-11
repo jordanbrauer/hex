@@ -67,6 +67,29 @@ func TestRoot_mountsGenAsAHiddenGroup(t *testing.T) {
 	}
 }
 
+// TestRoot_retiresTheSiteCommandGroup pins TASK-164: the generic `hex site
+// serve` and `hex site build` group is gone with no alias, and the docs
+// preview lives on `hex gen docs --serve` (`--watch` rebuilds on content
+// changes).
+func TestRoot_retiresTheSiteCommandGroup(t *testing.T) {
+	tree := root(t)
+
+	if retired := child(tree, "site"); retired != nil {
+		t.Errorf("hex still mounts the retired `site` command group: %v", retired.Commands())
+	}
+
+	docs := child(child(tree, "gen"), "docs")
+	if docs == nil {
+		t.Fatal("hex gen has no docs command")
+	}
+
+	for _, flag := range []string{"serve", "watch", "dir", "addr", "dev", "mcp"} {
+		if docs.Flags().Lookup(flag) == nil {
+			t.Errorf("`gen docs` has no --%s flag", flag)
+		}
+	}
+}
+
 // TestGenMan_regeneratesTheCommittedManpages is the byte-parity guard for the
 // generator refactor: the mounted `hex gen man` command, with the hex CLI's own
 // name, section, intros, footers, and catalogue, reproduces docs/man/hex.1.md
@@ -118,7 +141,7 @@ func TestGenMan_keepsHiddenCommandsOutOfTheReference(t *testing.T) {
 		}
 	}
 
-	for _, unwanted := range []string{"## hex gen", "gen-man", "gen-lua", "## hex gen docs"} {
+	for _, unwanted := range []string{"## hex gen", "gen-man", "gen-lua", "## hex gen docs", "## hex site"} {
 		if bytes.Contains(page, []byte(unwanted)) {
 			t.Errorf("hex.1 markdown contains %q", unwanted)
 		}
