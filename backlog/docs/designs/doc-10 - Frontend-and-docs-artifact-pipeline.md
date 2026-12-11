@@ -126,13 +126,24 @@ do not authorize implementation or settle the remaining site-binding/Jade work.
 - `asset` accepts a disk-backed `Source`; generated apps must not hardcode
   `os.DirFS`. `hex/disk` provides the configured storage; an `fs.FS` adapter
   remains for embedded assets and theme files.
+- `asset.URL` is deterministic: an optional `URLBase` prepended to the
+  `/assets` prefix, with no implicit `disk.URL` fallback. A CDN/S3 base is an
+  explicit deployment setting; disk remains the read/serve source.
 - `web/provider` mounts the configured asset set at `/assets`, binds
   `"assets"`, and no longer owns `PublicDir`.
 - `web.Static` remains for hand-authored `web/public` files and SPA fallback.
 - Stable asset paths come first. Logical-key Vite manifest resolution and
   immutable hashing are a later `asset` feature.
-- `site/provider` resolving `"assets"` and unioning theme assets is deferred
-  until the shared app/docs asset work.
+- `site/provider` resolves an optional `"assets"` binding, unions theme assets,
+  and lets the project frontend override theme files consistently in serve and
+  build. An explicit `Assets` field wins.
+- Embedding the docs theme/frontend in the app binary is deferred. Docs
+  source/theme remain app-owned under `docs/wiki/`; the `gen docs` interface
+  does not depend on how they are embedded.
+- The app-facing docs command is `hex gen docs`, producing the full static
+  artifact. It supports `--serve` and `--watch` for parity with the retired
+  `hex site` commands. The `hex/site` library and provider remain.
+- `hex site serve`/`hex site build` are retired as a generic CLI surface.
 
 ---
 
@@ -319,58 +330,65 @@ The app scaffold moves from `/css`, `/js`, `/vendor` to `/assets/` and uses
 - App: `web/resources` → `dist/web`; `dist/web` is the disk source for
   `asset`; `web/public` is served at `/` by `web.Static`.
 - Docs: `docs/wiki/resources` builds directly to `dist/wiki/assets`;
-  `hex site build` writes HTML/JSON into `dist/wiki` while preserving
-  `assets/`. Theme assets are copied by the site build.
+  `hex gen docs` writes HTML/JSON into `dist/wiki` while preserving `assets/`.
+  Theme assets are copied by the docs generator.
 - There is no `docs/wiki/public` or `dist/wiki-assets` intermediate.
 - `dist/` is entirely generated and gitignored. A plain app has `dist/web`;
   a docs project adds `dist/wiki`.
 
 ---
 
-## 8. Command model (open)
+## 8. Command model
 
-Existing commands:
+Target commands:
 
 ```text
 hex gen man
 hex gen lua
-hex site serve
-hex site build
-hex site serve
+hex gen docs --out dist/wiki
+hex gen docs --serve
+hex gen docs --serve --watch
+hex make docs
 hex make frontend
+hex gen openapi                 # later
 ```
 
-Candidate additions:
+`gen docs` is the app-facing docs artifact command:
 
-```text
-hex make docs              # scaffold an app-owned docs source/theme/frontend
-hex gen docs               # generate reference entries/artifact from app surface
-hex gen openapi            # eject OpenAPI JSON/YAML
-```
+- hidden in the hex CLI, visible in consumer apps, like the rest of `gen`;
+- reads the app's `docs/wiki/` source (or embedded equivalent);
+- generates reference entries, runs the site renderer, writes `dist/wiki`;
+- supports `--serve`/`--watch` for the live preview previously provided by
+  `hex site serve`.
 
-Possible composition:
+`hex site serve`/`hex site build` are retired. `hex/site` remains the library
+and optional provider used by `gen docs` and by apps that serve docs live.
+There is no separate `hex docs build` command.
+
+Composition:
 
 ```text
 app surface ──> introspect manifest ──┬──> gen man
-                                      ├──> gen docs (reference entries)
+                                      ├──> gen docs (full static artifact)
                                       ├──> gen openapi
                                       └──> later code index
 
-docs source + generated entries ──> site build/serve ──> artifact
+docs source + generated entries ──> gen docs ──> dist/wiki
 ```
 
-Open questions:
+Settled:
 
-- Does `gen docs` emit reference source only, or the full site artifact?
-- Is there a separate `hex docs build` orchestration command, or does
-  `gen docs` call `site build`?
-- Is generated reference Markdown committed with a drift gate (manpage style)
-  or built only in CI/release?
-- Does `hex gen docs` work from an installed binary, or only in-repo/CI?
-- How do consumer apps mount the visible `gen` group and their docs source?
-- Does `hex site build` preserve an existing `dist/wiki/assets` tree, or build
-  HTML to a temporary directory and swap it in? The docs frontend must not need
-  a separate intermediate directory.
+- generated reference is build-time only; nothing generated is committed;
+- `gen docs` emits the full static artifact, not just reference source;
+- docs output is `dist/wiki`; there is no docs frontend intermediate;
+- `gen docs` preserves `dist/wiki/assets`, ideally via temp-and-swap.
+
+Still open for implementation:
+
+- exact manifest shape and consumer-app configuration for `gen docs`;
+- whether `gen docs` works from an installed binary or only in-repo/CI;
+- how examples/wiki and docs-only projects use the app-facing command;
+- migration/removal timing for `hex site serve|build` and their manpages.
 
 ---
 
@@ -512,9 +530,13 @@ docs/
 ```bash
 # docs frontend build (Vite/Tailwind; build-time only)
 pnpm --dir docs/wiki run build       # emits dist/wiki/assets
-hex gen docs
-hex site serve docs/wiki/content
-hex site build docs/wiki/content --out dist/wiki
+
+# full artifact, like gen man but for the docs site
+hex gen docs --out dist/wiki
+
+# live preview parity with the retired `hex site serve`
+hex gen docs --serve
+hex gen docs --serve --watch
 ```
 
 ```text
@@ -529,8 +551,8 @@ dist/wiki/
 └── graph.json
 ```
 
-`hex site build` preserves `dist/wiki/assets`; there is no intermediate docs
-frontend directory.
+`gen docs` preserves `dist/wiki/assets`; there is no intermediate docs
+frontend directory. It builds to a temporary tree and swaps the result in.
 
 ### 11.4 App + docs in one binary
 
@@ -622,10 +644,12 @@ Epic-level map for grooming:
 
 ### D. Generated docs artifacts
 
+- `hex gen docs` emits the full `dist/wiki` artifact.
 - `gen docs` merges manifest entries with hand content.
-- `gen openapi` artifact.
-- `site build` writes `dist/wiki` while preserving `assets/`.
-- Drift/CI policy.
+- `gen openapi` is a separate later artifact.
+- `gen docs` owns `--serve`/`--watch`; the `hex site` CLI is retired.
+- Build output preserves `dist/wiki/assets` via temp-and-swap.
+- Generated reference is build-time only; CI/release is the drift gate.
 
 ### E. Introspection
 
@@ -648,44 +672,39 @@ Epic-level map for grooming:
 
 ## 14. Grooming agenda
 
-The frontend/asset layout is now owner-aligned. Settle these remaining items
-before creating implementation tasks:
+The frontend/asset layout is owner-aligned. Remaining implementation details
+for grooming:
 
 1. **Asset source API**
    - Confirm the `asset.Source` method set and `fs.FS` adapter.
-   - Decide how `disk.URL`/context and template `asset()` URL resolution work.
-   - Confirm the generated disk config (`dist/web`) and dev/prod embedded FS.
+   - Confirm `URLBase`/prefix behavior and the generated `dist/web` disk config.
+   - Decide the dev/prod embedded-FS path.
 
-2. **Site asset binding**
-   - Does `site/provider` resolve `"assets"` and union theme assets, or take a
-     complete explicit set?
-   - How are theme assets and frontend assets merged and overridden?
+2. **Site asset union**
+   - Implement the decided `"assets"` binding plus theme-union behavior.
+   - Confirm frontend-over-theme precedence in both serve and build.
 
 3. **Docs build merge**
-   - Does `hex site build` preserve `dist/wiki/assets` in place, or use a
-     temporary tree and swap?
-   - How are stale HTML pages removed without deleting assets?
+   - Implement temp-and-swap for `dist/wiki`.
+   - Define stale-page cleanup and failure behavior.
 
-4. **Generated reference policy**
-   - Build-time only, or committed generated Markdown with a drift gate?
-   - Is the manifest committed?
+4. **`gen docs` shape**
+   - Manifest shape and app configuration.
+   - Whether installed binaries can run it.
+   - `--serve`/`--watch` implementation and examples/wiki migration.
+   - Removal timing for `hex site serve|build` and manpage updates.
 
-5. **Command shape**
-   - `hex gen docs` vs `hex docs build`;
-   - does `gen docs` emit source, a full artifact, or both;
-   - how it composes with `site build/serve`.
-
-6. **Site source model**
+5. **Site source model**
    - merged generated FS first vs virtual entries;
    - special-page declaration and theme rendering.
 
-7. **Jade**
+6. **Jade**
    - `viewjade.New(fsys)`/loader shape;
    - theme overlay include resolution;
    - generator option timing;
    - whether docs theme conversion is required.
 
-8. **Task reconciliation**
+7. **Task reconciliation**
    - new tasks vs notes on TASK-68/69/79;
    - TASK-61/85 scope updates;
    - TASK-100 integration;
@@ -695,17 +714,18 @@ before creating implementation tasks:
 
 ## 15. Suggested sequence
 
-1. Write this document and record the agreed frontend contract — no code.
+1. Record the agreed frontend contract — no code.
 2. Groom into epics/tasks; reconcile existing tickets.
-3. Frontend asset slice: `asset.Source`, disk config, `web/provider` mounting,
-   collocated `web/` source, `dist/web`, stable paths. This is independent of
-   Jade and introspection.
-4. Docs source/build slice: collocate `docs/wiki`, build to `dist/wiki/assets`,
-   preserve assets during `site build`, remove the intermediate.
-5. Site asset binding/theme union — after the frontend and docs slices.
-6. `gen docs` + introspection — CLI first; Lua/OpenAPI after m-7/m-8.
-7. Jade adoption — external fork Phase 1, then hex adapter, then generator.
-8. Code reference — after decision-22 is implemented and proven.
+3. Frontend asset slice: `asset.Source`, `URLBase`, disk config,
+   `web/provider` mounting, collocated `web/` source, `dist/web`, stable paths.
+4. Docs source/build slice: collocate `docs/wiki`, build to
+   `dist/wiki/assets`, add `gen docs` temp-and-swap.
+5. `gen docs` command: full artifact, `--serve`/`--watch`; retire the
+   `hex site` CLI and update examples/manpages.
+6. Site asset union/provider binding.
+7. `gen docs` + introspection — CLI first; Lua/OpenAPI after m-7/m-8.
+8. Jade adoption — external fork Phase 1, then hex adapter, then generator.
+9. Code reference — after decision-22 is implemented and proven.
 
 ---
 
