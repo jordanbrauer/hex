@@ -48,7 +48,7 @@ projects; the project's own binary (`go run . serve`, `myapp repl`) runs them.
 | `hex make <generator>` | scaffolder | Adds code and wires it into an existing project. | [[hex make]] |
 | `hex publish [component]` | scaffolder | Copies a framework provider's config files into `config/`. | [[hex site and publish]] |
 | `hex site serve \| build` | tool | Serves or statically exports a markdown documentation site. | [[hex site and publish]] |
-| `hex gen man \| lua` | tool (hidden) | Regenerates committed artifacts: manpages and Teal stubs. | [[hex gen]] |
+| `hex gen man \| lua \| docs` | tool (hidden) | Regenerates manpages and Teal stubs, and builds the docs site artifact. | [[hex gen]] |
 | `hex repl` | framework | Interactive Teal/Lua/Fennel console against the CLI's kernel. | [[REPL]] |
 | `hex run [file]` | framework | Runs a Lua/Teal/Fennel script against the CLI's kernel. | [[Lua runtime]] |
 | `hex help [command]` | Cobra | Prints help for the tree or one command. | — |
@@ -64,9 +64,10 @@ overrides the configured mode for one session (the help lists `teal (tl)`,
 the precedence chain — the configured mode, then Teal — wins).
 
 `gen` is hidden from `hex --help` because it regenerates this repository's own
-committed artifacts; `completion` is hidden by Cobra's default. Both still run
-when named, and both are excluded from the generated manpage — a hidden group's
-subcommands are skipped with it.
+artifacts; `completion` is hidden by Cobra's default. Both still run when
+named, and both are excluded from the generated manpage — a hidden group's
+subcommands are skipped with it. `gen man` and `gen lua` write committed
+sources; `gen docs` writes the `dist/wiki` build artifact.
 
 The CLI's own kernel registers only the Lua and generator providers — no config
 store, no database. So `hex repl` has no `repl.mode` to read and starts in Teal

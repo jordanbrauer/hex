@@ -1,0 +1,8 @@
+{{define "section"}}<!doctype html>
+<html lang="en">
+<head><title>{{.Section.Title}} · {{.Site.Title}}</title></head>
+<body>
+<h1>{{.Section.Title}}</h1>
+<ul>{{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a></li>{{end}}</ul>
+</body>
+</html>{{end}}

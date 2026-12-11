@@ -1,4 +1,4 @@
-package build_test
+package export_test
 
 import (
 	"bytes"
@@ -14,12 +14,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/build"
+	"github.com/jordanbrauer/hex/site/export"
 )
 
 // fixtureTheme is the shared test theme (copied from the former default
 // theme; the engine ships none).
-const fixtureTheme = "../testdata/theme"
+const fixtureTheme = "testdata/theme"
 
 var (
 	searchFieldsDeclRE  = regexp.MustCompile(`const FIELDS = \[([^\]]*)\]`)
@@ -57,7 +57,7 @@ func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
 	content := writeContent(t)
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "Test Docs", ThemeDir: fixtureTheme}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, Title: "Test Docs", ThemeDir: fixtureTheme}); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -150,10 +150,10 @@ func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
 // find a known term and link its exported URL; the legacy d.t/d.d/… accessors
 // returned nothing.
 func TestExport_staticSearchPageFindsIndexedEntries(t *testing.T) {
-	content := filepath.Join("..", "testdata", "search-content")
+	content := filepath.Join("testdata", "search-content")
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{
+	if err := export.Export(context.Background(), export.Options{
 		Dir: content, Out: out, Title: "Search & Rescue", ThemeDir: fixtureTheme,
 	}); err != nil {
 		t.Fatalf("Export: %v", err)
@@ -323,7 +323,7 @@ func TestExport_writesTheLinkGraph(t *testing.T) {
 	content := writeContent(t)
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: fixtureTheme}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, ThemeDir: fixtureTheme}); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -383,7 +383,7 @@ func TestExport_skipsTheStatsPageWithoutAThemeTemplate(t *testing.T) {
 	}
 
 	out := filepath.Join(t.TempDir(), "dist")
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -415,7 +415,7 @@ func TestExport_replacesTheOutputDirectory(t *testing.T) {
 		t.Fatalf("write stale: %v", err)
 	}
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -432,7 +432,7 @@ func TestExport_firstBuildCreatesTheOutputTree(t *testing.T) {
 	parent := t.TempDir()
 	out := filepath.Join(parent, "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "First", ThemeDir: fixtureTheme}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, Title: "First", ThemeDir: fixtureTheme}); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -465,7 +465,7 @@ func TestExport_preservesAssetsAndDropsStalePages(t *testing.T) {
 	parent := t.TempDir()
 	out := filepath.Join(parent, "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "First", ThemeDir: fixtureTheme}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, Title: "First", ThemeDir: fixtureTheme}); err != nil {
 		t.Fatalf("first Export: %v", err)
 	}
 
@@ -476,7 +476,7 @@ func TestExport_preservesAssetsAndDropsStalePages(t *testing.T) {
 	writeFileAt(t, out, filepath.Join("guides", "retired", "index.html"), "stale page\n")
 	writeFileAt(t, out, "stale-index.json", "{}\n")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "Second", ThemeDir: fixtureTheme}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, Title: "Second", ThemeDir: fixtureTheme}); err != nil {
 		t.Fatalf("second Export: %v", err)
 	}
 
@@ -517,7 +517,7 @@ func TestExport_dropsPagesRemovedFromTheContentTree(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err != nil {
 		t.Fatalf("first Export: %v", err)
 	}
 
@@ -530,7 +530,7 @@ func TestExport_dropsPagesRemovedFromTheContentTree(t *testing.T) {
 		t.Fatalf("remove content page: %v", err)
 	}
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err != nil {
 		t.Fatalf("second Export: %v", err)
 	}
 
@@ -571,7 +571,7 @@ func TestExport_assetLayersPreferTheProjectFrontend(t *testing.T) {
 	writeFileAt(t, out, filepath.Join("assets", "chroma.css"), "/* stale chroma */\n")
 	writeFileAt(t, out, filepath.Join("assets", "preserved-only.txt"), "kept\n")
 
-	if err := build.Export(context.Background(), build.Options{
+	if err := export.Export(context.Background(), export.Options{
 		Dir: content, Out: out, Title: "T", ThemeDir: themeDir, AssetsDir: frontend,
 	}); err != nil {
 		t.Fatalf("Export: %v", err)
@@ -615,7 +615,7 @@ func TestExport_failedBuildKeepsThePreviousOutput(t *testing.T) {
 	parent := t.TempDir()
 	out := filepath.Join(parent, "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "Kept", ThemeDir: fixtureTheme}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, Title: "Kept", ThemeDir: fixtureTheme}); err != nil {
 		t.Fatalf("first Export: %v", err)
 	}
 
@@ -629,17 +629,17 @@ func TestExport_failedBuildKeepsThePreviousOutput(t *testing.T) {
 	cases := []struct {
 		name    string
 		wantErr string
-		opts    build.Options
+		opts    export.Options
 	}{
 		{
 			name:    "before staging",
 			wantErr: missingTheme,
-			opts:    build.Options{Dir: content, Out: out, Title: "Broken", ThemeDir: missingTheme},
+			opts:    export.Options{Dir: content, Out: out, Title: "Broken", ThemeDir: missingTheme},
 		},
 		{
 			name:    "after pages rendered",
 			wantErr: missingFrontend,
-			opts: build.Options{
+			opts: export.Options{
 				Dir: content, Out: out, Title: "Broken", ThemeDir: fixtureTheme,
 				AssetsDir: missingFrontend,
 			},
@@ -648,7 +648,7 @@ func TestExport_failedBuildKeepsThePreviousOutput(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := build.Export(context.Background(), tc.opts)
+			err := export.Export(context.Background(), tc.opts)
 			if err == nil {
 				t.Fatal("Export succeeded, want a failure")
 			}
@@ -680,7 +680,7 @@ func TestExport_refusesDangerousOutputDirs(t *testing.T) {
 	content := writeContent(t)
 
 	for _, out := range []string{".", "..", "/"} {
-		if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err == nil ||
+		if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err == nil ||
 			!strings.Contains(err.Error(), "refusing") {
 			t.Errorf("Export(out=%q) = %v, want refusal", out, err)
 		}
@@ -696,7 +696,7 @@ func TestExport_refusesAFrontendInsideTheOutputTree(t *testing.T) {
 	frontend := filepath.Join(out, "frontend")
 	writeStylesheet(t, frontend, "inside the output")
 
-	err := build.Export(context.Background(), build.Options{
+	err := export.Export(context.Background(), export.Options{
 		Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme, AssetsDir: frontend,
 	})
 	if err == nil || !strings.Contains(err.Error(), "inside the output directory") {
@@ -724,7 +724,7 @@ func TestExport_allowsFrontendsOutsideOrAtTheOutputAssets(t *testing.T) {
 
 		writeStylesheet(t, frontend, "sibling bundle")
 
-		if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme, AssetsDir: frontend}); err != nil {
+		if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme, AssetsDir: frontend}); err != nil {
 			t.Fatalf("Export: %v", err)
 		}
 
@@ -740,7 +740,7 @@ func TestExport_allowsFrontendsOutsideOrAtTheOutputAssets(t *testing.T) {
 
 		writeStylesheet(t, frontend, "docs frontend build")
 
-		if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme, AssetsDir: frontend}); err != nil {
+		if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme, AssetsDir: frontend}); err != nil {
 			t.Fatalf("Export: %v", err)
 		}
 
@@ -751,7 +751,7 @@ func TestExport_allowsFrontendsOutsideOrAtTheOutputAssets(t *testing.T) {
 }
 
 func TestExport_rejectsMissingContentDirectory(t *testing.T) {
-	err := build.Export(context.Background(), build.Options{Dir: filepath.Join(os.TempDir(), "no-such-wiki-content"), Out: filepath.Join(t.TempDir(), "dist"), ThemeDir: fixtureTheme})
+	err := export.Export(context.Background(), export.Options{Dir: filepath.Join(os.TempDir(), "no-such-wiki-content"), Out: filepath.Join(t.TempDir(), "dist"), ThemeDir: fixtureTheme})
 	if err == nil || !strings.Contains(err.Error(), "content directory") {
 		t.Fatalf("Export with missing dir = %v, want content-directory error", err)
 	}
@@ -774,7 +774,7 @@ title = "Handbooks"
 
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: fixtureTheme}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, ThemeDir: fixtureTheme}); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -826,7 +826,7 @@ color-accent = "#ff0066"
 
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, ThemeDir: themeDir}); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -847,7 +847,7 @@ color-accent = "#ff0066"
 // TestExport_exampleSiteBuilds builds examples/wiki — the canonical demo —
 // so the example cannot silently drift from the engine.
 func TestExport_exampleSiteBuilds(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	root := filepath.Join("..", "..")
 	content := filepath.Join(root, "examples", "wiki", "content")
 
 	if _, err := os.Stat(content); err != nil {
@@ -858,7 +858,7 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 
 	// The theme comes from content/site.toml's `theme` key (no flag), so the
 	// example's declared layout is proven by this build as well.
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out}); err != nil {
 		t.Fatalf("Export(example): %v", err)
 	}
 
@@ -1065,7 +1065,7 @@ func assertExampleStats(t *testing.T, read func(string) string) {
 // site — and checks the head links resolve to the icon and manifest files the
 // build copies, so a renamed or missing asset cannot ship as a 404.
 func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	root := filepath.Join("..", "..")
 	content := filepath.Join(root, "docs", "wiki", "content")
 
 	if _, err := os.Stat(content); err != nil {
@@ -1076,7 +1076,7 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 
 	// Theme and assets come from content/site.toml (no flags): the dogfood
 	// site declares its own layout, so this is the zero-flag build.
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out}); err != nil {
 		t.Fatalf("Export(docs): %v", err)
 	}
 
@@ -1255,7 +1255,7 @@ func assertManifest(t *testing.T, out string) {
 // per-section entry template, so the docs theme cannot drift from the example
 // that exercises the guides branch.
 func TestExport_docsSiteSelectsTheReferenceEntryLayout(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	root := filepath.Join("..", "..")
 	content := filepath.Join(root, "docs", "wiki", "content")
 
 	if _, err := os.Stat(content); err != nil {
@@ -1264,7 +1264,7 @@ func TestExport_docsSiteSelectsTheReferenceEntryLayout(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out}); err != nil {
 		t.Fatalf("Export(docs): %v", err)
 	}
 
@@ -1375,7 +1375,7 @@ func copyTree(src, dst string) error {
 // punctuation stay legible), and the dark palette must apply both for the
 // explicit theme toggle and for OS dark without an explicit light choice.
 func TestExport_docsSiteShipsThemeableHighlightCSS(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	root := filepath.Join("..", "..")
 	content := filepath.Join(root, "docs", "wiki", "content")
 
 	if _, err := os.Stat(content); err != nil {
@@ -1384,7 +1384,7 @@ func TestExport_docsSiteShipsThemeableHighlightCSS(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out}); err != nil {
 		t.Fatalf("Export(docs): %v", err)
 	}
 
@@ -1513,7 +1513,7 @@ func TestExport_zeroFlagsResolvesTheSiblingLayout(t *testing.T) {
 	content := writeSiblingProject(t)
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out}); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -1552,7 +1552,7 @@ func TestExport_readsTheLayoutFromSiteToml(t *testing.T) {
 
 	writeStylesheet(t, filepath.Join(root, "bundle"), "configured stylesheet")
 
-	siteToml, err := os.ReadFile(filepath.Join("..", "testdata", "layout", "site.toml"))
+	siteToml, err := os.ReadFile(filepath.Join("testdata", "layout", "site.toml"))
 	if err != nil {
 		t.Fatalf("read layout fixture: %v", err)
 	}
@@ -1563,7 +1563,7 @@ func TestExport_readsTheLayoutFromSiteToml(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "dist")
 
-	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out}); err != nil {
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out}); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -1582,7 +1582,7 @@ func TestExport_readsTheLayoutFromSiteToml(t *testing.T) {
 func TestExport_reportsTheMissingThemeWhenNothingResolves(t *testing.T) {
 	content := writeContent(t)
 
-	err := build.Export(context.Background(), build.Options{Dir: content, Out: filepath.Join(t.TempDir(), "dist")})
+	err := export.Export(context.Background(), export.Options{Dir: content, Out: filepath.Join(t.TempDir(), "dist")})
 	if err == nil || !strings.Contains(err.Error(), "theme") {
 		t.Fatalf("Export with no theme = %v, want a missing-theme error", err)
 	}

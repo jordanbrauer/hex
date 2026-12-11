@@ -1,0 +1,14 @@
+# A consumer app's docs source in the collocated layout a docs project uses:
+# source under docs/wiki/content, the theme beside it, and the built frontend
+# under the app's dist/ tree.
+title = "Fixture docs"
+description = "A small docs project for the gen docs tests."
+github_url = "https://example.com/fixture"
+
+theme = "../theme"
+assets = "../../../dist/wiki/assets"
+
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Guides"

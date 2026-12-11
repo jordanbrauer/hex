@@ -87,11 +87,11 @@ Point a browser at <http://localhost:8080>.
 | MCP transport (streamable HTTP) | [`mcp`](./mcp), [`mcp/provider`](./mcp/provider) |
 | Frontend asset serving + `asset()` resolution | [`asset`](./asset) |
 | LLM agent wrapper (Anthropic/OpenAI factories) | [`ai`](./ai), [`ai/provider`](./ai/provider) |
-| Documentation/site engine + `hex site` CLI | [`site`](./site), [`site/theme`](./site/theme), [`site/render`](./site/render), [`site/provider`](./site/provider), [`site/lua`](./site/lua) |
+| Documentation/site engine + `hex site` CLI | [`site`](./site), [`site/theme`](./site/theme), [`site/render`](./site/render), [`site/provider`](./site/provider), [`site/lua`](./site/lua), [`site/export`](./site/export), [`site/sitecfg`](./site/sitecfg) |
 | TUI primitives | [`tui`](./tui) |
 | Small utilities | [`clock`](./clock), [`id`](./id), [`errors`](./errors), [`hash`](./hash), [`retry`](./retry), [`ratelimit`](./ratelimit), [`httpx`](./httpx), [`validate`](./validate), [`env`](./env), [`build`](./build) |
 | Scaffolder CLI | [`cmd/hex`](./cmd/hex) |
-| Generated artifacts (manpages, Teal stubs) + `gen man`/`gen lua` | [`gen`](./gen), [`gen/framework`](./gen/framework) |
+| Generated artifacts (manpages, Teal stubs, docs site) + `gen man`/`gen lua`/`gen docs` | [`gen`](./gen), [`gen/framework`](./gen/framework) |
 
 ## A quick tour
 

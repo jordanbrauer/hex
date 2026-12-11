@@ -49,7 +49,7 @@ func TestRoot_mountsGenAsAHiddenGroup(t *testing.T) {
 		t.Error("`gen` is visible; the hex CLI mounts it hidden")
 	}
 
-	for _, name := range []string{"man", "lua"} {
+	for _, name := range []string{"man", "lua", "docs"} {
 		sub := child(group, name)
 		if sub == nil {
 			t.Fatalf("`gen` has no %q subcommand", name)
@@ -118,9 +118,60 @@ func TestGenMan_keepsHiddenCommandsOutOfTheReference(t *testing.T) {
 		}
 	}
 
-	for _, unwanted := range []string{"## hex gen", "gen-man", "gen-lua"} {
+	for _, unwanted := range []string{"## hex gen", "gen-man", "gen-lua", "## hex gen docs"} {
 		if bytes.Contains(page, []byte(unwanted)) {
 			t.Errorf("hex.1 markdown contains %q", unwanted)
 		}
+	}
+}
+
+// TestGenDocs_buildsTheRepoDocsArtifact exercises the hex wiring for TASK-163:
+// `hex gen docs` is mounted hidden, reads the repository's collocated docs
+// source (docs/wiki/content), and writes the complete artifact to --out. The
+// checked-in theme assets must be there; the frontend under dist/wiki/assets
+// is a build artifact and is not required (a clean checkout has none).
+func TestGenDocs_buildsTheRepoDocsArtifact(t *testing.T) {
+	t.Chdir(repoRoot)
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	tree := root(t)
+	tree.SetArgs([]string{"gen", "docs", "--out", out})
+	tree.SetOut(io.Discard)
+	tree.SetErr(io.Discard)
+
+	if err := tree.Execute(); err != nil {
+		t.Fatalf("hex gen docs: %v", err)
+	}
+
+	for _, rel := range []string{
+		"index.html",
+		"404.html",
+		"reference/app/index.html",
+		"reference/index.html",
+		"search-index.json",
+		"graph.json",
+		"assets/chroma.css",
+		"assets/favicon.svg",
+	} {
+		info, err := os.Stat(filepath.Join(out, rel)) //nolint:gosec // G304: path is under t.TempDir()
+		if err != nil {
+			t.Errorf("artifact is missing %s: %v", rel, err)
+
+			continue
+		}
+
+		if info.Size() == 0 {
+			t.Errorf("artifact file %s is empty", rel)
+		}
+	}
+
+	index, err := os.ReadFile(filepath.Join(out, "index.html")) //nolint:gosec // G304: path is under t.TempDir()
+	if err != nil {
+		t.Fatalf("read index.html: %v", err)
+	}
+
+	if !bytes.Contains(index, []byte("<title>hex</title>")) {
+		t.Errorf("artifact index.html is not the hex docs site: %.300q", index)
 	}
 }

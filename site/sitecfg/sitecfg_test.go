@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/sitecfg"
+	"github.com/jordanbrauer/hex/site/sitecfg"
 )
 
 // layoutFixture is a content site.toml declaring its own theme/assets layout.

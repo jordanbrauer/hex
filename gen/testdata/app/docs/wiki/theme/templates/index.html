@@ -1,0 +1,11 @@
+{{define "index"}}<!doctype html>
+<html lang="en">
+<head><title>{{.Site.Title}}</title></head>
+<body>
+<h1>{{.Site.Title}}</h1>
+<p>{{.Site.Description}}</p>
+{{range .Sections}}<h2>{{.Section.Title}}</h2>
+<ul>{{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a></li>{{end}}</ul>
+{{end}}
+</body>
+</html>{{end}}

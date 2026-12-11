@@ -1,0 +1,10 @@
+{{define "entry"}}<!doctype html>
+<html lang="en">
+<head><title>{{.Entry.Title}} · {{.Site.Title}}</title></head>
+<body>
+<article>
+<h1>{{.Entry.Title}}</h1>
+{{.Entry.HTML}}
+</article>
+</body>
+</html>{{end}}

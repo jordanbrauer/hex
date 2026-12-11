@@ -701,7 +701,7 @@ hex site build content --theme missing-theme --out /tmp/no-site
 ```
 
 ```text
-error: site build: site: theme "missing-theme" (pass --theme, set theme in site.toml, or add a theme/ dir next to your content): theme: templates dir: open .: no such file or directory
+error: site export: site: theme "missing-theme" (pass --theme, set theme in site.toml, or add a theme/ dir next to your content): theme: templates dir: open .: no such file or directory
 ```
 
 A set flag is returned verbatim, so a typo is a clear error rather than a silent

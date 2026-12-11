@@ -19,6 +19,14 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/serve"
 )
 
+// fixtureTheme and fixtureLayout are the shared site fixtures the static
+// exporter owns (hex/site/export/testdata). The serve command borrows them
+// until TASK-164 retires it.
+const (
+	fixtureTheme  = "../../../../../../site/export/testdata/theme"
+	fixtureLayout = "../../../../../../site/export/testdata/layout/site.toml"
+)
+
 // freePort reserves and releases a local port, yielding an address the
 // server can bind.
 func freePort(t *testing.T) string {
@@ -42,7 +50,7 @@ func writeContent(t *testing.T) string {
 
 	dir := t.TempDir()
 
-	if err := copyTree("../testdata/theme", filepath.Join(dir, "theme")); err != nil {
+	if err := copyTree(fixtureTheme, filepath.Join(dir, "theme")); err != nil {
 		t.Fatalf("copy fixture theme: %v", err)
 	}
 
@@ -740,7 +748,7 @@ func writeSiblingProject(t *testing.T) string {
 
 	writeContentFile(t, content, "index.md", "---\ntitle: Home\n---\n\nWelcome to the sibling project.\n")
 
-	if err := copyTree("../testdata/theme", filepath.Join(root, "theme")); err != nil {
+	if err := copyTree(fixtureTheme, filepath.Join(root, "theme")); err != nil {
 		t.Fatalf("copy fixture theme: %v", err)
 	}
 
@@ -812,12 +820,12 @@ func TestServe_zeroFlagsServesTheLayoutDeclaredInSiteToml(t *testing.T) {
 
 	writeContentFile(t, content, "index.md", "---\ntitle: Home\n---\n\nWelcome to the configured project.\n")
 
-	if err := copyTree("../testdata/theme", filepath.Join(root, "brand-theme")); err != nil {
+	if err := copyTree(fixtureTheme, filepath.Join(root, "brand-theme")); err != nil {
 		t.Fatalf("copy fixture theme: %v", err)
 	}
 
 	writeStylesheet(t, filepath.Join(root, "bundle"), "configured stylesheet")
-	writeSiteToml(t, content, "../testdata/layout/site.toml")
+	writeSiteToml(t, content, fixtureLayout)
 
 	base, stop := startServe(t, serve.Options{Dir: content, Addr: freePort(t)})
 

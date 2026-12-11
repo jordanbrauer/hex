@@ -34,7 +34,7 @@ import (
 	"github.com/jordanbrauer/hex/site/theme"
 	webprovider "github.com/jordanbrauer/hex/web/provider"
 
-	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/sitecfg"
+	"github.com/jordanbrauer/hex/site/sitecfg"
 )
 
 //go:embed long.md

@@ -1,10 +1,12 @@
 // Package gen renders hex's generated artifacts and mounts the commands that
-// regenerate them. It is the reusable half of what used to be two CLI-only
-// generators: `gen man` walks a Cobra command tree into manpage markdown and
-// `gen lua` renders Lua module descriptors into Teal type stubs, and both take
-// explicit inputs — a root command, a catalogue, intro/footer markdown, and an
-// output directory — so a consumer app can generate its own reference pages
-// and stubs without touching the framework's paths.
+// regenerate them. It is the reusable half of what used to be CLI-only
+// generators: `gen man` walks a Cobra command tree into manpage markdown,
+// `gen lua` renders Lua module descriptors into Teal type stubs, and `gen docs`
+// builds an application's documentation site into its complete static
+// artifact. Each takes explicit inputs — a root command, a catalogue,
+// intro/footer markdown, an output directory, or a docs source tree — so a
+// consumer app can generate its own reference pages and artifacts without
+// touching the framework's paths.
 //
 // The framework's own catalogue lives in hex/gen/framework. It is a separate
 // package so importing hex/gen does not pull in every Lua binding; an
@@ -22,6 +24,11 @@
 // regenerate-and-diff gate (`just lua-check` in the hex repo), the same way the
 // `man` command backs `just man-check`. hex(3) renders from the same
 // descriptors, so a stale stub and a stale manpage cannot drift apart.
+//
+// The docs artifact is different: it is build output under the app's dist/
+// tree (dist/wiki by default), never a committed source. `gen docs` composes
+// the same hex/site renderer and hex/site/export static writer the site
+// commands use, so the artifact cannot drift from a served site.
 package gen
 
 import (
@@ -184,12 +191,18 @@ type Options struct {
 	// Lua configures the `lua` subcommand and supplies the catalogue the
 	// Lua API manpage renders.
 	Lua LuaOptions
+
+	// Docs, when non-nil, mounts the `docs` subcommand: the app-facing
+	// docs artifact generator. A nil value omits it, so an app with only
+	// manpages or Lua stubs never mounts a command with no docs source to
+	// read. The hex CLI mounts it hidden with the rest of the group.
+	Docs *DocsOptions
 }
 
-// New builds the `gen` command group with its `man` and `lua` subcommands. Both
-// take their inputs from o — no repository layout, working-directory glob, or
-// page name is assumed — so the same constructor serves the hex CLI and a
-// consumer app.
+// New builds the `gen` command group with its `man`, `lua` and (when
+// configured) `docs` subcommands. Each takes its inputs from o — no repository
+// layout, working-directory glob, or page name is assumed — so the same
+// constructor serves the hex CLI and a consumer app.
 func New(o Options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gen",
@@ -199,6 +212,13 @@ func New(o Options) *cobra.Command {
 			"regenerate-and-diff checks.",
 		Hidden: o.Hidden,
 		Args:   cobra.NoArgs,
+	}
+
+	if o.Docs != nil {
+		cmd.Long = "Regenerate generated artifacts from the application's source: the\n" +
+			"manpage markdown reference, the Lua Teal type stubs, and the static\n" +
+			"documentation site artifact. Manpages and stubs are committed artifacts\n" +
+			"guarded by regenerate-and-diff checks; the docs artifact is build output."
 	}
 
 	if o.LuaOnly {
@@ -213,6 +233,10 @@ func New(o Options) *cobra.Command {
 	}
 
 	cmd.AddCommand(newManCommand(o), newLuaCommand(o))
+
+	if o.Docs != nil {
+		cmd.AddCommand(newDocsCommand(o))
+	}
 
 	return cmd
 }

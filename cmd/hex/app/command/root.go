@@ -66,11 +66,13 @@ func Root(app *hex.App) *cobra.Command {
 		// hex:commands
 	)
 
-	// gen renders the manpages and Teal stubs, so it is added last — by the
-	// time `gen man` runs, root already has every other command (including
-	// gen itself) attached, so the generated reference is complete. The
-	// group is hidden on the CLI; consumer apps mount their own visible
-	// catalogue (TASK-129).
+	// gen renders the manpages, Teal stubs and docs artifact, so it is added
+	// last — by the time `gen man` runs, root already has every other command
+	// (including gen itself) attached, so the generated reference is complete.
+	// The group is hidden on the CLI; consumer apps mount their own visible
+	// catalogue (TASK-129). `gen docs` reads the repo's collocated docs source
+	// (docs/wiki) and writes the release artifact dist/wiki; consumers mount
+	// the same command with their own DocsOptions.
 	root.AddCommand(gen.New(gen.Options{
 		Hidden: true,
 		Root:   root,
@@ -86,7 +88,8 @@ func Root(app *hex.App) *cobra.Command {
 			},
 			OutDir: "docs/man",
 		},
-		Lua: gen.LuaOptions{Entries: framework.Catalog()},
+		Lua:  gen.LuaOptions{Entries: framework.Catalog()},
+		Docs: &gen.DocsOptions{Dir: gen.DefaultDocsDir, Out: gen.DefaultDocsOut},
 	}))
 
 	loadCommandPlugins(root)

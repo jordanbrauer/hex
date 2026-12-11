@@ -1,0 +1,6 @@
+{{define "tags"}}<!doctype html>
+<html lang="en"><head><title>Tags · {{.Site.Title}}</title></head>
+<body><h1>Tags</h1>
+<ul>{{range .Tags}}<li><a href="/tag/{{.Slug}}">{{.Display}}</a> ({{.Count}})</li>{{end}}</ul>
+</body>
+</html>{{end}}

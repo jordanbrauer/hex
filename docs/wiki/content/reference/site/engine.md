@@ -521,6 +521,6 @@ document (see [[Site rendering and themes]]).
 - ADR-0019 (`docs/adr/0019-hex-content.md`) — content loading;
   ADR-0020 (`docs/adr/0020-hex-search.md`) — indexing.
 - Tests: `site/build_test.go`, `site/graph_test.go`, `site/wikilinks_test.go`,
-  `site/provider/provider_test.go`, `cmd/hex/app/command/site/build/build_test.go`
+  `site/provider/provider_test.go`, `site/export/export_test.go`
 - Related: [[Content]], [[Search]], [[Site rendering and themes]],
   [[Site hooks]], [[MCP]], [[Configuration]], [[Providers]]

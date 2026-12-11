@@ -1,7 +1,10 @@
-// Package sitecfg holds the config shared by `hex site serve` and
-// `hex site build`: section discovery from a content tree, the theme/assets
-// layout resolution, the generated site/server TOML namespaces, and
-// display-name humanization.
+// Package sitecfg holds the config shared by the site commands: section
+// discovery from a content tree, the theme/assets layout resolution, the
+// generated site/server TOML namespaces, and display-name humanization.
+//
+// It is the one place `hex site serve`, `hex site build`, and `hex gen docs`
+// resolve a documentation project's layout, so a project that previews
+// correctly also builds correctly — whichever command renders it.
 package sitecfg
 
 import (
@@ -182,7 +185,7 @@ func ResolveSections(sf *SiteFile, source fs.FS) ([]site.Section, error) {
 }
 
 // Layout is a content tree's resolved theme and assets directories, in the
-// form `hex site serve` and `hex site build` use them.
+// form the site commands use them.
 type Layout struct {
 	// Theme is the directory the site renders through. Always set; a
 	// layout that resolves nothing names the conventional <dir>/theme path
@@ -196,9 +199,8 @@ type Layout struct {
 
 // ResolveLayout resolves a content tree's theme and assets directories from
 // the explicit flags, the content site.toml, and the conventional sibling
-// layout — in that order of precedence. Both commands go through here, so
-// `hex site serve` and `hex site build` can never disagree about what a
-// project's layout is.
+// layout — in that order of precedence. Every site command goes through here,
+// so they can never disagree about what a project's layout is.
 //
 // A set flag always wins and is returned verbatim: an explicit path is the
 // loader's to validate, so a typo is a clear error rather than a silent

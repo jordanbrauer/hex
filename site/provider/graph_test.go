@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jordanbrauer/hex/cmd/hex/app/command/site/build"
+	"github.com/jordanbrauer/hex/site/export"
 	"github.com/jordanbrauer/hex/site/render"
 )
 
@@ -21,7 +21,7 @@ func TestProvider_graphRouteMatchesTheBuildArtifact(t *testing.T) {
 	stub, _, _ := boot(t, false, false)
 
 	out := filepath.Join(t.TempDir(), "dist")
-	if err := build.Export(context.Background(), build.Options{
+	if err := export.Export(context.Background(), export.Options{
 		Dir:      "testdata/content",
 		Out:      out,
 		ThemeDir: "testdata/theme",
@@ -96,7 +96,7 @@ func TestProvider_statsRouteMatchesTheBuildArtifact(t *testing.T) {
 	stub, _, _ := boot(t, false, false)
 
 	out := filepath.Join(t.TempDir(), "dist")
-	if err := build.Export(context.Background(), build.Options{
+	if err := export.Export(context.Background(), export.Options{
 		Dir:      "testdata/content",
 		Out:      out,
 		ThemeDir: "testdata/theme",
