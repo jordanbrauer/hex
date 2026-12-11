@@ -606,67 +606,30 @@ binaries. Same contracts, different deployment.
 
 ---
 
-## 13. Proposed milestone map
+## 13. Milestone and task map
 
-No milestone or task is created by this document.
+Created as **m-11 — Frontend assets & docs pipeline**:
 
-Suggested new milestone:
+| Task | Scope | Depends on |
+|---|---|---|
+| TASK-158 | `asset`: disk-backed `Source`, `fs.FS` adapter, deterministic `URLBase`/prefix resolution | — |
+| TASK-159 | `web`: mount asset sets, bind `"assets"`, remove `PublicDir`; optional view asset funcs | TASK-158 |
+| TASK-160 | Scaffolder: collocate `web/{views,resources,public}`, build `dist/web`, use `/assets` | TASK-159 |
+| TASK-161 | Docs: collocate `docs/wiki` source, build `dist/wiki/assets`, remove `docs/wiki/public` | TASK-158 |
+| TASK-162 | `site build`: preserve `dist/wiki/assets` with temp-and-swap | TASK-161 |
+| TASK-163 | `gen docs`: full static artifact command | TASK-162 |
+| TASK-164 | `gen docs --serve/--watch`; retire `hex site serve/build` | TASK-163, TASK-165 |
+| TASK-165 | `site/provider`: resolve `"assets"` and union theme assets with consistent precedence | TASK-158, TASK-159 |
+| TASK-166 | `hex make docs`: scaffold the consumer docs source layout | TASK-161 |
 
-```text
-m-11 — Frontend & docs artifacts
-```
+Still later:
 
-Epic-level map for grooming:
-
-### A. Record design and decisions
-
-- Write this document.
-- Create proposed decisions: docs source/artifact, frontend contract.
-- Amend decision-22 with the artifact/source boundary and link here.
-- Update decision-11 with the app-owned docs-source consequence.
-- Update `doc-1` after acceptance.
-
-### B. Frontend contract
-
-- Collocate `web/{views,resources,public}` and build to `dist/web`.
-- `/assets` canonical; `/` is hand-authored public/SPA.
-- Disk-backed `asset.Source`; `web/provider` mounts and binds `"assets"`.
-- Remove `PublicDir`; keep `web.Static` for public/SPA.
-- Stable paths first; logical-key manifest/hashing later.
-- Update examples, docs, tests.
-
-### C. Docs source ownership
-
-- Keep docs source at `docs/wiki/` next to `docs/man/`.
-- `docs/wiki/resources` builds directly to `dist/wiki/assets`.
-- `hex make docs` scaffolds consumer `docs/wiki/` source.
-- Keep the framework content/theme/asset-free.
-
-### D. Generated docs artifacts
-
-- `hex gen docs` emits the full `dist/wiki` artifact.
-- `gen docs` merges manifest entries with hand content.
-- `gen openapi` is a separate later artifact.
-- `gen docs` owns `--serve`/`--watch`; the `hex site` CLI is retired.
-- Build output preserves `dist/wiki/assets` via temp-and-swap.
-- Generated reference is build-time only; CI/release is the drift gate.
-
-### E. Introspection
-
-- `hex/introspect` manifest: CLI first, Lua, OpenAPI after m-7.
-- Site source seam: merged FS first; virtual entries later if needed.
-- Special pages: API tab, later code.
-
-### F. Jade
-
-- Keep in m-3/fork backlog.
-- Hex adapter after fork Phase 1.
-- Generator option after adapter + attribute tests.
-- Default stays gohtml unless explicitly changed.
-
-### G. API docs tab
-
-- Keep in m-7 (TASK-100), aligned with special pages/spec artifact.
+- `gen docs` reference entries from introspection (decision-22; CLI/Lua/OpenAPI
+  after m-7/m-8).
+- `gen openapi`.
+- Jade adoption (TASK-61; fork work is in `../jade`).
+- API docs tab (TASK-100).
+- Code reference (decision-23).
 
 ---
 
@@ -755,6 +718,7 @@ for grooming:
 - TASK-114/61 — Jade fork and hex adoption.
 - TASK-119/129 — `hex/gen` library and consumer catalogue.
 - TASK-89/90/154 — site feeds/sitemap, request hooks, redirects.
+- TASK-158…166 — frontend assets and docs artifact pipeline.
 
 ### Plans
 
