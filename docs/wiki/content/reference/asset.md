@@ -45,8 +45,8 @@ asset is the frontend build output.
   year-long immutable cache, while development serves the same tree from a
   configured disk with revalidation.
 - A site or theme project needs one handler for theme files plus built frontend
-  output; the site assets loader merges them into one `fs.FS` and adapts it with
-  `FromFS`.
+  output; the site assets loader builds a set over the project frontend and
+  puts the theme's files underneath with `WithFallback`.
 
 Do not use it for assets that need an SPA fallback or range requests — use
 `Server.Static` from [[HTTP server|hex/web]] for those. Do not use it as a build
@@ -107,16 +107,23 @@ immutable cache stays stale until the URL changes.
 | Symbol | Signature | Notes |
 |---|---|---|
 | `Source` | `type Source interface` | The narrow read surface: `Get`, `Reader`, `Size`, `LastModified`. Satisfied by `disk.Disk` and `FromFS`. |
-| `FromFS` | `func FromFS(fsys fs.FS) Source` | Adapts an embedded, theme, or merged `fs.FS` to a `Source`; a nil FS yields a nil `Source`. |
+| `FromFS` | `func FromFS(fsys fs.FS) Source` | Adapts an embedded, theme, or union-of-filesystems `fs.FS` to a `Source`; a nil FS yields a nil `Source`. |
 | `New` | `func New(opts Options) (*Assets, error)` | Validates `Source`, normalises the prefix, loads and parses the manifest when configured. |
 | `URL` | `func (a *Assets) URL(name string) string` | Resolves a template asset reference to a served URL. |
 | `Prefix` | `func (a *Assets) Prefix() string` | The normalised prefix, with leading and trailing slashes. |
+| `WithFallback` | `func (a *Assets) WithFallback(fallback Source) *Assets` | Returns a copy that serves this set first and `fallback` for names it lacks, keeping the prefix, URL base, cache mode, and manifest. A nil fallback returns the receiver. |
 | `Handler` | `func (a *Assets) Handler() http.Handler` | Serves files under the prefix. |
 | `DefaultPrefix` | `const DefaultPrefix = "/assets/"` | The prefix used when `Options.Prefix` is empty. |
 | `Assets` | `type Assets struct` | The set: source, prefix, URL base, cache mode, manifest map. |
 
 `Assets` has no exported fields. It is constructed once and read-only
-afterwards, so `URL` and `Handler` are safe to call concurrently.
+afterwards, so `URL` and `Handler` are safe to call concurrently. `WithFallback`
+is the one way to layer sets: it returns a copy whose source tries the receiver
+first and the fallback second, leaving both the receiver and the configuration
+(prefix, `URLBase`, cache mode, manifest) intact. A layer owns every name it
+has, so the earlier set always wins a same-named file. The cache mode is
+inherited, so do not put an unhashed fallback (a theme's plain `chroma.css`)
+under an `Immutable` production set.
 
 `LastModified` is part of the `Source` contract so every source exposes
 consistent metadata; the current handler does not emit `Last-Modified` or
@@ -160,7 +167,7 @@ wiring those providers use; you need it only when building a server by hand.
 An app provider resolves the configured disk from the container
 (`container.Make[disk.Disk](app, "disk.web")`) and passes it as `Options.Source`.
 Point a disk at `dist/web` in the disk config instead of calling `os.DirFS` in
-app code; use `asset.FromFS` only for embedded output or a merged theme tree.
+app code; use `asset.FromFS` only for embedded output or a union-of-filesystems theme tree.
 Set `URLBase` only when URLs must point at a CDN or object-storage host.
 
 ```go
@@ -205,12 +212,14 @@ A template then writes `<script src="{{ asset "src/app.js" }}"></script>`, and t
 resolved value changes with the bundler's hash.
 
 Documentation sites use the same wiring, spread across the CLI and the provider:
-`sitecfg.LoadAssets` merges the theme's assets with the built frontend into one
-`fs.FS` and adapts it with `FromFS`, the site provider mounts the resulting
-handler under `Prefix()+"*"`, and passes `Assets.URL` to the renderer as the
-theme's `asset` function. A theme then references its own files and the built
-frontend through one resolution path. See [[Site rendering and themes]] for the
-theme contract and [[Site hooks]] for the build-side hook registry.
+`sitecfg.LoadAssets` builds a set over the built frontend and puts the theme's
+assets underneath with `WithFallback`, the site provider resolves that set (or
+the app's `"assets"` binding) and mounts the handler under `Prefix()+"*"`, and
+passes `Assets.URL` to the renderer as the theme's `asset` function. A theme
+then references its own files and the built frontend through one resolution
+path, and a project build overrides a same-named theme file in both the live
+site and the static export. See [[Site rendering and themes]] for the theme
+contract and [[Site hooks]] for the build-side hook registry.
 
 ## The frontend boundary
 
@@ -317,7 +326,8 @@ no manifest: /assets/assets/app-4f2c1a.js
 
 - `Assets` is immutable after `New`: the source reference, prefix, URL base,
   cache flag, and manifest map are set once. `URL` and `Handler` are safe for
-  concurrent use.
+  concurrent use. `WithFallback` copies the set rather than mutating it, so a
+  layered set is equally safe once returned.
 - The handler streams the file into the response; it owns the opened reader and
   closes it per request (deferred), including the `HEAD` path. It calls
   `Source.Size` first so a directory is a 404, not a 200 with a copy error.

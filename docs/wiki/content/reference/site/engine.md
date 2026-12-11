@@ -348,9 +348,10 @@ index_budget = 0
 
 The provider's embedded defaults supply the same markdown pipeline and an
 unset index budget. This namespace has **no** `theme` or `assets` keys: the
-provider takes a `theme.Theme` and an optional `*asset.Assets` as Go fields,
-because those are filesystems, not configuration values. The content tree's
-`site.toml` layout keys are CLI-only.
+provider takes a `theme.Theme` as a Go field because a theme is a filesystem,
+not a configuration value, and it resolves the app's built frontend from the
+optional `"assets"` binding (or the explicit `Assets` field) instead. The
+content tree's `site.toml` layout keys stay CLI-only.
 
 ## Provider wiring
 
@@ -389,7 +390,7 @@ func main() {
 			Source: os.DirFS("content"),
 			Theme:  th,
 		},
-		&webprovider.Provider{},
+		&webprovider.Provider{}, // Assets set here are bound as "assets" and served by the site provider
 	)
 	if err != nil {
 		panic(err)
@@ -413,8 +414,9 @@ Its lifecycle is deliberate:
 - **Register** reads config, resolves the optional `search` opener, creates the
   hook registry, and binds the site lazily. No site is built yet.
 - **Boot** freezes the registry, adds the Lua block extension when present,
-  builds the first snapshot, mounts the routes, installs the themed 5xx handler,
-  registers the site's MCP tools when `mcp` is bound, and runs `serve.started`.
+  resolves the asset set, builds the first snapshot, mounts the routes, installs
+  the themed 5xx handler, registers the site's MCP tools when `mcp` is bound, and
+  runs `serve.started`.
 - **Reload** rebuilds the site and renderer from the same source, swaps them
   atomically, closes the retired site's index, and runs `site.reloaded`. A
   failed reload keeps the previous snapshot serving.
@@ -422,10 +424,21 @@ Its lifecycle is deliberate:
 
 Register `hex/site/provider` **before** `hex/site/lua/provider`: the site
 provider binds the hook registry in Register, the Lua provider loads scripts
-into it, and Boot freezes it. When a `search.Opener` is bound as `search` by
+into it, and Boot freezes it. Register `hex/web/provider` **after** the site
+provider: Boot runs in registration order, and the web provider starts
+accepting requests in its Boot, so it must come last. The site provider
+resolves `http` and the optional `assets` binding during Boot, after every
+Register has run, so the binding is visible whichever provider's Register
+created it. When a `search.Opener` is bound as `search` by
 `hex/search/provider`, the site indexes through it; otherwise it uses the memory
-driver. Register `hex/web/provider` too — the site provider resolves `http` at
-Boot.
+driver.
+
+Assets resolve in this order: the explicit `Assets` field, then the `"assets"`
+binding that `hex/web/provider` owns, then the theme's own static files alone.
+A theme with no assets and no app set mounts no `/assets/` route; the provider
+still serves pages. When a set exists, the theme's files are the fallback
+layer, so the project frontend overrides a same-named theme file. That matches
+the static export's copy order.
 
 The `site` binding follows a reload, but a previously returned `*site.Site` is
 retired once the requests holding it finish. Resolve per request (as the
@@ -445,7 +458,7 @@ A served site mounts these routes on the `hex/web` server:
 | `GET /search` | Search page; an `HX-Request` gets the results fragment only. |
 | `GET /search-index.json` | Browser search payload. |
 | `GET /api/graph` | Link graph, byte-identical to `graph.json`. |
-| `GET /assets/*` | Theme assets and the project's built frontend, when supplied. |
+| `GET /assets/*` | The resolved asset set: the project frontend, with theme assets underneath. |
 | `GET /*` | Catch-all: an entry slug, then a section landing page (its prefix), then the themed 404. |
 
 HTML responses carry `Cache-Control: no-cache`. Every handler reads the live
@@ -468,7 +481,7 @@ out/
   search/index.html              self-contained client-side search page
   search-index.json              browser search payload
   graph.json                     link graph (same payload as /api/graph)
-  assets/…                       theme assets, then the built frontend
+  assets/…                       theme assets, then the built frontend (project wins)
 ```
 
 The static export runs the same `site.Build` + `render.Renderer` path as

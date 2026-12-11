@@ -42,8 +42,9 @@ import (
 )
 
 // assetsBinding is the container key the configured asset set is bound under.
-// It is a shared contract: view/provider resolves it today, and the site
-// provider's theme-union work (TASK-165) resolves the same key.
+// It is a shared contract: view/provider injects asset() from it, and
+// site/provider serves its documentation site from it (the theme's assets
+// layered underneath).
 const assetsBinding = "assets"
 
 //go:embed config

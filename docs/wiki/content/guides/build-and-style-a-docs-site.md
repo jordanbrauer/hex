@@ -631,7 +631,8 @@ The example project mirrors this with `dist/wiki-example/assets`.
   hex's own `docs/wiki` does — so the export preserves it rather than copying;
   otherwise the conventional sibling `public/` is the fallback.
 - Both are copied into `dist/assets/` by a build and served under `/assets/` by
-  a serve. A project build overrides a same-named theme file in the export.
+  a serve. A project build overrides a same-named theme file in both the export
+  and a live site.
 - An unbuilt frontend is **not** an error. hex copies what the theme ships and
   leaves the missing frontend files missing; only URLs that name them 404.
 - Embedding is the application's choice: `//go:embed all:public` and pass the

@@ -6,15 +6,24 @@
 // ("site" for the *site.Site, "site.renderer" for the *render.Renderer). Boot
 // freezes the registry, attaches the Lua block extension when a block registry
 // is bound ("site.blocks" — resolved at Boot, because site/lua/provider
-// registers after this provider), builds the first snapshot — so Go filters
-// and Lua filters/actions registered by providers after this one are part of
-// the very first build — mounts the rendered routes, including the
-// provider-owned GET /stats page, which themes render through their "stats"
-// template, the search index, the link graph (GET /api/graph, the same payload
-// `hex site build` writes as graph.json), and theme assets on the hex/web
-// server ("http"). 5xx responses render the theme's "500" page when the theme
-// ships one, and fall back to echo's default error response when it does not.
-// Shutdown closes the site's search index.
+// registers after this provider), resolves the asset set (explicit Assets,
+// else the shared "assets" binding, else the theme's own files), builds the
+// first snapshot — so Go filters and Lua filters/actions registered by
+// providers after this one are part of the very first build — mounts the
+// rendered routes, including the provider-owned GET /stats page, which themes
+// render through their "stats" template, the search index, the link graph
+// (GET /api/graph, the same payload `hex site build` writes as graph.json),
+// and the resolved asset set on the hex/web server ("http"). 5xx responses
+// render the theme's "500" page when the theme ships one, and fall back to
+// echo's default error response when it does not. Shutdown closes the site's
+// search index.
+//
+// Assets: an explicit Assets field wins over the container's "assets"
+// binding (bound by hex/web/provider); when neither supplies a set, the
+// theme's own static files are served alone, and a theme with no assets mounts
+// no /assets/ route at all. Either way the theme's files are the fallback
+// layer, so a project frontend overrides a same-named theme asset. This
+// matches the static export's copy order.
 //
 // Provider order: register site/provider **before** hex/site/lua/provider.
 // This provider's Register binds "site.hooks"; the Lua provider's Register
@@ -22,7 +31,11 @@
 // registered first would find no registry, and its site.filter/site.action
 // calls would report the missing binding. Block-only apps are unaffected —
 // "site.blocks" is a soft dependency, and a Go-only app keeps the default
-// empty registry.
+// empty registry. Register hex/web/provider **after** this provider: Boot runs
+// in registration order and the web provider starts accepting requests in its
+// Boot, so it must come last. The site provider resolves "http" and the
+// optional "assets" binding during Boot, not Register, so the binding is
+// visible whichever provider's Register created it.
 //
 // Lifecycle hooks: build.before/build.after and page.rendered fire during each
 // build (Boot and every Reload); serve.started runs once Boot has mounted the
@@ -101,8 +114,12 @@ type Provider struct {
 	// assets). Required — the engine ships no theme.
 	Theme theme.Theme
 
-	// Assets, when set, mounts the application's built frontend under its
-	// prefix and feeds asset() resolution in templates.
+	// Assets, when set, is the application's built frontend. It wins over
+	// the container's "assets" binding (bound by hex/web/provider) and is
+	// served under its prefix. Theme assets are always unioned underneath,
+	// so a project file overrides a same-named theme file. Leave nil to use
+	// the binding when one is bound, or the theme's own assets alone when
+	// neither exists.
 	Assets *asset.Assets
 
 	// Binding is the container name for the *site.Site. Defaults to
@@ -127,6 +144,7 @@ type Provider struct {
 	registry   *hooks.Registry
 	siteOpts   site.Options
 	renderOpts render.Options
+	assets     *asset.Assets
 }
 
 // snapshot is one immutable build of the site plus its renderer. A reload
@@ -236,10 +254,6 @@ func (p *Provider) Register(app provider.Application) error {
 		IndexBudget: wc.Search.IndexBudget,
 	}
 
-	if p.Assets != nil {
-		renderOpts.Asset = p.Assets.URL
-	}
-
 	p.registry = registry
 	p.siteOpts = opts
 	p.renderOpts = renderOpts
@@ -338,11 +352,64 @@ func (p *Provider) acquire() (*snapshot, func(), error) {
 	return p.current, p.mu.RUnlock, nil
 }
 
-// Boot freezes the hook registry, builds the first site and renderer, mounts
-// the site's routes, and runs the serve.started action. Building here — rather
-// than in Register — is what lets app providers registered after site/provider
-// add Go filters before the first build sees them; the freeze makes the set
-// immutable once serving starts.
+// assetsBinding is the shared container key hex/web/provider binds a built
+// frontend under. Its absence is not an error.
+const assetsBinding = "assets"
+
+// resolveAssets picks the asset set to serve, in precedence order: the
+// explicit Assets field, the shared "assets" binding, theme assets alone. The
+// theme's static files are always the fallback layer, so a project frontend
+// overrides a same-named theme file. A nil result means the site has no assets
+// at all and mounts no /assets/ route.
+func (p *Provider) resolveAssets(app provider.Application) (*asset.Assets, error) {
+	assets := p.Assets
+
+	if assets == nil {
+		// Soft dependency: web/provider binds the app's built frontend. A
+		// missing binding simply means the app has none; a malformed or
+		// failing factory degrades the same way, matching the search and
+		// site.blocks soft dependencies.
+		if bound, err := container.Make[*asset.Assets](app, assetsBinding); err == nil {
+			assets = bound
+		}
+	}
+
+	if p.Theme == nil || p.Theme.Assets() == nil {
+		return assets, nil
+	}
+
+	themeAssets := asset.FromFS(p.Theme.Assets())
+
+	if assets == nil {
+		built, err := asset.New(asset.Options{Source: themeAssets})
+		if err != nil {
+			return nil, fmt.Errorf("theme assets: %w", err)
+		}
+
+		return built, nil
+	}
+
+	// The explicit set may already carry theme files (sitecfg.LoadAssets
+	// builds it that way); layering the theme again is harmless and keeps the
+	// provider correct for a bare frontend set.
+	return assets.WithFallback(themeAssets), nil
+}
+
+// assetURL returns the template asset resolver for a set, or nil when the
+// site serves no assets (the renderer then falls back to plain /assets/ URLs).
+func assetURL(assets *asset.Assets) func(string) string {
+	if assets == nil {
+		return nil
+	}
+
+	return assets.URL
+}
+
+// Boot freezes the hook registry, resolves the asset set, builds the first
+// site and renderer, mounts the site's routes, and runs the serve.started
+// action. Building here — rather than in Register — is what lets app providers
+// registered after site/provider add Go filters before the first build sees
+// them; the freeze makes the set immutable once serving starts.
 func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 	if p.registry == nil {
 		p.registry = hooks.New()
@@ -358,6 +425,14 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 	if blocks, err := container.Make[*lua.Blocks](app, "site.blocks"); err == nil {
 		p.siteOpts.Extensions = append(p.siteOpts.Extensions, blocks.Extension())
 	}
+
+	assets, err := p.resolveAssets(app)
+	if err != nil {
+		return fmt.Errorf("site/provider: %w", err)
+	}
+
+	p.assets = assets
+	p.renderOpts.Asset = assetURL(assets)
 
 	snap, err := p.newSnapshot(ctx)
 	if err != nil {
@@ -639,9 +714,9 @@ func (p *Provider) mount(srv *web.Server) {
 
 	p.mountJSONRoutes(e)
 
-	if p.Assets != nil {
-		e.GET(p.Assets.Prefix()+"*", echo.WrapHandler(p.Assets.Handler()))
-		e.HEAD(p.Assets.Prefix()+"*", echo.WrapHandler(p.Assets.Handler()))
+	if p.assets != nil {
+		e.GET(p.assets.Prefix()+"*", echo.WrapHandler(p.assets.Handler()))
+		e.HEAD(p.assets.Prefix()+"*", echo.WrapHandler(p.assets.Handler()))
 	}
 
 	// Entries and section landing pages share the catch-all: sections must

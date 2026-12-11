@@ -259,6 +259,62 @@ func TestURL_manifestDropsEmptyFilesAndSurfacesMalformedJSON(t *testing.T) {
 	}
 }
 
+func TestAssets_WithFallbackPrefersThePrimarySourceAndKeepsConfiguration(t *testing.T) {
+	primary := fstest.MapFS{
+		"manifest.json": {Data: []byte(`{"src/app.js": {"file": "app.js"}}`)},
+		"app.js":        {Data: []byte("project app")},
+		"shared.css":    {Data: []byte("project css")},
+	}
+	fallback := fstest.MapFS{
+		"shared.css": {Data: []byte("theme css")},
+		"theme.css":  {Data: []byte("theme only")},
+	}
+
+	a, err := asset.New(asset.Options{
+		Source:       asset.FromFS(primary),
+		ManifestPath: "manifest.json",
+		Prefix:       "/static/",
+		URLBase:      "https://cdn.example.com/",
+		Immutable:    true,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	merged := a.WithFallback(asset.FromFS(fallback))
+
+	// The primary layer wins for names it carries...
+	if got := get(t, merged, "/static/shared.css").Body.String(); got != "project css" {
+		t.Errorf("GET shared.css = %q, want the primary copy", got)
+	}
+
+	// ...and the fallback fills the names it does not.
+	if got := get(t, merged, "/static/theme.css").Body.String(); got != "theme only" {
+		t.Errorf("GET theme.css = %q, want the fallback copy", got)
+	}
+
+	// Prefix, URLBase, manifest resolution and cache policy survive the
+	// overlay: a fallback must not quietly reset a configured set.
+	if got, want := merged.URL("src/app.js"), "https://cdn.example.com/static/app.js"; got != want {
+		t.Errorf("URL(src/app.js) = %q, want %q", got, want)
+	}
+
+	if cc := get(t, merged, "/static/theme.css").Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("Cache-Control = %q, want the primary set's immutable policy", cc)
+	}
+
+	// The receiver is not modified: without the fallback its own misses stay
+	// misses.
+	if rec := get(t, a, "/static/theme.css"); rec.Code != http.StatusNotFound {
+		t.Errorf("GET theme.css without the fallback = %d, want 404", rec.Code)
+	}
+
+	// A nil fallback leaves the set unchanged.
+	if got := a.WithFallback(nil); got != a {
+		t.Error("WithFallback(nil) = a new set, want the receiver")
+	}
+}
+
 func TestHandler_servesFilesWithCacheBehavior(t *testing.T) {
 	prod, _ := asset.New(asset.Options{Source: distSource(t), Immutable: true})
 	dev, _ := asset.New(asset.Options{Source: distSource(t)})

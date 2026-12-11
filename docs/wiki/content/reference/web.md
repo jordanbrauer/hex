@@ -359,9 +359,11 @@ missing or malformed manifest fails startup rather than the first request.
 The set is mounted under `Assets.Prefix()` (default `/assets/`) for `GET` and
 `HEAD`, with the cache policy and manifest resolution from [[Assets]]. When
 `hex/view/provider` registers after the web provider, templates get the
-corresponding `asset` func (see [[Views]]). Without a configured set none of
-this appears: `Server.Static` keeps the hand-authored public files and the SPA
-fallback.
+corresponding `asset` func (see [[Views]]). `hex/site/provider` also reads the
+binding — during Boot, when its own `Assets` field is nil — and serves the set
+with the theme's assets as a fallback layer (see [[Site engine]]). Without a
+configured set none of this appears: `Server.Static` keeps the hand-authored
+public files and the SPA fallback.
 
 ## Compression
 

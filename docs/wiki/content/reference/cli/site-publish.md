@@ -80,7 +80,9 @@ correctly exports correctly. Highest precedence first:
    `<dir>/../public` then `<dir>/public`.
 
 A project with no theme anywhere is an error. A project with no built frontend
-is not: only the theme's own files are served, and `/assets/` URLs 404. The
+is not: only the theme's own files are served, so URLs naming frontend files
+404. When both exist, the theme's files are the fallback layer, so the project
+frontend overrides a same-named theme file in `serve` and `build` alike. The
 theme contract itself is [[Site rendering and themes]].
 
 ## `hex site build`

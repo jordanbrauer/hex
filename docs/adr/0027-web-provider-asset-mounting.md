@@ -62,8 +62,9 @@ separate places kept the scaffold on the weaker one.
 - Apps that configure an asset set get one contract: the frontend build
   writes its output, the provider mounts it at `/assets/`, and templates use
   `asset()`.
-- The `"assets"` binding is shared state: `hex/view/provider` reads it today,
-  and the site provider's theme-union work (TASK-165) resolves the same key.
+- The `"assets"` binding is shared state: `hex/view/provider` reads it for the
+  `asset` template func, and `hex/site/provider` serves its docs site from it,
+  layering the theme's own assets underneath the app's built frontend.
   Explicit fields continue to win where a provider has one.
 - Apps without a built frontend keep working unchanged; they simply never see
   the `"assets"` binding or the `asset` func.

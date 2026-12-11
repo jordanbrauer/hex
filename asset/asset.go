@@ -250,6 +250,75 @@ func (a *Assets) URL(name string) string {
 // slashes).
 func (a *Assets) Prefix() string { return a.prefix }
 
+// WithFallback returns a copy of the set that serves this set's files first
+// and falls back to fallback for names this set cannot serve. Prefix, URLBase,
+// cache policy and manifest resolution are unchanged, so a project frontend
+// can override individual files in a theme bundle without giving up its own
+// URL convention. A nil fallback returns the set unchanged. The receiver is
+// not modified.
+func (a *Assets) WithFallback(fallback Source) *Assets {
+	if fallback == nil {
+		return a
+	}
+
+	clone := *a
+	clone.source = layeredSource{a.source, fallback}
+
+	return &clone
+}
+
+// layeredSource resolves a path from the first source that has it. The
+// fallback is only consulted when the primary errors, which makes an earlier
+// layer authoritative for every name it carries.
+type layeredSource []Source
+
+// Get reads the path from the first source that has it.
+func (s layeredSource) Get(ctx context.Context, path string) ([]byte, error) {
+	return first(s, func(src Source) ([]byte, error) { return src.Get(ctx, path) })
+}
+
+// Reader opens the path from the first source that has it, rejecting
+// directories.
+func (s layeredSource) Reader(ctx context.Context, path string) (io.ReadCloser, error) {
+	return first(s, func(src Source) (io.ReadCloser, error) { return src.Reader(ctx, path) })
+}
+
+// Size reports the path's length from the first source that has it.
+func (s layeredSource) Size(ctx context.Context, path string) (int64, error) {
+	return first(s, func(src Source) (int64, error) { return src.Size(ctx, path) })
+}
+
+// LastModified reports the path's modification time from the first source
+// that has it.
+func (s layeredSource) LastModified(ctx context.Context, path string) (time.Time, error) {
+	return first(s, func(src Source) (time.Time, error) { return src.LastModified(ctx, path) })
+}
+
+// first returns the first layered source's successful result, or the first
+// error when every layer fails. An empty layer list reports fs.ErrNotExist.
+func first[T any](layers []Source, read func(Source) (T, error)) (T, error) {
+	var firstErr error
+
+	for _, src := range layers {
+		v, err := read(src)
+		if err == nil {
+			return v, nil
+		}
+
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+
+	if firstErr == nil {
+		firstErr = fs.ErrNotExist
+	}
+
+	var zero T
+
+	return zero, firstErr
+}
+
 // Handler serves the built files under the prefix with the configured cache
 // behavior. Unknown paths 404; requests cannot escape the source root.
 func (a *Assets) Handler() http.Handler {

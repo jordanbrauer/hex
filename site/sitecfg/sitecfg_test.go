@@ -2,12 +2,17 @@ package sitecfg_test
 
 import (
 	_ "embed"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/site/sitecfg"
+	"github.com/jordanbrauer/hex/site/theme"
 )
 
 // layoutFixture is a content site.toml declaring its own theme/assets layout.
@@ -229,6 +234,83 @@ func TestLoadSiteFile_readsTheLayoutKeys(t *testing.T) {
 	if layout.Assets != bundle {
 		t.Errorf("Assets = %q, want %q", layout.Assets, bundle)
 	}
+}
+
+func TestLoadAssets_prefersTheProjectFrontendOverThemeAssets(t *testing.T) {
+	frontend := t.TempDir()
+
+	for name, body := range map[string]string{
+		"shared.css": "/* project copy */",
+		"app.css":    "/* project only */",
+	} {
+		if err := os.WriteFile(filepath.Join(frontend, name), []byte(body), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	brand := theme.FromFS(fstest.MapFS{}, fstest.MapFS{
+		"shared.css": {Data: []byte("/* theme copy */")},
+		"theme.css":  {Data: []byte("/* theme only */")},
+	})
+
+	assets, err := sitecfg.LoadAssets(brand, false, frontend)
+	if err != nil {
+		t.Fatalf("LoadAssets: %v", err)
+	}
+
+	// The project frontend is the primary layer: a same-named file is the
+	// project's, and theme-only files still fall through.
+	if got := getAsset(t, assets, "/assets/shared.css"); got != "/* project copy */" {
+		t.Errorf("GET shared.css = %q, want the project copy", got)
+	}
+
+	if got := getAsset(t, assets, "/assets/theme.css"); got != "/* theme only */" {
+		t.Errorf("GET theme.css = %q, want the theme fallback", got)
+	}
+
+	if got := getAsset(t, assets, "/assets/app.css"); got != "/* project only */" {
+		t.Errorf("GET app.css = %q, want the project-only file", got)
+	}
+}
+
+func TestLoadAssets_servesTheThemeAloneWhenTheProjectHasNoFrontend(t *testing.T) {
+	brand := theme.FromFS(fstest.MapFS{}, fstest.MapFS{
+		"theme.css": {Data: []byte("/* theme only */")},
+	})
+
+	assets, err := sitecfg.LoadAssets(brand, false, "")
+	if err != nil {
+		t.Fatalf("LoadAssets: %v", err)
+	}
+
+	if got := getAsset(t, assets, "/assets/theme.css"); got != "/* theme only */" {
+		t.Errorf("GET theme.css = %q, want the theme copy", got)
+	}
+}
+
+func TestLoadAssets_returnsNilWhenNeitherLayerExists(t *testing.T) {
+	assets, err := sitecfg.LoadAssets(theme.FromFS(fstest.MapFS{}, nil), false, "")
+	if err != nil {
+		t.Fatalf("LoadAssets: %v", err)
+	}
+
+	if assets != nil {
+		t.Errorf("LoadAssets without theme or frontend assets = %v, want nil", assets)
+	}
+}
+
+// getAsset serves path through the set's handler and returns the body.
+func getAsset(t *testing.T, assets *asset.Assets, path string) string {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	assets.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", path, rec.Code)
+	}
+
+	return rec.Body.String()
 }
 
 func TestLoadAssets_rejectsAPathThatIsNotADirectory(t *testing.T) {

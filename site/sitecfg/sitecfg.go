@@ -295,28 +295,22 @@ func LoadTheme(dir string) (theme.Theme, error) {
 
 // LoadAssets wraps the theme's static assets, plus an optional project
 // frontend build directory (see ResolveLayout), in a hex/asset set for
-// serving. Returns nil when neither exists (no handler mounted).
+// serving. The project frontend is the primary layer and the theme's files
+// are the fallback, so a project build overrides a same-named theme asset —
+// the same precedence the static export copies with. Returns nil when neither
+// exists (no handler mounted).
 func LoadAssets(th theme.Theme, dev bool, frontendDir string) (*asset.Assets, error) {
-	var fsys []fs.FS
-
-	if th != nil && th.Assets() != nil {
-		fsys = append(fsys, th.Assets())
+	frontend, err := frontendSource(frontendDir)
+	if err != nil {
+		return nil, err
 	}
 
-	if frontendDir != "" {
-		info, err := os.Stat(frontendDir)
-		if err != nil {
-			return nil, fmt.Errorf("site: frontend directory %q: %w", frontendDir, err)
-		}
-
-		if !info.IsDir() {
-			return nil, fmt.Errorf("site: frontend directory %q: not a directory", frontendDir)
-		}
-
-		fsys = append(fsys, os.DirFS(frontendDir))
+	var themeAssets fs.FS
+	if th != nil {
+		themeAssets = th.Assets()
 	}
 
-	if len(fsys) == 0 {
+	if frontend == nil && themeAssets == nil {
 		return nil, nil
 	}
 
@@ -326,34 +320,40 @@ func LoadAssets(th theme.Theme, dev bool, frontendDir string) (*asset.Assets, er
 	// caching belongs to hashed filenames; that is tracked separately.
 	_ = dev
 
-	return asset.New(asset.Options{Source: asset.FromFS(union(fsys))})
+	if frontend == nil {
+		return asset.New(asset.Options{Source: asset.FromFS(themeAssets)})
+	}
+
+	assets, err := asset.New(asset.Options{Source: frontend})
+	if err != nil {
+		return nil, err
+	}
+
+	if themeAssets == nil {
+		return assets, nil
+	}
+
+	return assets.WithFallback(asset.FromFS(themeAssets)), nil
 }
 
-// union resolves files from the first filesystem that has them; earlier
-// entries win (a project build overrides a theme's bundled copy).
-type unionFS []fs.FS
-
-func union(fsys []fs.FS) fs.FS { return unionFS(fsys) }
-
-func (u unionFS) Open(name string) (fs.File, error) {
-	var firstErr error
-
-	for _, f := range u {
-		file, err := f.Open(name)
-		if err == nil {
-			return file, nil
-		}
-
-		if firstErr == nil {
-			firstErr = err
-		}
+// frontendSource adapts a project frontend directory to an asset Source. An
+// empty directory means the project has no built frontend; a path that exists
+// but is not a directory is an error rather than a silent fallback.
+func frontendSource(dir string) (asset.Source, error) {
+	if dir == "" {
+		return nil, nil
 	}
 
-	if firstErr == nil {
-		firstErr = fs.ErrNotExist
+	info, err := os.Stat(dir)
+	if err != nil {
+		return nil, fmt.Errorf("site: frontend directory %q: %w", dir, err)
 	}
 
-	return nil, firstErr
+	if !info.IsDir() {
+		return nil, fmt.Errorf("site: frontend directory %q: not a directory", dir)
+	}
+
+	return asset.FromFS(os.DirFS(dir)), nil
 }
 
 // MarkdownPipeline resolves the docs markdown pipeline for a content tree:

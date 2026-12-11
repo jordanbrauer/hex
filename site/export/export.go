@@ -309,7 +309,8 @@ func writeJSON(write writeFunc, rel string, encode func() ([]byte, error)) error
 // ones: the previous build's assets are the base (preserveOutputAssets), this
 // run's theme assets refresh the files the theme owns, and the project
 // frontend resolved from site.toml wins over both, so the project's own
-// frontend stays authoritative over theme files.
+// frontend stays authoritative over theme files — the same
+// project-frontend-over-theme precedence sitecfg.LoadAssets serves with.
 func writeAssets(out string, in *exportInputs) error {
 	// Theme static assets (css/js the theme ships as source, e.g. code
 	// highlighting styles). A project's built frontend is copied alongside

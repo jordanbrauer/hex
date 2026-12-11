@@ -180,9 +180,11 @@ of them by declaring the same key in `WithFuncs` or its `Funcs()`.
 | `verificationLabel` | `func(site.Verification) string` | "Verified Jan 2026", "Expired Jan 2026", or "Unverified". |
 | `sectionURL` | `func(string) string` | A section name's prefix, or `/` when unknown. |
 
-The provider passes `*asset.Assets.URL` as `Options.Asset` when it has a built
-frontend, so a manifest entry resolves to its hashed file and anything else
-falls through to the plain name. See [[Assets]] for the serving side.
+The provider passes `*asset.Assets.URL` as `Options.Asset` whenever it resolved
+an asset set — the explicit `Assets` field, the app's `"assets"` binding, or
+the theme's own files — so a manifest entry resolves to its hashed file and
+anything else falls through to the plain name. See [[Assets]] for the serving
+side and [[Site engine]] for the resolution precedence.
 
 ## Page templates
 

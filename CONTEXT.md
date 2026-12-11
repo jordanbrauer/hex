@@ -180,7 +180,7 @@ One markdown file loaded by `hex/content` — path, slug, untyped frontmatter pl
 _Avoid_: Entry
 
 **Asset**:
-A built frontend file (JS/CSS/image) served through `hex/asset` from an application-supplied `asset.Source` — a `hex/disk` disk or an `fs.FS` adapter — with `asset()` resolution for templates. `hex/web/provider` mounts the configured set under its prefix and binds it as `"assets"`; `hex/view/provider` injects `asset()` from that binding. `web.Static` is the separate hand-authored public-files and SPA path. The generated scaffold builds to `dist/web` (the app-owned `disk.web` disk) and serves hand-authored `web/public` files at `/`; nothing under `dist/` is committed.
+A built frontend file (JS/CSS/image) served through `hex/asset` from an application-supplied `asset.Source` — a `hex/disk` disk or an `fs.FS` adapter — with `asset()` resolution for templates. `hex/web/provider` mounts the configured set under its prefix and binds it as `"assets"`; `hex/view/provider` injects `asset()` from that binding, and `hex/site/provider` serves its docs site from it (explicit `Assets` first, then the binding, then the theme's files alone), layering theme assets underneath so the project frontend wins. `web.Static` is the separate hand-authored public-files and SPA path. The generated scaffold builds to `dist/web` (the app-owned `disk.web` disk) and serves hand-authored `web/public` files at `/`; nothing under `dist/` is committed.
 _Avoid_: Static file, resource
 
 **Layout** (site):

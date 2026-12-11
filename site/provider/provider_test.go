@@ -384,6 +384,146 @@ func TestProvider_servesSearchIndexAndHashedAssets(t *testing.T) {
 	}
 }
 
+// assetsBinder stands in for hex/web/provider: it binds a built frontend as
+// the shared "assets" key without opening a listener.
+type assetsBinder struct {
+	hexprovider.Base
+
+	assets *asset.Assets
+}
+
+// Register binds the set under the shared "assets" key.
+func (p *assetsBinder) Register(app hexprovider.Application) error {
+	app.Singleton("assets", func(*container.Container) (any, error) {
+		return p.assets, nil
+	})
+
+	return nil
+}
+
+// assetsFrom builds a set over an in-memory frontend tree.
+func assetsFrom(t *testing.T, files fstest.MapFS) *asset.Assets {
+	t.Helper()
+
+	set, err := asset.New(asset.Options{Source: asset.FromFS(files)})
+	if err != nil {
+		t.Fatalf("asset.New: %v", err)
+	}
+
+	return set
+}
+
+func TestProvider_resolvesTheSharedAssetsBinding(t *testing.T) {
+	bound, err := asset.New(asset.Options{
+		Source: asset.FromFS(fstest.MapFS{
+			"css/bound.css": {Data: []byte("/* shared binding */")},
+		}),
+		Prefix: "/static/",
+	})
+	if err != nil {
+		t.Fatalf("asset.New: %v", err)
+	}
+
+	stub, _, _ := bootWith(t, false, false, []hexprovider.Service{&assetsBinder{assets: bound}}, func(p *provider.Provider) {
+		p.Assets = nil
+	})
+
+	rec := get(t, stub, "/static/css/bound.css")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET bound asset = %d, want 200", rec.Code)
+	}
+
+	if body := rec.Body.String(); !strings.Contains(body, "shared binding") {
+		t.Errorf("GET bound asset = %q, want the shared set's file", body)
+	}
+
+	// The binding's prefix reaches templates through the resolved set...
+	if page := get(t, stub, "/").Body.String(); !strings.Contains(page, `href="/static/chroma.css"`) {
+		t.Errorf("page does not resolve asset() through the bound set (want /static/chroma.css): %.300q", page)
+	}
+
+	// ...and theme files remain the fallback layer under that same prefix.
+	if body := get(t, stub, "/static/chroma.css").Body.String(); !strings.Contains(body, ".chroma") {
+		t.Errorf("GET theme fallback = %.80q, want the theme stylesheet", body)
+	}
+}
+
+func TestProvider_prefersExplicitAssetsOverTheBinding(t *testing.T) {
+	explicit := assetsFrom(t, fstest.MapFS{
+		"shared.css": {Data: []byte("/* explicit */")},
+	})
+	bound := assetsFrom(t, fstest.MapFS{
+		"shared.css": {Data: []byte("/* binding */")},
+	})
+
+	stub, _, _ := bootWith(t, false, false, []hexprovider.Service{&assetsBinder{assets: bound}}, func(p *provider.Provider) {
+		p.Assets = explicit
+	})
+
+	if body := get(t, stub, "/assets/shared.css").Body.String(); !strings.Contains(body, "explicit") {
+		t.Errorf("GET shared.css = %q, want the explicit set's copy", body)
+	}
+}
+
+func TestProvider_servesThemeAssetsWhenNoAssetSetExists(t *testing.T) {
+	// No explicit set and no "assets" binding: the theme's own files are
+	// still served, so a theme-only site is not silently blank.
+	stub, _, _ := boot(t, false, false, func(p *provider.Provider) { p.Assets = nil })
+
+	rec := get(t, stub, "/assets/chroma.css")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET theme asset = %d, want 200", rec.Code)
+	}
+
+	if body := rec.Body.String(); !strings.Contains(body, ".chroma") {
+		t.Errorf("GET theme asset = %.80q, want the theme stylesheet", body)
+	}
+}
+
+func TestProvider_unionsThemeAssetsUnderTheProjectFrontend(t *testing.T) {
+	// The project frontend overrides a same-named theme file and still
+	// serves its own files; the theme remains the fallback layer.
+	frontend := assetsFrom(t, fstest.MapFS{
+		"chroma.css":  {Data: []byte("/* project chroma */")},
+		"css/app.css": {Data: []byte("/* project app */")},
+	})
+
+	stub, _, _ := boot(t, false, false, func(p *provider.Provider) { p.Assets = frontend })
+
+	if body := get(t, stub, "/assets/chroma.css").Body.String(); !strings.Contains(body, "project chroma") {
+		t.Errorf("GET chroma.css = %q, want the project override", body)
+	}
+
+	if body := get(t, stub, "/assets/css/app.css").Body.String(); !strings.Contains(body, "project app") {
+		t.Errorf("GET css/app.css = %q, want the project file", body)
+	}
+}
+
+func TestProvider_withoutAnyAssetsStillServesTheTheme(t *testing.T) {
+	bare, err := theme.FromDirectory(os.DirFS("testdata/theme-bare"))
+	if err != nil {
+		t.Fatalf("bare theme: %v", err)
+	}
+
+	stub, _, _ := boot(t, false, false, func(p *provider.Provider) {
+		p.Theme = bare
+		p.Assets = nil
+	})
+
+	// The provider is usable: a page renders from the theme...
+	if rec := get(t, stub, "/nope"); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "Nothing here") {
+		t.Errorf("GET /nope = %d %.80q, want the themed not-found page", rec.Code, rec.Body.String())
+	}
+
+	// ...and no /assets/ route is mounted when neither the theme nor the app
+	// supplies a set.
+	for _, route := range stub.server.Echo().Routes() {
+		if strings.HasPrefix(route.Path, "/assets/") {
+			t.Errorf("route %q is mounted, want no /assets/ route without an asset set", route.Path)
+		}
+	}
+}
+
 // withErrorPage layers the 500 fixture theme at dir over the boot theme,
 // opting the provider into themed server errors without changing
 // testdata/theme (which the other tests boot as-is).
