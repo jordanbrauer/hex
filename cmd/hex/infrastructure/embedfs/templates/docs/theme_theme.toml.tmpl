@@ -1,0 +1,17 @@
+# Design tokens: the renderer emits these as CSS custom properties on every
+# page, so one file drives the palette and layout numbers in the stylesheet.
+[theme]
+name = "{{lower .Name}}-docs"
+
+[tokens]
+color-bg = "#ffffff"
+color-surface = "#f6f7f9"
+color-text = "#16181d"
+color-muted = "#5b6472"
+color-accent = "#3056d3"
+color-accent-text = "#ffffff"
+color-border = "#e5e7eb"
+font-sans = "system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+font-mono = "ui-monospace, SFMono-Regular, Menlo, monospace"
+radius = "8px"
+max-width = "46rem"

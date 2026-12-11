@@ -1,0 +1,15 @@
+{
+  "name": "{{lower .Name}}-docs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "description": "Frontend for the {{.Title}} documentation site (docs/wiki). Scaffolded once by `hex make docs` and owned by hand. Vite builds straight into dist/wiki/assets, which `hex gen docs` preserves.",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch"
+  },
+  "devDependencies": {
+    "vite": "^6.0.11"
+  }
+}

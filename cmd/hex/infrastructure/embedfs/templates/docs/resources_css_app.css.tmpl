@@ -1,0 +1,141 @@
+/*
+ * Project styles for the documentation site.
+ *
+ * Vite builds this file to dist/wiki/assets/css/app.css; `hex gen docs`
+ * preserves that directory across the artifact swap. The theme's tokens arrive
+ * as CSS custom properties on :root, so use var(--hex-…) rather than
+ * hard-coding colours or sizes.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  max-width: var(--hex-max-width);
+  margin: 2rem auto;
+  padding: 0 1rem;
+  font-family: var(--hex-font-sans);
+  color: var(--hex-color-text);
+  background: var(--hex-color-bg);
+  line-height: 1.65;
+}
+
+a {
+  color: var(--hex-color-accent);
+  text-underline-offset: 2px;
+}
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--hex-color-border);
+}
+
+.site-title {
+  font-weight: 700;
+  color: var(--hex-color-text);
+  text-decoration: none;
+}
+
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-size: 0.95rem;
+}
+
+.site-footer {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--hex-color-border);
+  color: var(--hex-color-muted);
+  font-size: 0.9rem;
+}
+
+.lede {
+  color: var(--hex-color-muted);
+  font-size: 1.1rem;
+}
+
+.muted {
+  color: var(--hex-color-muted);
+}
+
+.breadcrumbs,
+.toc,
+.missing,
+.backlinks {
+  color: var(--hex-color-muted);
+  font-size: 0.9rem;
+}
+
+.toc,
+.missing,
+.backlinks {
+  margin: 1.5rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--hex-color-border);
+  border-radius: var(--hex-radius);
+  background: var(--hex-color-surface);
+}
+
+.toc ul,
+.backlinks ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.tag-cloud,
+.lexicon-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.tag {
+  font-size: 0.85rem;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 1rem;
+  border-radius: var(--hex-radius);
+  background: var(--hex-color-surface);
+}
+
+code {
+  font-family: var(--hex-font-mono);
+  font-size: 0.9em;
+}
+
+.search-form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.search-form input {
+  flex: 1;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--hex-color-border);
+  border-radius: var(--hex-radius);
+  font: inherit;
+}
+
+.search-form button {
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: var(--hex-radius);
+  background: var(--hex-color-accent);
+  color: var(--hex-color-accent-text);
+  font: inherit;
+  cursor: pointer;
+}

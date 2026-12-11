@@ -191,7 +191,8 @@ Runnable example apps under [`examples/`](./examples):
   and verify the artifact; CI runs it on every push to main and every
   pull request, and the release workflow attaches a tagged tarball to
   the GitHub Release. The site is a release artifact, never embedded and
-  never deployed to Pages (ADR-0023).
+  never deployed to Pages (ADR-0023). A consumer app gets its own starter
+  source with `hex make docs`, then builds it with `hex gen docs`.
 - [`docs/adr/`](./docs/adr) — architecture decisions, numbered and
   written in past tense. Read the ADR covering the area you're touching
   before changing it.

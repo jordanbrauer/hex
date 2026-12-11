@@ -1,0 +1,6 @@
+{{define "tags"}}{{template "partials/header" .}}
+<h1>Tags</h1>
+<ul class="tag-cloud">
+  {{range .Tags}}<li><a href="/tag/{{.Slug}}">{{.Display}}</a> <span class="muted">{{.Count}}</span></li>{{end}}
+</ul>
+{{template "partials/footer" .}}{{end}}

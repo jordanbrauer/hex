@@ -146,7 +146,8 @@ Unlike `man` and `lua`, this artifact is never committed: it is build output
 under the app's `dist/` tree. The directory is replaced only after a successful
 build, an existing `dist/wiki/assets` is preserved, and stale pages from an
 earlier run never survive. See [[Build and style a docs site]] for the source
-and frontend layout.
+and frontend layout; `hex make docs` scaffolds that source tree and the
+`just docs-*` recipes.
 
 With `--serve` the same source boots a dedicated site application — config,
 search, site, and web providers, plus `mcp` with `--mcp` — and serves the
@@ -186,7 +187,10 @@ narrow command tree. All paths resolve against the working directory, and
 nothing is embedded in the binary: run it from the application root, and an
 installed `hex` reads the app's docs source where it is invoked. `--dir` is the
 same override for either mode, which is how a docs-only project (like
-`examples/wiki`) builds with the CLI rather than an app of its own.
+`examples/wiki`) builds with the CLI rather than an app of its own. Inside a
+hex project, `hex make docs` writes the default source at
+`docs/wiki/{content,theme,resources}` plus the frontend config, so this command
+needs no flags there.
 
 The retired `hex site build` and `hex site serve` commands map onto this one
 with no alias: `--dir` takes the old positional `[dir]` argument, `--out` keeps

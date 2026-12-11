@@ -1,6 +1,6 @@
 ---
 title: hex make
-summary: "Every hex generator — provider, domain, adapter, controller, command, migration, frontend, lua — with its flags, emitted files, marker wiring, shared dry-run/json output, and the marker-comment contract."
+summary: "Every hex generator — provider, domain, adapter, controller, command, migration, frontend, docs, lua — with its flags, emitted files, marker wiring, shared dry-run/json output, and the marker-comment contract."
 aliases: [hex make command, make, generators, scaffolded code, code generator]
 tags: [reference, cli]
 verified_until: 2027-06-08
@@ -41,6 +41,7 @@ error: go.mod not found (are you inside a hex project?)
 | `hex make command --group` | `<name>` | `app/command/<group>/<name>.go` plus the group's `root.go` | `// hex:commands:<group>`, then `// hex:commands` |
 | `hex make migration` | `<name>` | `database/migrations/<timestamp>_<name>.{up,down}.sql` | nothing |
 | `hex make frontend` | — | the frontend stack (see below) | `// hex:providers` in `app/boot.go` |
+| `hex make docs` | — | `docs/wiki/{content,theme,resources,package.json,vite.config.js}` plus a README | a managed `docs-*` recipe block in `justfile`, and the docs outputs in `.gitignore` |
 | `hex make lua` | `<package>` | `<package>/lua/…` plus the app catalogue | `// hex:lua-modules`, `// hex:commands`, and with `--provider` `// hex:providers` |
 
 Arguments to the code generators (`provider`, `domain`, `adapter`,
@@ -441,6 +442,66 @@ or copies the recipes in.
 bundled corepack provisions the exact version. Install dependencies with
 `pnpm install` and commit the `pnpm-lock.yaml` it writes. See [[Views]] for the
 template naming the generated views follow.
+
+## Making a docs site
+
+```text
+hex make docs [flags]
+
+--title string   site title (default: the module name, humanized)
+```
+
+`hex make docs` writes the collocated documentation source `hex gen docs`
+reads, as a small starter you own from then on — not a copy of hex's own site.
+There is no Go code: a docs site is content, a theme, and optionally a built
+frontend ([[Build and style a docs site]]).
+
+| Path | What it is |
+|---|---|
+| `docs/wiki/content/site.toml` | Identity, explicit sections, and the relative theme/assets layout. |
+| `docs/wiki/content/start/overview.md` | The starter page. |
+| `docs/wiki/theme/theme.toml` | Design tokens, emitted as CSS custom properties on every page. |
+| `docs/wiki/theme/templates/` | One `html/template` per page kind, plus `partials/header` and `partials/footer`. |
+| `docs/wiki/resources/` | Frontend CSS and JS. |
+| `docs/wiki/package.json`, `docs/wiki/vite.config.js` | The Vite build, writing `dist/wiki/assets`. |
+| `docs/wiki/README.md` | The build workflow, next to the source. |
+
+The theme templates are copied verbatim: they are the site engine's templates,
+not generator templates. The frontend depends on Vite only, and `site.toml`
+points `theme` at `../theme` and `assets` at `../../../dist/wiki/assets`, so
+`hex gen docs` and `hex gen docs --serve` need no flags from the project root.
+The generated site depends on no framework theme, content, or assets:
+everything is copied into `docs/wiki/` and owned by hand, so the starter is a
+working site rather than a framework default.
+
+It also wires the artifact workflow. An existing `justfile` gains one managed
+recipe block, and `.gitignore` gains the docs install/build outputs:
+
+| Recipe | Runs |
+|---|---|
+| `just docs-install` | `cd docs/wiki && pnpm install` |
+| `just docs-fe` | `cd docs/wiki && pnpm exec vite build` (`dist/wiki/assets`) |
+| `just docs-build` | `docs-fe`, then `hex gen docs` (`dist/wiki`) |
+| `just docs-serve` | `hex gen docs --serve --dev` |
+
+Both merges are idempotent: a rerun never duplicates the recipe block or an
+ignore line, existing recipes survive, and an existing `/dist/` line is not
+repeated. A project without a justfile is left alone, and a missing
+`.gitignore` is created. A justfile that already defines a `docs-*` recipe is
+refused before anything is written, rather than gaining a duplicate definition
+that `just` cannot parse. The check reads the project's own justfile only: a
+conflicting recipe imported from another justfile is not detected, so `just`
+reports that duplicate. Files are refused before anything is written when a
+target already exists, so a rerun over an existing docs tree needs `--force`.
+
+The title is written into quoted TOML, JSON, and YAML strings, so quotes,
+backslashes, and control characters are rejected rather than escaped.
+
+```bash
+hex make docs --title "Acme Docs"
+cd docs/wiki && pnpm install && pnpm run build
+cd ../.. && hex gen docs
+```
 
 ## Making a Lua binding package
 

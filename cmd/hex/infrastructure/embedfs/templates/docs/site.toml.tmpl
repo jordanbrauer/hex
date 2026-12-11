@@ -1,0 +1,21 @@
+# Documentation site identity and structure for {{.Title}}.
+#
+# `hex gen docs` discovers one section per top-level content directory by
+# default; the [[sections]] block below sets the display order and titles
+# explicitly. Entries belong to the longest matching prefix.
+
+title = "{{.Title}}"
+description = "Documentation for {{.Title}}."
+# github_url = "https://github.com/you/{{.Name}}"
+
+# Project layout, relative to this content directory. `hex gen docs` and
+# `hex gen docs --serve` resolve both without flags. The docs frontend builds
+# straight into the artifact's asset directory declared here, which
+# `hex gen docs` preserves across the temp-and-swap.
+theme = "../theme"
+assets = "../../../dist/wiki/assets"
+
+[[sections]]
+name = "start"
+prefix = "/start/"
+title = "Start here"

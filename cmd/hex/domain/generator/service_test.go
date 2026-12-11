@@ -830,3 +830,46 @@ func TestRenderFile_rejectsUnparseableGoBeforeWriting(t *testing.T) {
 		t.Errorf("target written despite the format error: %v", statErr)
 	}
 }
+
+// TestCopy_writesTheTemplateVerbatim proves Copy is the scaffold-asset path:
+// a file that is itself a template for another engine keeps its actions and is
+// never evaluated against the generator's data.
+func TestCopy_writesTheTemplateVerbatim(t *testing.T) {
+	const body = `{{define "index"}}{{.Site.Title}}{{end}}`
+
+	svc := generator.NewService(templateRepo{"theme/index.html": body})
+	target := filepath.Join(t.TempDir(), "index.html")
+
+	act, err := svc.Copy(context.Background(), "theme/index.html", target, generator.Options{})
+	if err != nil {
+		t.Fatalf("Copy: %v", err)
+	}
+
+	if act.Kind != "create" {
+		t.Errorf("action = %+v, want create", act)
+	}
+
+	got, err := os.ReadFile(target) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
+	if err != nil {
+		t.Fatalf("read target: %v", err)
+	}
+
+	if string(got) != body {
+		t.Errorf("copied body = %q, want %q", got, body)
+	}
+}
+
+// TestCopy_refusesAnExistingTargetWithoutForce proves the copied asset keeps
+// writeFile's refusal semantics.
+func TestCopy_refusesAnExistingTargetWithoutForce(t *testing.T) {
+	svc := generator.NewService(templateRepo{"theme/index.html": "new"})
+
+	target := filepath.Join(t.TempDir(), "index.html")
+	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
+		t.Fatalf("seed target: %v", err)
+	}
+
+	if _, err := svc.Copy(context.Background(), "theme/index.html", target, generator.Options{}); err == nil {
+		t.Fatal("Copy = nil, want a refusing-to-overwrite error")
+	}
+}

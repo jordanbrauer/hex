@@ -1,0 +1,24 @@
+---
+title: Welcome
+summary: "Getting started with the {{.Title}} documentation."
+aliases: [start here, overview, home]
+tags: [start]
+---
+
+# Welcome
+
+This is the {{.Title}} documentation site. It is built with `hex/site` and
+rendered by `hex gen docs`. Edit this page at
+`docs/wiki/content/start/overview.md`, or add a new Markdown file anywhere
+under `docs/wiki/content/` and it becomes a page.
+
+## Next steps
+
+- Write pages in `docs/wiki/content/`, one `.md` file per page. The YAML
+  frontmatter carries `title`, `summary`, `tags`, and `aliases`.
+- Link pages with `[[Page title]]`. An unresolved link is reported as a missing
+  page in the site stats instead of breaking the build.
+- Change the look in `docs/wiki/theme/`: `theme.toml` holds design tokens and
+  `templates/` holds one template per page kind.
+- Build the frontend with `cd docs/wiki && pnpm install && pnpm run build`,
+  then render the site from the project root with `hex gen docs`.

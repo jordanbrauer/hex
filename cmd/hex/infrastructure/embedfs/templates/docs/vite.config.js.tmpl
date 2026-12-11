@@ -1,0 +1,28 @@
+import { defineConfig } from "vite";
+
+// Docs frontend build: inputs under resources/, output straight into the docs
+// artifact at dist/wiki/assets (relative to docs/wiki). content/site.toml
+// declares the same directory as `assets`, so `hex gen docs` preserves it
+// across the temp-and-swap that replaces the rendered pages.
+export default defineConfig({
+  publicDir: false,
+  build: {
+    outDir: "../../dist/wiki/assets",
+    // The output lives outside this project root, so Vite needs the explicit
+    // override before it will empty a previous build.
+    emptyOutDir: true,
+    manifest: false,
+    rollupOptions: {
+      input: {
+        app: "resources/js/app.js",
+        style: "resources/css/app.css",
+      },
+      output: {
+        entryFileNames: "js/[name].js",
+        chunkFileNames: "js/[name].js",
+        assetFileNames: (info) =>
+          info.name?.endsWith(".css") ? "css/app.css" : "assets/[name][extname]",
+      },
+    },
+  },
+});

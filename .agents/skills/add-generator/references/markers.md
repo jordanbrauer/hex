@@ -38,3 +38,11 @@ Rules:
   unindented from the pattern the generator expects. When editing a
   scaffolded app (including `examples/swapi`), never delete the markers —
   they are the generator's insertion contract.
+
+`hex make docs` wires no Go marker: its output is non-Go source. It appends one
+managed block to `justfile`, identified by the `# hex:docs recipes` line, and
+merges ignore lines into `.gitignore`. Both are presence-checked, so a rerun is
+a no-op rather than a duplicate; deleting the block lets the generator add it
+again. A justfile that already defines one of the block's recipes is refused
+before any docs file is written; the scan reads the project's own justfile, so
+a recipe imported from another justfile is left for `just` to report.

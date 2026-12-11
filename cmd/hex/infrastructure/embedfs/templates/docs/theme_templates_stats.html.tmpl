@@ -1,0 +1,9 @@
+{{define "stats"}}{{template "partials/header" .}}
+<h1>Stats</h1>
+<p class="muted">{{.Stats.Entries}} pages · {{.Stats.Tags}} tags · {{.Stats.CrossLinks}} links · {{.Stats.DeadLinks}} missing links</p>
+<p>{{.Stats.Verified}} verified · {{.Stats.Expired}} expired · {{.Stats.Unverified}} unverified</p>
+{{if .Stats.WantedTargets}}
+<h2>Missing pages</h2>
+<ul>{{range .Stats.WantedTargets}}<li>{{.}}</li>{{end}}</ul>
+{{end}}
+{{template "partials/footer" .}}{{end}}

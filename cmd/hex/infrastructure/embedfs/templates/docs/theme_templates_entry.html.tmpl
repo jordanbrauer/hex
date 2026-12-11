@@ -1,0 +1,20 @@
+{{define "entry"}}{{template "partials/header" .}}
+<article class="entry">
+  <nav class="breadcrumbs"><a href="/">Home</a> › {{with .Entry.Section}}{{if .Name}}<a href="{{.Prefix}}">{{.Title}}</a> › {{end}}{{end}}{{.Entry.Title}}</nav>
+  <h1>{{.Entry.Title}}</h1>
+  {{with .Entry.Summary}}<p class="lede">{{.}}</p>{{end}}
+  <p class="muted">{{.Entry.WordCount}} words · {{.Entry.ReadMinutes}} min{{range .Entry.Meta.Tags}} · <a class="tag" href="/tag/{{. | slugify}}">{{.}}</a>{{end}}</p>
+  {{if .Entry.TOC}}
+  <nav class="toc"><strong>On this page</strong>
+    <ul>{{range .Entry.TOC}}<li><a href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>
+  </nav>
+  {{end}}
+  <div class="content">{{.Entry.HTML}}</div>
+  {{if .Entry.Missing}}<aside class="missing"><strong>Missing pages:</strong> {{range .Entry.Missing}}<span>{{.}}</span> {{end}}</aside>{{end}}
+  {{if .Entry.Backlinks}}
+  <aside class="backlinks"><strong>Linked from</strong>
+    <ul>{{range .Entry.Backlinks}}<li><a href="{{.Slug}}">{{.Title}}</a></li>{{end}}</ul>
+  </aside>
+  {{end}}
+</article>
+{{template "partials/footer" .}}{{end}}

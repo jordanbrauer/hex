@@ -1,0 +1,13 @@
+{{define "index"}}{{template "partials/header" .}}
+<h1>{{.Site.Title}}</h1>
+{{with .Site.Description}}<p class="lede">{{.}}</p>{{end}}
+<p class="muted">{{.Stats.Entries}} pages · {{.Stats.Tags}} tags · {{.Stats.CrossLinks}} links</p>
+{{range .Sections}}
+<section class="section-block">
+  <h2><a href="{{.Section.Prefix}}">{{.Section.Title}}</a></h2>
+  <ul>
+    {{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a>{{with .Summary}} <span class="muted">— {{.}}</span>{{end}}</li>{{end}}
+  </ul>
+</section>
+{{end}}
+{{template "partials/footer" .}}{{end}}

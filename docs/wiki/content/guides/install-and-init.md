@@ -235,7 +235,7 @@ Orders.Index
 
 The generated handler returns its own name until you fill in the method body.
 `hex make --help` lists the rest: `provider`, `command`, `adapter`,
-`migration`, `frontend`, and `lua`.
+`migration`, `frontend`, `docs`, and `lua`.
 
 ## Troubleshooting
 

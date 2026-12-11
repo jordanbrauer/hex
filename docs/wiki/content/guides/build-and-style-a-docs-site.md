@@ -31,6 +31,11 @@ theme in `docs/wiki/theme/` is a larger version of the theme below.
 The engine behind the commands is [[Site engine]]; the template contract is
 [[Site rendering and themes]]. This page wires the two together as a workflow.
 
+In an existing hex application, `hex make docs` writes this starter tree —
+content, theme, frontend config, and the `just docs-*` recipes — so you can skip
+the manual setup below. The walkthrough still builds each file by hand so you
+know what the generator emitted and what to edit afterwards.
+
 ## Create the content tree
 
 A site is a content directory plus a theme directory. `site.toml` inside the
@@ -564,8 +569,20 @@ complete site on its own; a frontend is for search, htmx, widgets, and Tailwind.
 
 ### In a hex application
 
-`hex make frontend` emits the app-side toolchain into a project. `--ts` selects
-the Vite build variant; the default writes plain JavaScript with no build:
+`hex make docs` scaffolds the docs source this guide describes — a starter
+page, a minimal theme with one template per page kind, the Vite frontend, and
+the `just docs-*` recipes — under `docs/wiki/`. Run it from the project root,
+build the frontend once, then render the artifact; no `--dir`/`--theme` flags
+are needed because the generated `site.toml` declares the layout:
+
+```bash
+hex make docs
+cd docs/wiki && pnpm install && pnpm run build
+cd ../.. && hex gen docs --out dist/wiki
+```
+
+`hex make frontend` is the separate app-frontend generator. `--ts` selects the
+Vite build variant; the default writes plain JavaScript with no build:
 
 ```bash
 mkdir frontend-demo && cd frontend-demo

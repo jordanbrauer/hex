@@ -1,0 +1,19 @@
+{{define "partials/header"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .Title}}{{.Title}} · {{end}}{{.Site.Title}}</title>
+<link rel="stylesheet" href="{{asset "css/app.css"}}">
+<style>{{.Tokens}}</style>
+</head>
+<body>
+<header class="site-header">
+  <a class="site-title" href="/">{{.Site.Title}}</a>
+  <nav class="site-nav">
+    {{range .NavSections}}<a href="{{.Prefix}}">{{.Title}}</a>{{end}}
+    <a href="/search">Search</a>
+  </nav>
+</header>
+<main>
+{{end}}

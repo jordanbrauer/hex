@@ -156,6 +156,20 @@ func (s *Service) WriteRaw(target string, content []byte, opts Options) (Action,
 	return writeFile(target, content, opts)
 }
 
+// Copy writes the repository template at templatePath to target verbatim. It
+// is the scaffold-asset path: a file that is itself a template for another
+// engine — a site theme's html/template pages, say — must not be parsed as a
+// generator template, or its actions would be evaluated against the
+// generator's data. The usual refusal, force and dry-run semantics apply.
+func (s *Service) Copy(ctx context.Context, templatePath, target string, opts Options) (Action, error) {
+	data, err := s.repo.Read(ctx, templatePath)
+	if err != nil {
+		return Action{}, fmt.Errorf("read template %s: %w", templatePath, err)
+	}
+
+	return writeFile(target, data, opts)
+}
+
 // Publish copies srcPath from srcFS to target verbatim.
 func (s *Service) Publish(srcFS fs.FS, srcPath, target string, opts Options) (Action, error) {
 	data, err := fs.ReadFile(srcFS, srcPath)

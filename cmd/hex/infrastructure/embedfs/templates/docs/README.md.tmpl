@@ -1,0 +1,35 @@
+# {{.Title}} docs
+
+Source for the {{.Title}} documentation site, scaffolded by `hex make docs` and
+owned by hand.
+
+| Path | What it is |
+|---|---|
+| `content/` | Markdown pages plus `site.toml` (identity, sections, layout). |
+| `theme/` | `theme.toml` design tokens and the templates behind every page. |
+| `resources/` | Frontend CSS and JS. |
+| `package.json`, `vite.config.js` | The Vite build, writing `dist/wiki/assets`. |
+
+Install the frontend dependencies once, then build the asset directory:
+
+```bash
+cd docs/wiki
+pnpm install
+pnpm run build
+```
+
+From the project root, render the complete static artifact into `dist/wiki`:
+
+```bash
+hex gen docs
+```
+
+Preview the same source live while you write, rebuilding on content changes:
+
+```bash
+hex gen docs --serve --dev
+```
+
+`hex make docs` also adds `docs-install`, `docs-fe`, `docs-build`, and
+`docs-serve` to the project justfile and ignores the docs build output in
+`.gitignore`. `dist/wiki` is generated, never committed.

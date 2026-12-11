@@ -1,6 +1,6 @@
 // Package make holds the `hex make` command group — one subpackage per
-// generator (provider, domain, migration, adapter, controller, command,
-// lua).
+// generator (provider, domain, migration, adapter, controller, frontend,
+// docs, command, lua).
 package make
 
 import (
@@ -11,6 +11,7 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/adapter"
 	makecommand "github.com/jordanbrauer/hex/cmd/hex/app/command/make/command"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/controller"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/docs"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/domain"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/frontend"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/lua"
@@ -32,6 +33,7 @@ func New(app *hex.App) *cobra.Command {
 		adapter.New(app),
 		controller.New(app),
 		frontend.New(app),
+		docs.New(app),
 		makecommand.New(app),
 		lua.New(app),
 	)
