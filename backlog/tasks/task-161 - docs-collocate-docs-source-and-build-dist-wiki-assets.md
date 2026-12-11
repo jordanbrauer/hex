@@ -4,13 +4,13 @@ title: 'docs: collocate docs source and build dist/wiki/assets'
 status: To Do
 assignee: []
 created_date: '2026-12-11T20:02:00Z'
-updated_date: '2026-12-11T20:02:00Z'
+updated_date: '2026-12-11T20:56:00Z'
 labels:
   - docs
   - frontend
 milestone: m-11
 dependencies:
-  - TASK-158
+  - TASK-162
 type: feature
 ordinal: 161000
 ---

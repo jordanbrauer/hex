@@ -5,6 +5,7 @@ package build
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -54,7 +55,7 @@ func New(app *hex.App) *cobra.Command {
 		assetsDir string
 	)
 
-	cmd.Flags().StringVar(&out, "out", "dist", "output directory (wiped before writing)")
+	cmd.Flags().StringVar(&out, "out", "dist", "output directory (replaced after a successful build; an existing assets/ dir is preserved)")
 	cmd.Flags().StringVar(&title, "title", "", "site title (default: site.toml, else the humanized directory name)")
 	cmd.Flags().StringVar(&themeDir, "theme", "", "theme directory (default: site.toml theme, else <dir>/theme, else <dir>/../theme)")
 	cmd.Flags().StringVar(&assetsDir, "assets", "", "built frontend directory to copy into out/assets (default: site.toml assets, else <dir>/../public, else <dir>/public)")
@@ -78,7 +79,10 @@ type Options struct {
 	// Dir is the content tree.
 	Dir string
 
-	// Out is the output directory; it is wiped before writing.
+	// Out is the output directory. It is replaced only after a successful
+	// build: pages render into a staging tree beside it, an existing
+	// <Out>/assets directory is carried over, and the result is swapped in.
+	// Stale pages and JSON payloads never survive; assets do.
 	Out string
 
 	// Title overrides the site title (site.toml's title is the
@@ -110,6 +114,10 @@ func Export(ctx context.Context, opts Options) error {
 		return err
 	}
 
+	if err := checkFrontendLocation(in.layout.Assets, opts.Out); err != nil {
+		return err
+	}
+
 	built, err := site.Build(ctx, site.Options{
 		Source:   in.source,
 		Sections: in.sections,
@@ -131,12 +139,23 @@ func Export(ctx context.Context, opts Options) error {
 		return fmt.Errorf("site build: %w", err)
 	}
 
-	if err := os.RemoveAll(opts.Out); err != nil {
-		return fmt.Errorf("site build: clear %q: %w", opts.Out, err)
+	// Render into a staging tree beside the output directory, then swap it
+	// in: a failed build leaves the previous artifact untouched, and the
+	// swap drops every file the new build did not write. Same-parent
+	// staging keeps the final rename atomic.
+	staging, err := stageOutputDir(opts.Out)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = os.RemoveAll(staging) }()
+
+	if err := preserveOutputAssets(opts.Out, staging); err != nil {
+		return err
 	}
 
 	write := func(rel string, fn func(io.Writer) error) error {
-		return writeFile(opts.Out, rel, fn)
+		return writeFile(staging, rel, fn)
 	}
 
 	if err := write("index.html", r.Index); err != nil {
@@ -185,7 +204,11 @@ func Export(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	return writeAssets(opts.Out, in)
+	if err := writeAssets(staging, in); err != nil {
+		return err
+	}
+
+	return swapOutputDir(staging, opts.Out)
 }
 
 // writeFunc writes one rendered artifact to rel under the output directory.
@@ -319,7 +342,11 @@ func writeJSON(write writeFunc, rel string, encode func() ([]byte, error)) error
 }
 
 // writeAssets copies the theme's static assets and the project's built
-// frontend, when it has one, into out/assets.
+// frontend, when it has one, into out/assets. Later layers overwrite earlier
+// ones: the previous build's assets are the base (preserveOutputAssets), this
+// run's theme assets refresh the files the theme owns, and the project
+// frontend resolved from --assets or site.toml wins over both, so the
+// project's own frontend stays authoritative over theme files.
 func writeAssets(out string, in *exportInputs) error {
 	// Theme static assets (css/js the theme ships as source, e.g. code
 	// highlighting styles). A project's built frontend is copied alongside
@@ -332,9 +359,151 @@ func writeAssets(out string, in *exportInputs) error {
 	}
 
 	if in.layout.Assets != "" {
-		if err := copyFS(os.DirFS(in.layout.Assets), filepath.Join(out, "assets")); err != nil {
-			return err
+		info, err := os.Stat(in.layout.Assets)
+		if err != nil {
+			return fmt.Errorf("site build: project frontend %q: %w", in.layout.Assets, err)
 		}
+
+		if !info.IsDir() {
+			return fmt.Errorf("site build: project frontend %q: not a directory", in.layout.Assets)
+		}
+
+		if err := copyFS(os.DirFS(in.layout.Assets), filepath.Join(out, "assets")); err != nil {
+			return fmt.Errorf("site build: copy project frontend %q: %w", in.layout.Assets, err)
+		}
+	}
+
+	return nil
+}
+
+// stageOutputDir creates the temporary tree the site renders into. It lives
+// beside out, not inside it, so the final rename stays on one filesystem and
+// a failure never touches the previous artifact.
+func stageOutputDir(out string) (string, error) {
+	parent := filepath.Dir(filepath.Clean(out))
+
+	if err := os.MkdirAll(parent, 0o755); err != nil { //nolint:gosec // G301: built site directories are served publicly; 0755 is intended
+		return "", fmt.Errorf("site build: create output parent %q: %w", parent, err)
+	}
+
+	staging, err := os.MkdirTemp(parent, "."+filepath.Base(filepath.Clean(out))+".tmp-*")
+	if err != nil {
+		return "", fmt.Errorf("site build: create staging directory in %q: %w", parent, err)
+	}
+
+	// MkdirTemp creates 0700; the staging tree becomes the published output
+	// root, so give it the mode the renderer's own directories use.
+	if err := os.Chmod(staging, 0o755); err != nil { //nolint:gosec // G302: built site directories are served publicly; 0755 is intended
+		_ = os.RemoveAll(staging)
+
+		return "", fmt.Errorf("site build: set mode on staging directory %q: %w", staging, err)
+	}
+
+	return staging, nil
+}
+
+// checkFrontendLocation refuses a project frontend that lives inside the output
+// directory but outside its assets/ tree: the swap replaces out wholesale, so
+// such a source would be deleted with it. A frontend that builds straight into
+// <out>/assets is the layout the exporter preserves.
+func checkFrontendLocation(assets, out string) error {
+	if assets == "" {
+		return nil
+	}
+
+	assetsAbs, err := filepath.Abs(assets)
+	if err != nil {
+		return fmt.Errorf("site build: resolve project frontend %q: %w", assets, err)
+	}
+
+	outAbs, err := filepath.Abs(out)
+	if err != nil {
+		return fmt.Errorf("site build: resolve output directory %q: %w", out, err)
+	}
+
+	rel, err := filepath.Rel(outAbs, assetsAbs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil // outside the output tree
+	}
+
+	if rel == "assets" {
+		return nil // the preserved frontend output, not a source to be copied
+	}
+
+	return fmt.Errorf(
+		"site build: project frontend %q is inside the output directory %q, which the build replaces; build the frontend outside it or into %q",
+		assets, out, filepath.Join(out, "assets"),
+	)
+}
+
+// preserveOutputAssets carries out's existing assets/ directory into the
+// staging tree, so a docs frontend that builds straight into <out>/assets
+// (the agreed layout: no separate frontend intermediate) survives a rebuild.
+// Every other file in out is previous output and is dropped by the swap.
+func preserveOutputAssets(out, staging string) error {
+	outInfo, err := os.Stat(out)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // first build
+	}
+
+	if err != nil {
+		return fmt.Errorf("site build: inspect previous output %q: %w", out, err)
+	}
+
+	if !outInfo.IsDir() {
+		return nil // a previous non-directory output is replaced, not preserved
+	}
+
+	src := filepath.Join(out, "assets")
+
+	info, err := os.Stat(src)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("site build: inspect previous assets %q: %w", src, err)
+	}
+
+	if !info.IsDir() {
+		return nil
+	}
+
+	if err := copyFS(os.DirFS(src), filepath.Join(staging, "assets")); err != nil {
+		return fmt.Errorf("site build: preserve %q: %w", src, err)
+	}
+
+	return nil
+}
+
+// swapOutputDir installs staging at out. The previous tree is moved aside
+// first and only removed once the new one is in place, so a rename failure
+// restores it; the caller's deferred cleanup then drops the staging tree.
+// This is atomic on one filesystem, but not instantaneous: for a moment out
+// does not exist, which a concurrent static host can observe. A build
+// artifact is replaced, not served mid-swap, so that window is acceptable.
+func swapOutputDir(staging, out string) error {
+	backup := staging + ".old"
+
+	err := os.Rename(out, backup)
+
+	movedAside := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("site build: move previous output %q aside: %w", out, err)
+	}
+
+	if err := os.Rename(staging, out); err != nil {
+		if movedAside {
+			if rerr := os.Rename(backup, out); rerr != nil {
+				return fmt.Errorf("site build: install %q: %w (previous output kept at %q)", out, err, backup)
+			}
+		}
+
+		return fmt.Errorf("site build: install %q: %w", out, err)
+	}
+
+	if err := os.RemoveAll(backup); err != nil {
+		return fmt.Errorf("site build: remove previous output %q: %w", backup, err)
 	}
 
 	return nil

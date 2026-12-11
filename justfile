@@ -78,8 +78,9 @@ docs-site: frontend bin
     #!/usr/bin/env bash
     set -euo pipefail
 
-    # `hex site build` wipes --out, so the assertions below can only pass on
-    # files this run produced.
+    # `hex site build` swaps --out in after a successful render, so the
+    # assertions below can only pass on files this run produced (plus the
+    # docs frontend's preserved assets/).
     ./hex site build docs/wiki/content --out dist/wiki
     just assert-site dist/wiki
 

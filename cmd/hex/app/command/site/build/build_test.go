@@ -420,7 +420,259 @@ func TestExport_replacesTheOutputDirectory(t *testing.T) {
 	}
 
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Error("stale output survived the rebuild, want the directory wiped")
+		t.Error("stale output survived the rebuild, want everything but assets/ replaced")
+	}
+}
+
+// TestExport_firstBuildCreatesTheOutputTree names the first-build case: no
+// previous tree to preserve, and the staging tree becomes the output with no
+// leftover temporary directory beside it.
+func TestExport_firstBuildCreatesTheOutputTree(t *testing.T) {
+	content := writeContent(t)
+	parent := t.TempDir()
+	out := filepath.Join(parent, "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "First", ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	for _, rel := range []string{"index.html", "search-index.json", "graph.json", filepath.Join("assets", "chroma.css")} {
+		if _, err := os.Stat(filepath.Join(out, rel)); err != nil {
+			t.Errorf("first build did not write %s: %v", rel, err)
+		}
+	}
+
+	// The staging tree becomes the published root, so it must be traversable
+	// by a static host, not just by the user who ran the build.
+	info, err := os.Stat(out)
+	if err != nil {
+		t.Fatalf("stat output root: %v", err)
+	}
+
+	if perm := info.Mode().Perm(); perm != 0o755 {
+		t.Errorf("output root mode = %o, want 0755", perm)
+	}
+
+	assertNoStagingDirs(t, parent, "dist")
+}
+
+// TestExport_preservesAssetsAndDropsStalePages covers the rebuild contract: a
+// docs frontend builds straight into <out>/assets, so a later site build must
+// carry that tree over while dropping every page and payload the new content
+// no longer produces.
+func TestExport_preservesAssetsAndDropsStalePages(t *testing.T) {
+	content := writeContent(t)
+	parent := t.TempDir()
+	out := filepath.Join(parent, "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "First", ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("first Export: %v", err)
+	}
+
+	// The docs frontend writes straight into <out>/assets; a retired page and
+	// a stale payload sit beside it from an earlier content tree.
+	writeFileAt(t, out, filepath.Join("assets", "css", "app.css"), "/* frontend bundle */\n")
+	writeFileAt(t, out, filepath.Join("assets", "js", "app.js"), "console.log('docs')\n")
+	writeFileAt(t, out, filepath.Join("guides", "retired", "index.html"), "stale page\n")
+	writeFileAt(t, out, "stale-index.json", "{}\n")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "Second", ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("second Export: %v", err)
+	}
+
+	// Assets survive...
+	for rel, want := range map[string]string{
+		filepath.Join("assets", "css", "app.css"): "frontend bundle",
+		filepath.Join("assets", "js", "app.js"):   "console.log",
+	} {
+		if got := readAsset(t, out, rel); !strings.Contains(got, want) {
+			t.Errorf("preserved %s = %q, want %q", rel, got, want)
+		}
+	}
+
+	// ...stale pages and payloads do not.
+	for _, rel := range []string{
+		filepath.Join("guides", "retired", "index.html"),
+		filepath.Join("guides", "retired"),
+		"stale-index.json",
+	} {
+		if _, err := os.Stat(filepath.Join(out, rel)); !os.IsNotExist(err) {
+			t.Errorf("stale output %s survived the rebuild: %v", rel, err)
+		}
+	}
+
+	// The rebuild is the new content, not a reused page.
+	if html := readAsset(t, out, "index.html"); !strings.Contains(html, "Second") {
+		t.Errorf("index.html did not come from the rebuild: %.200q", html)
+	}
+
+	assertNoStagingDirs(t, parent, "dist")
+}
+
+// TestExport_dropsPagesRemovedFromTheContentTree rebuilds after a page is
+// deleted from the source: the old slug must not be served by the new build.
+func TestExport_dropsPagesRemovedFromTheContentTree(t *testing.T) {
+	content := writeContent(t)
+	writeFileAt(t, content, filepath.Join("guides", "retired.md"), "---\ntitle: Retired\n---\n\nOld guide.\n")
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("first Export: %v", err)
+	}
+
+	retiredPage := filepath.Join(out, "guides", "retired", "index.html")
+	if _, err := os.Stat(retiredPage); err != nil {
+		t.Fatalf("first build did not export the page: %v", err)
+	}
+
+	if err := os.Remove(filepath.Join(content, "guides", "retired.md")); err != nil {
+		t.Fatalf("remove content page: %v", err)
+	}
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("second Export: %v", err)
+	}
+
+	if _, err := os.Stat(retiredPage); !os.IsNotExist(err) {
+		t.Errorf("a page deleted from the content tree is still exported: %v", err)
+	}
+
+	if section := readAsset(t, out, filepath.Join("guides", "index.html")); strings.Contains(section, "Retired") {
+		t.Error("section page still lists the deleted entry")
+	}
+}
+
+// TestExport_assetLayersPreferTheProjectFrontend pins the documented
+// precedence: the previous build's assets are the base layer, this run's theme
+// assets refresh the files the theme owns, and the configured project frontend
+// overrides both.
+func TestExport_assetLayersPreferTheProjectFrontend(t *testing.T) {
+	content := writeContent(t)
+
+	themeDir := filepath.Join(t.TempDir(), "theme")
+	if err := copyTree(fixtureTheme, themeDir); err != nil {
+		t.Fatalf("copy fixture theme: %v", err)
+	}
+
+	writeFileAt(t, themeDir, filepath.Join("assets", "shared.css"), "/* theme copy */\n")
+	writeFileAt(t, themeDir, filepath.Join("assets", "theme-only.css"), "/* theme only */\n")
+
+	frontend := filepath.Join(t.TempDir(), "bundle")
+	writeFileAt(t, frontend, "shared.css", "/* project copy */\n")
+	writeFileAt(t, frontend, filepath.Join("css", "app.css"), "/* project app */\n")
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	// A previous build left frontend output in <out>/assets, including an
+	// outdated copy of a theme-owned file and a file this build knows nothing
+	// about.
+	writeFileAt(t, out, filepath.Join("assets", "shared.css"), "/* stale preserved */\n")
+	writeFileAt(t, out, filepath.Join("assets", "chroma.css"), "/* stale chroma */\n")
+	writeFileAt(t, out, filepath.Join("assets", "preserved-only.txt"), "kept\n")
+
+	if err := build.Export(context.Background(), build.Options{
+		Dir: content, Out: out, Title: "T", ThemeDir: themeDir, AssetsDir: frontend,
+	}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	// The project frontend wins over the theme and the preserved base layer.
+	if css := readAsset(t, out, filepath.Join("assets", "shared.css")); !strings.Contains(css, "project copy") {
+		t.Errorf("assets/shared.css = %q, want the project frontend copy", css)
+	}
+
+	if css := readAsset(t, out, filepath.Join("assets", "css", "app.css")); !strings.Contains(css, "project app") {
+		t.Errorf("assets/css/app.css = %q, want the project frontend copy", css)
+	}
+
+	// Theme assets win over a stale preserved copy of the same file.
+	fixtureChroma, err := os.ReadFile(filepath.Join(fixtureTheme, "assets", "chroma.css")) //nolint:gosec // G304: checked-in fixture path
+	if err != nil {
+		t.Fatalf("read fixture chroma.css: %v", err)
+	}
+
+	if got := readAsset(t, out, filepath.Join("assets", "chroma.css")); got != string(fixtureChroma) {
+		t.Error("assets/chroma.css was not refreshed from the theme over the preserved copy")
+	}
+
+	// Files only the preserved base layer has survive the swap.
+	if got := readAsset(t, out, filepath.Join("assets", "preserved-only.txt")); !strings.Contains(got, "kept") {
+		t.Errorf("assets/preserved-only.txt = %q, want the preserved file", got)
+	}
+
+	if _, err := os.Stat(filepath.Join(out, "assets", "theme-only.css")); err != nil {
+		t.Errorf("theme-only asset missing: %v", err)
+	}
+}
+
+// TestExport_failedBuildKeepsThePreviousOutput covers both failure points: a
+// build that never reaches staging (bad theme) and one that fails after pages
+// are rendered (missing asset source). Neither may touch the previous
+// artifact, and neither may leave a staging tree behind.
+func TestExport_failedBuildKeepsThePreviousOutput(t *testing.T) {
+	content := writeContent(t)
+	parent := t.TempDir()
+	out := filepath.Join(parent, "dist")
+
+	if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "Kept", ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("first Export: %v", err)
+	}
+
+	writeFileAt(t, out, filepath.Join("assets", "css", "app.css"), "/* frontend bundle */\n")
+
+	index := readAsset(t, out, "index.html")
+
+	missingTheme := filepath.Join(t.TempDir(), "no-such-theme")
+	missingFrontend := filepath.Join(t.TempDir(), "no-such-frontend")
+
+	cases := []struct {
+		name    string
+		wantErr string
+		opts    build.Options
+	}{
+		{
+			name:    "before staging",
+			wantErr: missingTheme,
+			opts:    build.Options{Dir: content, Out: out, Title: "Broken", ThemeDir: missingTheme},
+		},
+		{
+			name:    "after pages rendered",
+			wantErr: missingFrontend,
+			opts: build.Options{
+				Dir: content, Out: out, Title: "Broken", ThemeDir: fixtureTheme,
+				AssetsDir: missingFrontend,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := build.Export(context.Background(), tc.opts)
+			if err == nil {
+				t.Fatal("Export succeeded, want a failure")
+			}
+
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("failure = %v, want it to name %q", err, tc.wantErr)
+			}
+
+			// A missing input is named by path, not reported as the bare
+			// filesystem root the walker opened.
+			if strings.Contains(err.Error(), "stat .:") {
+				t.Errorf("failure = %v, want the input path, not `stat .`", err)
+			}
+
+			if got := readAsset(t, out, "index.html"); got != index {
+				t.Error("failed build changed the previous index.html")
+			}
+
+			if got := readAsset(t, out, filepath.Join("assets", "css", "app.css")); !strings.Contains(got, "frontend bundle") {
+				t.Error("failed build lost the previous assets")
+			}
+
+			assertNoStagingDirs(t, parent, "dist")
+		})
 	}
 }
 
@@ -433,6 +685,69 @@ func TestExport_refusesDangerousOutputDirs(t *testing.T) {
 			t.Errorf("Export(out=%q) = %v, want refusal", out, err)
 		}
 	}
+}
+
+// TestExport_refusesAFrontendInsideTheOutputTree keeps a project frontend that
+// lives under --out (but not at out/assets) from being deleted by the swap.
+func TestExport_refusesAFrontendInsideTheOutputTree(t *testing.T) {
+	content := writeContent(t)
+	out := filepath.Join(t.TempDir(), "dist")
+
+	frontend := filepath.Join(out, "frontend")
+	writeStylesheet(t, frontend, "inside the output")
+
+	err := build.Export(context.Background(), build.Options{
+		Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme, AssetsDir: frontend,
+	})
+	if err == nil || !strings.Contains(err.Error(), "inside the output directory") {
+		t.Fatalf("Export with a frontend inside --out = %v, want a refusal", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(frontend, "css", "app.css")); err != nil {
+		t.Errorf("refused build removed the frontend source: %v", err)
+	}
+
+	assertNoStagingDirs(t, filepath.Dir(out), "dist")
+}
+
+// TestExport_allowsFrontendsOutsideOrAtTheOutputAssets pins the allowed side
+// of the location guard: an ordinary sibling frontend and the docs layout that
+// builds straight into <out>/assets both export, so the primary target layout
+// cannot be rejected by a regression.
+func TestExport_allowsFrontendsOutsideOrAtTheOutputAssets(t *testing.T) {
+	content := writeContent(t)
+
+	t.Run("sibling frontend", func(t *testing.T) {
+		root := t.TempDir()
+		out := filepath.Join(root, "dist")
+		frontend := filepath.Join(root, "bundle")
+
+		writeStylesheet(t, frontend, "sibling bundle")
+
+		if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme, AssetsDir: frontend}); err != nil {
+			t.Fatalf("Export: %v", err)
+		}
+
+		if css := readAsset(t, out, filepath.Join("assets", "css", "app.css")); !strings.Contains(css, "sibling bundle") {
+			t.Errorf("exported app.css = %q, want the sibling bundle", css)
+		}
+	})
+
+	t.Run("frontend at out/assets", func(t *testing.T) {
+		root := t.TempDir()
+		out := filepath.Join(root, "dist")
+		frontend := filepath.Join(out, "assets")
+
+		writeStylesheet(t, frontend, "docs frontend build")
+
+		if err := build.Export(context.Background(), build.Options{Dir: content, Out: out, Title: "T", ThemeDir: fixtureTheme, AssetsDir: frontend}); err != nil {
+			t.Fatalf("Export: %v", err)
+		}
+
+		if css := readAsset(t, out, filepath.Join("assets", "css", "app.css")); !strings.Contains(css, "docs frontend build") {
+			t.Errorf("exported app.css = %q, want the preserved docs frontend build", css)
+		}
+	})
 }
 
 func TestExport_rejectsMissingContentDirectory(t *testing.T) {
@@ -1139,14 +1454,41 @@ func writeSiblingProject(t *testing.T) string {
 func writeStylesheet(t *testing.T, dir, marker string) {
 	t.Helper()
 
-	css := filepath.Join(dir, "css")
+	writeFileAt(t, dir, filepath.Join("css", "app.css"), "/* "+marker+" */\nbody{color:#111}\n")
+}
 
-	if err := os.MkdirAll(css, 0o750); err != nil {
-		t.Fatalf("mkdir %s: %v", css, err)
+// writeFileAt writes body to dir/rel, creating parent directories, for scratch
+// files a test needs on disk.
+func writeFileAt(t *testing.T, dir, rel, body string) {
+	t.Helper()
+
+	full := filepath.Join(dir, rel)
+
+	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(full), err)
 	}
 
-	if err := os.WriteFile(filepath.Join(css, "app.css"), []byte("/* "+marker+" */\nbody{color:#111}\n"), 0o600); err != nil {
-		t.Fatalf("write app.css: %v", err)
+	if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
+		t.Fatalf("write %s: %v", rel, err)
+	}
+}
+
+// assertNoStagingDirs fails when a build left a staging or backup directory
+// beside out.
+func assertNoStagingDirs(t *testing.T, parent, base string) {
+	t.Helper()
+
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		t.Fatalf("read %s: %v", parent, err)
+	}
+
+	prefix := "." + base + ".tmp-"
+
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), prefix) {
+			t.Errorf("build left temporary output %q beside %q", e.Name(), base)
+		}
 	}
 }
 

@@ -382,8 +382,10 @@ that template file defines two names.
 
 ## Build the static site
 
-Export the site. `--out` is wiped first, so never point it at a directory you
-care about; the default is `dist`:
+Export the site. `--out` is replaced only after a successful build — pages are
+rendered into a temporary tree and swapped in, and an existing `assets/`
+directory is kept — so stale pages never survive while a frontend build that
+writes straight into `dist/assets` does; the default is `dist`:
 
 ```bash
 hex site build content --out dist

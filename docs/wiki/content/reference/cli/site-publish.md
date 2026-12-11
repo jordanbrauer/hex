@@ -88,7 +88,7 @@ theme contract itself is [[Site rendering and themes]].
 ```text
 hex site build [dir] [flags]
 
---out string      output directory, wiped before writing (default "dist")
+--out string      output directory, replaced after a successful build (default "dist")
 --title string    site title
 --theme string    theme directory
 --assets string   built frontend directory copied into out/assets
@@ -120,8 +120,11 @@ tag
 tags
 ```
 
-`--out` is removed before writing, so nothing stale survives a build and
-nothing can be pointed at a directory you care about. Pages use root-relative
+`--out` is replaced only after a successful build: pages render into a
+temporary tree and are swapped in, so nothing stale survives and a failed
+build leaves the previous artifact untouched. An existing `out/assets`
+directory is preserved, which is what lets the docs frontend build straight
+into `dist/wiki/assets` with no separate intermediate. Pages use root-relative
 links, which is why the result has to be hosted at a domain root. The per-entry
 and per-section layout, the `search-index.json` payload, and `graph.json` are
 documented in [[Site engine]].
