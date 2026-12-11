@@ -48,21 +48,24 @@ examples:
         exit 1
     fi
 
-# Build the documentation frontend (docs/wiki: Vite + Tailwind). Its output is
-# not committed — the `docs-site` CI job and the release workflow build it, then
-# the hex binary builds the site, exactly like rendered manpages. pnpm is pinned
-# by the package's `packageManager` field; corepack provides it.
+# Build the documentation frontend (docs/wiki: Vite + Tailwind) straight into
+# the site artifact's asset directory, dist/wiki/assets. Its output is not
+# committed — the `docs-site` CI job and the release workflow build it, then the
+# hex binary builds the site around it (preserving assets/), exactly like
+# rendered manpages. pnpm is pinned by the package's `packageManager` field;
+# corepack provides it.
 frontend:
     cd docs/wiki && pnpm install --frozen-lockfile --silent && pnpm run build
 
-# Build the example wiki's frontend (examples/wiki). The `docs-site` CI job runs
-# this (via example-site) so the demo project's Vite/Tailwind setup cannot rot;
-# the output is never committed.
+# Build the example wiki's frontend (examples/wiki) into dist/wiki-example/assets.
+# The `docs-site` CI job runs this (via example-site) so the demo project's
+# Vite/Tailwind setup cannot rot; the output is never committed.
 frontend-example:
     cd examples/wiki && pnpm install --frozen-lockfile --silent && pnpm run build
 
-# Iterate on the documentation frontend with Vite's watcher. Uses a mutable
-# install (no --frozen-lockfile) so adding a dependency updates the lockfile.
+# Iterate on the documentation frontend with Vite's watcher (writes into
+# dist/wiki/assets). Uses a mutable install (no --frozen-lockfile) so adding a
+# dependency updates the lockfile.
 frontend-watch:
     cd docs/wiki && pnpm install --silent && pnpm run dev
 
@@ -72,8 +75,9 @@ frontend-watch:
 # push to main and every PR to verify the site builds, and the release workflow
 # runs it to attach hex-docs-site-<tag>.tar.gz to the GitHub Release (no Pages,
 # no gh-pages). Theme and assets come from docs/wiki/content/site.toml, so no
-# --theme/--assets flags here. Keep the build sequence here, not in YAML, so CI,
-# release and contributors cannot disagree.
+# --theme/--assets flags here; the frontend has already written
+# dist/wiki/assets, which `hex site build` preserves. Keep the build sequence
+# here, not in YAML, so CI, release and contributors cannot disagree.
 docs-site: frontend bin
     #!/usr/bin/env bash
     set -euo pipefail
@@ -91,7 +95,8 @@ docs-site: frontend bin
 # Build the example wiki's site with the freshly built CLI and verify it. The
 # `docs-site` CI job runs this so the reference consumer project (frontend,
 # theme, declared site.toml layout) cannot drift from the engine. Writes
-# dist/wiki-example/ — a build artifact, never committed.
+# dist/wiki-example/ — a build artifact, never committed; the frontend has
+# already written dist/wiki-example/assets, which `hex site build` preserves.
 example-site: frontend-example bin
     #!/usr/bin/env bash
     set -euo pipefail

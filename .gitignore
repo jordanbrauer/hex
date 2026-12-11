@@ -31,8 +31,7 @@ examples/swapi/swapi
 /tmp/
 .golangci-lint-cache/
 
-# Generated site frontend build (CI/release builds before go build; like man/)
-/docs/wiki/public/
+# Frontend dependencies (CI/release install before building; like man/).
+# Frontend build output lives under the gitignored /dist/ tree above.
 /docs/wiki/node_modules/
-/examples/wiki/public/
 /examples/wiki/node_modules/

@@ -1415,8 +1415,9 @@ func TestExport_docsSiteShipsThemeableHighlightCSS(t *testing.T) {
 }
 
 // writeSiblingProject lays out a content tree with its theme and its built
-// frontend as siblings — the shape docs/wiki uses — and returns the content
-// directory. Nothing is configured: the layout is resolved from the tree.
+// frontend as siblings — the conventional fallback layout — and returns the
+// content directory. Nothing is configured: the layout is resolved from the
+// tree.
 func writeSiblingProject(t *testing.T) string {
 	t.Helper()
 
@@ -1450,7 +1451,7 @@ func writeSiblingProject(t *testing.T) string {
 }
 
 // writeStylesheet puts a marker stylesheet into a project's built frontend
-// directory, at the path the docs frontend builds to.
+// directory, at the path a conventional public/ frontend builds to.
 func writeStylesheet(t *testing.T, dir, marker string) {
 	t.Helper()
 

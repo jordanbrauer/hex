@@ -109,10 +109,11 @@ jobs:
   # built site artifact. The build sequence (pnpm install --frozen-lockfile +
   # vite in docs/wiki, then `hex site build`) lives in `just docs-site`, which
   # also asserts the artifact, so CI, the release workflow, and contributors run
-  # exactly one implementation. Only the pnpm version pin and cache inputs below
-  # are package-manager-specific; the commands themselves live in the justfile.
-  # `docs/wiki/public` and `dist/` are gitignored, so a fresh checkout proves
-  # the site builds with no committed output. Deliberately no
+  # exactly one implementation. Vite writes straight into the artifact's
+  # dist/wiki/assets; `dist/` is gitignored, so a fresh checkout proves the site
+  # builds with no committed output and no public/ intermediate. Only the pnpm
+  # version pin and cache inputs below are package-manager-specific; the
+  # commands themselves live in the justfile. Deliberately no
   # actions/upload-artifact: the archive is a release asset, attached by
   # release.yml, and CI never publishes anything.
   docs-site:

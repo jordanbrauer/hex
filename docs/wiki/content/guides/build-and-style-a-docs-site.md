@@ -604,26 +604,32 @@ and hand it the configured asset set.
 A standalone docs site has no Go app, so there is nothing for the view half of
 that generator to wire. Own a small Vite + Tailwind project instead — this is
 what `docs/wiki/` and `examples/wiki/` do. `docs/wiki/vite.config.js` sets
-`build.outDir = "public"`, empties that directory on each build, and takes two
-Rollup inputs: `resources/js/app.js` and `resources/css/app.css`. The project
-builds into `public/`, and `site.toml` points at it. From the project root that
-holds `content/`, `public/`, and the frontend files:
+`build.outDir = "../../dist/wiki/assets"`, empties that directory on each build,
+and takes two Rollup inputs: `resources/js/app.js` and `resources/css/app.css`.
+Because the output is already the artifact's asset directory, `site.toml`
+points `assets` there and a static export to the same `--out` preserves that
+directory while replacing the pages. From the `docs/wiki` project root:
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm run build
-hex site build content --out dist
+pnpm run build                    # vite → ../../dist/wiki/assets
+cd ../..                          # repository root
+hex site build docs/wiki/content --out dist/wiki
 ```
 
 The first two commands are the project's own toolchain, not hex. `hex site build`
-only consumes the output directory.
+only consumes the output directory — here, the same one it writes pages beside.
+The example project mirrors this with `dist/wiki-example/assets`.
 
 ### Where the boundary falls
 
 - **Theme assets** (`theme/assets/`) ship with the theme: code-highlighting CSS,
   icons, a favicon.
-- **The built frontend** is a separate directory — `public/` by convention —
-  declared by `assets` in `site.toml` or `--assets` on the command.
+- **The built frontend** is a directory of static output declared by `assets`
+  in `site.toml` or `--assets` on the command. A project that publishes a
+  `dist/` artifact builds the frontend straight into `<out>/assets` — what
+  hex's own `docs/wiki` does — so the export preserves it rather than copying;
+  otherwise the conventional sibling `public/` is the fallback.
 - Both are copied into `dist/assets/` by a build and served under `/assets/` by
   a serve. A project build overrides a same-named theme file in the export.
 - An unbuilt frontend is **not** an error. hex copies what the theme ships and
@@ -670,8 +676,9 @@ links and directory-style URLs, it needs no client-side router and no redirect
 rules; a plain static host or object-store bucket is enough.
 
 This repository's own site is the worked CI example. `just docs-site` performs
-the frontend build, builds `./hex`, exports `docs/wiki/content` to `dist/wiki`,
-and asserts that `index.html`, `search-index.json`, `graph.json`,
+the frontend build (Vite → `dist/wiki/assets`), builds `./hex`, exports
+`docs/wiki/content` to `dist/wiki` (preserving that asset directory), and
+asserts that `index.html`, `search-index.json`, `graph.json`,
 `assets/css/app.css`, `assets/js/app.js`, and `stats/index.html` exist and are
 non-empty. CI runs that recipe on every push and pull request. The release
 workflow runs it again and attaches a versioned `hex-docs-site-<tag>.tar.gz` to

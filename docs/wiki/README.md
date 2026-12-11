@@ -16,11 +16,18 @@ docs/wiki/
 │                   # concepts, reference, operations), site.toml
 ├── theme/          # Go templates, tokens (theme.toml), static CSS, favicons + web manifest
 ├── resources/      # frontend sources: js (palette, random, widgets), tailwind css
-├── public/         # vite output — NOT committed
 ├── package.json    # tailwind + alpine + htmx + flexsearch; pins pnpm
 ├── pnpm-lock.yaml  # committed lockfile
 └── vite.config.js
 ```
+
+The built frontend does not live here. Vite writes straight into the
+repository's generated artifact, `dist/wiki/assets`, and `hex site build`
+renders the pages beside it at `dist/wiki` — there is no `docs/wiki/public`
+intermediate. `dist/` is gitignored, so a fresh checkout has no built output.
+The frontend build empties `dist/wiki/assets` before writing, so run the site
+build after it (the `docs-site` and `docs` recipes do) to put the theme's files
+back beside the bundle.
 
 ## Build the site
 
@@ -30,25 +37,29 @@ From the repository root:
 just docs-site                   # pnpm install --frozen-lockfile + vite build, hex site build, artifact checks
 ```
 
-The recipe builds the frontend (Vite → `public/`), builds `./hex`, runs
-`hex site build docs/wiki/content --out dist/wiki`, and fails unless
+The recipe builds the frontend (Vite → `dist/wiki/assets`), builds `./hex`,
+runs `hex site build docs/wiki/content --out dist/wiki`, and fails unless
 `index.html`, `search-index.json`, `graph.json`, `assets/css/app.css`,
-`assets/js/app.js`, and `stats/index.html` all exist and are non-empty.
-CI runs exactly this recipe (plus `just example-site` for the demo
-project) in the `docs-site` job, so a local pass means the docs half of
-that job passes too.
+`assets/js/app.js`, and `stats/index.html` all exist and are non-empty. The
+site build preserves `dist/wiki/assets` while replacing every page, so the
+frontend never needs a separate output directory. CI runs exactly this recipe
+(plus `just example-site` for the demo project) in the `docs-site` job, so a
+local pass means the docs half of that job passes too.
 
 Equivalent by hand (pnpm is pinned by `packageManager`, so Node 22's
 corepack provisions it — `corepack enable` once if `pnpm` is not on PATH):
 
 ```sh
-pnpm install --frozen-lockfile    # reproducible install; drop the flag to update the lockfile
-pnpm run build                    # vite → public/
+cd docs/wiki                     # from the repository root
+pnpm install --frozen-lockfile   # reproducible install; drop the flag to update the lockfile
+pnpm run build                   # vite → ../../dist/wiki/assets
+
+cd ../..                         # back to the repository root
 go run ./cmd/hex site build docs/wiki/content --out dist/wiki
 ```
 
 The content's `site.toml` declares the project layout — `theme = "../theme"`
-and `assets = "../public"`, relative to `content/` — so no
+and `assets = "../../../dist/wiki/assets"`, relative to `content/` — so no
 `--theme`/`--assets` flags are needed. `hex site serve` resolves the same
 way, which is what `just docs` runs.
 

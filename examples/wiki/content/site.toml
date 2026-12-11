@@ -7,9 +7,12 @@ description = "A documentation site built with hex/site — frontmatter, wikilin
 github_url = "https://github.com/jordanbrauer/hex"
 
 # Project layout, relative to this content directory: `hex site serve` and
-# `hex site build` need no --theme/--assets flags.
+# `hex site build` need no --theme/--assets flags. The frontend builds straight
+# into the example artifact (examples/wiki → dist/wiki-example/assets at the
+# repo root), which is the same <out>/assets directory
+# `hex site build --out dist/wiki-example` preserves.
 theme = "../theme"
-assets = "../public"
+assets = "../../../dist/wiki-example/assets"
 
 [[sections]]
 name = "guides"

@@ -3,9 +3,12 @@ description = "Public documentation for the hex Go framework, served by hex/site
 github_url = "https://github.com/jordanbrauer/hex"
 
 # Project layout, relative to this content directory: `hex site serve` and
-# `hex site build` need no --theme/--assets flags.
+# `hex site build` need no --theme/--assets flags. The frontend builds straight
+# into the release artifact (docs/wiki → dist/wiki/assets at the repo root),
+# which is the same <out>/assets directory `hex site build --out dist/wiki`
+# preserves, so there is no docs/wiki/public intermediate.
 theme = "../theme"
-assets = "../public"
+assets = "../../../dist/wiki/assets"
 
 # The user-facing information architecture. Order is the reading order: the
 # landing page and the header nav both render sections in the order declared

@@ -11,7 +11,7 @@ tree plus a brand theme, with **no application code**. Run it with:
 
 ```sh
 hex site serve examples/wiki/content --dev
-hex site build examples/wiki/content --out dist
+hex site build examples/wiki/content --out dist/wiki-example
 ```
 
 The theme and the frontend build are declared in `site.toml`, so no

@@ -1,14 +1,19 @@
 import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 
-// Docs-site frontend build: inputs under resources/, output to public/,
-// which the content's site.toml points `hex site build`/`site serve` at
-// (`assets = "../public"`).
+// Example docs-site frontend build: inputs under resources/, output straight
+// into the example artifact at dist/wiki-example/assets (relative to
+// examples/wiki). There is no examples/wiki/public intermediate:
+// content/site.toml points `hex site build` and `hex site serve` at the same
+// directory (`assets = "../../../dist/wiki-example/assets"`, relative to
+// content/), and `hex site build` preserves <out>/assets across the swap.
 export default defineConfig({
   plugins: [tailwindcss()],
   publicDir: false,
   build: {
-    outDir: "public",
+    outDir: "../../dist/wiki-example/assets",
+    // The output lives outside this project root, so Vite needs the explicit
+    // override before it will empty a previous build.
     emptyOutDir: true,
     manifest: false,
     rollupOptions: {

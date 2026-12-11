@@ -12,11 +12,21 @@ examples/wiki/
 │   ├── guides/         # → /guides/
 │   └── concepts/       # → /concepts/
 ├── resources/          # frontend sources: js (palette, random, widgets), tailwind css
+├── package.json        # the frontend project (pnpm pins the toolchain)
+├── pnpm-lock.yaml
+├── vite.config.js
 └── theme/              # the site's theme (tokens + template overrides)
     ├── theme.toml      # tokens (accent, radius, fonts, …)
     ├── templates/      # overridden header + per-section entry layouts
     └── assets/         # brand.css
 ```
+
+The built frontend does not live in the project: Vite writes straight into the
+repository's generated artifact at `dist/wiki-example/assets`, and
+`hex site build` renders the pages beside it at `dist/wiki-example`. There is
+no `examples/wiki/public` intermediate. The frontend build empties the assets
+directory before writing, so run the site build after it (as `just example-site`
+does) to restore the theme's files.
 
 ## Run it
 
@@ -30,14 +40,17 @@ From the repository root:
 hex site serve examples/wiki/content --dev
 
 # Static site
-hex site build examples/wiki/content --out dist
+hex site build examples/wiki/content --out dist/wiki-example
 ```
 
 `hex` here is a fresh build of this repository (`just bin`), not the
-Homebrew release. `content/site.toml` declares the layout
-(`theme = "../theme"`, `assets = "../public"`, relative to the content
-dir), so neither command needs `--theme`/`--assets`; a `--theme` flag
-still overrides the declared one.
+Homebrew release. The frontend build writes `dist/wiki-example/assets`; the
+static build preserves that directory while replacing the pages, so the two
+commands never disagree about where the bundle lives. `content/site.toml`
+declares the layout (`theme = "../theme"`,
+`assets = "../../../dist/wiki-example/assets"`, relative to the content dir),
+so neither command needs `--theme`/`--assets`; a `--theme` flag still
+overrides the declared one.
 
 ## What it demonstrates
 
