@@ -89,20 +89,22 @@ func newDocsCommand(o Options) *cobra.Command {
 			"its theme, and the frontend build directory declared in its site.toml — and\n" +
 			"renders the complete static site into OUT: the index, every entry, section and\n" +
 			"tag page, the A-Z lexicon, stats when the theme supplies a stats template, a\n" +
-			"404, search-index.json, graph.json, and the theme and project frontend assets.\n\n" +
+			"404, a redirect stub at each retired route, search-index.json, graph.json, and\n" +
+			"the theme and project frontend assets.\n\n" +
 			"The output directory is replaced only after a successful build, and an\n" +
 			"existing OUT/assets directory is preserved, so a docs frontend can build\n" +
 			"straight into it with no intermediate output; stale pages from an earlier\n" +
 			"run never survive. Pages use root-relative links, so host the artifact at\n" +
 			"the domain root.\n\n" +
 			"With --serve the same source boots an in-process site application and serves\n" +
-			"the rendered site on --addr instead of writing OUT. --watch rebuilds on content\n" +
-			"changes, swapping the new site in behind the running routes; a broken edit is\n" +
-			"reported at info level and the previous site keeps serving. --dev turns\n" +
-			"watching on unless --watch=false is passed; assets are always served\n" +
-			"revalidating. --mcp additionally exposes the site's read-only MCP tools.\n" +
-			"--serve-only flags (--watch, --addr, --dev, --mcp) are rejected without\n" +
-			"--serve, and --out is ignored with it.\n\n" +
+			"the rendered site on --addr instead of writing OUT. A route retired through an\n" +
+			"entry's redirect_from frontmatter answers 301 to the page that replaced it.\n" +
+			"--watch rebuilds on content changes, swapping the new site in behind the\n" +
+			"running routes; a broken edit is reported at info level and the previous site\n" +
+			"keeps serving. --dev turns watching on unless --watch=false is passed; assets\n" +
+			"are always served revalidating. --mcp additionally exposes the site's\n" +
+			"read-only MCP tools. --serve-only flags (--watch, --addr, --dev, --mcp) are\n" +
+			"rejected without --serve, and --out is ignored with it.\n\n" +
 			"Paths resolve against the working directory: run the command from the\n" +
 			"application root. Nothing is embedded in the binary, so an installed hex\n" +
 			"still reads the app's docs source where it is invoked.",

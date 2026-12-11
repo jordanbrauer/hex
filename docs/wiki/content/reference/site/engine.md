@@ -99,7 +99,8 @@ The frontmatter keys the engine interprets:
 |---|---|---|
 | `title` | string | Page title, heading, index label, wikilink target. |
 | `summary` | string | Index, search, and palette description. |
-| `aliases` | list of strings | Extra wikilink/search names; no redirect routes. |
+| `aliases` | list of strings | Extra wikilink/search names; a name, never a route. |
+| `redirect_from` | list of route paths | Retired URLs that permanently redirect to this page; see [Redirects for moved pages](#redirects-for-moved-pages). |
 | `tags` | list of strings | Cross-cutting labels; display casing is preserved. |
 | `owner` | string | CODEOWNERS-style `@user` or `@org/team`; feeds stats. |
 | `verified_until` | `YYYY-MM-DD` | Freshness date; an unparseable value is treated as unverified. |
@@ -171,6 +172,72 @@ the "wanted targets" in `Stats`. Extra, non-content routes are added by the
 serving layer through `Graph.WithNodes` (see [[Site rendering and themes]]), so
 `graph.json` and `GET /api/graph` stay identical.
 
+### Redirects for moved pages
+
+A moved page keeps its old URLs through `redirect_from`, a list of retired
+routes declared on the page that replaced them:
+
+```yaml
+---
+title: Install
+redirect_from: ["/install", "/guides/legacy-install"]
+---
+```
+
+Redirect sources are **URLs, not names**. They never enter the wikilink
+resolver and never appear in entries, tags, the lexicon, stats, the search
+index, or the link graph: a redirect is routing metadata, not content.
+
+Sources and targets are normalized routes (`site.NormalizeRedirectPath`):
+whitespace trimmed, a leading `/` added, duplicate and trailing slashes cleaned
+(`install/quickstart/` is `/install/quickstart`). The build rejects a
+declaration when:
+
+- the source is empty, the site root, or carries a file extension (sources are
+extensionless route paths, and the static export writes directory-style
+artifacts);
+- the source is a reserved route the engine owns — `/`, `/search`, `/tags`,
+`/tag` and `/tag/<slug>`, `/lexicon`, `/stats`, `/assets/…` — or a route the
+static build writes (`/404.html`, `/graph.json`) or the server serves
+(`/search-index.json`, `/api/graph`);
+- the source equals an entry's slug or a section landing route (`/guides` for
+the `/guides/` section);
+- two pages declare the same source;
+- the source is its own target (a self-redirect);
+- the target is not a published entry or a configured section.
+
+The target is normally the declaring entry's own slug. For a redirect that
+points somewhere else — typically a section landing page — declare it in code
+with `Options.Redirects`:
+
+```go
+built, err := site.Build(ctx, site.Options{
+	Source:    contentFS,
+	Redirects: []site.Redirect{{From: "/install", To: "/guides/"}},
+})
+```
+
+`Site.Redirects()` lists the validated mappings sorted by source route, and
+`Site.Redirect("/install/")` resolves one (normalizing the request first).
+Because a target must resolve to a route the site serves, a redirect can never
+point off-site. The same declarations drive serving and export for an app that
+builds the site in code: `site/provider.Provider.Redirects` feeds the served
+routes, and `site/export.Options.Redirects` feeds the static artifact.
+
+- **Serve**: a request for a source that no page or section owns answers
+`301 Moved Permanently` with the target in `Location` (a section target keeps
+its trailing slash; an entry target is the bare slug, matching every other
+served URL); the query string carries over. 301 is the documented choice —
+documentation pages are GET-only, so method preservation (308) buys nothing.
+Pages and sections are resolved before redirects, and the build rejects a
+collision, so a redirect can never shadow content.
+- **Static export**: the source becomes `<source>/index.html`, a standalone
+document with a `<meta http-equiv="refresh">` redirect, a
+`<link rel="canonical">` to the target, and
+`<meta name="robots" content="noindex">`. It carries no theme chrome and is
+never a search, graph, lexicon, or stats document. Targets use the artifact's
+directory-style URLs (`/guides/install/`).
+
 ### Stats and freshness
 
 `Site.Stats()` is computed once at build time:
@@ -206,10 +273,12 @@ its colour still shows.
 | `Site.Tags`, `Site.TagEntries` | `[]TagSummary`, `[]*Entry` | Tag cloud and one tag's entries. |
 | `Site.Lexicon` | `func (s *Site) Lexicon() LexiconIndex` | Letter groups plus the parallel A–Z nav. |
 | `Site.Graph`, `Site.GraphJSON` | `Graph`, `([]byte, error)` | Corpus graph and its encoded payload. |
+| `Site.Redirects`, `Site.Redirect` | `[]Redirect`, `(Redirect, bool)` | Validated redirect mappings sorted by source route, and one lookup by route (normalized before matching). |
+| `NormalizeRedirectPath` | `func NormalizeRedirectPath(p string) string` | Canonical route form for redirect sources and targets. |
 | `Site.Search` | `func (s *Site) Search(ctx context.Context, query string, limit int) ([]Hit, error)` | Fulltext search with `ModeAny`; hits carry display data. |
 | `Site.Stats`, `Site.Info` | `Stats`, `SiteInfo` | Corpus summary and branding. |
 | `Site.HookContext` | `func (s *Site) HookContext() hooks.SiteContext` | Site-scoped context for lifecycle actions. |
-| `Options` | `Source`, `Sections`, `Info`, `Mark`, `Extensions`, `Search`, `Now`, `Hooks` | Build configuration. |
+| `Options` | `Source`, `Sections`, `Info`, `Mark`, `Extensions`, `Search`, `Now`, `Hooks`, `Redirects` | Build configuration. |
 | `Resolver` | `NewResolver`, `Add`, `Resolve` | Wikilink target → slug; also a `LinkResolver`. |
 | `Callouts`, `Wikilinks`, `MDLinkRewrite` | `goldmark.Extender` | The site's markdown extenders. |
 | `Slugify` | `func Slugify(s string) string` | Tag and anchor slug form. |
@@ -220,7 +289,9 @@ the Lua `:::block` extension) after them. `Options.Search` takes a
 `search.Opener`; nil uses the dependency-free memory driver. `Options.Now`
 overrides the clock used for freshness stats. `Options.Hooks` is the [[Site
 hooks]] registry; nil or empty keeps every invocation point on a
-zero-allocation fast path.
+zero-allocation fast path. `Options.Redirects` adds programmatic redirects
+alongside the per-entry `redirect_from` frontmatter, under the same validation
+(see [Redirects for moved pages](#redirects-for-moved-pages)).
 
 A minimal build:
 
@@ -459,7 +530,7 @@ A served site mounts these routes on the `hex/web` server:
 | `GET /search-index.json` | Browser search payload. |
 | `GET /api/graph` | Link graph, byte-identical to `graph.json`. |
 | `GET /assets/*` | The resolved asset set: the project frontend, with theme assets underneath. |
-| `GET /*` | Catch-all: an entry slug, then a section landing page (its prefix), then the themed 404. |
+| `GET /*` | Catch-all: an entry slug, then a section landing page (its prefix), then a declared redirect (301), then the themed 404. |
 
 HTML responses carry `Cache-Control: no-cache`. Every handler reads the live
 snapshot, so a reload changes what the URL serves without re-mounting routes.
@@ -474,6 +545,7 @@ out/
   404.html                       not found
   <slug>/index.html              one per entry
   <section-prefix>/index.html    one per section landing page
+  <retired-route>/index.html     one per redirect_from source: meta-refresh + canonical, noindex
   tags/index.html                tag cloud
   tag/<tag-slug>/index.html      one per tag
   lexicon/index.html             A–Z index
@@ -500,7 +572,10 @@ document (see [[Site rendering and themes]]).
 | Two files derive the same slug | scan error naming both paths |
 | Malformed YAML frontmatter | build error naming the source path |
 | A filter returns the wrong type or an error | build fails, wrapped with the hook name |
-| `entry.include` returns false | the page is dropped before rendering |
+| `entry.include` returns false | the page is dropped before rendering; any redirects it declared are dropped with it |
+| A redirect source is empty, the root, reserved, extension-bearing, an entry/section route, or declared twice | build error naming the declaring file |
+| A redirect source is its own target | build error |
+| A redirect target names no published entry or section | build error naming the declaring file |
 | A wikilink target matches nothing | muted span, recorded in `Missing`; build continues |
 | `search.document` changes the document ID | build error |
 | `site.entries` names an unknown or duplicate slug | build error |

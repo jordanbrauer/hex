@@ -31,6 +31,12 @@ import (
 // catalogue's documented points (decision-14): build.before, the per-page
 // render/finalize hooks, site.entries, search.document, and build.after. An
 // empty or nil registry leaves every invocation point on its fast path.
+//
+// Redirect declarations — an entry's redirect_from frontmatter and
+// Options.Redirects — are validated against the final published corpus and the
+// routes the site serves itself. A collision with a page, section, or reserved
+// route, a duplicate source, or an unknown target fails the build rather than
+// shadowing content.
 func Build(ctx context.Context, opts Options) (*Site, error) {
 	if opts.Source == nil {
 		return nil, errors.New("site: Options.Source is required")
@@ -94,6 +100,18 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 		bySlug[e.Slug] = e
 	}
 
+	// Redirects resolve against the final published corpus, so a page a
+	// hook suppressed cannot leave a dangling redirect behind.
+	redirects, err := collectRedirects(entries, opts.Sections, opts.Redirects)
+	if err != nil {
+		return nil, err
+	}
+
+	byFrom := make(map[string]Redirect, len(redirects))
+	for _, r := range redirects {
+		byFrom[r.From] = r
+	}
+
 	invertBacklinks(entries, bySlug)
 
 	// The site-scoped context is only built when a site-scoped hook needs
@@ -127,6 +145,8 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 		lexicon:   lexicon,
 		stats:     stats,
 		index:     index,
+		redirects: redirects,
+		byFrom:    byFrom,
 	}, nil
 }
 

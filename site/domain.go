@@ -32,11 +32,26 @@ type Frontmatter struct {
 	Title         string
 	Summary       string
 	Aliases       []string
+	RedirectFrom  []string
 	Tags          []string
 	Owner         string    // CODEOWNERS-style @handle
 	VerifiedUntil time.Time // freshness signal; zero means none
 	Infobox       []KV      // ordered; values may carry [[wikilinks]]
 	Extra         map[string]any
+}
+
+// Redirect is one permanent redirect from a retired URL to the page that
+// replaced it. Build derives redirects from an entry's `redirect_from`
+// frontmatter, so moving a page keeps its old URLs working without leaving a
+// stub file behind; Options.Redirects declares one in code.
+type Redirect struct {
+	// From is the retired route, normalized by NormalizeRedirectPath,
+	// e.g. "/install".
+	From string
+
+	// To is the live target: a published entry slug ("/guides/install") or
+	// a section prefix ("/guides/").
+	To string
 }
 
 // Flags are page-state booleans derived from frontmatter. The engine derives

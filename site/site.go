@@ -19,6 +19,8 @@ type Site struct {
 	lexicon   LexiconIndex
 	stats     Stats
 	index     search.Index
+	redirects []Redirect
+	byFrom    map[string]Redirect
 }
 
 // Info returns the site's branding/meta.
@@ -84,6 +86,23 @@ func (s *Site) TagEntries(tag string) []*Entry {
 	copy(out, list)
 
 	return out
+}
+
+// Redirects returns every configured redirect, sorted by source path (a copy).
+func (s *Site) Redirects() []Redirect {
+	out := make([]Redirect, len(s.redirects))
+	copy(out, s.redirects)
+
+	return out
+}
+
+// Redirect resolves a retired URL to the live page it points at. The source is
+// normalized first (see NormalizeRedirectPath), so a trailing slash or a
+// missing leading slash still matches; ok is false for every other route.
+func (s *Site) Redirect(from string) (Redirect, bool) {
+	r, ok := s.byFrom[NormalizeRedirectPath(from)]
+
+	return r, ok
 }
 
 // Lexicon returns the A-Z index.

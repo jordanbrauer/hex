@@ -72,6 +72,14 @@ type Options struct {
 	// fast path. site/provider supplies the "site.hooks" registry and
 	// freezes it before the first build.
 	Hooks *hooks.Registry
+
+	// Redirects declares permanent redirects in code, alongside the
+	// per-entry redirect_from frontmatter an author writes. A source (From)
+	// and its target (To) are normalized route paths; the target must
+	// resolve to a published entry or a configured section. Frontmatter is
+	// the normal declaration form — this field is for redirects an app
+	// derives at runtime, or one that points at a section landing page.
+	Redirects []Redirect
 }
 
 // Hit is one search result, enriched with its entry's display data.

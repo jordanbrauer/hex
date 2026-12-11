@@ -1,7 +1,8 @@
 // Package export renders a documentation site to a static artifact: the
 // index, every entry, section, tag and lexicon page, the stats page when the
-// theme supplies one, a 404, search-index.json, graph.json, and the theme and
-// project frontend assets.
+// theme supplies one, a 404, one redirect artifact per declared `redirect_from`
+// route, search-index.json, graph.json, and the theme and project frontend
+// assets.
 //
 // It is the reusable static half of the docs tooling. `hex gen docs` is the
 // app-facing entry point; both it and the live preview (`hex gen docs --serve`,
@@ -22,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"os"
@@ -60,6 +62,12 @@ type Options struct {
 	// built frontend output). Defaults through sitecfg.ResolveLayout:
 	// site.toml's assets key, then <Dir>/../public, then <Dir>/public.
 	AssetsDir string
+
+	// Redirects declares permanent redirects in code, alongside the content
+	// tree's per-entry redirect_from frontmatter. It is the programmatic form
+	// for a redirect whose target is a section landing page; sources and
+	// targets follow site.Options.Redirects's validation.
+	Redirects []site.Redirect
 }
 
 // Export renders opts.Dir's site into opts.Out. It runs the same site.Build +
@@ -82,10 +90,11 @@ func Export(ctx context.Context, opts Options) error {
 	}
 
 	built, err := site.Build(ctx, site.Options{
-		Source:   in.source,
-		Sections: in.sections,
-		Info:     site.SiteInfo{Title: in.title},
-		Mark:     in.mark,
+		Source:    in.source,
+		Sections:  in.sections,
+		Info:      site.SiteInfo{Title: in.title},
+		Mark:      in.mark,
+		Redirects: opts.Redirects,
 	})
 	if err != nil {
 		return fmt.Errorf("site export: %w", err)
@@ -121,6 +130,16 @@ func Export(ctx context.Context, opts Options) error {
 		return writeFile(staging, rel, fn)
 	}
 
+	if err := writeArtifacts(write, built, r, in, staging); err != nil {
+		return err
+	}
+
+	return swapOutputDir(staging, opts.Out)
+}
+
+// writeArtifacts renders the site's pages, redirect stubs, JSON payloads and
+// assets into the staging tree. The caller owns the staging/swapping lifecycle.
+func writeArtifacts(write writeFunc, built *site.Site, r *render.Renderer, in *exportInputs, out string) error {
 	if err := write("index.html", r.Index); err != nil {
 		return err
 	}
@@ -134,6 +153,12 @@ func Export(ctx context.Context, opts Options) error {
 	}
 
 	if err := writeSections(write, built, r); err != nil {
+		return err
+	}
+
+	// Redirect artifacts are standalone documents, not theme pages: they
+	// are never indexed as content and never carry the theme's chrome.
+	if err := writeRedirects(write, built); err != nil {
 		return err
 	}
 
@@ -167,11 +192,7 @@ func Export(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	if err := writeAssets(staging, in); err != nil {
-		return err
-	}
-
-	return swapOutputDir(staging, opts.Out)
+	return writeAssets(out, in)
 }
 
 // writeFunc writes one rendered artifact to rel under the output directory.
@@ -270,6 +291,66 @@ func writeSections(write writeFunc, built *site.Site, r *render.Renderer) error 
 	}
 
 	return nil
+}
+
+// redirectPageTemplate is the standalone document a static build writes at a
+// retired route: a meta refresh and a canonical link send the reader to the
+// page that replaced it, and noindex keeps crawlers from indexing the stub.
+const redirectPageTemplate = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Redirecting...</title>
+<link rel="canonical" href="%[1]s">
+<meta name="robots" content="noindex">
+<meta http-equiv="refresh" content="0; url=%[1]s">
+</head>
+<body>
+<p>This page has moved to <a href="%[1]s">%[1]s</a>.</p>
+</body>
+</html>
+`
+
+// writeRedirects writes one directory-style redirect artifact per declared
+// redirect, at the retired route. A source that collides with a page or route
+// never reaches here: site.Build rejects it.
+func writeRedirects(write writeFunc, built *site.Site) error {
+	for _, redirect := range built.Redirects() {
+		target := staticRedirectTarget(redirect.To)
+		rel := path.Join(strings.TrimPrefix(redirect.From, "/"), "index.html")
+
+		if err := write(rel, func(w io.Writer) error {
+			return staticRedirectPage(w, target)
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// staticRedirectPage renders the redirect document that sends a browser to
+// target.
+func staticRedirectPage(w io.Writer, target string) error {
+	escaped := html.EscapeString(target)
+
+	_, err := fmt.Fprintf(w, redirectPageTemplate, escaped)
+	if err != nil {
+		return fmt.Errorf("site export: write redirect: %w", err)
+	}
+
+	return nil
+}
+
+// staticRedirectTarget renders a redirect target as the URL a static host
+// serves: entry pages are directories ("<slug>/index.html"), so the browser is
+// sent to "<slug>/", while a section prefix already ends in "/".
+func staticRedirectTarget(to string) string {
+	if to == "/" {
+		return "/"
+	}
+
+	return strings.TrimSuffix(to, "/") + "/"
 }
 
 // writeTags writes the tag index and one page per tag.

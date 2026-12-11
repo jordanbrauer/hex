@@ -175,6 +175,10 @@ _Avoid_: Wiki (pre-decision-13 name), docs app
 One rendered page in a Site, carrying its frontmatter, HTML, plaintext, TOC, outgoing/missing links and backlinks.
 _Avoid_: Page (reserved for `hex/content`'s raw loaded page), document
 
+**Redirect** (site):
+A retired URL route declared with an entry's `redirect_from` frontmatter (or `site.Options.Redirects`), permanently pointing at a published entry or section. Routing metadata, not content: it never enters entries, search, the graph, lexicon, or stats, and it never resolves a wikilink — that is what `aliases` are for.
+_Avoid_: Alias (a wikilink/search name, not a route), rewrite (that is the markdown link fixer)
+
 **Page** (content):
 One markdown file loaded by `hex/content` — path, slug, untyped frontmatter plus raw bytes, rendered HTML, plaintext and TOC. An Entry is a Page plus site semantics.
 _Avoid_: Entry

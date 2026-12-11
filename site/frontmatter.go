@@ -15,6 +15,7 @@ type rawFrontmatter struct {
 	Title         string         `yaml:"title"`
 	Summary       string         `yaml:"summary"`
 	Aliases       []string       `yaml:"aliases"`
+	RedirectFrom  []string       `yaml:"redirect_from"`
 	Tags          []string       `yaml:"tags"`
 	Owner         string         `yaml:"owner"`
 	VerifiedUntil string         `yaml:"verified_until"`
@@ -35,12 +36,13 @@ func decodeFrontmatter(p content.Page) (Frontmatter, error) {
 	}
 
 	out := Frontmatter{
-		Title:   strings.TrimSpace(rf.Title),
-		Summary: strings.TrimSpace(rf.Summary),
-		Aliases: rf.Aliases,
-		Tags:    rf.Tags,
-		Owner:   strings.TrimSpace(rf.Owner),
-		Extra:   rf.Extra,
+		Title:        strings.TrimSpace(rf.Title),
+		Summary:      strings.TrimSpace(rf.Summary),
+		Aliases:      rf.Aliases,
+		RedirectFrom: rf.RedirectFrom,
+		Tags:         rf.Tags,
+		Owner:        strings.TrimSpace(rf.Owner),
+		Extra:        rf.Extra,
 	}
 
 	if s := strings.TrimSpace(rf.VerifiedUntil); s != "" {

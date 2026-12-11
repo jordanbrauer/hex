@@ -70,8 +70,12 @@ The engine interprets these keys:
 - **`aliases`** — alternate names a reader might type in a `[[wikilink]]` or
   search. Case does not matter. Aliases do **not** create redirect routes: an
   alias makes the page findable and linkable, not reachable at a second URL.
-  Keep a moved page's old slug in its old location, or leave the file in place,
-  until a redirect mechanism exists.
+  Use `redirect_from` when a page moves.
+- **`redirect_from`** — retired URL paths that permanently redirect to this page
+  (`redirect_from: [/install, /quickstart]`). Sources are routes, not names: they
+  must not collide with a page, section, or reserved route, and they never
+  resolve a `[[wikilink]]`. Serving answers 301; the static build writes a
+  meta-refresh stub at each old path. See [[Site engine]].
 - **`tags`** — cross-cutting labels. Author casing is preserved; the URL is
   slugified (`/tag/operations`). Prefer the section name as one tag plus a
   small set of topic tags; a tag with one page is usually a missing section.

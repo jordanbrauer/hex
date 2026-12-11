@@ -145,8 +145,8 @@ PageContext
   Page
     Slug, Title, Summary, SourcePath string
     Section  Section   { Name, Prefix, Title }
-    Meta     Frontmatter { Title, Summary, Aliases, Tags, Owner,
-                           VerifiedUntil, Infobox, Extra }
+    Meta     Frontmatter { Title, Summary, Aliases, RedirectFrom, Tags,
+                           Owner, VerifiedUntil, Infobox, Extra }
     Flags    Flags     { Draft }
   HTML       string      // markdown.html, page.rendered
   PlainText  string      // page.plaintext, page.rendered

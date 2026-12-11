@@ -163,9 +163,11 @@ EOF
 The frontmatter is the site model. `title` and `summary` feed the index, search,
 and palette. `aliases` give a page extra wikilink and search names — the second
 page reaches `Getting started` through the `quickstart` alias — and are **not**
-redirect routes. `tags` build tag pages and the tag cloud, and `verified_until`
-drives the freshness stats. `owner` feeds the stats page; `infobox` adds an
-ordered metadata card on reference pages (this guide's sibling pages use it).
+redirect routes; retired URLs are `redirect_from`'s job (see [An alias is a
+name, not a URL](#an-alias-is-a-name-not-a-url)). `tags` build tag pages and
+the tag cloud, and `verified_until` drives the freshness stats. `owner` feeds
+the stats page; `infobox` adds an ordered metadata card on reference pages
+(this guide's sibling pages use it).
 
 `[[Target]]` resolves against titles, aliases, slugs, and slug tails,
 case-insensitively, across the whole corpus. Backlinks are inverted from those
@@ -777,9 +779,43 @@ did load. Supply `index`,
 
 `/install` and `/quickstart` are 404 above even though both aliases resolve in
 wikilinks and search, and the page is reachable at its slug. Aliases make a page
-findable and linkable; they do not create routes. There is no redirect
-mechanism yet, so keep a moved page's file in place, or keep its old slug as the
-page's slug, until redirects land.
+findable and linkable; they do not create routes.
+
+A moved page keeps its old URLs with `redirect_from`, which lists retired
+routes on the page that replaced them. Add it to the Getting started
+frontmatter:
+
+````yaml
+---
+title: Getting started
+summary: "Install Acme and run your first job."
+aliases: [install, quickstart]
+redirect_from: [/install, /quickstart]
+tags: [guides, setup]
+owner: "@acme/team-docs"
+verified_until: 2027-06-08
+---
+````
+
+Rebuild and both old paths become standalone redirect stubs:
+
+```bash
+hex gen docs --dir content --out dist
+ls dist/install/index.html dist/quickstart/index.html
+```
+
+Each stub carries a meta refresh and a canonical link to
+`/guides/getting-started/`, plus `noindex`, and no theme chrome. Serving the
+same tree (`hex gen docs --serve`) answers `301 Moved Permanently` for both
+paths and keeps the query string.
+
+The engine validates the declaration at build time. A source cannot be empty,
+the site root, a reserved route (`/search`, `/tags`, `/stats`, `/assets/…`, a
+tag page), an entry or section route, declared twice, or its own target; a
+target must be a published page or a configured section. Redirects are routing
+metadata, never content: they stay out of search, the graph, the lexicon, and
+stats, and they cannot shadow a wikilink. See [[Site engine]] for the full rule
+list.
 
 ### Search has a byte budget
 

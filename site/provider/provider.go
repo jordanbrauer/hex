@@ -13,7 +13,9 @@
 // rendered routes, including the provider-owned GET /stats page, which themes
 // render through their "stats" template, the search index, the link graph
 // (GET /api/graph, the same payload `hex gen docs` writes as graph.json),
-// and the resolved asset set on the hex/web server ("http"). 5xx responses
+// and the resolved asset set on the hex/web server ("http"). A retired route
+// declared through an entry's redirect_from frontmatter (or the provider's
+// Redirects field) answers 301 to the page that replaced it. 5xx responses
 // render the theme's "500" page when the theme ships one, and fall back to
 // echo's default error response when it does not. Shutdown closes the site's
 // search index.
@@ -140,6 +142,13 @@ type Provider struct {
 	// Defaults to "site".
 	Namespace string
 
+	// Redirects declares permanent redirects in code, alongside the
+	// per-entry redirect_from frontmatter. Sources and targets are route
+	// paths; a target must resolve to a published entry or a configured
+	// section. Use it for a redirect the app derives at runtime, or one that
+	// points at a section landing page.
+	Redirects []site.Redirect
+
 	mu         sync.RWMutex
 	current    *snapshot
 	registry   *hooks.Registry
@@ -222,6 +231,7 @@ func (p *Provider) Register(app provider.Application) error {
 			Description: wc.Description,
 			GitHubURL:   wc.GitHubURL,
 		},
+		Redirects: p.Redirects,
 	}
 
 	for _, s := range wc.Sections {
@@ -775,7 +785,9 @@ func statsHandler(s *snapshot, c echo.Context) error {
 }
 
 // catchAllHandler resolves entry and section landing pages against the live
-// snapshot, so an edit lands without a restart.
+// snapshot, so an edit lands without a restart. A retired URL declared through
+// an entry's redirect_from frontmatter answers with a permanent redirect once
+// no page or section owns it.
 func catchAllHandler(s *snapshot, c echo.Context) error {
 	slug := "/" + strings.TrimPrefix(c.Param("*"), "/")
 
@@ -791,9 +803,28 @@ func catchAllHandler(s *snapshot, c echo.Context) error {
 		return s.renderer.Section(c.Response(), sec)
 	}
 
+	if redirect, ok := s.site.Redirect(slug); ok {
+		return permanentRedirect(c, redirect)
+	}
+
 	c.Response().WriteHeader(http.StatusNotFound)
 
 	return s.renderer.NotFound(c.Response())
+}
+
+// permanentRedirect answers a retired route with a 301 to the page that
+// replaced it. 301 is the documented choice: documentation pages are GET-only,
+// so method preservation (308) buys nothing and 301 is the most widely cached
+// and understood permanent redirect. The request's query string carries over,
+// so deep links to a moved page keep their parameters.
+func permanentRedirect(c echo.Context, r site.Redirect) error {
+	target := r.To
+
+	if query := c.Request().URL.RawQuery; query != "" {
+		target += "?" + query
+	}
+
+	return c.Redirect(http.StatusMovedPermanently, target)
 }
 
 // mountJSONRoutes mounts the no-cache JSON endpoints. Both read the live

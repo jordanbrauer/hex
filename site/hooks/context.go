@@ -39,6 +39,11 @@ type Frontmatter struct {
 	// Aliases are alternate titles wikilinks may resolve to.
 	Aliases []string
 
+	// RedirectFrom lists retired routes that permanently redirect here.
+	// They are URLs, not wikilink titles: unlike Aliases, a redirect source
+	// never resolves a [[wikilink]].
+	RedirectFrom []string
+
 	// Tags are the page's categories, in authored form.
 	Tags []string
 
