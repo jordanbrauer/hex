@@ -1,7 +1,8 @@
-mixin time_refresh()
+div#time-component.time-component
+  span#time= Time
   button.btn(
     type="button"
     hx-get="/time"
-    hx-target="#time"
-    hx-swap="innerHTML"
+    hx-target="#time-component"
+    hx-swap="outerHTML"
   ) Refresh time with HTMX

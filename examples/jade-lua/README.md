@@ -4,8 +4,9 @@ A minimal fullstack hex app showing:
 
 - a Pug layout, page, and greeting **mixin**
 - a root Lua **data file** (`web/views/hello.lua`) supplying the greeting
-- a basic **HTMX + Alpine** block: an Alpine counter/toggle and an HTMX button
-  that refreshes the current server time
+- a self-updating **HTMX time component**: the route renders the component Pug
+  template directly and HTMX swaps it with `outerHTML`; Alpine drives a counter
+  and toggle
 - a **Vite** frontend bundling `htmx.org` + `alpinejs` into `dist/web`, served
   through `asset()` under `/assets`
 
@@ -28,15 +29,21 @@ web/views/
 ├── hello.lua                  # root Lua scope: data + helper
 ├── layouts/main.pug           # Pug layout + asset()
 ├── components/
-│   ├── greeting/component.pug # greeting mixin
-│   └── time/component.pug     # HTMX refresh button mixin
-└── pages/home.pug             # includes mixins; HTMX + Alpine demo
+│   ├── greeting/component.pug # greeting mixin (inlined with an argument)
+│   └── time/component.pug     # time component template, included + route-rendered
+└── pages/home.pug             # includes components; HTMX + Alpine demo
 ```
 
 - `/` renders the page with `greeting` from `hello.lua`, the `+greeting`
-  mixin, an Alpine counter/toggle, and the current server time.
-- `/time` returns the current time as plain text for the HTMX button to swap
-  into `#time`.
+  mixin, an Alpine counter/toggle, and the `components/time/component.pug`
+  template included directly.
+- `/time` renders that same `components/time/component` template with fresh
+  time data; its button targets `#time-component` with `hx-swap="outerHTML"`,
+  so the component updates its own HTML.
+
+Pug mixins are compile-time inlining, so they need a wrapper template if a
+route must render them. A component that a route should render directly should
+be a normal Pug template (it can still be included elsewhere).
 
 ## Tests
 

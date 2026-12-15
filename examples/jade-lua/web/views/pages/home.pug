@@ -1,6 +1,5 @@
 extends ../layouts/main.pug
 include ../components/greeting/component.pug
-include ../components/time/component.pug
 
 block content
   +greeting(greeting)
@@ -14,6 +13,4 @@ block content
       button.btn(type="button" @click="open = !open") Toggle line
     p.toggle(x-show="open") This line is toggled by Alpine.
 
-    div.demo-row
-      span#time= Time
-      +time_refresh()
+    include ../components/time/component.pug

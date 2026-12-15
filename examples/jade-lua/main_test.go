@@ -35,13 +35,19 @@ func TestApp(t *testing.T) {
 			See(`@click="count++"`).
 			See(`@click="open = !open"`).
 			See(`x-show="open"`).
+			See(`id="time-component"`).
 			See(`hx-get="/time"`).
-			See(`hx-target="#time"`).
+			See(`hx-target="#time-component"`).
+			See(`hx-swap="outerHTML"`).
 			See(`href="/assets/css/app.css"`).
 			See(`src="/assets/js/app.js"`)
 	})
 
-	t.Run("htmx time endpoint returns the current time", func(t *testing.T) {
-		client.Get("/time").StatusIs(200).See(":")
+	t.Run("htmx time endpoint renders the time component directly", func(t *testing.T) {
+		client.Get("/time").
+			StatusIs(200).
+			See(`id="time-component"`).
+			See(`Refresh time with HTMX`).
+			See(":")
 	})
 }

@@ -57,6 +57,12 @@ body {
   color: var(--muted);
 }
 
+.time-component {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+}
+
 .count {
   background: #e8f0ff;
   border-radius: 999px;

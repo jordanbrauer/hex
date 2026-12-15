@@ -22,7 +22,10 @@ func (c *Home) Index(ctx *echo.Context) error {
 	})
 }
 
-// Time returns the current server time for the HTMX refresh button.
+// Time renders the time component template directly for HTMX to swap into
+// its own #time-component target.
 func (c *Home) Time(ctx *echo.Context) error {
-	return ctx.String(http.StatusOK, time.Now().Format(time.Kitchen))
+	return ctx.Render(http.StatusOK, "components/time/component", map[string]any{
+		"Time": time.Now().Format(time.Kitchen),
+	})
 }
