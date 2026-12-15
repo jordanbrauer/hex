@@ -47,7 +47,7 @@ type Options struct {
 	// Interactivity is the client behaviour stack: "alpine-htmx".
 	Interactivity string
 
-	// Templating is the view engine: "gohtml".
+	// Templating is the view engine: "gohtml" (default) or "jade" (Pug).
 	Templating string
 
 	// Testing is the test runner: "vitest".
@@ -73,7 +73,7 @@ func DefaultOptions() Options {
 }
 
 // Validate rejects combinations the template set does not support yet.
-// New options (scss, react, vue, jade, jest, vite) extend this matrix.
+// New options (scss, react, vue, jest, vite) extend this matrix.
 func (o Options) Validate() error {
 	switch o.Styling {
 	case "tailwind":
@@ -88,9 +88,9 @@ func (o Options) Validate() error {
 	}
 
 	switch o.Templating {
-	case "gohtml":
+	case "gohtml", "jade":
 	default:
-		return fmt.Errorf("frontend: unsupported templating %q (supported: gohtml)", o.Templating)
+		return fmt.Errorf("frontend: unsupported templating %q (supported: gohtml, jade)", o.Templating)
 	}
 
 	switch o.Testing {
@@ -134,6 +134,7 @@ type TemplateData struct {
 	BinaryName string
 	Name       string
 	FrontendTS bool
+	Templating string
 }
 
 // New builds `hex make frontend`.
@@ -150,7 +151,7 @@ func New(app *hex.App) *cobra.Command {
 	cmd.Flags().StringVar(&opts.Dir, "dir", ".", "project root to write into")
 	cmd.Flags().StringVar(&opts.Styling, "styling", opts.Styling, "styling solution: tailwind")
 	cmd.Flags().StringVar(&opts.Interactivity, "interactivity", opts.Interactivity, "client stack: alpine-htmx")
-	cmd.Flags().StringVar(&opts.Templating, "templating", opts.Templating, "view engine: gohtml")
+	cmd.Flags().StringVar(&opts.Templating, "templating", opts.Templating, "view engine: gohtml, jade")
 	cmd.Flags().StringVar(&opts.Testing, "testing", opts.Testing, "test runner: vitest")
 	cmd.Flags().BoolVar(&opts.TS, "ts", false, "TypeScript + Vite build variant")
 	cmd.Flags().BoolVar(&opts.Force, "force", false, "overwrite existing files")
@@ -214,6 +215,7 @@ func Generate(ctx context.Context, svc renderer, opts Options, data TemplateData
 	}
 
 	data.FrontendTS = opts.TS
+	data.Templating = opts.Templating
 
 	if err := preflightWiring(opts.Dir, svc); err != nil {
 		return err
@@ -417,8 +419,6 @@ func FileSpecs(opts Options) []FileSpec {
 		{base + "/biome.json.tmpl", filepath.Join(web, "biome.json")},
 		{base + "/vitest.config.js.tmpl", filepath.Join(web, "vitest.config.js")},
 		{base + "/resources_css_app.css.tmpl", filepath.Join(web, "resources", "css", "app.css")},
-		{base + "/web_views_layouts_main.gotmpl.tmpl", filepath.Join(web, "views", "layouts", "main.gotmpl")},
-		{base + "/web_views_pages_home.gotmpl.tmpl", filepath.Join(web, "views", "pages", "home.gotmpl")},
 		{base + "/web_views_embed.go.tmpl", filepath.Join(web, "views", "views.go")},
 		{base + "/public_gitkeep.tmpl", filepath.Join(web, "public", ".gitkeep")},
 		{base + "/provider_view.go.tmpl", filepath.Join(opts.Dir, "app", "provider", "view.go")},
@@ -426,6 +426,19 @@ func FileSpecs(opts Options) []FileSpec {
 		{base + "/provider_frontend.go.tmpl", filepath.Join(opts.Dir, "app", "provider", "frontend.go")},
 		{base + "/disk.toml.tmpl", filepath.Join(opts.Dir, "config", "disk.toml")},
 		{base + "/controller_home.go.tmpl", filepath.Join(opts.Dir, "app", "controller", "home.go")},
+	}
+
+	if opts.Templating == "jade" {
+		specs = append(specs,
+			FileSpec{base + "/web_views_layouts_main.pug.tmpl", filepath.Join(web, "views", "layouts", "main.pug")},
+			FileSpec{base + "/web_views_pages_home.pug.tmpl", filepath.Join(web, "views", "pages", "home.pug")},
+			FileSpec{base + "/web_views_partials_greeting.pug.tmpl", filepath.Join(web, "views", "partials", "greeting.pug")},
+		)
+	} else {
+		specs = append(specs,
+			FileSpec{base + "/web_views_layouts_main.gotmpl.tmpl", filepath.Join(web, "views", "layouts", "main.gotmpl")},
+			FileSpec{base + "/web_views_pages_home.gotmpl.tmpl", filepath.Join(web, "views", "pages", "home.gotmpl")},
+		)
 	}
 
 	if opts.TS {

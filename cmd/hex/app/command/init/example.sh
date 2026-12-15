@@ -14,3 +14,6 @@ hex init myapp --web --queue memory --cron --policy --i18n \
 # Skip lint/goreleaser scaffolding; add a GitHub Actions release workflow
 hex init myapp --lint=false --goreleaser=false --yes
 hex init myapp --github --yes
+
+# Frontend with Pug/Jade starter views
+hex init myapp --web --frontend ts --templating jade --yes

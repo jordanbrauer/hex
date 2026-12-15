@@ -52,6 +52,9 @@ hex init webapp --module example.com/webapp --db sqlite --web --frontend js --ye
   source tree (`views/`, `resources/`, `public/`, `package.json`, build
   config), and the `dist/web` disk the web provider mounts. It requires
   `--web`.
+- Add `--templating jade` to scaffold Pug/Jade starter views instead of the
+  default Go `html/template` `.gotmpl` files; the generated view provider wires
+  the FS-aware Pug/Jade compiler over `web/views`.
 - `--yes` takes the flag values instead of prompting. Drop it to answer the
   module path, binary name, database, and component questions yourself; the
   flags pre-select the answers.

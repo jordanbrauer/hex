@@ -1,0 +1,26 @@
+doctype html
+html(lang="en")
+  head
+    meta(charset="UTF-8")
+    meta(name="viewport" content="width=device-width, initial-scale=1.0")
+    title= Title
+    link(rel="stylesheet" href=asset("css/app.css"))
+{{ if .FrontendTS }}    script(
+      type="module"
+      src=asset("js/app.js")
+      defer
+    )
+{{ else }}    script(
+      src=asset("vendor/htmx.min.js")
+      defer
+    )
+    script(
+      src=asset("vendor/cdn.min.js")
+      defer
+    )
+    script(
+      src=asset("js/app.js")
+      defer
+    )
+{{ end }}  body(class="min-h-screen bg-slate-50 text-slate-900")
+    block content

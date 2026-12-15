@@ -72,7 +72,7 @@ success banner is suppressed by `--format json` and by `--dry-run`.
 | `--frontend` | `none` | Frontend stack: `js` (no build), `ts` (Vite), or `none`. Requires `--web`. |
 | `--styling` | `tailwind` | Frontend styling. Only `tailwind` is supported today. |
 | `--interactivity` | `alpine-htmx` | Frontend client stack. Only `alpine-htmx` is supported today. |
-| `--templating` | `gohtml` | View engine. Only `gohtml` is supported today. |
+| `--templating` | `gohtml` | View engine: `gohtml` (Go `html/template`) or `jade` (Pug/Jade via `hex/view/jade`). |
 | `--testing` | `vitest` | Frontend test runner. Only `vitest` is supported today. |
 | `--editorconfig` | `true` | Write `.editorconfig`; opt out with `--editorconfig=false`. |
 | `--lint` | `true` | Write `.golangci.yml`; opt out with `--lint=false`. |
@@ -84,8 +84,8 @@ success banner is suppressed by `--format json` and by `--dry-run`.
 | `--format` | `text` | `text` or `json`. |
 
 Values are validated before anything is written. An unknown `--db`, `--queue`,
-`--telemetry`, `--ai`, or `--frontend` value, and a frontend without `--web`,
-fail with `error: ...` and exit 1:
+`--telemetry`, `--ai`, `--frontend`, or `--templating` value, and a frontend
+without `--web`, fail with `error: ...` and exit 1:
 
 ```bash
 hex init bad --frontend js --yes
@@ -109,7 +109,7 @@ toggled on, and what you leave selected in a multi-select wins over the flag.
 | Framework components | multi-select | cache, cron, web, queue, telemetry, policy, i18n, featureflag, ai, frontend-js, frontend-ts |
 | Frontend: styling | select | tailwind |
 | Frontend: interactivity | select | alpine + htmx |
-| Frontend: templating | select | Go `html/template` |
+| Frontend: templating | select | Go `html/template`, Pug/Jade |
 | Frontend: testing | select | vitest |
 | Developer tooling | multi-select | editorconfig, lint, goreleaser, github |
 
@@ -168,6 +168,14 @@ its config:
 later `just build-fe` writes `dist/web`. The generated `web/views/views.go`
 uses `//go:embed all:*`, so templates and optional `.lua`/`.tl`/`.fnl`
 template scripts at any depth are embedded.
+
+`--templating jade` keeps the same `web/` layout and asset contract but swaps
+the starter `.gotmpl` files for `web/views/layouts/main.pug`,
+`web/views/pages/home.pug`, and `web/views/partials/greeting.pug`. The generated
+`app/provider/view.go` wires the FS-aware `jade.New(views.Files)` compiler and
+registers `.pug` (canonical) and `.jade` (alias) preprocessors over the
+embedded filesystem, so Pug `extends`/`include` resolve inside `web/views/`.
+The default remains `gohtml`.
 
 The frontend turns on the built-asset path, which adds two provider
 registrations to `app/boot.go` beyond the view provider:

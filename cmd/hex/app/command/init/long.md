@@ -14,3 +14,7 @@ Developer tooling — `.editorconfig`, a `.golangci.yml` lint config, and a
 `--editorconfig=false`, `--lint=false`, or `--goreleaser=false`. Pass `--github`
 to also scaffold a `.github/workflows/release.yml` that runs goreleaser on
 tag push (implies `--goreleaser`).
+
+Frontend views default to Go `html/template` (`.gotmpl`). Pass
+`--templating jade` with `--web --frontend` to generate Pug starter views and
+wire the FS-aware Jade compiler into the view provider.

@@ -643,8 +643,8 @@ binaries. Same contracts, different deployment.
 | `hex/gen` | TASK-119/129; reusable `gen man`/`gen lua`, app catalogue, drift gates | Direct precedent for `gen docs` |
 | `hex/asset` | TASK-64; thin FS serving, Vite manifest; site uses it, scaffold does not | Shared built-asset contract |
 | `hex/view` | Engine + preprocessors; site themes and app views both use it | Shared template contract |
-| Frontend generator | TASK-65/66; init/make, pnpm, JS/TS, Tailwind/Alpine/htmx | App preset; no docs/Jade |
-| Jade | TASK-114 done in `../jade`; TASK-61 adoption and TASK-85 generator option remain in hex; `../jade/PLAN.md` | Opt-in dialect; FS-aware adapter needed |
+| Frontend generator | TASK-65/66/85; init/make, pnpm, JS/TS, Tailwind/Alpine/htmx, Jade/Pug templating | App preset |
+| Jade | TASK-114/61/85 complete; `github.com/jordanbrauer/jade` v0.2.0 adopted, generator `--templating jade` supported | Opt-in dialect; FS-aware adapter |
 | Introspection | decision-22/23 proposed; no code, package or tasks | Main missing generator layer |
 | API/OpenAPI | m-7 TASK-98/99/100; not started | API tab/spec artifact later |
 | Site extras | TASK-89/90/154 | Related engine work, outside this pipeline |
@@ -702,7 +702,7 @@ Still later:
 - `gen docs` reference entries from introspection (decision-22; CLI/Lua/OpenAPI
   after m-7/m-8).
 - `gen openapi`.
-- Jade adoption (TASK-61; fork work is in `../jade`).
+- Jade adoption (TASK-61) and generator option (TASK-85) are complete.
 - API docs tab (TASK-100).
 - Code reference (decision-23).
 

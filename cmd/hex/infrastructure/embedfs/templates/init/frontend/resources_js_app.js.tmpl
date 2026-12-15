@@ -1,6 +1,6 @@
 // Application-owned JS, copied to dist/web/js/app.js by `just build-fe`.
 // htmx and alpine are copied from node_modules to dist/web/vendor/ and
-// loaded by web/views/layouts/main.gotmpl.
+// loaded by web/views/layouts/main.{{ if eq .Templating "jade" }}pug{{ else }}gotmpl{{ end }}.
 //
 // Any custom behaviour goes here — extra Alpine directives, HTMX
 // event listeners, keyboard shortcuts, etc.

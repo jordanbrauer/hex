@@ -369,7 +369,7 @@ hex make frontend [flags]
 --dir string             project root to write into (default ".")
 --styling string         tailwind
 --interactivity string   alpine-htmx
---templating string      gohtml
+--templating string      gohtml (gohtml or jade)
 --testing string         vitest
 --ts                     TypeScript + Vite build variant
 --force                  overwrite existing files
@@ -377,9 +377,9 @@ hex make frontend [flags]
 
 `frontend` is the odd one out: it takes no `--dry-run` or `--format`, reports
 nothing on success, and writes the same file set `hex init --frontend` does, so
-an existing project can adopt it later. Each option accepts one value today
-(`tailwind`, `alpine-htmx`, `gohtml`, `vitest`); anything else fails before
-writing.
+an existing project can adopt it later. Styling, interactivity, and testing
+accept `tailwind`, `alpine-htmx`, and `vitest`; templating accepts `gohtml`
+(default) or `jade` (Pug/Jade); anything else fails before writing.
 
 The source tree is collocated under `web/`, and the build writes `dist/web`,
 which the web provider mounts under `/assets`:
@@ -389,7 +389,7 @@ which the web provider mounts under `/assets`:
 | `web/package.json`, `web/biome.json`, `web/vitest.config.js` | yes | yes |
 | `web/resources/css/app.css` | yes | yes |
 | `web/resources/js/app.js` | yes | never |
-| `web/views/layouts/main.gotmpl`, `web/views/pages/home.gotmpl`, `web/views/views.go` | yes | yes |
+| `web/views/layouts/main.gotmpl`, `web/views/pages/home.gotmpl`, `web/views/views.go` (gohtml default); with `--templating jade`: `web/views/layouts/main.pug`, `web/views/pages/home.pug`, `web/views/partials/greeting.pug` | yes | yes |
 | `web/public/.gitkeep` | yes | yes |
 | `web/tsconfig.json`, `web/vite.config.js`, `web/resources/js/app.ts` | never | yes |
 | `app/provider/view.go`, `app/provider/disk.go`, `app/provider/frontend.go`, `app/controller/home.go` | yes | yes |
@@ -401,7 +401,11 @@ which the web provider mounts under `/assets`:
 through `web.Static`. The generated layout references built files with
 `asset "css/app.css"`, never a hard-coded `/css`, `/js`, or `/vendor` URL.
 `web/views/views.go` uses `//go:embed all:*`, so templates and optional
-`.lua`/`.tl`/`.fnl` template scripts at any depth are embedded.
+`.lua`/`.tl`/`.fnl` template scripts at any depth are embedded. With
+`--templating jade`, `app/provider/view.go` registers the FS-aware jade
+compiler (`jade.New(views.Files)`) for `.pug` and `.jade`, and the controller
+points at `pages/home.pug` and `partials/greeting.pug`; `gohtml` remains the
+default and keeps the `.gotmpl` starter views.
 
 It also wires the generators' registrations and appends the frontend ignore
 rules to `.gitignore`, creating the file when absent:

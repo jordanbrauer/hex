@@ -279,7 +279,7 @@ func bindInitFlags(cmd *cobra.Command, f *resolveFlags, flags *generator.Flags) 
 	cmd.Flags().StringVar(&f.frontend, "frontend", "none", "frontend stack: js (no build), ts (Vite), none (default)")
 	cmd.Flags().StringVar(&f.styling, "styling", "tailwind", "frontend styling: tailwind")
 	cmd.Flags().StringVar(&f.interactivity, "interactivity", "alpine-htmx", "frontend interactivity: alpine-htmx")
-	cmd.Flags().StringVar(&f.templating, "templating", "gohtml", "frontend templating: gohtml")
+	cmd.Flags().StringVar(&f.templating, "templating", "gohtml", "frontend templating: gohtml, jade")
 	cmd.Flags().StringVar(&f.testing, "testing", "vitest", "frontend testing: vitest")
 	cmd.Flags().BoolVar(&f.editorconfig, "editorconfig", true, "scaffold an .editorconfig")
 	cmd.Flags().BoolVar(&f.lint, "lint", true, "scaffold a .golangci.yml lint config")
@@ -446,7 +446,10 @@ func runInitPrompts(cfg *initConfig) error {
 				Value(&cfg.Interactivity),
 			huh.NewSelect[string]().
 				Title("Frontend: templating").
-				Options(huh.NewOption("Go html/template", "gohtml")).
+				Options(
+					huh.NewOption("Go html/template", "gohtml"),
+					huh.NewOption("Pug/Jade", "jade"),
+				).
 				Value(&cfg.Templating),
 			huh.NewSelect[string]().
 				Title("Frontend: testing").
@@ -654,6 +657,12 @@ func (c initConfig) validate() error {
 
 	if c.Frontend != "" && c.Frontend != "none" && !c.Web {
 		return fmt.Errorf("--frontend %q requires --web", c.Frontend)
+	}
+
+	switch c.Templating {
+	case "", "gohtml", "jade":
+	default:
+		return fmt.Errorf("unknown --templating value %q (want gohtml or jade)", c.Templating)
 	}
 
 	return nil

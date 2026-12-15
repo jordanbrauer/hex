@@ -1,7 +1,9 @@
 package frontend_test
 
 import (
+	"bytes"
 	"context"
+	"html/template"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +12,8 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/frontend"
 	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
 	"github.com/jordanbrauer/hex/cmd/hex/infrastructure/embedfs"
+	"github.com/jordanbrauer/hex/view"
+	"github.com/jordanbrauer/hex/view/jade"
 )
 
 // newService builds a generator service over the embedded template tree.
@@ -273,11 +277,109 @@ func TestGenerate_tsVariantEmitsViteAndTypescript(t *testing.T) {
 	}
 }
 
+func TestGenerate_jadeScaffoldsPugViewsAndPreprocessors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ts   bool
+	}{
+		{name: "js", ts: false},
+		{name: "ts", ts: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := project(t)
+			opts := frontend.DefaultOptions()
+			opts.Dir = dir
+			opts.TS = tc.ts
+			opts.Templating = "jade"
+			opts.Force = true
+
+			if err := frontend.Generate(context.Background(), newService(t), opts,
+				frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
+				t.Fatalf("Generate: %v", err)
+			}
+
+			assertPresent(t, dir,
+				"web/views/layouts/main.pug",
+				"web/views/pages/home.pug",
+				"web/views/partials/greeting.pug",
+				"web/views/views.go",
+			)
+			assertAbsent(t, dir,
+				"web/views/layouts/main.gotmpl",
+				"web/views/pages/home.gotmpl",
+			)
+			assertContains(t, dir, "app/provider/view.go",
+				"jade.New(views.Files)",
+				`view.WithPreprocessor(".pug", compiler.Preprocess)`,
+				`view.WithPreprocessor(".jade", compiler.Preprocess)`,
+			)
+			assertContains(t, dir, "app/controller/home.go",
+				"web/views/pages/home.pug",
+				"web/views/partials/greeting.pug",
+			)
+			assertContains(t, dir, "web/views/layouts/main.pug",
+				`link(rel="stylesheet" href=asset("css/app.css"))`,
+			)
+			if tc.ts {
+				assertContains(t, dir, "web/views/layouts/main.pug", `type="module"`, `asset("js/app.js")`)
+			} else {
+				assertContains(t, dir, "web/views/layouts/main.pug", `asset("vendor/htmx.min.js")`, `asset("js/app.js")`)
+			}
+
+			views := os.DirFS(filepath.Join(dir, "web", "views"))
+			compiler := jade.New(views)
+			engine, err := view.New(views,
+				view.WithPreprocessor(".pug", compiler.Preprocess),
+				view.WithPreprocessor(".jade", compiler.Preprocess),
+				view.WithFuncs(template.FuncMap{"asset": func(name string) string { return "/assets/" + name }}),
+			)
+			if err != nil {
+				t.Fatalf("view.New: %v", err)
+			}
+
+			var home bytes.Buffer
+			if err := engine.Render(nil, &home, "pages/home", map[string]any{
+				"Title":   "demo",
+				"Heading": "Welcome to demo",
+				"Message": "Edit web/views/pages/home.pug and refresh — no rebuild needed.",
+			}); err != nil {
+				t.Fatalf("render pages/home: %v", err)
+			}
+
+			for _, want := range []string{
+				`href="/assets/css/app.css"`,
+				`Welcome to demo`,
+				`x-data="{ count: 0 }"`,
+				`@click="count++"`,
+				`hx-get="/greet"`,
+				`x-text="count"`,
+				`<div id="greeting" class="mt-6 text-slate-700">`,
+			} {
+				if !strings.Contains(home.String(), want) {
+					t.Errorf("rendered home missing %q:\n%s", want, home.String())
+				}
+			}
+
+			var greeting bytes.Buffer
+			if err := engine.Render(nil, &greeting, "partials/greeting", map[string]any{
+				"Name": "friend",
+				"Time": "5:00PM",
+			}); err != nil {
+				t.Fatalf("render partials/greeting: %v", err)
+			}
+
+			if !strings.Contains(greeting.String(), "Hello, friend — server said hi at 5:00PM.") {
+				t.Errorf("rendered greeting = %q", greeting.String())
+			}
+		})
+	}
+}
+
 func TestGenerate_refusesUnsupportedOptions(t *testing.T) {
 	cases := map[string]func(*frontend.Options){
 		"styling":       func(o *frontend.Options) { o.Styling = "scss" },
 		"interactivity": func(o *frontend.Options) { o.Interactivity = "react" },
-		"templating":    func(o *frontend.Options) { o.Templating = "jade" },
+		"templating":    func(o *frontend.Options) { o.Templating = "pug" },
 		"testing":       func(o *frontend.Options) { o.Testing = "jest" },
 	}
 

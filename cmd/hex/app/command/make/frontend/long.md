@@ -13,7 +13,7 @@ The frontend source is collocated under web/:
   web/vite.config.js      Vite config (--ts only)
   web/tsconfig.json       TypeScript config (--ts only)
   web/resources/          CSS and JS/TS source
-  web/views/              Go html/template views (embedded)
+  web/views/              view templates (embedded; gohtml default, Pug/Jade optional)
   web/public/             hand-authored static files, served at / by web.Static
   config/disk.toml        the "disk.web" disk rooted at dist/web
   dist/web                build output (`just build-fe`), gitignored
@@ -23,6 +23,14 @@ never build output: `just build-fe` writes dist/web, which the web
 provider mounts under /assets. Views reference files with asset(...),
 e.g. asset("css/app.css"), rather than hard-coded /css, /js or /vendor
 URLs.
+
+With --templating gohtml (the default) the starter views are .gotmpl files
+under web/views/ and app/provider/view.go uses the default html/template
+engine. With --templating jade it emits .pug layout/page/partial files
+instead, and wires the FS-aware jade compiler into app/provider/view.go so
+.pug (and the .jade alias) preprocessors resolve includes and extends over
+the embedded views filesystem. Existing files are only replaced with
+--force.
 
 Wiring: the disk provider that serves dist/web must register before the
 web provider, so `hex make frontend` inserts provider.Disk() above
@@ -43,7 +51,7 @@ Options mirror the usual project-generator questions:
 
   --styling       tailwind (default)
   --interactivity alpine-htmx (default)
-  --templating    gohtml (default)
+  --templating    gohtml (default) or jade (Pug)
   --testing       vitest (default)
   --ts            TypeScript + Vite build (otherwise plain JS, no build)
 

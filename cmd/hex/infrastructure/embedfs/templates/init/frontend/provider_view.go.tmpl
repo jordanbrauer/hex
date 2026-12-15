@@ -1,6 +1,10 @@
 package provider
 
 import (
+{{- if eq .Templating "jade" }}
+	"github.com/jordanbrauer/hex/view"
+	"github.com/jordanbrauer/hex/view/jade"
+{{- end }}
 	viewprovider "github.com/jordanbrauer/hex/view/provider"
 
 	"{{.ModulePath}}/web/views"
@@ -13,7 +17,19 @@ import (
 // data). Script globals are loaded into directory scopes before the
 // embedded templates are parsed.
 func View() *viewprovider.Provider {
+{{- if eq .Templating "jade" }}
+	compiler := jade.New(views.Files)
+
+	return &viewprovider.Provider{
+		FS: views.Files,
+		Options: []view.Option{
+			view.WithPreprocessor(".pug", compiler.Preprocess),
+			view.WithPreprocessor(".jade", compiler.Preprocess),
+		},
+	}
+{{- else }}
 	return &viewprovider.Provider{
 		FS: views.Files,
 	}
+{{- end }}
 }

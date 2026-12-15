@@ -527,7 +527,10 @@ subdirectory as `view.WithDir`.
 
 Both `.pug` and `.jade` are accepted when both are registered. Because the
 extension is stripped, `pages/home.pug` and `pages/home.gotmpl` share the name
-`pages/home`; ship one of them, not both. Pug uses one Go-expression subset:
+`pages/home`; ship one of them, not both. `hex init --web --frontend js|ts
+--templating jade` and `hex make frontend --templating jade` scaffold the Pug
+starter views and wire this FS-aware compiler into `app/provider/view.go`;
+`gohtml` remains the default. Pug uses one Go-expression subset:
 bare identifiers resolve to the render root and function calls use parentheses
 (`p= Message` becomes `<p>{{ .Message }}</p>`, and `p= greet(Name)` calls a
 template func), which is what lets a Pug page extend a layout, read render

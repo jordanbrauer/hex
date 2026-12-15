@@ -36,7 +36,7 @@ Run `hex make:<cmd> --help` for the full flag set, or `man hex` for all of them.
 - `infrastructure/` — adapters implementing domain ports
 - `config/` — TOML config, `schema.cue`, env map (see `man 5 hex`)
 {{- if .HasFrontend }}
-- `web/` — frontend source: `views/` (Go templates), `resources/` (CSS/JS/TS),
+- `web/` — frontend source: `views/` ({{ if eq .Templating "jade" }}Pug/Jade{{ else }}Go templates{{ end }}), `resources/` (CSS/JS/TS),
   `public/` (hand-authored static files served at `/`), `package.json` + build
   config. `just build-fe` writes `dist/web` (gitignored), which is mounted under
   `/assets`; templates use `asset()`, never hard-coded URLs

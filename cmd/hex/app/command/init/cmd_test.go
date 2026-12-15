@@ -357,6 +357,76 @@ func TestInit_frontendCollocatesItsWebSourceTree(t *testing.T) {
 	}
 }
 
+// TestInit_jadeOptionScaffoldsPugViews proves --templating jade swaps the
+// starter templates for Pug files and wires the FS-aware jade preprocessors
+// into the generated view provider, while keeping gohtml as the default.
+func TestInit_jadeOptionScaffoldsPugViews(t *testing.T) {
+	project := runInit(t, "example", "--yes", "--web", "--frontend", "ts", "--templating", "jade")
+
+	for _, rel := range []string{
+		"web/views/layouts/main.pug",
+		"web/views/pages/home.pug",
+		"web/views/partials/greeting.pug",
+		"web/views/views.go",
+	} {
+		if _, err := os.Stat(filepath.Join(project, rel)); err != nil {
+			t.Errorf("jade scaffold missing %s: %v", rel, err)
+		}
+	}
+
+	for _, rel := range []string{
+		"web/views/layouts/main.gotmpl",
+		"web/views/pages/home.gotmpl",
+	} {
+		if _, err := os.Stat(filepath.Join(project, rel)); err == nil {
+			t.Errorf("jade scaffold must not emit %s", rel)
+		}
+	}
+
+	provider := mustRead(t, filepath.Join(project, "app", "provider", "view.go"))
+	for _, want := range []string{
+		"jade.New(views.Files)",
+		`view.WithPreprocessor(".pug", compiler.Preprocess)`,
+		`view.WithPreprocessor(".jade", compiler.Preprocess)`,
+	} {
+		if !strings.Contains(provider, want) {
+			t.Errorf("app/provider/view.go missing %q:\n%s", want, provider)
+		}
+	}
+
+	controller := mustRead(t, filepath.Join(project, "app", "controller", "home.go"))
+	for _, want := range []string{"web/views/pages/home.pug", "web/views/partials/greeting.pug"} {
+		if !strings.Contains(controller, want) {
+			t.Errorf("app/controller/home.go missing %q:\n%s", want, controller)
+		}
+	}
+
+	layout := mustRead(t, filepath.Join(project, "web", "views", "layouts", "main.pug"))
+	for _, want := range []string{`asset("css/app.css")`, `asset("js/app.js")`, `block content`} {
+		if !strings.Contains(layout, want) {
+			t.Errorf("web/views/layouts/main.pug missing %q:\n%s", want, layout)
+		}
+	}
+}
+
+func TestInit_rejectsUnsupportedTemplating(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	app := hextest.NewApp(t, provider.Generator())
+	cmd := initcmd.New(app)
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SilenceErrors = true
+	cmd.SilenceUsage = true
+	cmd.SetArgs([]string{"example", "--yes", "--web", "--frontend", "ts", "--templating", "pug"})
+
+	err := cmd.ExecuteContext(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "templating") {
+		t.Fatalf("init --templating pug = %v, want unsupported templating error", err)
+	}
+}
+
 // TestInit_frontendRegistersTheDiskBeforeTheWebProvider proves the frontend's
 // boot order: the disk that serves dist/web resolves during the web provider's
 // Register, so it must be registered before it, and no registration is
