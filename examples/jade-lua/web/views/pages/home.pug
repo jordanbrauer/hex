@@ -1,5 +1,6 @@
 extends ../layouts/main.pug
 include ../components/greeting/component.pug
+include ../components/time/component.pug
 
 block content
   +greeting(greeting)
@@ -15,9 +16,4 @@ block content
 
     div.demo-row
       span#time= Time
-      button.btn(
-        type="button"
-        hx-get="/time"
-        hx-target="#time"
-        hx-swap="innerHTML"
-      ) Refresh time with HTMX
+      +time_refresh()
