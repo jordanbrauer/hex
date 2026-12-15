@@ -93,9 +93,8 @@ The engine interprets these keys:
 
 Unknown keys are preserved in `Meta.Extra` for app hooks and are never rendered.
 `draft: true` is one of them: it sets the page's draft flag for a filtering
-hook, but the docs build registers no hooks, so a draft page still publishes.
-Do not use `draft` to hide unfinished work — keep the page out of the tree until
-it is ready.
+hook, but a build with no hooks still publishes the page. This site's build
+configures no hooks, so keep unfinished work out of the tree until it is ready.
 
 ## Voice
 

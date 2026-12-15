@@ -14,6 +14,12 @@ documentation site: entries, sections, tags, an A–Z lexicon, backlinks, a
 wikilink graph, and a search index. Neither command needs a hex application or
 a Go module — the site is content, a theme, and optionally a built frontend.
 
+The docs pipeline is a **mechanism, not a repository directory convention**.
+`docs/wiki/content` and `dist/wiki` are convenience defaults; `--dir`, `--theme`,
+`--assets`, and `--out` accept any paths (and library callers can pass an
+`fs.FS`). `docs/man` stays exclusively `hex gen man` output and is never read by
+the docs pipeline.
+
 This guide builds a two-page site in a scratch directory, then serves it,
 styles it, adds a frontend, and checks the exported artifact. Every command and
 output below ran against the current tree with a locally built `./hex`. This
@@ -99,8 +105,8 @@ The keys that matter for the workflow:
 | `theme`, `assets` | Directories resolved relative to the content directory. A `--theme`/`--assets` flag beats them. `asset_prefix` sets the URL prefix assets are served and exported under (default `/assets/`). |
 | `[[sections]]` | Explicit section list; drop the block to discover one section per first-level directory. |
 | `[[redirects]]` | Explicit `from` → `to` permanent redirects for moves that cannot live on the target page, e.g. section landings or generated pages. |
-| `[markdown]` | Overrides the docs pipeline: GFM, footnotes, typographer, linkify, and class-based highlighting are on by default; `unsafe` and definition lists are off. |
-| `[search] index_budget` | Byte budget for `search-index.json`. `0` uses the 256 KiB default. |
+| `[markdown]` | Overrides the shared docs Markdown pipeline for both export and preview: GFM, footnotes, typographer, linkify, and class-based highlighting are on by default; `unsafe` and definition lists are off. |
+| `[search] index_budget` | Byte budget for `search-index.json`, applied by the shared profile to export and preview. `0` uses the 256 KiB default. |
 
 Two rules prevent most surprises. Sections claim by **prefix**, so a page under
 `guides/deep/` still belongs to `/guides/`. A page whose slug no declared prefix
@@ -110,7 +116,11 @@ claims still builds at its own URL but appears in no section index — see
 ## Write pages that link to each other
 
 A page is a markdown file with YAML frontmatter; its slug is the path minus the
-extension, lowercased, with spaces turned into hyphens. Write the guide:
+extension, lowercased, with spaces turned into hyphens. Frontmatter is strict:
+an unterminated fence, invalid YAML, or a non-mapping root fails the build
+naming the file. `.md` pages are content, not `html/template` sources — literal
+`{{` stays literal because the docs profile never opts into template
+evaluation. Write the guide:
 
 ````bash
 cat > content/guides/getting-started.md <<'EOF'
@@ -530,9 +540,12 @@ the theme's search template. And a slug is the URL when served
 With `--dev`, editing a markdown file rebuilds the site after a short debounce;
 reload the browser to see it. Change `acme run nightly` to `acme run weekly` in
 `content/guides/getting-started.md`, save, and the next request serves the new
-text. Watching covers markdown only: `site.toml`, the theme, and the assets
-directory are resolved once at startup, so a layout or token change needs a
-restart.
+text. The watcher fingerprints the content tree (pages, `site.toml`, and
+colocated `.lua` scripts), the theme's templates and assets, and the project
+frontend; a reload re-resolves the profile, so section, layout, Markdown,
+search, hook/block, and asset changes land without a restart. Requests already
+in flight finish against the snapshot they started with, and a broken edit is
+logged while the previous site keeps serving.
 
 ## Style the site
 
@@ -681,20 +694,48 @@ manifest-backed resolver as `render.Options.Asset` when your bundler emits one;
 
 Hooks are the build pipeline's filters and actions: rewrite markdown, drop a
 page, reorder the site, re-extract a TOC, run a side effect after a render.
-They are **kernel state**, registered from Go or Lua before the build freezes the
-registry. That has one consequence for this guide: `hex gen docs` carries no
-hook registry, so hooks apply only to an app that calls `site.Build` with
-`Options.Hooks` — not to the CLI's artifact or preview.
+Blocks are `:::name` shortcodes rendered by `hex/site/lua` through the shared
+Markdown builder. Both run at build or reload time only, never per request, and
+the unified docs profile applies them in **every** profile-built path —
+`hex gen docs` static export, `hex gen docs --serve` preview, and a
+profile-backed app kernel. An app kernel wired with `site/provider` and
+`site/lua/provider` runs that registry's Go and Lua hooks plus blocks, while a
+direct `site.Build` caller supplies `Options.Hooks` and `Options.Extensions`
+explicitly.
 
-A `:::name` shortcode is a markdown extension shipped by `hex/site/lua`. The
-site provider attaches it when the app binds `site.blocks` — which
-`hex/site/lua/provider` does — so blocks render in an app build that installs
-that provider. Neither `hex gen docs --serve` nor `hex gen docs` registers a Lua
-provider, so a `:::name` block in a CLI build stays literal text. Blocks need no
-hook registry. Both mechanisms run build or reload time only, never per request.
-The hook catalogue, Go and Lua registration examples, contexts, priority rules,
-and failure semantics are in [[Site hooks]]; the Lua side is in
-[[Lua bindings]].
+In an app kernel the hook registry comes from providers and freezes at Boot. A
+standalone CLI or preview build constructs a fresh profile with a fresh registry
+and loads Lua scripts from the profile's script source, which defaults to the
+content source FS. Drop a script under the content tree — for example
+`content/site.lua` — and its filters, actions, and blocks apply to export and
+preview alike:
+
+```lua
+local site = require("site")
+
+local ok, err = site.block("note", function(ctx)
+  return '<aside class="note">' .. ctx.body .. "</aside>"
+end)
+if not ok then
+  error(err)
+end
+
+ok, err = site.filter("markdown.html", function(html, page)
+  return (html:gsub("TODO", '<span class="todo">TODO</span>'))
+end)
+if not ok then
+  error(err)
+end
+```
+
+A `:::note` block in a page now renders in both served and exported output, and
+`TODO` in rendered HTML is wrapped on either path. Preview reloads rebuild
+through the same profile builder, so script edits take effect on the next
+reload. Library callers can pass explicit `Hooks`, `Blocks`, or `Scripts`
+through `gen.DocsOptions`, `site/export.Options`, `site/preview.Options`, or
+`sitecfg.ProfileOptions`. The hook catalogue, Go and Lua registration examples,
+contexts, priority rules, and failure semantics are in [[Site hooks]]; the Lua
+side is in [[Lua bindings]].
 
 ## Ship the artifact
 
@@ -891,6 +932,20 @@ them. If root or uncategorised pages belong in the reading order, declare a
 root fallback section with `prefix = "/"`; a more specific prefix still wins.
 Remove the scratch pages and rebuild when done.
 
+### Markdown defaults and strict frontmatter
+
+Docs pages use the shared view Markdown defaults: GFM, footnotes, typographer,
+linkify, and class-based chroma highlighting are on; definition lists, raw HTML
+(`unsafe`), and heading attributes are off. `[markdown]` overrides in
+`site.toml` apply identically to export and preview; heading attributes have no
+`site.toml` key and stay at the shared off default. Frontmatter is strict, so
+a leading `---` fence must close and contain a YAML mapping; malformed or
+unterminated frontmatter that a tolerant parser might have rendered now fails
+the build naming the file. Literal `{{` in `.md` prose, code fences, and inline
+code stays literal because the docs profile never enables
+`WithMarkdownTemplates`. See [[Views]] for the full defaults table and migration
+notes.
+
 ### Serve and export expose different names
 
 `graph.json` is an export artifact; a served site answers `/api/graph` with the
@@ -904,8 +959,10 @@ writes its own `search/index.html`. Test whichever mode you ship.
 - [[Site rendering and themes]] — the full template contract, view models, token
   fields, overlay, and the search/graph payload shapes.
 - [[Site hooks]] — every filter and action, from Go and Lua.
-- [[Content]] — the markdown loader, frontmatter decoding, and the pipeline the
-  site builds on.
+- [[Views]] — the page, Markdown, strict frontmatter, and template-bundle
+  pipeline the site builds on.
+- [[Content]] — the compatibility facade over that page loader for existing
+  `hex/content` code.
 - [[Search]] — the server-side index, drivers, and query modes behind `/search`.
 - [[Assets]] — the serving layer, Vite manifest resolution, and cache policy.
 - [[hex gen]] — every `gen docs` flag and the resolution rules these commands

@@ -132,7 +132,11 @@ By default the command builds the application's docs source — the content tree
 its theme, and the built frontend directory declared in its `site.toml` — into
 the complete static site: the index, every entry, section and tag page, the A–Z
 lexicon, stats when the theme supplies a stats template, a 404,
-`search-index.json`, `graph.json`, and the theme and project frontend assets:
+`search-index.json`, `graph.json`, the theme and project frontend assets, and a
+standalone redirect stub at each retired route. The pipeline is a mechanism, not
+a directory convention: `docs/wiki/content` and `dist/wiki` are only defaults;
+`--dir`, `--theme`, `--assets`, and `--out` accept any paths, and `docs/man` is
+never read or written by it (`docs/man` stays exclusively `hex gen man` output):
 
 ```bash
 hex gen docs
@@ -150,35 +154,49 @@ an earlier run never survive. See [[Build and style a docs site]] for the
 source and frontend layout; `hex make docs` scaffolds that source tree and the
 `just docs-*` recipes.
 
-With `--serve` the same source boots a dedicated site application — config,
-search, site, and web providers, plus `mcp` with `--mcp` — and serves the
-rendered site on `--addr` until interrupted:
+With `--serve` the same source resolves through the same unified docs profile
+(`sitecfg.ResolveProfile`) and boots a dedicated site application — config,
+search, site, and web providers, plus `mcp` with `--mcp` — serving the rendered
+site on `--addr` until interrupted. Markdown options, frontmatter rules, theme,
+assets and prefix, `site.toml` search/redirect settings, hooks, and Lua
+blocks/scripts therefore agree between export and preview:
 
 ```bash
 hex gen docs --serve
 hex gen docs --serve --watch
 ```
 
-`--watch` polls the content tree and rebuilds after a quiet period; each rebuild
-is swapped in behind the running routes, so in-flight requests finish against
-the page they started with. A broken edit is reported at info level and the
+`--watch` polls the profile source roots and rebuilds after a quiet period; each
+rebuild is swapped in behind the running routes, so in-flight requests finish
+against the page they started with. A broken edit is logged as an error and the
 previous site keeps serving. `--dev` turns watching on unless `--watch=false`
 is passed. The preview writes no artifact, so `--out` is ignored. Assets are
 always served revalidating (no-cache) because their URLs are not content-hashed
 yet. The serve-only flags — `--watch`, `--addr`, `--dev`, `--mcp` — fail with
 `error: gen docs: --watch requires --serve` when passed without `--serve`.
 
-Live rebuilds poll the markdown tree's mtimes and sizes every 500ms. An edit
+Live rebuilds poll the profile source roots — the content tree (pages,
+`site.toml`, and colocated `.lua` scripts), the theme's templates and assets,
+and the project frontend — comparing mtimes and sizes every 500ms. An edit
 starts a rebuild only after 300ms of quiet, so an editor save burst coalesces
 into one rebuild; a burst that never goes quiet still rebuilds at least every
-two seconds. With `--verbose` (or `--log-level info`), the startup line
-describes the resolved site, requests are logged, and each rebuild logs the
-number of changed files and the resulting entry count; the default log level is
-silent. Watching covers markdown edits, additions, and deletions only: the
-sections, theme, and assets layout are resolved at startup, so adding a
-top-level section directory, moving the theme, or editing `site.toml` needs a
-restart. With `--mcp` the preview also exposes the site's four read-only tools
-at `/mcp` (see [[MCP]]).
+two seconds. Each reload re-resolves the docs profile, so section discovery,
+layout, `[markdown]`/`[search]` overrides, asset prefix, theme/assets, and
+script changes apply without a restart, and in-flight requests finish against
+the snapshot they started with. With `--verbose` (or `--log-level info`), the
+startup line describes the resolved site, requests are logged, and each rebuild
+logs the number of changed files and the resulting entry count; the default log
+level is silent. With `--mcp` the preview also exposes the site's four read-only
+tools at `/mcp` (see [[MCP]]).
+
+The docs profile applies hooks and `:::name` blocks on both paths. A standalone
+`gen docs` or preview build constructs a fresh hook registry and loads Lua
+scripts from the profile script source, which defaults to the content source FS
+— so a script in the content tree applies to exported and previewed output.
+This is exposed in code through `gen.DocsOptions`'s `Source`, `Hooks`, `Blocks`,
+and `Scripts` fields; the app-kernel provider path freezes its own registry at
+Boot. See [[Site hooks]] for the catalogue and [[Build and style a docs site]]
+for a worked script.
 
 `gen docs` is hidden on the `hex` CLI like the rest of the group, where it reads
 this repository's `docs/wiki/content`. An application opts in by mounting the
@@ -191,7 +209,11 @@ same override for either mode, which is how a docs-only project (like
 `examples/wiki`) builds with the CLI rather than an app of its own. Inside a
 hex project, `hex make docs` writes the default source at
 `docs/wiki/{content,theme,resources}` plus the frontend config, so this command
-needs no flags there.
+needs no flags there. The defaults are conventions for that scaffold, not
+pipeline rules; the same command accepts any content directory, theme, asset
+directory, and output path. A separate script source is a library option
+(`gen.DocsOptions.Scripts` or `sitecfg.ProfileOptions.Scripts`), while scripts
+colocated in the content tree follow `--dir`.
 
 The retired `hex site build` and `hex site serve` commands map onto this one
 with no alias: `--dir` takes the old positional `[dir]` argument, `--out` keeps

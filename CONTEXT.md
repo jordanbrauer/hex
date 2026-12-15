@@ -168,23 +168,31 @@ An HTTP endpoint registered with the echo server. hex/web owns the server, middl
 _Avoid_: Endpoint (used for connection targets), Handler (that's the func under the route).
 
 **Site**:
-A built, immutable documentation site — pages, sections, tags, lexicon, stats and search index produced from a content tree by `hex/site`. Served by `hex gen docs --serve`, exported by `hex gen docs`.
+A built, immutable documentation site — pages, sections, tags, lexicon, stats and search index produced from view pages by `hex/site`. Served by `hex gen docs --serve`, exported by `hex gen docs`. It is a docs profile over `hex/view`'s page pipeline; the pipeline is a mechanism, not a repository directory convention.
 _Avoid_: Wiki (pre-decision-13 name), docs app
 
 **Entry**:
-One rendered page in a Site, carrying its frontmatter, HTML, plaintext, TOC, outgoing/missing links and backlinks.
-_Avoid_: Page (reserved for `hex/content`'s raw loaded page), document
+One rendered page in a Site, carrying its decoded frontmatter, HTML, plaintext, TOC, outgoing/missing links and backlinks. An Entry is a `view.Page` plus site semantics.
+_Avoid_: Page (reserved for `hex/view`'s loaded page), document
 
 **Redirect** (site):
 A retired URL route declared with an entry's `redirect_from` frontmatter, a `site.toml` `[[redirects]]` declaration (content tree or app `site` config namespace), or `site.Options.Redirects`, permanently pointing at a published entry or section. Routing metadata, not content: it never enters entries, search, the graph, lexicon, or stats, and it never resolves a wikilink — that is what `aliases` are for. A redirect source may not collide with content, another redirect, or the site's configured asset prefix (`asset.DefaultPrefix` unless overridden).
 _Avoid_: Alias (a wikilink/search name, not a route), rewrite (that is the markdown link fixer)
 
-**Page** (content):
-One markdown file loaded by `hex/content` — path, slug, untyped frontmatter plus raw bytes, rendered HTML, plaintext and TOC. An Entry is a Page plus site semantics.
-_Avoid_: Entry
+**Page** (view):
+One markdown file loaded by `hex/view`'s two-phase page loader — path, slug, untyped `Meta` plus raw `Frontmatter` bytes, rendered HTML, plaintext and TOC. `hex/content` re-exports it as an opinion-free compatibility alias; an Entry is a Page plus site semantics.
+_Avoid_: Entry, content model
+
+**Bundle** (view):
+The declarative description of one template set — template FS (overlay-capable), raw extensions, preprocessors, funcs, injected asset resolver, and options — built by `view.NewBundle`. `hex/view/provider` and `hex/site/render` both construct engines through it.
+_Avoid_: Template config, engine options (that is `view.Option`)
+
+**Profile** (site):
+The resolved unified docs configuration shared by `hex gen docs` export and `--serve` preview: content source, `site.toml` identity/sections/redirects/markdown/search, theme, assets and prefix, hook registry, and Lua blocks/scripts. Built by `sitecfg.ResolveProfile` and path-agnostic — any content directory or `fs.FS`, theme, asset directory, and script source is accepted; the export or CLI owns the output path.
+_Avoid_: Site (a Profile produces a Site), layout (that is just the theme/assets paths)
 
 **Asset**:
-A built frontend file (JS/CSS/image) served through `hex/asset` from an application-supplied `asset.Source` — a `hex/disk` disk or an `fs.FS` adapter — with `asset()` resolution for templates. `hex/web/provider` mounts the configured set under its prefix and binds it as `"assets"`; `hex/view/provider` injects `asset()` from that binding, and `hex/site/provider` serves its docs site from it (explicit `Assets` first, then the binding, then the theme's files alone), layering theme assets underneath so the project frontend wins. A docs project's `asset_prefix` (content `site.toml`, default `/assets/`) is the same URL prefix its static export writes under and redirect validation reserves. `web.Static` is the separate hand-authored public-files and SPA path. The generated scaffold builds to `dist/web` (the app-owned `disk.web` disk) and serves hand-authored `web/public` files at `/`; nothing under `dist/` is committed.
+A built frontend file (JS/CSS/image) served through `hex/asset` from an application-supplied `asset.Source` — a `hex/disk` disk or an `fs.FS` adapter — with `asset()` resolution for templates. `hex/web/provider` mounts the configured set under its prefix and binds it as `"assets"`; `hex/view/provider` injects `asset()` from that binding, and `hex/site/provider` serves its docs site from it (explicit `Assets` first, then the binding, then the theme's files alone), layering theme assets underneath so the project frontend wins. A docs project's `asset_prefix` (content `site.toml`, default `/assets/`) is the same URL prefix its static export writes under and redirect validation reserves. The resolved prefix and URL function feed the site's view bundle through `asset.ResolvePrefix`/`asset.URLFunc`; `site/render` has no hard-coded `/assets/` fallback. `web.Static` is the separate hand-authored public-files and SPA path. The generated scaffold builds to `dist/web` (the app-owned `disk.web` disk) and serves hand-authored `web/public` files at `/`; nothing under `dist/` is committed.
 _Avoid_: Static file, resource
 
 **Layout** (site):
@@ -192,7 +200,7 @@ A content tree's resolved theme and built-frontend (assets) directories. One res
 _Avoid_: Config (the Layout is resolved paths, not the file), theme dir / assets dir (those are its parts)
 
 **Hook** (site):
-A build-pipeline extension point registered in the `site/hooks` registry — either a **filter** (receives a value plus context, returns a replacement) or an **action** (receives context, returns nothing). Hooks run at build and reload time, never per request, and the registry is frozen at Boot.
+A build-pipeline extension point registered in the `site/hooks` registry — either a **filter** (receives a value plus context, returns a replacement) or an **action** (receives context, returns nothing). Hooks run at build and reload time, never per request, and apply in every build path including static export and preview. In an app kernel the registry freezes at Boot; a standalone docs Profile builds a fresh registry and loads Lua scripts from its script source (defaulting to the content source FS).
 _Avoid_: Plugin (the registry is the seam, not a plugin system), middleware (that's request-time), event (that's the Bus)
 
 **Filter** (site):

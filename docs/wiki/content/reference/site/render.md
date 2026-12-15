@@ -23,8 +23,12 @@ functions, and themes are **overlayable**: a brand layer can override a subset
 and inherit the rest. The framework ships no theme, CSS, or JavaScript — the
 application owns the presentation layer (ADR-0023,
 `docs/adr/0023-frontend-is-generator-scaffolding.md`). Rendering goes through
-[[Views]] (`hex/view`), the framework's `html/template` seam, so plain
-templates and Jade/Pug sources coexist.
+[[Views]] (`hex/view`): `theme.ViewBundle` adapts the theme into a `view.Bundle`
+and the renderer builds the engine with `view.NewBundle`, the same
+engine-construction seam `hex/view/provider` uses, so plain templates and
+Jade/Pug sources coexist without a second option list. Every page renders with
+an explicit `map[string]any` root (no reflection) whose keys mirror the
+view-model fields described below.
 
 ## When to use it
 
@@ -68,7 +72,7 @@ A theme directory looks like this:
 theme/
   theme.toml        optional: [theme] name, [tokens] …
   templates/        required: pages, plus partials/ by convention
-  assets/           optional: static files served under /assets/
+  assets/           optional: static files served under the asset prefix (default /assets/)
 ```
 
 `theme.FromDirectory(fsys)` loads that layout. `theme.FromFS(templates, assets,
@@ -84,7 +88,7 @@ The `theme.Theme` interface has five methods:
 |---|---|
 | `Name() string` | Theme identifier. |
 | `Templates() fs.FS` | Template root: page templates and `partials/`. |
-| `Assets() fs.FS` | Static asset root served under `/assets/`; may be nil. |
+| `Assets() fs.FS` | Static asset root served under the configured asset prefix (default `/assets/`); may be nil. |
 | `Tokens() Tokens` | Design tokens rendered inline as CSS variables. |
 | `Funcs() template.FuncMap` | Extra template functions. |
 
@@ -175,16 +179,19 @@ of them by declaring the same key in `WithFuncs` or its `Funcs()`.
 
 | Function | Signature | Meaning |
 |---|---|---|
-| `asset` | `func(string) string` | Resolves an asset name to a URL. `Options.Asset` supplies it; nil falls back to `/assets/<name>`. |
+| `asset` | `func(string) string` | Resolves an asset name to a URL. `Options.Asset` supplies the resolved resolver; nil uses `asset.URLFunc(nil, Options.AssetPrefix)`, so `hex/asset` owns the default prefix and manifest rules. |
 | `slugify` | `func(string) string` | `site.Slugify`: the tag/anchor slug form. |
 | `verificationLabel` | `func(site.Verification) string` | "Verified Jan 2026", "Expired Jan 2026", or "Unverified". |
 | `sectionURL` | `func(string) string` | A section name's prefix, or `/` when unknown. |
 
-The provider passes `*asset.Assets.URL` as `Options.Asset` whenever it resolved
-an asset set — the explicit `Assets` field, the app's `"assets"` binding, or
-the theme's own files — so a manifest entry resolves to its hashed file and
-anything else falls through to the plain name. See [[Assets]] for the serving
-side and [[Site engine]] for the resolution precedence.
+The provider and the docs profile pass `asset.URLFunc(resolvedAssets,
+resolvedPrefix)` as `Options.Asset` whenever they resolved an asset set — the
+resolved set's prefix wins over an explicit prefix, which wins over
+`asset.DefaultPrefix` — so a manifest entry resolves to its hashed file and
+anything else falls through to the plain name. `site/render` no longer
+hard-codes a `/assets/` fallback; the prefix always comes from the resolved
+asset set, `Options.AssetPrefix`, or `asset.DefaultPrefix`. See [[Assets]] for
+the serving side and [[Site engine]] for the resolution precedence.
 
 ## Page templates
 
@@ -206,7 +213,9 @@ provider and the static export decide whether an optional page is available.
 | `notfound` | `NotFound` | `BaseView`. |
 | `500` | `ServerError` | `ServerErrorView` — `Status`. |
 
-Every view embeds `BaseView`:
+Every view embeds `BaseView`, and every page receives an explicitly
+constructed `map[string]any` root whose keys mirror the exported view-model
+fields:
 
 | Field | Meaning |
 |---|---|
@@ -215,21 +224,28 @@ Every view embeds `BaseView`:
 | `Tokens` | `template.CSS` with the theme's `:root` block. |
 | `NavSections` | Configured sections, in declaration order. |
 
-`EntryView` adds the entry and its `site.Verification` at request time;
-`StatsPageView.Freshness` is pre-rendered at the renderer's default width, so
-the theme needs no width argument. `ServerErrorView.Status` carries the HTTP
-status.
+`EntryView` adds the entry and its `site.Verification` at request time (`Entry`,
+`Verification`); `IndexView` adds `Stats` and `Sections`; `SectionPageView`,
+`TagPageView`, and `SearchPageView` add their page keys; `StatsPageView` adds
+`Stats` and `Freshness` (pre-rendered at the renderer's default width, so the
+theme needs no width argument); `ServerErrorView.Status` carries the HTTP
+status. Nested values stay the typed domain values, so existing field access
+such as `.Entry.Title` and `.Site.Title` is unchanged. The renderer does the
+mapping explicitly with no reflection, and future template-scope script values
+can merge into the same root map without changing the data model. See [[Views]]
+for the map-root versus struct rule.
 
 The `stats` page is **optional**: a theme without a `stats` template leaves the
 route answering 404 with the themed not-found page (never a 500) and adds no
 stats node to the link graph. The page is the theme's to supply; the route is
 the provider's.
 
-Templates are parsed through [[Views]] with `.html` and `.gotmpl` extensions,
-plus `.jade`/`.pug` preprocessors. A theme overrides a page by shipping the same
-base name in either syntax. A `partials/` directory is a convention, not a
-requirement: the search page's htmx fragment is the one partial the renderer
-names itself.
+Templates are parsed through [[Views]]'s `view.NewBundle` over the theme's
+merged overlay FS, with `.html` and `.gotmpl` extensions plus `.jade`/`.pug`
+preprocessors (`theme.ViewBundle` supplies them). A theme overrides a page by
+shipping the same base name in either syntax. A `partials/` directory is a
+convention, not a requirement: the search page's htmx fragment is the one
+partial the renderer names itself.
 
 ## API
 
@@ -241,11 +257,12 @@ names itself.
 | `SearchIndexJSON` | `func (r *Renderer) SearchIndexJSON() ([]byte, error)` | The browser search payload. |
 | `Graph`, `GraphJSON` | `Graph() site.Graph`, `GraphJSON() ([]byte, error)` | The corpus graph, extended with renderable non-content routes. |
 | `EntriesSortedByTitle` | `func (r *Renderer) EntriesSortedByTitle() []*site.Entry` | The render order, for static builds. |
-| `Options` | `Theme`, `Asset`, `Now`, `StaticURLs`, `IndexBudget` | `Theme` is required; `Now` overrides freshness time; `StaticURLs` picks directory-style URLs; `IndexBudget` caps the search payload. |
+| `Options` | `Theme`, `Asset`, `AssetPrefix`, `Now`, `StaticURLs`, `IndexBudget` | `Theme` is required; `Asset` is the resolved URL resolver (nil uses `asset.URLFunc(nil, AssetPrefix)`); `AssetPrefix` is the fallback prefix; `Now` overrides freshness time; `StaticURLs` picks directory-style URLs; `IndexBudget` caps the search payload. |
 | `StatsPage`, `StatsSlug` | `"stats"`, `"/stats"` | The optional page's template name and route. |
 
-`Options.Asset` is a function, not a filesystem: the application decides how a
-name becomes a URL. `Options.IndexBudget <= 0` uses the 256 KiB default;
+`Options.Asset` is a function, not a filesystem: the wiring layer resolves the
+asset set and prefix once through `hex/asset` and passes the resulting URL
+function. `Options.IndexBudget <= 0` uses the 256 KiB default;
 `Options.StaticURLs` is false for a served site (slugs are URLs) and true for a
 static export (pages live at `<slug>/index.html`).
 
@@ -293,7 +310,7 @@ drift (see [[Site engine]]).
 | Call `Stats` without a `stats` template | error and nothing written; the provider checks `HasPage` first |
 | Call `ServerError` without a `500` template | error; the provider keeps the server's default handler |
 | `theme.toml` is malformed | `theme: parse theme.toml: …` |
-| Theme assets path missing | no asset handler; `/assets/` URLs 404 |
+| Theme assets path missing | no asset handler; asset URLs under the configured prefix 404 |
 
 ## Threading and ownership
 
@@ -317,9 +334,12 @@ drift (see [[Site engine]]).
   theme boundary.
 - ADR-0023 (`docs/adr/0023-frontend-is-generator-scaffolding.md`) — the
   framework embeds no theme or frontend.
+- ADR-0028 (`docs/adr/0028-unified-view-docs-pipeline.md`) — themes and the
+  renderer build through the shared view bundle seam; asset ownership and
+  map-root page data are settled there.
 - `decision-9` — theme rendering goes through `hex/view`, the template engine
   the renderer builds on; see [[Views]].
 - Tests: `site/render/render_test.go`, `site/theme/theme_test.go`,
-  `site/theme/fromdir_test.go`
+  `site/theme/fromdir_test.go`, `view/bundle_test.go`
 - Related: [[Site engine]], [[Site hooks]], [[Views]], [[Assets]],
   [[HTTP server]]

@@ -81,7 +81,8 @@ The framework is a set of small packages that compose. Grouped by concern:
 - **Runtime and wiring** — the App (`hex`), `container`, `provider`, `config`,
   `log`, `env`, `build`.
 - **HTTP and views** — `web` (Echo) with middleware and health probes, `view`
-  with Go template, Markdown, and Jade renderers, `asset`, `httpx`, `validate`.
+  with Go templates, first-class Markdown pages, strict YAML frontmatter, and
+  Jade/Pug support, `asset`, `httpx`, `validate`.
 - **Data** — `db` with SQLite and Postgres drivers plus migrations, `cache`,
   `disk` for named filesystems, `queue` with jobs, `pool`, `cron`.
 - **Cross-cutting** — `events` (an in-process event bus), `policy` (Casbin),
@@ -90,9 +91,9 @@ The framework is a set of small packages that compose. Grouped by concern:
   module bindings, and the `repl` console.
 - **Testing** — `bdd` for Gherkin features, `webtest` for HTTP and DOM
   assertions, `hextest` for booting an app inside a test.
-- **Content and sites** — `content`, `search`, and `site`, the engine that
-  builds this documentation, plus `mcp` transports and `ai` for LLM-backed
-  agents.
+- **Content and sites** — `content` (a compatibility facade over `view`'s
+  page loader), `search`, and `site`, the docs profile that builds this
+  documentation, plus `mcp` transports and `ai` for LLM-backed agents.
 - **Tooling** — the `hex` CLI in `cmd/hex`, `gen` for the manpages and Teal
   stubs generated from it, and `tui` primitives for terminal interfaces.
 - **Small utilities** — `clock`, `id`, `errors`, `hash`, and the rest of the
@@ -124,6 +125,6 @@ deliberately not part of this content tree.
   security.
 - [[REPL]] and [[Lua bindings]] — console into a booted app and expose your own
   packages to Lua and Teal.
-- [[Site hooks]] — extend the build pipeline of the engine that renders this
-  site.
+- [[Site hooks]] — extend the build pipeline of the docs profile that renders
+  this site, through Go or Lua scripts.
 - [[Releasing hex]] — how a hex release is cut, published, and installed.

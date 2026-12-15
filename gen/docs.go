@@ -121,7 +121,7 @@ func newDocsCommand(o Options) *cobra.Command {
 			"entry's redirect_from frontmatter or a site.toml [[redirects]] declaration\n" +
 			"answers 301 to the page that replaced it.\n" +
 			"--watch rebuilds on source changes, swapping the new site in behind the\n" +
-			"running routes; a broken edit is reported at info level and the previous site\n" +
+			"running routes; a broken edit is logged as an error and the previous site\n" +
 			"keeps serving. --dev turns watching on unless --watch=false is passed; assets\n" +
 			"are always served revalidating. --mcp additionally exposes the site's\n" +
 			"read-only MCP tools. --serve-only flags (--watch, --addr, --dev, --mcp) are\n" +

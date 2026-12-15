@@ -116,6 +116,8 @@ immutable cache stays stale until the URL changes.
 | `Prefix` | `func (a *Assets) Prefix() string` | The normalised prefix, with leading and trailing slashes. |
 | `WithFallback` | `func (a *Assets) WithFallback(fallback Source) *Assets` | Returns a copy that serves this set first and `fallback` for names it lacks, keeping the prefix, URL base, cache mode, and manifest. A nil fallback returns the receiver. |
 | `Handler` | `func (a *Assets) Handler() http.Handler` | Serves files under the prefix. |
+| `ResolvePrefix` | `func ResolvePrefix(set *Assets, explicit string) string` | The effective prefix: the set's own prefix, else the explicit prefix, else `DefaultPrefix`. |
+| `URLFunc` | `func URLFunc(set *Assets, explicit string) func(string) string` | The template `asset` resolver for a resolved set and prefix; falls back to a plain prefixer when no set exists. |
 | `DefaultPrefix` | `const DefaultPrefix = "/assets/"` | The prefix used when `Options.Prefix` is empty. |
 | `Assets` | `type Assets struct` | The set: source, prefix, URL base, cache mode, manifest map. |
 
@@ -214,11 +216,15 @@ func mount(src asset.Source, views fs.FS) error {
 A template then writes `<script src="{{ asset "src/app.js" }}"></script>`, and the
 resolved value changes with the bundler's hash.
 
-Documentation sites use the same wiring, spread across the CLI and the provider:
-`sitecfg.LoadAssets` builds a set over the built frontend and puts the theme's
-assets underneath with `WithFallback`, the site provider resolves that set (or
-the app's `"assets"` binding) and mounts the handler under `Prefix()+"*"`, and
-passes `Assets.URL` to the renderer as the theme's `asset` function. A theme
+Documentation sites use the same wiring through the unified docs profile:
+`sitecfg.ResolveProfile` resolves the built frontend and layers the theme's
+assets underneath with `WithFallback` (through `ResolveAssets`), and
+`asset.ResolvePrefix`/`asset.URLFunc` turn that set and the configured prefix
+into the URL function fed to the site's view bundle. The site provider mounts
+the handler under `Prefix()+"*"` (or the profile snapshot's prefix on reload),
+while static export writes the same files under the configured prefix.
+`site/render` has no hard-coded `/assets/` fallback: the resolved set's prefix
+wins over an explicit prefix, which wins over `asset.DefaultPrefix`. A theme
 then references its own files and the built frontend through one resolution
 path, and a project build overrides a same-named theme file in both the live
 site and the static export. See [[Site rendering and themes]] for the theme

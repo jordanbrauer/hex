@@ -17,17 +17,21 @@ The site engine exposes its build pipeline through one registry of **filters** a
 observes a lifecycle point and returns nothing. Hooks come from Go or Lua, and both
 sides drive the same registry.
 
-Hooks run at **build and reload time only** — never per request. `hex gen
-docs --serve` builds once and rebuilds on watcher reloads; `hex gen docs`
-renders through the same `site.Build` path, so pages cannot drift. The static
-export carries no registry, though: hooks are registered in an app kernel, so
-they apply to in-process builds (serve, or an app calling `site.Build` with
-`Options.Hooks`) and not to the CLI's `hex gen docs` artifact. The engine is
-described in ADR-0022 (`docs/adr/0022-wiki-engine-in-framework.md`) and its data
-model in [[Site engine]]; hooks are its build-time extension seam. [[Build and
-style a docs site]] shows the build they hook into and why the CLI's static
-export carries no
-registry.
+Hooks run at **build and reload time only** — never per request. Every build
+path applies them: an app kernel builds with the registry providers assembled
+and freezes it at Boot; `hex gen docs` and `hex gen docs --serve` resolve the
+same unified docs profile (`sitecfg.ResolveProfile`) with a fresh registry and
+load Lua scripts from the profile's script source (defaulting to the content
+source FS), so export and preview cannot drift. Library callers may supply an
+explicit registry, block set, or script FS through `gen.DocsOptions`,
+`site/export.Options`, `site/preview.Options`, or `sitecfg.ProfileOptions`.
+There is no export-only or serve-only hook stage.
+
+The engine is described in ADR-0022
+(`docs/adr/0022-wiki-engine-in-framework.md`), its data model in [[Site
+engine]], and the view page stages the catalogue maps onto in ADR-0028
+(`docs/adr/0028-unified-view-docs-pipeline.md`). [[Build and style a docs
+site]] shows the build they hook into.
 
 ## Registering a Go hook
 
@@ -81,8 +85,17 @@ ok, err = site.action("build.after", function(ctx)
 end)
 ```
 
-`site.block` (the `:::name` shortcode) needs no registry and keeps working on its
-own. `site.filter` and `site.action` return `(true, nil)` on success and
+`site.block` (the `:::name` shortcode) needs no hook registry: it attaches to
+the shared Markdown builder and runs in every build path, including `hex gen
+docs` export and preview. In an app kernel, register `site/provider` before
+`hex/site/lua/provider` so the Lua provider loads scripts into the bound
+registry between Register and Boot. In a standalone docs profile,
+`sitecfg.ResolveProfile` installs the module into a fresh environment and
+loads scripts from the profile's script FS (defaulting to the content source
+FS) before the build; explicit `Hooks`, `Blocks`, and `Scripts` options may
+replace or extend that wiring in code.
+
+`site.filter` and `site.action` return `(true, nil)` on success and
 `(nil, message)` for an unknown name, a wrong kind, a non-integer priority, a
 missing `site.hooks` binding, or a registry that is already frozen.
 
@@ -124,12 +137,30 @@ fields through the documented record shapes.
 
 ## Invocation order
 
-Within one build: `build.before`; per page `entry.frontmatter` then
-`entry.include`; `markdown.source`, the HTML / TOC / plaintext filters,
-`entry.finalized`, `page.rendered`; then `site.entries`, `search.document`, and
-finally `build.after`. The scan phase (`entry.frontmatter` / `entry.include`) runs
-for every page before any body renders — wikilinks need the whole corpus first —
-so it is not interleaved with the render hooks.
+The unified stage order maps the catalogue onto view's page pipeline:
+
+1. `build.before` action, before scanning.
+2. Page scan/load: strict frontmatter parse, slug derivation, duplicate-slug
+   rejection.
+3. `entry.frontmatter` filter, then `entry.include` filter (a frontmatter
+   replacement feeds the include flags), then resolver seeding from the kept
+   pages' titles, slugs, and aliases.
+4. Per page: `markdown.source` filter (view's `BodyTransform`), the shared
+   goldmark render with the docs extensions (wikilinks, callouts, relative-link
+   rewrite) and the Lua `:::block` extension, then `markdown.html`, `page.toc`,
+   and `page.plaintext` filters over the independent artifacts derived from one
+   AST, then `entry.finalized`, then the `page.rendered` action.
+5. `site.entries` filter, redirect validation, backlink inversion, tags,
+   lexicon, stats, `search.document` during index build, then `build.after`.
+6. Serve lifecycle: `serve.started`, then `site.reloaded` after a reload swaps
+   the snapshot.
+
+The scan phase runs for every page before any body renders — wikilinks need the
+whole corpus first — so it is not interleaved with the render hooks. `hex/view`
+owns the generic page-stage seams (`BodyTransform`, the HTML/TOC/plaintext
+transforms, `Finalize`, `Rendered`); `hex/site/hooks` maps its catalogue onto
+them and `hex/site/lua` blocks attach to the shared Markdown builder. There is
+no second hook or block mechanism in view.
 
 Within one hook, filters thread their replacement value; the context is the same
 read-only value for every filter in the chain.
@@ -156,7 +187,8 @@ PageContext
   TOC        []TOCItem   // page.toc, page.rendered
 ```
 
-`SiteContext` carries site-wide data, with one summary per published page:
+`SiteContext` carries site-wide data, with one summary per published page once
+entries exist (empty at `build.before`):
 
 ```text
 SiteContext
@@ -185,6 +217,9 @@ map back to.
   script that changes document structure must adjust `page.toc` and
   `page.plaintext` too — re-extracting them from filtered HTML is lossy and
   expensive.
+- **One seam, no second mechanism.** Page stages belong to `hex/view`; the
+  hook catalogue and Lua blocks map onto them, so served, previewed, and
+  exported builds run the same hooks.
 - **Empty registries are free.** With no hook registered, every invocation point
   short-circuits before building a value or context.
 - **Wikilinks resolve before finalization.** The resolver is seeded from the

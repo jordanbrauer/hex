@@ -68,7 +68,7 @@ Point a browser at <http://localhost:8080>.
 | Structured logging | [`log`](./log) |
 | Cobra CLI scaffolding | [`cli`](./cli) |
 | HTTP server + middleware | [`web`](./web) |
-| View engine (Go tmpl / Markdown / Jade) | [`view`](./view), [`view/md`](./view/md), [`view/jade`](./view/jade) |
+| View engine + unified page pipeline (Go tmpl / Markdown pages / frontmatter / Jade) | [`view`](./view), [`view/md`](./view/md) (compatibility adapter), [`view/jade`](./view/jade) |
 | Embedded Lua (Lua / Teal / Fennel) + REPL | [`lua`](./lua), [`lua/conv`](./lua/conv), [`lua/teal`](./lua/teal), [`lua/fennel`](./lua/fennel), [`lua/repl`](./lua/repl) |
 | Cache (memory, extensible) | [`cache`](./cache), [`cache/memory`](./cache/memory) |
 | Queue + jobs (memory, sqlite) | [`queue`](./queue), [`queue/memory`](./queue/memory), [`queue/sqlite`](./queue/sqlite), [`queue/jobs`](./queue/jobs) |
@@ -82,7 +82,7 @@ Point a browser at <http://localhost:8080>.
 | BDD / Gherkin testing | [`bdd`](./bdd) |
 | Web-app testing (HTTP + DOM) | [`webtest`](./webtest), [`webtest/bdd`](./webtest/bdd) |
 | App bootstrapping in tests | [`hextest`](./hextest) |
-| Markdown content loading (+ frontmatter) | [`content`](./content), [`content/provider`](./content/provider) |
+| Content compatibility facade over `view`'s page loader | [`content`](./content), [`content/provider`](./content/provider) |
 | Fulltext search (memory, sqlite FTS5) | [`search`](./search), [`search/memory`](./search/memory), [`search/sqlite`](./search/sqlite) |
 | MCP transport (streamable HTTP) | [`mcp`](./mcp), [`mcp/provider`](./mcp/provider) |
 | Frontend asset serving + `asset()` resolution | [`asset`](./asset) |

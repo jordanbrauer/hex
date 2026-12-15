@@ -1,6 +1,6 @@
 ---
 title: Site engine
-summary: "Build an immutable, cross-linked documentation site from a markdown tree: the entry model, sections, tags, lexicon, graph, stats, search index, config surfaces, routes, and static export."
+summary: "Build an immutable, cross-linked documentation site from view pages: the entry model, sections, tags, lexicon, graph, stats, search index, unified docs profile, config surfaces, routes, and static export."
 aliases: [hex/site, site engine, docs engine, documentation site, wiki engine, gen docs, gen docs serve, site build, site serve, site model]
 tags: [reference, site]
 verified_until: 2027-06-08
@@ -8,23 +8,33 @@ infobox:
   package: "`hex/site`"
   provider: "`hex/site/provider`"
   config: "`site.*`, plus the content tree's `site.toml`"
-  related: "[[Content]], [[Search]], [[Site rendering and themes]], [[Site hooks]], [[MCP]]"
+  related: "[[Views]], [[Content]], [[Search]], [[Site rendering and themes]], [[Site hooks]], [[MCP]]"
 ---
 
 # Site engine
 
-`hex/site` turns a tree of markdown files into a queryable documentation site:
+`hex/site` turns a tree of markdown pages into a queryable documentation site:
 entries, sections, tags, an A–Z lexicon, the wikilink graph, corpus stats, and a
 fulltext index. It is the framework's docs engine (ADR-0022,
-`docs/adr/0022-wiki-engine-in-framework.md`) and the engine behind this site.
+`docs/adr/0022-wiki-engine-in-framework.md`) and a docs profile over [[Views]]'s
+page pipeline (ADR-0028, `docs/adr/0028-unified-view-docs-pipeline.md`).
+
+The docs pipeline is a **mechanism, not a repository directory convention**.
+`hex gen docs` defaults such as `docs/wiki/content` and `dist/wiki` are
+convenience defaults; the pipeline accepts any content directory or `fs.FS`,
+theme, asset directory, script source, and output path. No pipeline code
+special-cases `docs/`, `docs/wiki`, `dist/wiki`, or `docs/man`; `docs/man` stays
+exclusively `hex gen man` output and is not a content or profile input.
 
 The package **produces data, not routes**. A built `site.Site` is immutable
 in-memory data; `hex/site/provider` mounts it on [[HTTP server|hex/web]], and the
-`hex gen docs` CLI command exports the same data as static files. Content
-loading, frontmatter parsing, and markdown rendering come from [[Content]];
-indexing comes from [[Search]]. What this package adds is the documentation
-opinion — entries, sections, tags, backlinks, freshness, and the link graph —
-plus wikilink and callout extenders over content's pipeline.
+`hex gen docs` CLI command exports the same data as static files. Page loading,
+strict frontmatter parsing, Markdown rendering, and template bundles come from
+[[Views]] (the [[Content]] package re-exports the loader as a compatibility
+facade); indexing comes from [[Search]]. What this package adds is the
+documentation opinion — entries, sections, tags, backlinks, freshness, and the
+link graph — plus wikilink and callout extenders over view's Markdown builder,
+and the hooks/Lua blocks mapped onto view's page stages.
 
 ## When to use it
 
@@ -49,13 +59,13 @@ supplies its own theme and built frontend.
 ```text
 content FS (embed.FS, os.DirFS, …)
   │
-  ├─ content.Loader.Scan        frontmatter only, one Page per .md file
+  ├─ view.Loader.Scan           frontmatter only, one view.Page per .md file
   │     └─ decode entries       title, summary, tags, owner, infobox, flags
   │           └─ Resolver.Add   every title, alias, slug, and slug tail
   │
-  ├─ content.Loader.Render      bodies: HTML, plaintext, TOC
+  ├─ view.Loader.Render         bodies: HTML, plaintext, TOC
   │     └─ site extenders       wikilinks, callouts, relative-link rewrite
-  │           └─ entry.finalized + page.rendered hooks
+  │           └─ Lua blocks + entry.finalized + page.rendered hooks
   │
   └─ indexes
         tags, lexicon, backlinks, stats, search.Index
@@ -108,10 +118,15 @@ The frontmatter keys the engine interprets:
 | `draft` | bool | Sets `Flags.Draft`; it does **not** hide the page. |
 | anything else | any | Preserved in `Meta.Extra` for hooks and app code. |
 
-`draft: true` is metadata only. `content` has no opinion about it and the site
-engine publishes every scanned page unless an `entry.include` hook returns
-false. This site's build registers no hooks, so a draft page still publishes.
-Keep work-in-progress out of the tree instead of relying on the flag.
+`draft: true` is metadata only. The page pipeline has no opinion about it and
+the site engine publishes every scanned page unless an `entry.include` hook
+returns false. This site's build configures no hooks, so a draft page still
+publishes. Keep work-in-progress out of the tree instead of relying on the flag.
+
+Frontmatter syntax is parsed by view's strict parser before the site decodes
+these typed keys: an unterminated fence, invalid YAML, or a non-mapping root
+fails the build naming the source path, just as it does for app view pages and
+the [[Content]] facade.
 
 ### Sections
 
@@ -130,9 +145,9 @@ acronyms such as `ADR`, `MCP`, `CLI`, and `HTTP` uppercase).
 
 ### Slugs, tags, and the lexicon
 
-Slugs come from [[Content]]: the path minus its extension, lowercased, spaces to
-hyphens, rooted with `/`. Duplicate slugs fail the scan. The CLI does not
-override the deriver.
+Slugs come from [[Views]]'s page loader (re-exported by [[Content]]): the path
+minus its extension, lowercased, spaces to hyphens, rooted with `/`. Duplicate
+slugs fail the scan. The CLI does not override the deriver.
 
 Tags are aggregated by `site.Slugify` (lowercase alphanumerics with single
 hyphens). Authored casing survives on `Tag.Display`; `Tag.Slug` is the slugified
@@ -307,10 +322,13 @@ its colour still shows.
 | `Callouts`, `Wikilinks`, `MDLinkRewrite` | `goldmark.Extender` | The site's markdown extenders. |
 | `Slugify` | `func Slugify(s string) string` | Tag and anchor slug form. |
 
-`Options.Mark` is a [[Content]] `Markdown`; the site's wikilink and callout
-extenders are always added, and `Extensions` appends caller extenders (such as
-the Lua `:::block` extension) after them. `Options.Search` takes a
-`search.Opener`; nil uses the dependency-free memory driver. `Options.Now`
+`Options.Mark` is a [[Views]] `Markdown` (the `content.Markdown` alias is the
+same type); the site's wikilink and callout extenders are always added, and
+`Extensions` appends caller extenders (such as the Lua `:::block` extension)
+after them. The docs profile resolves `Options.Mark` from
+`view.DefaultMarkdown()` plus the content tree's `[markdown]` overrides.
+`Options.Search` takes a `search.Opener`; nil uses the dependency-free memory
+driver. `Options.Now`
 overrides the clock used for freshness stats. `Options.Hooks` is the [[Site
 hooks]] registry; nil or empty keeps every invocation point on a
 zero-allocation fast path. `Options.AssetPrefix` is the URL prefix the site's
@@ -415,14 +433,17 @@ index_budget = 0
 | `asset_prefix` | `/assets/` | URL prefix theme assets and the built frontend are served and exported under; redirect validation reserves the same route tree. It must be a clean non-root URL path. |
 | `sections` | discovered first-level directories | Explicit section list; overrides discovery. |
 | `redirects` | none | Explicit `[[redirects]]` declarations with `from` and `to` route paths; same validation as frontmatter `redirect_from` and programmatic redirects. |
-| `markdown.*` | docs pipeline (see above) | `[markdown]` overrides for the `gen docs` export; the `--serve` preview follows the provider's `content` config namespace instead. |
-| `search.index_budget` | 256 KiB | Byte budget for `search-index.json` in the export. |
+| `markdown.*` | shared view defaults | `[markdown]` overrides resolved by the unified docs profile for both `hex gen docs` export and `--serve` preview. GFM, footnotes, typographer, linkify, and class-based highlighting default on; `unsafe` and definition lists default off. |
+| `search.index_budget` | 256 KiB | Byte budget for `search-index.json`, applied by the shared profile to both served and exported builds. |
 
 An explicit `--theme`, `--assets`, or `--title` flag beats this file; the asset
 prefix comes from `asset_prefix` (there is no CLI flag for it yet). A relative
 `theme` or `assets` path is resolved against the content directory, never the
 process working directory. A project with no theme anywhere is an error; a
-project with no built frontend is not.
+project with no built frontend is not. Both `hex gen docs` and
+`hex gen docs --serve` resolve this file through the same docs profile, so
+`[markdown]` and `[search]` overrides do not diverge between export and
+preview.
 
 ### The `site` config namespace (provider)
 
@@ -535,6 +556,12 @@ Its lifecycle is deliberate:
   failed reload keeps the previous snapshot serving.
 - **Shutdown** closes the current site's search index.
 
+`Provider.Profile`, when set, makes the provider resolve a fresh standalone
+docs profile on Boot and every Reload instead of using the app's `Source`,
+`Theme`, config namespace, and asset wiring. `hex/site/preview` uses it to boot
+the same docs-profile construction path static export uses, while still mounting
+the same routes, MCP tools, and error handling.
+
 Register `hex/site/provider` **before** `hex/site/lua/provider`: the site
 provider binds the hook registry in Register, the Lua provider loads scripts
 into it, and Boot freezes it. Register `hex/web/provider` **after** the site
@@ -600,13 +627,23 @@ out/
   <asset-prefix>/…               theme assets, then the built frontend (project wins; default assets/)
 ```
 
-The static export runs the same `site.Build` + `render.Renderer` path as
-`hex gen docs --serve`, so pages cannot drift. It carries **no hook registry**: hooks
-are app-kernel state, so they apply to in-process builds (serve, or an app
-calling `site.Build` with `Options.Hooks`) and not to the CLI's
-`hex gen docs` artifact. The browser search index is a separate artifact from the
-server-side index; it is built by the renderer, budgeted, and capped per
-document (see [[Site rendering and themes]]).
+The static export (`hex/site/export`) and the live preview (`hex/site/preview`,
+behind `hex gen docs --serve`) both resolve the same unified docs profile
+through `sitecfg.ResolveProfile`, then run the same `site.Build` +
+`render.Renderer` path with its Markdown options, search budget, theme, assets
+and prefix, hooks, and Lua blocks/scripts. Pages and configuration therefore
+cannot drift between served and exported output, and hooks and blocks apply in
+every build path, including `hex gen docs` and its preview.
+
+In an app kernel the hook registry comes from providers and freezes at Boot. A
+standalone docs profile constructs a fresh registry and loads scripts from the
+profile's script source, which defaults to the content source FS, so a `.lua`
+script in the content tree applies to export and preview alike. Library callers
+may supply explicit `Hooks`, `Blocks`, or `Scripts` through `gen.DocsOptions`,
+`site/export.Options`, `site/preview.Options`, or `sitecfg.ProfileOptions`.
+The browser search index is a separate artifact from the server-side index; it
+is built by the renderer, budgeted, and capped per document (see [[Site
+rendering and themes]]).
 
 ## Failure modes
 
@@ -614,7 +651,7 @@ document (see [[Site rendering and themes]]).
 |---|---|
 | `Options.Source` is nil | `site: Options.Source is required` |
 | Two files derive the same slug | scan error naming both paths |
-| Malformed YAML frontmatter | build error naming the source path |
+| Unterminated, invalid, or non-mapping YAML frontmatter | strict parser error naming the source path |
 | A filter returns the wrong type or an error | build fails, wrapped with the hook name |
 | `entry.include` returns false | the page is dropped before rendering; any redirects it declared are dropped with it |
 | A redirect source is empty, the root, reserved, extension-bearing, an entry/section route, or declared twice | build error naming the declaring file or redirect declaration |
@@ -627,6 +664,7 @@ document (see [[Site rendering and themes]]).
 | `hex gen docs` output is `"."`, `".."`, `"/"`, or empty | refused before writing |
 | Resolve `site` before Bootstrap | the provider's "the site is not built yet" error; resolving it without the provider registered is `container: binding "site" not found` |
 | A reload fails | previous snapshot keeps serving; the error is returned to the watcher |
+| A Lua script fails to load | profile resolution fails naming the script path |
 
 ## Threading and ownership
 
@@ -648,14 +686,18 @@ document (see [[Site rendering and themes]]).
   [`hex/site/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/site/provider),
   [`hex/site/preview`](https://pkg.go.dev/github.com/jordanbrauer/hex/site/preview)
 - ADR-0022 (`docs/adr/0022-wiki-engine-in-framework.md`) — the docs engine lives
-  in the framework; decision-13 renamed the CLI group `hex site`, and TASK-164
-  retired it in favour of `hex gen docs`.
+  in the framework; decision-13 renamed the CLI group `hex site`, which was
+  later retired in favour of `hex gen docs`.
 - ADR-0023 (`docs/adr/0023-frontend-is-generator-scaffolding.md`) — the engine
   embeds no theme, CSS, or JavaScript.
-- ADR-0019 (`docs/adr/0019-hex-content.md`) — content loading;
-  ADR-0020 (`docs/adr/0020-hex-search.md`) — indexing.
+- ADR-0028 (`docs/adr/0028-unified-view-docs-pipeline.md`) — view owns the page,
+  Markdown, frontmatter, and template-bundle pipeline; site is a docs profile
+  over it, with export/preview parity.
+- ADR-0019 (`docs/adr/0019-hex-content.md`, superseded by ADR-0028) — content
+  loading facade; ADR-0020 (`docs/adr/0020-hex-search.md`) — indexing.
 - Tests: `site/build_test.go`, `site/graph_test.go`, `site/wikilinks_test.go`,
   `site/provider/provider_test.go`, `site/export/export_test.go`,
-  `site/preview/preview_test.go`
-- Related: [[Content]], [[Search]], [[Site rendering and themes]],
+  `site/export/profile_test.go`, `site/preview/preview_test.go`,
+  `site/preview/profile_test.go`, `site/sitecfg/profile_test.go`
+- Related: [[Views]], [[Content]], [[Search]], [[Site rendering and themes]],
   [[Site hooks]], [[MCP]], [[Configuration]], [[Providers]]

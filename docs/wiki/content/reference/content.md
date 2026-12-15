@@ -1,36 +1,45 @@
 ---
 title: Content
-summary: "Load a tree of markdown files with YAML frontmatter from an fs.FS: the two-phase Scan/Render loader, untyped metadata, the goldmark pipeline, slugs, include filtering, and the provider."
-aliases: [hex/content, content loader, markdown loader, frontmatter loader, content pipeline, content provider]
+summary: "The opinion-free compatibility facade over hex/view's page loader: the shared Page model, strict YAML frontmatter, the shared goldmark pipeline, two-phase Scan/Render loading, slugs, include filtering, and the provider."
+aliases: [hex/content, content loader, markdown loader, frontmatter loader, content pipeline, content provider, content facade]
 tags: [reference, content]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/content`"
   provider: "`hex/content/provider`"
   config: "`content.*` ([[Configuration]])"
-  related: "[[Site engine]], [[Views]], [[Providers]], [[Configuration]]"
+  related: "[[Views]], [[Site engine]], [[Providers]], [[Configuration]]"
 ---
 
 # Content
 
-`hex/content` loads a tree of markdown files with YAML frontmatter from an
-`fs.FS` and yields presentation-ready `Page` values (ADR-0019,
-`docs/adr/0019-hex-content.md`). It is the "Hugo reads your `content/`
-directory" primitive: the loading half of a content site, not a CMS.
+`hex/content` is the opinion-free compatibility facade over the [[Views|hex/view]]
+page pipeline (ADR-0028, `docs/adr/0028-unified-view-docs-pipeline.md`). `Page`,
+`Heading`, `Markdown`, and `Loader` are aliases of the `hex/view` types, so
+existing `content.Loader`, `content.Page`, `content.Markdown`, and
+`content.Unmarshal` callers keep working while the page model, strict
+frontmatter parser, goldmark builder, and two-phase loader live in one place.
+ADR-0019 is superseded.
 
-The package is deliberately **opinion-free**. It does not know what a tag,
-alias, owner, or section is; it produces untyped metadata plus rendered HTML,
-plaintext, and an outline. Typed interpretation is the caller's job (see
+The package stays deliberately **opinion-free**: it attaches no meaning to a
+tag, alias, owner, or section. It produces untyped metadata plus rendered HTML,
+plaintext, and an outline; typed interpretation is the caller's job (see
 `content.Unmarshal`), and docs opinions such as wikilinks and callouts arrive as
 caller-supplied goldmark extensions. [[Site engine|hex/site]] is the main
-consumer: it adds the documentation model on top of this loader.
+consumer and builds its docs profile directly on view pages, with no separate
+Markdown or frontmatter implementation.
 
 ## When to use it
 
+- In existing code that imports `hex/content` for markdown loading: the API is
+  unchanged, and it now delegates to `hex/view`.
+- For new code, use [[Views]]'s `view.Loader`, `view.Page`,
+  `view.DefaultMarkdown`, and `view.Markdown` directly; `content` is a
+  compatibility facade, not a second pipeline.
 - To load markdown from an `embed.FS`, `os.DirFS`, or any other `fs.FS` into
-  HTML, plaintext, and a table of contents.
-- To keep frontmatter parsing and the markdown pipeline in one place while your
-  application owns the frontmatter schema.
+  HTML, plaintext, and a table of contents through the shared pipeline.
+- To decode a page's raw frontmatter into your own typed struct with
+  `content.Unmarshal`.
 - To render a frontmatter value (an infobox row, a caption) through the same
   pipeline with `Loader.RenderInline`.
 - In a hex app through `hex/content/provider`, which binds a configured
@@ -42,10 +51,13 @@ non-markdown templates either; that is [[Views]].
 
 ## The mental model
 
+`Page`, `Heading`, `Markdown`, and `Loader` are aliases of `view`'s types; the
+diagram is the one shared loader [[Views]] documents:
+
 ```text
 fs.FS
   │
-  ├─ Scan     walk *.md, split frontmatter, slug, sort, reject duplicate slugs
+  ├─ Scan     walk *.md, strict frontmatter, slug, sort, reject duplicate slugs
   │            └─ Page{Path, Slug, Meta, Frontmatter, Modified}
   │                 (no HTML / PlainText / TOC yet)
   │
@@ -63,6 +75,8 @@ engine|hex/site]] uses.
 
 ## The page model
 
+`content.Page` is an alias of `view.Page`:
+
 | `Page` field | Meaning |
 |---|---|
 | `Path` | The file's path inside the source FS, e.g. `guides/install.md`. |
@@ -71,21 +85,21 @@ engine|hex/site]] uses.
 | `Frontmatter` | Raw YAML between the fences, for typed or order-preserving decodes. Nil when absent. |
 | `HTML` | Rendered body (`template.HTML`); empty after `Scan`. |
 | `PlainText` | Body with markup stripped; for search and MCP-style tools. |
-| `TOC` | Headings in document order with their anchor IDs. |
+| `TOC` | `content.Heading{Level, ID, Text}` in document order; IDs match `HTML` anchors. |
 | `Modified` | File modification time when the FS supplies one; `embed.FS` does not. |
-
-`TOC` entries are `content.Heading{Level, ID, Text}`. IDs are goldmark's
-auto-heading IDs, so they match the `id` attributes in `HTML`. `PlainText`
-preserves line breaks and includes code-span text, which is what makes it a
-useful search body.
 
 ### Frontmatter
 
-A page may open with a `---` fence, YAML, then a closing `---` fence. The fence
-must start at the beginning of the file (leading blank lines are ignored) and
-the opening fence must end its own line; `---x` is body text. An unterminated
-fence is an error, as is invalid YAML. A file with no frontmatter scans with an
-empty `Meta` map and a nil `Frontmatter`.
+The strict parser is shared with `view` and the site docs profile. A page may
+open with a `---` fence, YAML, then a closing `---` fence. The fence must start
+at the first non-blank line and the opening fence must end its own line; `---x`
+is body text. A file with no frontmatter scans with an empty `Meta` map and a
+nil `Frontmatter`.
+
+The parser is strict about syntax and shape: an unterminated fence, invalid
+YAML, or a non-mapping frontmatter root is an error naming the source path. The
+old tolerant `goldmark-meta` stripping is gone for app pages too, so malformed
+frontmatter that previously rendered now fails at scan/build time.
 
 `Meta` is untyped on purpose. Decode it into your own schema with
 `content.Unmarshal`:
@@ -103,13 +117,16 @@ if err := content.Unmarshal(page, &fm); err != nil {
 
 `Unmarshal` decodes the raw YAML, so `yaml.Node` targets work for
 order-preserving access, and a page without frontmatter leaves the target at its
-zero value. It never sees the body.
+zero value. It never sees the body. Unknown keys stay in `Meta` and in the raw
+bytes.
 
 ### Markdown pipeline
 
-`content.Markdown` configures goldmark:
+`content.Markdown` is an alias of `view.Markdown`, and `view.DefaultMarkdown()`
+returns the settled defaults shared by app pages, this facade, and the site
+docs profile:
 
-| Field | Effect | Provider default |
+| Field | Effect | Shared default |
 |---|---|---|
 | `GFM` | Tables, strikethrough, task lists, autolinks. | on |
 | `Footnotes` | `[^1]`-style footnotes. | on |
@@ -118,15 +135,25 @@ zero value. It never sees the body.
 | `Linkify` | Bare URLs become links. | on |
 | `Highlight` | Chroma highlighting, class-based output. | on |
 | `Unsafe` | Pass raw HTML through instead of escaping it. | off |
+| `WithAttribute` | Heading attribute syntax (`{#id}`). | off |
 | `Extensions` | Caller-supplied `goldmark.Extender`s, applied after the built-ins. | none |
 
 The **zero value** is a minimal, safe pipeline: CommonMark only, raw HTML
-escaped, no extensions. The docs-friendly defaults above live in the provider's
-embedded config, so setting fields by hand means setting all of them.
+escaped, no extensions. The docs-friendly defaults above live in
+`view.DefaultMarkdown` and in the provider's embedded config, so setting
+fields by hand means setting all of them.
 
-`Highlight` produces `class="chroma …"` markup and ships no CSS. The site's
-stylesheet owns the colors. `Unsafe` is the one flag to think about: turning it
-on trusts authored HTML verbatim.
+`Highlight` produces class-based markup with an empty class prefix and no line
+numbers, so one stylesheet contract covers app pages, content, and docs. The
+site's stylesheet owns the colors. `Unsafe` is the one flag to think about:
+turning it on trusts authored HTML verbatim.
+
+Migration notes for callers coming from the old `content` pipeline: the
+defaults and output are unchanged for content and docs pages, while `.md`
+app pages now use the same safe defaults (`Unsafe` off, `WithAttribute` off,
+`DefinitionList` off) as described in [[Views]]. `content` no longer ships a
+separate goldmark builder; a custom extension still plugs in through
+`Markdown.Extensions`.
 
 ### Slugs
 
@@ -187,30 +214,32 @@ func main() {
 }
 ```
 
+`Loader` is the alias of `view.Loader`, so it exposes the full unified stage
+seam: `BodyTransform` rewrites the post-frontmatter markdown before parsing on
+each `Render` call (the seam [[Site hooks]]' `markdown.source` filter plugs
+into), `HTMLTransform`, `TOCTransform`, and `PlainTextTransform` filter the
+three independent artifacts, `Finalize` may replace a page, and `Rendered`
+observes each finished page. Returning an error aborts the render.
+
 The loader stores the current page's source path in the goldmark parser context.
 An extension reads it with `content.PagePath(pc)`, which is how the site's
 relative-markdown-link rewriter knows what `0007-lua-runtime-only.md` is
-relative to. `content.ContextPath` is the context key itself, for extensions
-that need to set or inspect it.
-
-`BodyTransform`, when set on the loader, rewrites the post-frontmatter markdown
-before parsing on each `Render` call. It is the seam [[Site hooks]]'
-`markdown.source` filter plugs into. Returning an error aborts the render.
+relative to. `content.ContextPath` is the context key itself.
 
 ## API
 
 | Symbol | Signature | Notes |
 |---|---|---|
-| `Loader` | `Source`, `Include`, `Slug`, `Mark`, `BodyTransform` | `Source` is required; the rest are optional. |
+| `Loader` | `Source`, `Include`, `Slug`, `Mark`, `BodyTransform`, `HTMLTransform`, `TOCTransform`, `PlainTextTransform`, `Finalize`, `Rendered` | Alias of `view.Loader`; `Source` is required. |
 | `Scan` | `func (l *Loader) Scan(ctx context.Context) ([]Page, error)` | Frontmatter only; pages sorted by slug; duplicate slugs error. |
-| `Render` | `func (l *Loader) Render(ctx context.Context, pages []Page) ([]Page, error)` | Fills HTML, PlainText, TOC. Call after `Scan`. |
+| `Render` | `func (l *Loader) Render(ctx context.Context, pages []Page) ([]Page, error)` | Fills HTML, PlainText, TOC through the shared pipeline. Call after `Scan`. |
 | `Load` | `func (l *Loader) Load(ctx context.Context) ([]Page, error)` | `Scan` + `Render`. |
 | `RenderInline` | `func (l *Loader) RenderInline(source string) (template.HTML, error)` | One markdown snippet, paragraph wrapper removed. Call after `Scan`. |
 | `Unmarshal` | `func Unmarshal[T any](p Page, v *T) error` | Decodes `Page.Frontmatter` into your schema. |
 | `PagePath` | `func PagePath(pc parser.Context) string` | The source path of the page being rendered, or `""`. |
-| `ContextPath` | `parser.ContextKey` | The parser-context key `Render` stores the path under (created with `parser.NewContextKey()`). |
-| `Markdown` | struct | The goldmark pipeline configuration. |
-| `Page`, `Heading` | structs | The loaded page and one outline item. |
+| `ContextPath` | `parser.ContextKey` | The parser-context key `Render` stores the path under. |
+| `Markdown` | struct | Alias of `view.Markdown`; `view.DefaultMarkdown()` returns the defaults. |
+| `Page`, `Heading` | structs | Aliases of `view.Page` and `view.Heading`. |
 
 A complete load:
 
@@ -291,7 +320,7 @@ func main() {
 | `Include`, `Slug` | Optional path predicate and slug deriver, passed to the loader. |
 | `Namespace` | Config namespace; defaults to `"content"`. |
 
-The embedded defaults are the docs pipeline:
+The embedded defaults are the shared docs pipeline:
 
 ```toml
 gfm = true
@@ -308,25 +337,33 @@ are read as `content.gfm`, `content.highlight`, and so on. The provider builds
 the loader in `Register`, so consumers can resolve it during their own
 `Register`. It has no Boot or Shutdown work: a loader opens nothing.
 
-The `hex gen docs` command does **not** use this provider when it writes the
-static artifact. It builds its own `content.Loader` through `site.Build` and
-resolves the pipeline from the content tree's `site.toml [markdown]` table (see
-[[Site engine]]). The `hex gen docs --serve` preview is the exception: it boots
-`site/provider`, so it follows the provider's `content` config namespace and
-ignores the content tree's `[markdown]`/`[search]` overrides. Both paths apply
-the same defaults; the difference is where the overrides live.
+The provider is for an app's own content loader. The `hex gen docs` command and
+`hex gen docs --serve` preview do **not** use it: both resolve the unified docs
+profile through `sitecfg.ResolveProfile`, reading `[markdown]` (and `[search]`)
+from the content tree's `site.toml` so served and exported output agree. See
+[[Site engine]] for the resolved profile and its config surfaces.
 
 ## Failure modes
 
+Errors from the shared loader carry the `view:` package prefix because
+`content` aliases `view`'s types; `content.Unmarshal` keeps the `content:`
+prefix for its own error.
+
 | Situation | Result |
 |---|---|
-| `Loader.Source` nil | `content: Loader.Source is required` |
-| Unterminated frontmatter fence | `content: <path>: unterminated frontmatter fence` |
-| Invalid YAML frontmatter | `content: <path>: frontmatter: …` |
-| Two pages with one slug | `content: duplicate slug "/x" (a.md and b.md)` |
-| `Render` before `Scan` | `content: Render called before Scan` |
-| `RenderInline` before `Scan` | `content: RenderInline called before Scan` |
-| `BodyTransform` returns an error | `content: transform <path>: …` |
+| `Loader.Source` nil | `view: Loader.Source is required` |
+| Unterminated frontmatter fence | `view: <path>: unterminated frontmatter fence` |
+| Invalid YAML frontmatter | `view: <path>: frontmatter: …` |
+| Non-mapping frontmatter root | `view: <path>: frontmatter: expected a YAML mapping, got …` |
+| Two pages with one slug | `view: duplicate slug "/x" (a.md and b.md)` |
+| `Render` before `Scan` | `view: Render called before Scan` |
+| `RenderInline` before `Scan` | `view: RenderInline called before Scan` |
+| `BodyTransform` returns an error | `view: transform <path>: …` |
+| `HTMLTransform` returns an error | `view: transform html <path>: …` |
+| `TOCTransform` returns an error | `view: transform toc <path>: …` |
+| `PlainTextTransform` returns an error | `view: transform plaintext <path>: …` |
+| `Finalize` or `Rendered` returns an error | `view: finalize <path>: …` or `view: rendered <path>: …` |
+| `Unmarshal` sees invalid raw YAML | `content: unmarshal frontmatter of <path>: …` |
 | A `Slug` override returns `""` | an empty slug; two such pages collide and fail the scan |
 | Raw HTML with `Unsafe: false` | escaped, not an error |
 
@@ -346,9 +383,13 @@ the same defaults; the difference is where the overrides live.
 
 - GoDoc: [`hex/content`](https://pkg.go.dev/github.com/jordanbrauer/hex/content),
   [`hex/content/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/content/provider)
-- ADR-0019 (`docs/adr/0019-hex-content.md`) — the loader, its untyped metadata,
-  and the extension seam.
-- ADR-0022 (`docs/adr/0022-wiki-engine-in-framework.md`) — the site engine that
-  consumes this package.
-- Tests: `content/content_test.go`, `content/provider/provider_test.go`
-- Related: [[Site engine]], [[Views]], [[Configuration]], [[Providers]]
+- ADR-0028 (`docs/adr/0028-unified-view-docs-pipeline.md`) — view owns the Page
+  model, strict frontmatter parser, shared goldmark builder, and loader;
+  `content` is a compatibility facade.
+- ADR-0019 (`docs/adr/0019-hex-content.md`) — superseded by ADR-0028.
+- ADR-0022 (`docs/adr/0022-wiki-engine-in-framework.md`) — the site engine,
+  amended by ADR-0028.
+- Tests: `content/content_test.go`, `content/provider/provider_test.go`,
+  `view/loader_test.go`
+- Related: [[Views]], [[Site engine]], [[Site hooks]], [[Configuration]],
+  [[Providers]]

@@ -49,7 +49,12 @@ commands never disagree about where the bundle lives. `content/site.toml`
 declares the layout (`theme = "../theme"`,
 `assets = "../../../dist/wiki-example/assets"`, relative to the content dir),
 so neither command needs `--theme`/`--assets`; a `--theme` flag still
-overrides the declared one.
+overrides the declared one. Export and preview both resolve the same unified
+docs profile, so the content `site.toml` Markdown/search settings, theme and
+asset prefix, and any colocated Lua hook/block scripts apply to both paths.
+The `--dev` watcher fingerprints the content tree (pages, `site.toml`,
+scripts), theme templates/assets, and frontend build, re-resolving the profile
+on reload.
 
 ## What it demonstrates
 

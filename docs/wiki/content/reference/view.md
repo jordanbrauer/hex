@@ -1,35 +1,43 @@
 ---
 title: Views
-summary: "The html/template engine: file naming, layouts and partials, funcs, the Markdown and Jade preprocessors, the Render/Partial API, and the view provider."
-aliases: [view, hex/view, view engine, templates, html/template, gotmpl, layouts, partials, markdown templates, jade, pug, htmx fragments, hex/view/md, hex/view/jade]
+summary: "The html/template engine and the framework's page pipeline: the Page model and Scan/Render loader, strict YAML frontmatter, shared Markdown defaults, Jade/Pug preprocessors, the template Bundle seam, map-root versus struct data, and the Render/Partial API."
+aliases: [view, hex/view, view engine, templates, html/template, gotmpl, layouts, partials, markdown pages, markdown templates, frontmatter, page loader, view bundle, jade, pug, htmx fragments, hex/view/md, hex/view/jade]
 tags: [reference, templates]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/view`"
   provider: "`hex/view/provider`"
-  subpackages: "`hex/view/md`, `hex/view/jade`"
-  related: "[[HTTP server]], [[Site hooks]], [[Container]]"
+  subpackages: "`hex/view/md` (compatibility adapter), `hex/view/jade`"
+  related: "[[Content]], [[Site rendering and themes]], [[Site hooks]], [[HTTP server]]"
 ---
 
 # Views
 
-`hex/view` renders server-side HTML from Go's `html/template`. It loads every
-matching template file from an `fs.FS` once at construction and exposes the
-result with a small API: `Render` for full pages, `Partial` for fragments, and
-`Lookup` for direct access. It implements `echo.Renderer`, so handlers call
-`c.Render(status, name, data)` on a server built by [[HTTP server|hex/web]].
+`hex/view` renders server-side HTML from Go's `html/template` and owns the
+framework's one page, Markdown, frontmatter, and template-bundle pipeline
+(ADR-0028, `docs/adr/0028-unified-view-docs-pipeline.md`). The engine loads
+every matching template and first-class `.md` page from an `fs.FS` once at
+construction and exposes the result with a small API: `Render` for full pages,
+`Partial` for fragments, and `Lookup` for direct access. It implements
+`echo.Renderer`, so handlers call `c.Render(status, name, data)` on a server
+built by [[HTTP server|hex/web]].
 
-Two preprocessor subpackages plug into the same engine: `hex/view/md` converts
-Markdown to HTML with goldmark, and `hex/view/jade` transpiles Jade/Pug to
-`html/template` source. Both run at construction time, so a `.md` or `.jade`
-file can still contain `{{ .Value }}` expressions.
+A `.md` file is a first-class content page by default: strict YAML frontmatter
+is parsed and stripped, the body renders through the shared goldmark builder,
+and literal `{{` stays literal. Template actions inside Markdown require the
+engine-wide `WithMarkdownTemplates()` opt-in. `hex/view/jade` transpiles
+Jade/Pug to `html/template` source through the same preprocessor seam, and
+`hex/view/md` remains a deprecated compatibility adapter over the shared
+strict frontmatter parser and safe Markdown defaults; [[Content]] is the
+opinion-free compatibility facade over the same page loader.
 
 hex adds no template syntax, no layout resolution rules, and no helper
 functions. Layouts and partials compose with standard `{{ define }}` and
 `{{ template }}`; funcs arrive through `WithFuncs`. The vocabulary is exact: a
 **template** is one file in the set, a **block** is a `{{ define }}` name, a
-**partial** is a block rendered on its own, and the **engine** is the parsed
-`*template.Template` plus its options.
+**partial** is a block rendered on its own, the **engine** is the parsed
+`*template.Template` plus its options, and a **bundle** is the declarative
+description `NewBundle` turns into an engine.
 
 ## When to use it
 
@@ -39,9 +47,12 @@ functions. Layouts and partials compose with standard `{{ define }}` and
 - A handler responds with `c.Render(http.StatusOK, "pages/home", data)`.
 - An HTMX endpoint responds with `engine.Partial(w, "partials/row", data)` — or
   a handler renders a block directly, without a page layout.
+- Markdown files are pages in an app: `view.New` loads them by default, and
+  `view.Loader` scans and renders a whole tree into `Page` values when you need
+  frontmatter, HTML, plaintext, and a TOC in one pass.
 - A theme or documentation site parses app-supplied templates; `hex/site`
-  builds its renderer on this engine (see [[Site rendering and themes]] for the
-  theme contract and page views).
+  builds its renderer on this engine through the same bundle seam (see
+  [[Site rendering and themes]] for the theme contract and page views).
 - A custom file syntax (a DSL, an alternate markdown pipeline) registers a
   `Preprocessor`.
 
@@ -59,15 +70,15 @@ web/views/                     FS root = web/views
   layouts/base.gotmpl          → "layouts/base"
   pages/home.gotmpl            → "pages/home"
   partials/greeting.gotmpl     → "partials/greeting"
-  docs/getting-started.md      → "docs/getting-started"   (after Markdown)
+  docs/getting-started.md      → "docs/getting-started"   (first-class Markdown page)
 ```
 
 The name is the path relative to the scan root, minus the matched extension.
 `WithDir("views")` moves the scan root one level down and the prefix disappears
 with it. The extension is stripped, so `pages/home.gotmpl` and `pages/home.md`
-normalize to the same name; the engine does not detect the collision, and the
-file parsed last (lexical walk order) replaces the earlier one. Ship one file per
-name.
+normalize to the same name; the engine does not detect the collision, and raw
+templates win over finished Markdown pages when both define a name. Ship one
+file per name.
 
 Parsing happens once, at `New`. After construction the engine is read-only: no
 registration, no reload, no per-request parse. That is why a template error is a
@@ -97,11 +108,15 @@ a `func(*config)`, applied before parsing.
 |---|---|
 | `WithFuncs(funcs template.FuncMap)` | Funcs available in every template. Set at construction; there is no per-render func map. Calls accumulate — a later call overrides a same-named func and keeps the rest. |
 | `WithExtension(ext string)` | Accept files ending in `ext` as raw `html/template` source. Call once per extension. |
-| `WithPreprocessor(ext string, fn Preprocessor)` | Accept `ext` and run `fn` on its source before parsing. |
+| `WithPreprocessor(ext string, fn Preprocessor)` | Accept `ext` and run `fn` on its source before parsing. Registering `.md` here replaces first-class Markdown page handling. |
 | `WithDir(dir string)` | Scan this subdirectory of the FS instead of the root. |
+| `WithMarkdown(md Markdown)` | Configure the shared goldmark pipeline for first-class `.md` pages. Without it the engine uses `DefaultMarkdown()`. |
+| `WithMarkdownTemplates()` | Opt first-class `.md` pages into `html/template` parsing after Markdown conversion. Off by default; never enabled by the docs profile. |
 
-The default is `.gotmpl` only. Registering **any** extension or preprocessor
-replaces that default, so a project that adds `.jade` must also call
+The default registered extension is `.gotmpl` only; first-class `.md` pages
+load regardless unless `.md` is explicitly registered as an extension or
+preprocessor. Registering **any** extension or preprocessor replaces that
+`.gotmpl` default, so a project that adds `.jade` must also call
 `WithExtension(".gotmpl")` to keep its plain templates. Extensions match by
 longest suffix, so `.html.jade` wins over `.jade` when both are registered.
 
@@ -115,6 +130,30 @@ type Preprocessor func(name string, source []byte) (string, error)
 stripped) for error messages. Returning `("", nil)` skips the file. Parse errors
 and preprocessor errors both fail `New` with the file path in the message.
 
+## Template bundles
+
+`view.Bundle` is the declarative description of one template set, and
+`view.NewBundle(b)` is the single engine-construction seam shared by
+`hex/view/provider` and profile renderers such as `hex/site/render` (through
+`theme.ViewBundle`). Wiring extensions, preprocessors, funcs, and the injected
+`asset` function in one place keeps those consumers from drifting.
+
+| Field | Meaning |
+|---|---|
+| `Templates fs.FS` | Template filesystem, required; may be an overlay. |
+| `Dir string` | Subdirectory to scan; empty scans the root. |
+| `Extensions []string` | Raw `html/template` extensions, e.g. `.html`, `.gotmpl`. |
+| `Preprocessors map[string]Preprocessor` | Extension → source translator, e.g. `.jade` → `hex/view/jade.Preprocess`. |
+| `Funcs template.FuncMap` | Template funcs available to every template. |
+| `Asset func(string) string` | Registers the `asset` func when non-nil; `Funcs` wins if both define `asset`. |
+| `Options []Option` | Applied last, so options win over bundle fields. |
+
+`NewBundle` applies fields in a fixed order: `Dir`, `Extensions`,
+`Preprocessors` (sorted by extension), `Asset`, `Funcs`, then `Options`. When
+both `Extensions` and `Preprocessors` are empty the engine keeps its default
+`.gotmpl` extension. `view` stays unaware of asset storage: callers pass a
+resolved URL function.
+
 ## API
 
 | Symbol | Signature | Notes |
@@ -125,11 +164,18 @@ and preprocessor errors both fail `New` with the file path in the message.
 | `Names` | `func (e *Engine) Names() string` | Comma-joined names of the registered templates, in unspecified order. Used in error messages. |
 | `Lookup` | `func (e *Engine) Lookup(name string) *template.Template` | The underlying template, or nil. For tests and lower-level rendering. |
 | `Preprocessor` | `type Preprocessor func(name string, source []byte) (string, error)` | The extension seam. |
+| `Bundle`, `NewBundle` | `struct`, `func(Bundle) (*Engine, error)` | The single engine-construction seam shared with `view/provider` and `site/render`. |
+| `Loader`, `Page`, `Heading` | `struct` | The Markdown page pipeline and page model. |
+| `Loader.Scan`, `Loader.Render`, `Loader.Load`, `Loader.RenderInline` | methods on `*Loader` | Two-phase load (frontmatter only, then bodies) and one-shot/inline helpers. |
+| `ParseFrontmatter` | `func([]byte) (map[string]any, []byte, []byte, error)` | The strict frontmatter parser shared with `content` and `site`; returns meta, raw YAML, and body. |
+| `DefaultMarkdown`, `Markdown` | `func() Markdown`, `struct` | The shared goldmark configuration and settled defaults. |
 
 `Render` and `Partial` distinguish their misses: `Render` reports
 `view: no template "name" (loaded: …)`; `Partial` reports `view: no block
 "name"`. Both include a useful list or explanation, so an unknown name is a
-handler bug you can see in the response and the log.
+handler bug you can see in the response and the log. First-class Markdown pages
+are finished HTML content, not `html/template` sources, so `Render` emits them
+while `Lookup` returns nil for them unless `WithMarkdownTemplates` was enabled.
 
 `Names` joins the loaded template names in map-iteration order, which is
 unspecified and changes between runs. Sort or split it before displaying it, and
@@ -212,49 +258,185 @@ If the app needs the engine outside a handler — a mailer, a PDF job, a test �
 resolve `*view.Engine` from the [[Container]] under `"view"`.
 
 The option snippets below are excerpts: `views.FS` is the app's embedded
-template filesystem and `viewmd`/`viewjade` are the import aliases shown in the
-package docs.
+template filesystem (and `viewmd`/`viewjade` are the compatibility adapter and
+Jade imports in the package docs).
 
-## Markdown templates
+## Markdown pages and frontmatter
 
-`hex/view/md` turns `.md` files into HTML at construction. The defaults are
-goldmark with GFM (tables, task lists, strikethrough, autolinks), footnotes,
-definition lists, typographer smart quotes and dashes, linkification of bare
-URLs, `goldmark-meta` for frontmatter, auto heading IDs, and chroma syntax
-highlighting with CSS classes.
+`.md` is a first-class page type alongside `.gotmpl`, `.html`, `.jade`, and
+`.pug`. `view.New` loads it by default unless `.md` is explicitly registered as
+an extension or `Preprocessor`. Frontmatter is parsed strictly and stripped before the body
+goes through the shared `Markdown` builder; frontmatter keys are not passed as
+template data (render data comes from the argument to `Render`).
+
+### Frontmatter rules
+
+Frontmatter is optional. When present it is a YAML mapping delimited by a `---`
+opening fence at the first non-blank line and a closing `---` fence on its own
+line. The parser is strict about syntax and shape, consistently for app pages,
+the [[Content]] facade, and the site docs profile:
+
+- An unterminated fence, invalid YAML, or a non-mapping frontmatter root fails
+  load/scan with an error naming the source path.
+- A file with no frontmatter yields empty metadata and nil raw bytes, not an
+  error.
+- Unknown keys stay tolerated at the parser layer: `view` exposes untyped `Meta`
+  plus raw `Frontmatter` bytes; callers decode typed structs with
+  `content.Unmarshal` or the site profile decodes its known fields and keeps
+  the rest in `Extra`.
+
+### Markdown defaults and migration
+
+`Markdown` configures the one goldmark builder shared by view pages, the
+content facade, and the docs profile. `DefaultMarkdown()` returns the settled
+defaults; passing `WithMarkdown(md)` overrides them for first-class `.md`
+pages. The zero `Markdown` value is minimal, safe CommonMark only.
+
+| Option | Default | Notes |
+|---|---|---|
+| `GFM` | on | tables, strikethrough, task lists, autolinks |
+| `Footnotes` | on | |
+| `DefinitionList` | off | opt-in |
+| `Typographer` | on | smart quotes, dashes, ellipses |
+| `Linkify` | on | bare URLs |
+| `Highlight` | on | class-based chroma only: no inline styles, no line numbers, empty class prefix, default `github` style; the theme stylesheet owns colors |
+| `Unsafe` | off | raw HTML is not rendered unless opted in |
+| `WithAttribute` | off | heading attribute syntax is opt-in |
+| `Extensions` | none | caller-supplied extenders applied after built-ins |
+| Auto heading IDs | always on | TOC IDs always match rendered anchors |
+
+Migration from the old `view/md` defaults:
+
+- `goldmark-meta` tolerant stripping is gone. Malformed, unterminated, or
+  non-mapping frontmatter that previously rendered now fails at load/`New` time.
+  An opening `---` followed by a closing `---` is frontmatter and must contain a
+  valid YAML mapping.
+- `Unsafe` changed from on to off. App `.md` pages embedding raw HTML must opt
+  in through `WithMarkdown` (`md := view.DefaultMarkdown(); md.Unsafe = true`);
+  docs projects can set `[markdown] unsafe = true`.
+- `WithAttribute` changed from on to off. Pages using `{#id}` heading
+  attributes must opt in.
+- `DefinitionList` changed from on to off. Pages using definition lists must
+  opt in; content and site output is unchanged.
+- Class-based highlighting is one output contract with an empty class prefix
+  and no line numbers, matching the checked-in `chroma.css` selectors.
+  Highlighting can still be disabled per pipeline config.
 
 ```go
+engine, err := view.New(views.FS,
+	view.WithExtension(".gotmpl"),
+	view.WithMarkdown(view.DefaultMarkdown()),
+)
+```
+
+### Template expressions in Markdown
+
+`.md` is content by default, not an `html/template` action source. The body is
+converted to HTML, and `TOC` and `PlainText` derive from the same AST; the HTML
+is not re-parsed for `{{ ... }}`. Literal `{{` in code fences, inline code,
+examples, and prose remains literal. The docs profile always uses this default.
+
+An app `.md` page can evaluate template expressions only through the explicit
+engine-wide opt-in:
+
+```go
+engine, err := view.New(views.FS,
+	view.WithExtension(".gotmpl"),
+	view.WithMarkdownTemplates(),
+)
+```
+
+With `WithMarkdownTemplates()` the post-Markdown HTML is parsed as an
+`html/template` source, so `{{ ... }}` is an action evaluated at render time;
+escape literal braces with normal `html/template` syntax. The rule is never
+path-specific, and the docs profile never opts in.
+
+### Legacy `view/md` adapter
+
+`hex/view/md` remains for existing `Preprocessor` callers. `viewmd.Preprocess`
+uses the shared strict frontmatter parser and safe Markdown defaults;
+`viewmd.New` keeps a caller-supplied goldmark builder but still strips
+frontmatter through the shared parser. Both convert Markdown to HTML and feed
+it through `html/template` as before, so existing action-evaluating callers keep
+working. `viewmd.Default()` returns `view.DefaultMarkdown().Build()`. All three
+are deprecated; new code uses first-class `.md` pages, `WithMarkdown`, and the
+explicit template opt-in.
+
+```go
+// Legacy compatibility adapter: strict frontmatter, safe defaults, actions
+// still evaluated because the preprocessor output goes through html/template.
 engine, err := view.New(views.FS,
 	view.WithExtension(".gotmpl"),
 	view.WithPreprocessor(".md", viewmd.Preprocess),
 )
 ```
 
-`viewmd.Preprocess` uses the shared default goldmark instance. `viewmd.Default()`
-returns a new goldmark value configured with the same extensions, for a pipeline
-of your own; `viewmd.New(md goldmark.Markdown)` binds an entirely custom
-instance:
+Raw HTML is no longer trusted by default in either path. On a first-class page,
+opt in through `WithMarkdown` (`md := view.DefaultMarkdown(); md.Unsafe = true`);
+for the legacy adapter, pass `viewmd.New` a custom goldmark builder configured
+with `html.WithUnsafe()`. Never enable it for user-supplied Markdown.
 
-```go
-custom := goldmark.New(
-	goldmark.WithExtensions(extension.GFM), // plus your own extensions
-)
+## The page loader
 
-engine, err := view.New(views.FS, view.WithPreprocessor(".md", viewmd.New(custom)))
+`view.Loader` loads a tree of Markdown files from an `fs.FS` into `Page`
+values. It is the one page loader behind [[Content]] and the [[Site engine]]'s
+docs profile.
+
+| `Page` field | Meaning |
+|---|---|
+| `Path` | Path inside the source FS, e.g. `guides/install.md`. |
+| `Slug` | URL-ish identifier; default is path minus extension, lowercased, spaces to hyphens, rooted with `/`. |
+| `Meta` | Parsed frontmatter, untyped (`map[string]any`). |
+| `Frontmatter` | Raw YAML between the fences; nil when absent. |
+| `HTML` | Rendered body (`template.HTML`); empty after `Scan`. |
+| `PlainText` | Body with markup stripped, for search and MCP-style tools. |
+| `TOC` | `[]Heading{Level, ID, Text}` in document order; IDs match rendered anchors. |
+| `Modified` | FS modification time when supplied; `embed.FS` does not supply one. |
+
+The build is two-phase so cross-file render context (for example a wikilink
+resolver seeded from every page's title) exists before any body renders:
+
+```text
+Scan   walk included *.md files, strict frontmatter, slug, sort, reject duplicate slugs
+       └─ Page{Path, Slug, Meta, Frontmatter, Modified} (no HTML/TOC/PlainText yet)
+seed   caller builds cross-file context (e.g. site.Resolver)
+Render per page: BodyTransform → shared goldmark render (one AST → HTML/TOC/PlainText)
+       → HTMLTransform/TOCTransform/PlainTextTransform → Finalize → Rendered
+Load   Scan + Render convenience when no cross-file context is needed
 ```
 
-Two behaviours to know:
+| `Loader` field | Role |
+|---|---|
+| `Source fs.FS` | Required source tree. |
+| `Include func(path string) bool` | Path predicate; nil loads every `.md`. |
+| `Slug func(path string) string` | Slug override; duplicate slugs fail `Scan` naming both paths. |
+| `Mark Markdown` | Shared goldmark config; zero value is minimal safe CommonMark. |
+| `BodyTransform` | Rewrites post-frontmatter markdown before parsing (the `markdown.source` hook plugs in here). |
+| `HTMLTransform`, `TOCTransform`, `PlainTextTransform` | Filter each rendered artifact independently. |
+| `Finalize` | Replaces a page after the artifact transforms. |
+| `Rendered` | Observes each finalized page. |
 
-- **Frontmatter is stripped, not exposed.** A leading `---` YAML block is
-  tolerated and removed from the output; the parsed keys are not passed to the
-  template. Dynamic data still comes from the map you hand `Render`.
-- **Raw HTML is trusted.** `html.WithUnsafe()` lets HTML pass through, on the
-  same trust model as a `.gotmpl` file: templates are developer-authored, not
-  user input. Do not render user-supplied Markdown with this configuration.
+`RenderInline` renders one snippet (for example an infobox value) through the
+same pipeline after `Scan`. The loader stores the current page's source path in
+the goldmark parser context; extensions read it with `PagePath(pc)` and
+`ContextPath` is the key.
 
-Heading IDs come from goldmark's auto-ID parser, so `## The Heading Text`
-becomes `<h2 id="the-heading-text">`. Chroma emits classes only; the stylesheet
-is yours.
+## Map roots versus structs
+
+`Render`, `Partial`, and page rendering accept `any`. Typed structs stay
+supported; there is no reflection-based struct-to-map conversion and no method
+rewriting.
+
+Template functions live in `template.FuncMap` and work with any root shape.
+Template-scope values merge only into a `map[string]any` root; a struct-root
+page gets script functions but not bare script values. The docs profile renders
+every theme page with an explicitly constructed map root whose keys mirror the
+existing view-model field names — `Title`, `Site`, `Tokens`, `NavSections`,
+plus page-specific keys such as `Entry`, `Verification`, `Section`, `Entries`,
+`Tag`, `Tags`, `Stats`, `Freshness`, `Lexicon`, `Query`, `Hits`, `Status`, and
+`Sections`. Nested values stay the typed domain values, so `.Entry.Title`,
+`.Site.Title`, and the rest keep working while future script values can merge at
+the root. See [[Site rendering and themes]].
 
 ## Jade templates
 
@@ -280,7 +462,8 @@ call a layout or read the render data.
 
 This program builds an engine over an in-memory FS — the same construction path
 as an embedded `web/views/`, without a repository of fixtures — renders a page
-through a layout, renders a partial, and runs both preprocessors:
+through a layout, renders a partial, renders a first-class Markdown page with
+literal braces, and runs the Jade preprocessor:
 
 ```go
 package main
@@ -294,7 +477,6 @@ import (
 
 	"github.com/jordanbrauer/hex/view"
 	viewjade "github.com/jordanbrauer/hex/view/jade"
-	viewmd "github.com/jordanbrauer/hex/view/md"
 )
 
 func main() {
@@ -310,11 +492,13 @@ func main() {
 		"partials/greeting.gotmpl": {
 			Data: []byte(`{{ define "partials/greeting" }}<p>Hello, {{ .Name }}!</p>{{ end }}`),
 		},
+		"pages/guide.md": {
+			Data: []byte("---\ntitle: Guide\n---\n\n## Hello\n\nSome **bold** text and literal {{ braces }}.\n"),
+		},
 	}
 
 	engine, err := view.New(views,
 		view.WithExtension(".gotmpl"),
-		view.WithPreprocessor(".md", viewmd.Preprocess),
 		view.WithPreprocessor(".jade", viewjade.Preprocess),
 	)
 	if err != nil {
@@ -338,14 +522,13 @@ func main() {
 
 	fmt.Println()
 
-	html, err := viewmd.Preprocess("post.md", []byte("## Hello\n\nSome **bold** text.\n"))
-	if err != nil {
+	if err := engine.Render(nil, os.Stdout, "pages/guide", nil); err != nil {
 		panic(err)
 	}
 
-	fmt.Printf("md: %s", html)
+	fmt.Println()
 
-	html, err = viewjade.Preprocess("pages/home.jade", []byte("p= .Message\n"))
+	html, err := viewjade.Preprocess("pages/home.jade", []byte("p= .Message\n"))
 	if err != nil {
 		panic(err)
 	}
@@ -359,17 +542,19 @@ func main() {
 ```
 
 ```text
-templates: body, layouts/base, pages/home, partials/greeting
+templates: body, layouts/base, pages/guide, pages/home, partials/greeting
 <main><h1>Welcome</h1><p>Hello, world!</p></main>
 <p>Hello, htmx!</p>
-md: <h2 id="hello">Hello</h2>
-<p>Some <strong>bold</strong> text.</p>
+<h2 id="hello">Hello</h2>
+<p>Some <strong>bold</strong> text and literal {{ braces }}.</p>
+
 jade: <p>{{ .Message }}</p>missing: pages/nope not loaded
 ```
 
-`Names()` lists every loaded template; the example sorts it because the engine's
-own order is unspecified. The last line is the `Lookup` miss a handler would see
-as a `Render` error.
+`Names()` lists every loaded template and Markdown page; the example sorts it
+because the engine's own order is unspecified. The Markdown page keeps
+`{{ braces }}` literal because it is content by default. The last line is the
+`Lookup` miss a handler would see as a `Render` error.
 
 ## Failure modes
 
@@ -380,12 +565,16 @@ as a `Render` error.
 | Template source does not parse | `New` fails with `view: parse <path>: …`; nothing is served. |
 | Preprocessor returns an error | `New` fails with `view: preprocess <path>: …`. |
 | Preprocessor returns `("", nil)` | The file is skipped. |
+| Unterminated frontmatter fence in a `.md` page | `New`/`Scan` fails with `view: <path>: unterminated frontmatter fence`. |
+| Invalid YAML or non-mapping frontmatter root | `New`/`Scan` fails with `view: <path>: frontmatter: …`. |
+| `WithMarkdownTemplates` page HTML does not parse as `html/template` | `New` fails with `view: parse <path>: …`. |
+| Duplicate slug in `Loader.Scan` | `view: duplicate slug "/x" (a.md and b.md)`. |
 | `Render`/`Partial` names an unknown template or block | Error naming the miss; `Render` lists the loaded templates. |
 | `Render` is called on a zero `Engine` | `view: engine not initialised`. |
-| Two files normalize to the same name | The later file parsed replaces the earlier one under that name. |
+| Two raw templates normalize to the same name | The later file parsed replaces the earlier one under that name; a Markdown page and raw template of one name resolve to the raw template on `Render`. |
 | Template func missing at render | `html/template` execution error naming the function. |
 | Data does not match the template's expectations | Execution error from `html/template`; escaping is never skipped. |
-| `.jade`/`.md` registered without `.gotmpl` | Plain `.gotmpl` files are not loaded — register the extension explicitly. |
+| `.jade` registered without `.gotmpl` | Plain `.gotmpl` files are not loaded — register the extension explicitly. First-class `.md` pages still load unless `.md` is registered as an extension or preprocessor. |
 
 ## Threading and ownership
 
@@ -407,12 +596,17 @@ as a `Render` error.
   [`hex/view/md`](https://pkg.go.dev/github.com/jordanbrauer/hex/view/md),
   [`hex/view/jade`](https://pkg.go.dev/github.com/jordanbrauer/hex/view/jade),
   [`hex/view/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/view/provider)
+- ADR-0028 (`docs/adr/0028-unified-view-docs-pipeline.md`) — view owns the
+  single Page model, strict frontmatter parser, shared goldmark builder, and
+  template bundle seam.
 - Upstream: [html/template](https://pkg.go.dev/html/template),
   [goldmark](https://github.com/yuin/goldmark),
   [Joker/jade](https://github.com/Joker/jade)
 - decision-9 — theme rendering goes through this engine rather than a bespoke
-  renderer; the site's renderer is built on `view.New`.
-- Tests: `view/view_test.go`, `view/md/md_test.go`, `view/jade/jade_test.go`
+  renderer; the site's renderer is built through `view.NewBundle`.
+- Tests: `view/view_test.go`, `view/loader_test.go`, `view/markdown_test.go`,
+  `view/bundle_test.go`, `view/md/md_test.go`, `view/md/adapter_test.go`,
+  `view/jade/jade_test.go`
 - Example: `examples/swapi/app/provider/view.go` embeds views and installs the
   provider; `examples/swapi/app/controller/controllers.go` renders pages.
-- Related: [[HTTP server]], [[Providers]], [[Container]], [[Site hooks]]
+- Related: [[Content]], [[HTTP server]], [[Providers]], [[Container]], [[Site rendering and themes]]
