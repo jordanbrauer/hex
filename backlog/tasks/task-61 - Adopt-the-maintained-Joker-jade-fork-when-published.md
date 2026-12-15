@@ -4,7 +4,7 @@ title: Adopt the jade compiler fork once it has a compiler release
 status: To Do
 assignee: []
 created_date: '2026-12-05T17:10:00Z'
-updated_date: '2026-12-08T23:13:00Z'
+updated_date: '2026-12-15T17:15:00Z'
 labels:
   - feature
   - wiki
@@ -29,6 +29,7 @@ The fork repository is initialized (../jade, c84a879), but its compiler work is 
 - [ ] #3 Site/render builds the compiler over the theme overlay FS and a loop-bearing .pug theme test passes; .jade remains alias coverage.
 - [ ] #4 HTMX/Alpine/Tailwind attribute fixtures pass through the hex integration.
 - [ ] #5 The default view engine remains html/template; decision-9 and the wrapped-libraries reference are updated only for the adoption contract.
+- [ ] #6 Scoped Lua template script functions are merged alongside jade.RuntimeFuncMap for Pug templates, and Pug calls to script functions are covered by integration tests.
 <!-- AC:END -->
 
 ## Implementation Notes

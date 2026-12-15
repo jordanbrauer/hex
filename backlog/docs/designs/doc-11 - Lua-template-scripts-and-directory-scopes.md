@@ -3,6 +3,13 @@ id: doc-11
 title: Lua template scripts and directory scopes
 type: specification
 created_date: '2026-12-15T17:11:00Z'
+updated_date: '2026-12-15T17:15:00Z'
+---
+---
+id: doc-11
+title: Lua template scripts and directory scopes
+type: specification
+created_date: '2026-12-15T17:11:00Z'
 updated_date: '2026-12-15T17:11:00Z'
 ---
 # Lua template scripts and directory scopes
@@ -228,25 +235,20 @@ Markdown, and Pug all use the same FuncMap.
 - Sandboxing untrusted scripts.
 - Replacing `html/template` as the default engine.
 
-## 10. Proposed work layout (m-12)
+## 10. Milestone and task map (m-12)
 
-Not created yet; intended to be groomed into tickets:
+Created as **m-12 — Lua template scripts**:
 
-1. **Design record** — this document plus updates to `doc-10` and
-   `../jade/PLAN.md`.
-2. **`view`: directory scopes** — scope tree, per-scope template sets,
-   inheritance/shadowing/duplicate errors, `Render`/`Partial` dispatch; test with
-   Go funcs/data only.
-3. **`view/lua`: script discovery/export** — arbitrary `.lua`/`.tl`/`.fnl`,
-   Teal/Fennel compilation, shared scope env, globals -> funcs/map data, `local`
-   privacy, collision errors; load before parse.
-4. **`view/lua`: runtime bridge** — conv, tuple errors, SafeHTML, caching, state
-   pooling, concurrency.
-5. **Provider/site integration** — `view/provider`, `site/render`, preview,
-   gen docs, theme overlays, embedded script FS, scaffold embed patterns.
-6. **Docs/examples** — reference, guide, component-style directory example,
-   `.gotmpl` + preprocessor coverage.
-7. **Jade integration** — TASK-61 adoption merges `jade.RuntimeFuncMap()` and
-   script funcs; Pug call coverage.
+| Task | Scope | Depends on |
+|---|---|---|
+| TASK-171 | `view`: directory-scoped template sets; inheritance, shadowing, duplicate errors, Render/Partial dispatch (Go-only) | — |
+| TASK-172 | `view/lua`: arbitrary `.lua`/`.tl`/`.fnl` discovery, shared scope environments, globals -> funcs/map data, `local` privacy | TASK-171 |
+| TASK-173 | `view/lua`: function bridge, conversion, `(value, err)`, SafeHTML, caching and concurrency | TASK-172 |
+| TASK-174 | `view/site`: wire scripts into providers, theme overlays, preview/gen docs and template embeds/scaffolds | TASK-171, TASK-172, TASK-173 |
+| TASK-175 | Docs: reference, guide, examples and scope/embedding documentation | TASK-174 |
+
+Jade integration is captured by TASK-61's adoption AC: scoped script funcs
+merge alongside `jade.RuntimeFuncMap()` and Pug calls are covered by integration
+tests.
 
 `m-13` component registry is tabled and not part of this plan.
