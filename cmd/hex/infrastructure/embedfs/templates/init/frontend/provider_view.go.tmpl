@@ -7,9 +7,11 @@ import (
 )
 
 // View wires the hex/view Engine into the *web.Server registered by
-// the web provider. Add layout/partial/page files under web/views/
-// and reference them from controllers via c.Render(200, "pages/home",
-// data).
+// the web provider. Add layout/partial/page files and server-side
+// .lua/.tl/.fnl template scripts under web/views/ at any depth, and
+// reference templates from controllers via c.Render(200, "pages/home",
+// data). Script globals are loaded into directory scopes before the
+// embedded templates are parsed.
 func View() *viewprovider.Provider {
 	return &viewprovider.Provider{
 		FS: views.Files,

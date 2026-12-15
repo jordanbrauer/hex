@@ -231,6 +231,9 @@ func TestGenerate_writesTheDocsSourceLayout(t *testing.T) {
 	assertContains(t, root, "docs/wiki/content/start/overview.md",
 		"This is the Demo documentation site.",
 	)
+	assertContains(t, root, "docs/wiki/README.md",
+		".lua", ".tl", ".fnl", "server-side",
+	)
 	assertContains(t, root, "docs/wiki/package.json",
 		`"vite"`, `"build": "vite build"`,
 	)

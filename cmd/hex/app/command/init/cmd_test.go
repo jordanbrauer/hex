@@ -347,6 +347,14 @@ func TestInit_frontendCollocatesItsWebSourceTree(t *testing.T) {
 		t.Error("generated wiring still reads a root public/ directory or PublicDir")
 	}
 
+	views := mustRead(t, filepath.Join(project, "web", "views", "views.go"))
+	if !strings.Contains(views, "//go:embed all:*") {
+		t.Errorf("web/views/views.go must embed all files at any depth:\n%s", views)
+	}
+
+	if strings.Contains(views, "//go:embed layouts pages") {
+		t.Errorf("web/views/views.go still only embeds layouts and pages:\n%s", views)
+	}
 }
 
 // TestInit_frontendRegistersTheDiskBeforeTheWebProvider proves the frontend's

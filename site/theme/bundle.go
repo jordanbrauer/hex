@@ -27,7 +27,9 @@ func ViewBundle(th Theme) view.Bundle {
 	}
 
 	if funcs := th.Funcs(); len(funcs) > 0 {
-		b.Funcs = funcs
+		b.Funcs = jade.MergeFuncs(funcs)
+	} else {
+		b.Funcs = jade.RuntimeFuncMap()
 	}
 
 	return b

@@ -60,10 +60,11 @@ Install them before the first frontend build or watch — this writes
 pnpm install --dir web   # or: just install-fe
 ```
 
-The frontend source lives under `web/`: `views/` (Go templates),
-`resources/` (CSS/JS/TS), and `public/` (hand-authored static files served
-at `/`). `just build-fe` writes the build to `dist/web`, which the web
-provider mounts under `/assets`; templates reference files through
+The frontend source lives under `web/`: `views/` (Go templates plus
+optional server-side `.lua`/`.tl`/`.fnl` template scripts embedded at any
+depth), `resources/` (CSS/JS/TS), and `public/` (hand-authored static
+files served at `/`). `just build-fe` writes the build to `dist/web`, which
+the web provider mounts under `/assets`; templates reference files through
 `asset()`, never a hard-coded URL.
 {{ end }}
 Then:

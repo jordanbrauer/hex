@@ -1,6 +1,7 @@
 {{define "entry"}}{{template "partials/header" .}}
 <article class="entry">
   <h1>{{.Entry.Title}}</h1>
+  <p class="script-marker">{{ themeGreeting .Entry.Title }}|{{ .themeBrand }}|{{ themeBadge }}|{{ themeFennel }}</p>
   {{with .Entry.Summary}}<p class="lede">{{.}}</p>{{end}}
   <div class="meta">
     {{with .Entry.Section.Name}}<a class="pill" href="{{. | sectionURL}}">{{.}}</a>{{end}}

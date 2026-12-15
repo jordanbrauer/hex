@@ -36,10 +36,31 @@ func TestExport_appliesTheUnifiedProfileScriptsHooksAndSiteToml(t *testing.T) {
 		`<span id="raw-inline">html</span>`,
 		`<aside class="lua-note" data-args="Greeting args">block body</aside>`,
 		`<p id="lua-filter">/guides/getting-started</p>`,
+		`scripted:Getting Started|ThemeScript|teal-badge|fennel-badge`,
 	} {
 		if !strings.Contains(entry, want) {
 			t.Errorf("exported entry missing %q: %.500q", want, entry)
 		}
+	}
+
+	err := filepath.WalkDir(out, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		if d.IsDir() {
+			return nil
+		}
+
+		switch filepath.Ext(path) {
+		case ".lua", ".tl", ".fnl":
+			t.Errorf("theme template script %s was exported into the site artifact", path)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk exported artifact: %v", err)
 	}
 
 	if strings.Contains(entry, ":::") {

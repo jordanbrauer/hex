@@ -5,12 +5,14 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -789,4 +791,151 @@ func mustErrorTheme(t *testing.T) theme.Theme {
 	}
 
 	return th
+}
+
+func scriptTheme(t *testing.T, dir string) theme.Theme {
+	t.Helper()
+
+	th, err := theme.FromDirectory(os.DirFS(dir))
+	if err != nil {
+		t.Fatalf("theme fixture %s: %v", dir, err)
+	}
+
+	return th
+}
+
+func TestRenderer_loadsThemeTemplateScriptsAcrossLanguages(t *testing.T) {
+	r, err := render.New(newSite(t), render.Options{Theme: scriptTheme(t, "testdata/theme-scripts")})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	t.Cleanup(func() { _ = r.Close() })
+
+	index := renderString(t, r.Index)
+	for _, want := range []string{"<h1>site:Docs</h1>", "BaseBrand|base-only|teal-badge|fennel-badge"} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index output missing %q: %.400q", want, index)
+		}
+	}
+
+	entry := renderString(t, func(w io.Writer) error { return r.Entry(w, newSite(t).Entry("/guides/getting-started")) })
+	if !strings.Contains(entry, "site:Getting Started|BaseBrand") {
+		t.Errorf("entry output missing script func/data: %.400q", entry)
+	}
+
+	fragment := renderString(t, func(w io.Writer) error { return r.SearchFragment(w, "q", nil) })
+	if !strings.Contains(fragment, "partial-only|PartialBrand|site:in") {
+		t.Errorf("partial scope output missing inherited/shadowed exports: %.400q", fragment)
+	}
+
+	if strings.Contains(fragment, "BaseBrand") {
+		t.Errorf("partial scope did not shadow the root brand data: %.400q", fragment)
+	}
+}
+
+func TestRenderer_resolvesThemeScriptsThroughTheMergedOverlayFS(t *testing.T) {
+	base := scriptTheme(t, "testdata/theme-scripts")
+	brand := scriptTheme(t, "testdata/theme-scripts-brand")
+
+	r, err := render.New(newSite(t), render.Options{Theme: theme.Overlay(base, brand)})
+	if err != nil {
+		t.Fatalf("render.New overlay: %v", err)
+	}
+
+	t.Cleanup(func() { _ = r.Close() })
+
+	index := renderString(t, r.Index)
+	for _, want := range []string{"<h1>brand:Docs</h1>", "BrandBrand|base-only|teal-badge|fennel-badge"} {
+		if !strings.Contains(index, want) {
+			t.Errorf("overlay index output missing %q: %.400q", want, index)
+		}
+	}
+
+	notfound := renderString(t, r.NotFound)
+	for _, want := range []string{"Brand Not Found", "brand:missing|brand-only|base-only|teal-badge|fennel-badge"} {
+		if !strings.Contains(notfound, want) {
+			t.Errorf("overlay notfound output missing %q: %.400q", want, notfound)
+		}
+	}
+
+	if strings.Contains(index, "BaseBrand") {
+		t.Errorf("brand script override did not replace base helper: %.400q", index)
+	}
+}
+
+func TestRenderer_pugTemplatesCallThemeScriptFuncsAndData(t *testing.T) {
+	r, err := render.New(newSite(t), render.Options{Theme: scriptTheme(t, "testdata/theme-scripts-pug")})
+	if err != nil {
+		t.Fatalf("render.New pug scripts: %v", err)
+	}
+
+	t.Cleanup(func() { _ = r.Close() })
+
+	out := renderString(t, r.NotFound)
+	for _, want := range []string{"Not found", "pug-script:world", "PugBrand"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("pug output missing %q: %.400q", want, out)
+		}
+	}
+}
+
+func TestRenderer_themeScriptFuncsAreSafeForConcurrentRenders(t *testing.T) {
+	r, err := render.New(newSite(t), render.Options{Theme: scriptTheme(t, "testdata/theme-scripts")})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	defer func() { _ = r.Close() }()
+
+	const (
+		goroutines = 12
+		iterations = 20
+	)
+
+	var wg sync.WaitGroup
+
+	errs := make(chan error, goroutines*iterations)
+
+	for range goroutines {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			for range iterations {
+				var buf bytes.Buffer
+
+				if err := r.Index(&buf); err != nil {
+					errs <- err
+
+					return
+				}
+
+				if !strings.Contains(buf.String(), "BaseBrand|base-only|teal-badge|fennel-badge") {
+					errs <- fmt.Errorf("concurrent output missing script export: %q", buf.String())
+
+					return
+				}
+			}
+		}()
+	}
+
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Error(err)
+	}
+
+	if err := r.Close(); err != nil {
+		t.Errorf("second Close = %v, want nil", err)
+	}
+}
+
+func TestRenderer_reportsThemeScriptErrorsBeforeTemplateParsing(t *testing.T) {
+	_, err := render.New(newSite(t), render.Options{Theme: scriptTheme(t, "testdata/theme-scripts-bad")})
+	if err == nil || !strings.Contains(err.Error(), "broken.lua") {
+		t.Fatalf("render.New with a broken theme script = %v, want an error naming broken.lua", err)
+	}
 }

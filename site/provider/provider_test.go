@@ -1086,3 +1086,21 @@ func TestProvider_Reload_keepsServingInFlightRequests(t *testing.T) {
 		t.Error(msg)
 	}
 }
+
+func TestProvider_servesThemeTemplateScriptsWithTheSiteSnapshot(t *testing.T) {
+	scripts, err := theme.FromDirectory(os.DirFS("testdata/theme-scripts"))
+	if err != nil {
+		t.Fatalf("script theme: %v", err)
+	}
+
+	stub, _, _ := boot(t, false, false, func(p *provider.Provider) {
+		p.Theme = theme.Overlay(p.Theme, scripts)
+	})
+
+	page := get(t, stub, "/nope").Body.String()
+	for _, want := range []string{"Served Not Found", "served:missing|ServedBrand|served-teal|served-fennel"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("GET /nope missing %q: %.400q", want, page)
+		}
+	}
+}

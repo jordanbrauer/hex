@@ -29,15 +29,3 @@
 // The engine finds either "pages/home.jade" or "pages/home.gotmpl";
 // whichever exists is loaded, transpiled if needed, and rendered.
 package jade
-
-import (
-	"github.com/Joker/jade"
-)
-
-// Preprocess is a view.Preprocessor that runs Jade source through
-// github.com/Joker/jade and returns the resulting html/template
-// string. name is the template's path relative to the view root
-// (used by Jade in error messages).
-func Preprocess(name string, source []byte) (string, error) {
-	return jade.Parse(name, source)
-}

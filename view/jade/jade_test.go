@@ -3,6 +3,7 @@ package jade_test
 import (
 	"bytes"
 	"embed"
+	"html/template"
 	"io/fs"
 	"strings"
 	"testing"
@@ -99,5 +100,31 @@ func TestEngine_mixesJadeAndGotmpl(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
+	}
+}
+
+func TestMergeFuncs_mergesRuntimeFuncsWithCallerLayers(t *testing.T) {
+	runtime := viewjade.RuntimeFuncMap()
+	if runtime == nil {
+		t.Fatal("RuntimeFuncMap() = nil, want a non-nil FuncMap")
+	}
+
+	merged := viewjade.MergeFuncs(
+		template.FuncMap{"label": func() string { return "app" }, "upper": strings.ToUpper},
+		template.FuncMap{"label": func() string { return "theme" }},
+	)
+
+	label, ok := merged["label"].(func() string)
+	if !ok || label() != "theme" {
+		t.Errorf("merged label = %#v, want the later layer to win", merged["label"])
+	}
+
+	upper, ok := merged["upper"].(func(string) string)
+	if !ok || upper("go") != "GO" {
+		t.Errorf("merged upper = %#v, want earlier layer func preserved", merged["upper"])
+	}
+
+	if _, leaked := runtime["label"]; leaked {
+		t.Error("MergeFuncs mutated RuntimeFuncMap with a caller func")
 	}
 }

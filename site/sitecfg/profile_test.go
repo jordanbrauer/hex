@@ -1,6 +1,7 @@
 package sitecfg_test
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"io/fs"
@@ -10,6 +11,7 @@ import (
 	"github.com/jordanbrauer/hex/site"
 	"github.com/jordanbrauer/hex/site/hooks"
 	"github.com/jordanbrauer/hex/site/lua"
+	"github.com/jordanbrauer/hex/site/render"
 	"github.com/jordanbrauer/hex/site/sitecfg"
 )
 
@@ -179,5 +181,40 @@ func TestResolveProfile_reportsBadScriptsWithTheirPath(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "broken.lua") {
 		t.Fatalf("ResolveProfile with a broken script = %v, want an error naming broken.lua", err)
+	}
+}
+
+func TestResolveProfile_themeTemplateScriptsFeedRenderOptions(t *testing.T) {
+	prof, err := sitecfg.ResolveProfile(sitecfg.ProfileOptions{
+		Source:   sub(t, profileFixtureFS, "testdata/profile"),
+		ThemeDir: fixtureTheme,
+	})
+	if err != nil {
+		t.Fatalf("ResolveProfile: %v", err)
+	}
+
+	t.Cleanup(func() { _ = prof.Close() })
+
+	built, err := site.Build(context.Background(), prof.SiteOptions())
+	if err != nil {
+		t.Fatalf("site.Build: %v", err)
+	}
+
+	defer func() { _ = built.Close() }()
+
+	r, err := render.New(built, prof.RenderOptions(true))
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	defer func() { _ = r.Close() }()
+
+	var out bytes.Buffer
+	if err := r.Index(&out); err != nil {
+		t.Fatalf("render index: %v", err)
+	}
+
+	if !strings.Contains(out.String(), "scripted:Profile Fixture|ThemeScript|teal-badge|fennel-badge") {
+		t.Errorf("theme template scripts did not reach the profile renderer: %.400q", out.String())
 	}
 }

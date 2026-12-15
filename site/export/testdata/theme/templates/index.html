@@ -1,5 +1,6 @@
 {{define "index"}}{{template "partials/header" .}}
 <h1>{{.Site.Title}}</h1>
+<p class="script-marker">{{ themeGreeting .Site.Title }}|{{ .themeBrand }}|{{ themeBadge }}|{{ themeFennel }}</p>
 {{with .Site.Description}}<p class="lede">{{.}}</p>{{end}}
 <section class="stats">
   <span>{{.Stats.Entries}} entries</span>

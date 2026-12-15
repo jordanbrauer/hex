@@ -50,6 +50,37 @@ type Loader struct {
 	closeErr  error
 }
 
+// LoadDir is Load over the template root dir within fsys. Scope directories
+// are relative to dir, matching view.WithDir and view.Bundle.Dir, so scripts
+// under a scan subdirectory participate in the same directory scopes as the
+// templates beside them. Empty or "." loads from the FS root.
+func LoadDir(fsys fs.FS, dir string) (*Loader, error) {
+	if fsys == nil {
+		return nil, errors.New("view/lua: fs.FS is nil")
+	}
+
+	dir = strings.TrimSpace(strings.ReplaceAll(dir, "\\", "/"))
+	if dir == "" {
+		return Load(fsys)
+	}
+
+	clean := path.Clean(dir)
+	if clean == "." {
+		return Load(fsys)
+	}
+
+	if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
+		return nil, fmt.Errorf("view/lua: script directory %q must be relative to the template filesystem", dir)
+	}
+
+	sub, err := fs.Sub(fsys, clean)
+	if err != nil {
+		return nil, fmt.Errorf("view/lua: script directory %q: %w", clean, err)
+	}
+
+	return Load(sub)
+}
+
 // Load discovers every .lua, .tl, and .fnl file under fsys, executes each
 // directory's scripts in a shared scope environment (inheriting parent
 // directory scopes), and returns a Loader whose Scopes tree carries the

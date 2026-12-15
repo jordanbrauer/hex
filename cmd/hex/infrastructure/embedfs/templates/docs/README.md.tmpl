@@ -6,7 +6,7 @@ owned by hand.
 | Path | What it is |
 |---|---|
 | `content/` | Markdown pages plus `site.toml` (identity, sections, layout). |
-| `theme/` | `theme.toml` design tokens and the templates behind every page. |
+| `theme/` | `theme.toml` design tokens, the templates behind every page, and optional server-side `.lua`/`.tl`/`.fnl` template scripts beside them at any depth. |
 | `resources/` | Frontend CSS and JS. |
 | `package.json`, `vite.config.js` | The Vite build, writing `dist/wiki/assets`. |
 
@@ -29,6 +29,13 @@ Preview the same source live while you write, rebuilding on content changes:
 ```bash
 hex gen docs --serve --dev
 ```
+
+Theme templates can live at any depth under `theme/templates/`. Place any
+`.lua`, `.tl`, or `.fnl` file beside them to export top-level globals as
+template funcs or map-root data; directory scopes apply to the templates in
+that directory and their descendants. Scripts are server-side only and are
+loaded before the theme templates are parsed for both `hex gen docs` and its
+live preview.
 
 `hex make docs` also adds `docs-install`, `docs-fe`, `docs-build`, and
 `docs-serve` to the project justfile and ignores the docs build output in

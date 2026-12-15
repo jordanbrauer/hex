@@ -35,6 +35,7 @@ func TestServe_previewAgreesWithStaticExportOnTheUnifiedProfile(t *testing.T) {
 		`<span id="raw-inline">html</span>`,
 		`<aside class="lua-note" data-args="Greeting args">block body</aside>`,
 		`<p id="lua-filter">/guides/getting-started</p>`,
+		`scripted:Getting Started|ThemeScript|teal-badge|fennel-badge`,
 		`<meta name="description" content="Profile parity description">`,
 		`https://example.com/profile`,
 	} {
@@ -285,4 +286,27 @@ func waitForLogCount(t *testing.T, c *logCapture, message string, want int) {
 	}
 
 	t.Fatalf("log %q occurred %d times, want at least %d: %v", message, countLogs(c, message), want, c.all())
+}
+
+func TestServe_watchReloadsThemeTemplateScripts(t *testing.T) {
+	dir := writeContent(t)
+	script := filepath.Join(dir, "theme", "templates", "theme.lua")
+
+	writeFixtureFile(t, watchFixtureFS, "testdata/watch/theme-scripts/v1.lua", script)
+
+	base, stop := startServe(t, preview.Options{
+		Dir:   dir,
+		Addr:  freePort(t),
+		Title: "Watch Theme Scripts",
+		Watch: true,
+	})
+
+	waitForBody(t, base+"/", "watch-v1:Watch Theme Scripts|WatchBrand|teal-badge|fennel-badge")
+
+	writeFixtureFile(t, watchFixtureFS, "testdata/watch/theme-scripts/v2.lua", script)
+	waitForBody(t, base+"/", "watch-v2:Watch Theme Scripts|WatchBrand|teal-badge|fennel-badge")
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
+	}
 }

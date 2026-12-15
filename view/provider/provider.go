@@ -20,6 +20,7 @@
 package provider
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,6 +29,8 @@ import (
 	"github.com/jordanbrauer/hex/container"
 	"github.com/jordanbrauer/hex/provider"
 	"github.com/jordanbrauer/hex/view"
+	"github.com/jordanbrauer/hex/view/jade"
+	"github.com/jordanbrauer/hex/view/lua"
 	"github.com/jordanbrauer/hex/web"
 )
 
@@ -62,7 +65,8 @@ type Provider struct {
 	// funcs remain registered.
 	Options []view.Option
 
-	engine *view.Engine
+	engine  *view.Engine
+	scripts *lua.Loader
 }
 
 // Register builds the engine and installs it on the server.
@@ -81,9 +85,16 @@ func (p *Provider) Register(app provider.Application) error {
 		return errors.New("view/provider: FS is nil")
 	}
 
+	scripts, err := lua.LoadDir(p.FS, p.Dir)
+	if err != nil {
+		return fmt.Errorf("view/provider: load template scripts: %w", err)
+	}
+
 	bundle := view.Bundle{
 		Templates: p.FS,
 		Dir:       p.Dir,
+		Funcs:     jade.RuntimeFuncMap(),
+		Scopes:    scripts.Scopes(),
 		Options:   p.Options,
 	}
 
@@ -95,15 +106,20 @@ func (p *Provider) Register(app provider.Application) error {
 
 	engine, err := view.NewBundle(bundle)
 	if err != nil {
+		_ = scripts.Close()
+
 		return fmt.Errorf("view/provider: build engine: %w", err)
 	}
 
-	p.engine = engine
-
 	server, err := container.Make[*web.Server](app, webBinding)
 	if err != nil {
+		_ = scripts.Close()
+
 		return fmt.Errorf("view/provider: resolve %q: %w", webBinding, err)
 	}
+
+	p.engine = engine
+	p.scripts = scripts
 
 	server.Echo().Renderer = engine
 
@@ -112,4 +128,14 @@ func (p *Provider) Register(app provider.Application) error {
 	})
 
 	return nil
+}
+
+// Shutdown releases the Lua states pooled by template scripts. Render through
+// the engine before shutting the kernel down.
+func (p *Provider) Shutdown(_ context.Context, _ provider.Application) error {
+	if p.scripts == nil {
+		return nil
+	}
+
+	return p.scripts.Close()
 }

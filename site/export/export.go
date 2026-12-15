@@ -139,6 +139,8 @@ func Export(ctx context.Context, opts Options) error {
 		return fmt.Errorf("site export: %w", err)
 	}
 
+	defer func() { _ = r.Close() }()
+
 	// Render into a staging tree beside the output directory, then swap it
 	// in: a failed build leaves the previous artifact untouched, and the
 	// swap drops every file the new build did not write. Same-parent

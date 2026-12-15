@@ -23,6 +23,8 @@ import (
 	"github.com/jordanbrauer/hex/site"
 	"github.com/jordanbrauer/hex/site/theme"
 	"github.com/jordanbrauer/hex/view"
+	"github.com/jordanbrauer/hex/view/jade"
+	"github.com/jordanbrauer/hex/view/lua"
 )
 
 // StatsPage is the theme template that renders the provider-owned stats page.
@@ -82,6 +84,7 @@ type Renderer struct {
 	asset       func(string) string
 	funcs       template.FuncMap
 	section     map[string]site.Section
+	scripts     *lua.Loader
 }
 
 // New parses the theme and builds the asset manifest.
@@ -123,11 +126,12 @@ func New(s *site.Site, opts Options) (*Renderer, error) {
 	return r, nil
 }
 
-// funcsBuild builds the site-level template function map. Theme funcs are
-// merged over it so a theme may override any renderer helper; the asset
-// resolver is injected through the view bundle's Asset field instead.
+// funcsBuild builds the site-level template function map. Jade/Pug runtime
+// funcs form the baseline, renderer helpers sit above them, and theme funcs
+// merge last so a theme may override any renderer helper. The asset resolver
+// is injected through the view bundle's Asset field instead.
 func (r *Renderer) funcsBuild() template.FuncMap {
-	f := template.FuncMap{
+	siteFuncs := template.FuncMap{
 		"slugify":           site.Slugify,
 		"verificationLabel": verificationLabel,
 		"sectionURL": func(name string) string {
@@ -139,33 +143,49 @@ func (r *Renderer) funcsBuild() template.FuncMap {
 		},
 	}
 
-	for k, v := range r.theme.Funcs() {
-		f[k] = v
-	}
-
-	return f
+	return jade.MergeFuncs(siteFuncs, r.theme.Funcs())
 }
 
-// parseTemplates builds the theme's view bundle over its merged overlay
-// template filesystem and constructs the engine through view.NewBundle, the
-// framework's single template seam. Plain html/template files (.html/.gotmpl)
-// and opt-in Jade/Pug sources (.jade/.pug) coexist; a theme overrides a page
-// by shipping the same base name in either syntax.
+// parseTemplates loads the theme's directory-scoped Lua/Teal/Fennel template
+// scripts from its merged overlay template filesystem before parsing, then
+// builds the view bundle through view.NewBundle, the framework's single
+// template seam. Plain html/template files (.html/.gotmpl) and opt-in
+// Jade/Pug sources (.jade/.pug) coexist; a theme overrides a page by shipping
+// the same base name in either syntax.
 func (r *Renderer) parseTemplates() error {
+	scripts, err := lua.Load(r.theme.Templates())
+	if err != nil {
+		return fmt.Errorf("render: load template scripts: %w", err)
+	}
+
 	r.funcs = r.funcsBuild()
 
 	bundle := theme.ViewBundle(r.theme)
 	bundle.Funcs = r.funcs
 	bundle.Asset = r.asset
+	bundle.Scopes = scripts.Scopes()
 
 	engine, err := view.NewBundle(bundle)
 	if err != nil {
+		_ = scripts.Close()
+
 		return fmt.Errorf("render: parse templates: %w", err)
 	}
 
 	r.engine = engine
+	r.scripts = scripts
 
 	return nil
+}
+
+// Close releases the Lua states pooled by theme template scripts. It is safe
+// to call more than once; render through the Renderer before closing it.
+func (r *Renderer) Close() error {
+	if r == nil || r.scripts == nil {
+		return nil
+	}
+
+	return r.scripts.Close()
 }
 
 // --- view models ---------------------------------------------------------

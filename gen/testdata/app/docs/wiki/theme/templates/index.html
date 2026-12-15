@@ -3,6 +3,7 @@
 <head><title>{{.Site.Title}}</title></head>
 <body>
 <h1>{{.Site.Title}}</h1>
+<p id="script-output">{{ themeGreeting .Site.Title }}|{{ .themeBrand }}|{{ themeBadge }}|{{ themeFennel }}</p>
 <p>{{.Site.Description}}</p>
 {{range .Sections}}<h2>{{.Section.Title}}</h2>
 <ul>{{range .Entries}}<li><a href="{{.Slug}}">{{.Title}}</a></li>{{end}}</ul>

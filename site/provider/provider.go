@@ -444,6 +444,10 @@ func (p *Provider) Reload(ctx context.Context) error {
 	p.mu.Unlock()
 
 	if prev != nil {
+		if prev.renderer != nil {
+			_ = prev.renderer.Close()
+		}
+
 		_ = prev.site.Close()
 	}
 
@@ -479,6 +483,10 @@ func (p *Provider) reloadProfile(ctx context.Context) error {
 	p.mu.Unlock()
 
 	if prev != nil {
+		if prev.renderer != nil {
+			_ = prev.renderer.Close()
+		}
+
 		_ = prev.site.Close()
 
 		if prev.profile != nil && prev.profile != prof {
@@ -581,7 +589,12 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 	p.current = snap
 	p.mu.Unlock()
 
-	return p.serveBoot(ctx, app, snap, p.registry)
+	if err := p.serveBoot(ctx, app, snap, p.registry); err != nil {
+		_ = p.discardSnapshot()
+		return err
+	}
+
+	return nil
 }
 
 // bootProfile resolves the standalone docs profile, freezes its hook registry,
@@ -607,7 +620,39 @@ func (p *Provider) bootProfile(ctx context.Context, app provider.Application) er
 	p.assets = prof.Assets
 	p.mu.Unlock()
 
-	return p.serveBoot(ctx, app, snap, prof.Hooks)
+	if err := p.serveBoot(ctx, app, snap, prof.Hooks); err != nil {
+		_ = p.discardSnapshot()
+		_ = prof.Close()
+		return err
+	}
+
+	return nil
+}
+
+// discardSnapshot closes and clears the active snapshot after a failed Boot,
+// when the registry never records the provider as booted and will not call
+// Shutdown.
+func (p *Provider) discardSnapshot() error {
+	p.mu.Lock()
+	snap := p.current
+	p.current = nil
+	p.mu.Unlock()
+
+	if snap == nil {
+		return nil
+	}
+
+	var errs []error
+
+	if snap.renderer != nil {
+		errs = append(errs, snap.renderer.Close())
+	}
+
+	if snap.site != nil {
+		errs = append(errs, snap.site.Close())
+	}
+
+	return errors.Join(errs...)
 }
 
 // serveBoot mounts the site's routes and MCP tools on the kernel, installs
@@ -838,8 +883,13 @@ func (p *Provider) Shutdown(ctx context.Context, app provider.Application) error
 	}
 
 	built := p.current.site
+	renderer := p.current.renderer
 	prof := p.current.profile
 	p.current = nil
+
+	if renderer != nil {
+		_ = renderer.Close()
+	}
 
 	if prof != nil {
 		_ = prof.Close()

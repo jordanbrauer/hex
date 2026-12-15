@@ -141,6 +141,8 @@ func TestGenerate_collocatesTheFrontendUnderWeb(t *testing.T) {
 		`"alpinejs"`, `"htmx.org"`, `"tailwindcss"`, `"vitest"`, `"packageManager": "pnpm@9.15.0"`)
 	assertContains(t, dir, "web/views/layouts/main.gotmpl", `asset "css/app.css"`)
 	assertContains(t, dir, "app/provider/view.go", "viewprovider")
+	assertContains(t, dir, "web/views/views.go", "//go:embed all:*")
+	assertNotContains(t, dir, "web/views/views.go", "//go:embed layouts pages")
 }
 
 // TestGenerate_configuresTheDistWebDisk proves the build output is a configured
@@ -429,5 +431,18 @@ func TestGenerate_skipsWiringWhenBootIsAbsent(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(dir, "web", "package.json")); err != nil {
 		t.Errorf("generation failed without boot.go: %v", err)
+	}
+}
+
+// assertNotContains fails the test when dir/rel contains any unwanted string.
+func assertNotContains(t *testing.T, dir, rel string, unwanted ...string) {
+	t.Helper()
+
+	body := readFile(t, dir, rel)
+
+	for _, w := range unwanted {
+		if strings.Contains(body, w) {
+			t.Errorf("%s unexpectedly contains %q:\n%s", rel, w, body)
+		}
 	}
 }

@@ -132,7 +132,7 @@ func TestDocsCommand_buildsTheCompleteArtifact(t *testing.T) {
 	}
 
 	for rel, texts := range map[string][]string{
-		"index.html":                        {"Fixture docs", "Guides"},
+		"index.html":                        {"Fixture docs", "Guides", "scripted:Fixture docs|FixtureScript|teal-badge|fennel-badge"},
 		"guides/getting-started/index.html": {"Getting Started", "Install the fixture"},
 		"guides/index.html":                 {"Getting Started"},
 		"old-guides/index.html":             {"url=/guides/", "noindex"},
@@ -477,6 +477,7 @@ func TestDocsCommand_serveServesTheDocsSource(t *testing.T) {
 	base := "http://" + addr
 
 	waitForBody(t, base+"/", "Fixture preview")
+	waitForBody(t, base+"/", "scripted:Fixture preview|FixtureScript|teal-badge|fennel-badge")
 	waitForBody(t, base+"/", "Guides")
 	waitForBody(t, base+"/guides/getting-started", "Install the fixture")
 
