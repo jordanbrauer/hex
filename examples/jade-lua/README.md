@@ -7,8 +7,11 @@ template-script workflow:
   `github.com/jordanbrauer/jade` and `hex/view/jade`
 - **colocated Lua data files** that expose template functions and map-root
   defaults from directory scopes
-- **server-rendered component endpoints** fetched by a tiny hand-authored
-  frontend script, with CSS served from `web/public`
+- **HTMX + Alpine** in the Pug components: Alpine drives local UI state
+  (counter, dismissible notification) and HTMX loads/swaps the server-rendered
+  component routes
+- **Vite frontend** under `web/` bundling `htmx.org` + `alpinejs` into
+  `dist/web`, mounted under `/assets` with `asset()` in the templates
 - **no component registry**: a "component" is just a directory containing a
   `.pug` template and a `.lua` script, rendered directly so its directory scope
   applies
@@ -17,10 +20,14 @@ template-script workflow:
 
 ```bash
 cd examples/jade-lua
+pnpm --dir web install
+pnpm --dir web run build
 go run .
 ```
 
-Then open <http://localhost:8080>. Stop with Ctrl+C.
+Then open <http://localhost:8080>. Stop with Ctrl+C. The Go tests do not need
+the built frontend; run `pnpm --dir web run build` when you want the browser
+assets served under `/assets`.
 
 ## What is demonstrated
 
@@ -55,12 +62,20 @@ web/views/
   query parameters from the route override them.
 - Your controller passes a `map[string]any` so Lua values merge with handler
   data (handler values win). Script `local` definitions stay private.
-- The page uses `data-component-src` slots; `web/public/js/app.js` fetches the
-  server-rendered component snippets into them.
+- `home.pug` uses Alpine for local state (`x-data`, `@click`, `x-text`) and
+  htmx for server-rendered components (`hx-get`, `hx-trigger="load"`,
+  `hx-target`, `hx-swap`). The notification component has its own Alpine
+  dismiss state (`x-show`, `x-cloak`).
+- `web/resources/js/app.js` imports `alpinejs` and `htmx.org` and the
+  stylesheet; Vite writes `dist/web/css/app.css` and `dist/web/js/app.js`.
+  `app/provider/web.go` mounts that output under `/assets`; `app/provider/view.go`
+  injects `asset()` into the Pug layout.
 
 This is the directory-convention component model, not a widget runtime:
 including a component's Pug source with `include` uses the caller's scope, so
 render a component template directly when you want its own directory scope.
+HTMX and Alpine are client-side enhancements; they never execute the Lua
+scripts in the browser.
 
 ## Routes
 
@@ -79,4 +94,5 @@ go test .
 
 `main_test.go` boots the same providers as production and drives the page and
 component routes through `hex/webtest`, including Lua defaults, handler
-overrides, and the embedded CSS/JS.
+overrides, the `asset()` URLs, and the HTMX/Alpine attributes that drive the
+component swaps.

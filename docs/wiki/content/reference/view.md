@@ -699,6 +699,7 @@ because the engine's own order is unspecified. The Markdown page keeps
 - Example: `examples/swapi/app/provider/view.go` embeds views and installs the
   provider; `examples/swapi/app/controller/controllers.go` renders pages;
   `examples/wiki/` demonstrates theme template scripts; `examples/jade-lua/`
-  shows Pug layouts/pages plus directory-scoped Lua component scripts.
+  shows Pug layouts/pages plus directory-scoped Lua component scripts with
+  HTMX/Alpine component interactions.
 - Related: [[Lua template scripts]], [[Template scripts]], [[Content]],
   [[HTTP server]], [[Providers]], [[Container]], [[Site rendering and themes]]

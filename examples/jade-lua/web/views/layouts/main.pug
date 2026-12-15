@@ -4,8 +4,11 @@ html(lang="en")
     meta(charset="UTF-8")
     meta(name="viewport" content="width=device-width, initial-scale=1.0")
     title= Title + " · " + site_name
-    link(rel="stylesheet" href="/css/app.css")
-    script(src="/js/app.js" defer)
+    link(rel="stylesheet" href=asset("css/app.css"))
+    script(
+      src=asset("js/app.js")
+      defer
+    )
   body
     header.site-header
       a.brand(href="/")= site_name

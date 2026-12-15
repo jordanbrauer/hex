@@ -37,7 +37,12 @@ func TestApp(t *testing.T) {
 			See("$129.00").
 			See("3 widgets").
 			See("Pug and Lua, without a component registry").
-			See("/components/notification?kind=success").
+			See("/assets/css/app.css").
+			See("/assets/js/app.js").
+			See(`x-data="{ clicks: 0 }"`).
+			See(`@click="clicks++"`).
+			See(`hx-get="/components/notification?kind=success`).
+			See(`hx-trigger="load"`).
 			Find("article.card").Count(3)
 	})
 
@@ -45,7 +50,9 @@ func TestApp(t *testing.T) {
 		client.Get("/components/notification").
 			StatusIs(200).
 			See("Notice").
-			See("Colocated Lua values supply defaults; handler map data overrides them.")
+			See("Colocated Lua values supply defaults; handler map data overrides them.").
+			See(`x-data="{ open: true }"`).
+			See(`@click="open = false"`)
 
 		client.Get("/components/notification?kind=warning&message=Careful%20now").
 			StatusIs(200).
@@ -78,8 +85,10 @@ func TestApp(t *testing.T) {
 			See("Custom note")
 	})
 
-	t.Run("embedded public assets are served", func(t *testing.T) {
-		client.Get("/css/app.css").StatusIs(200).See("--bg")
-		client.Get("/js/app.js").StatusIs(200).See("data-component-src")
+	t.Run("page uses the scaffolded asset contract", func(t *testing.T) {
+		client.Get("/").
+			StatusIs(200).
+			See(`href="/assets/css/app.css"`).
+			See(`src="/assets/js/app.js"`)
 	})
 }

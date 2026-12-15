@@ -19,7 +19,8 @@ move an old `data.lua`-style file onto the current model.
 The mechanics are in [[Lua template scripts]]; the engine API is in [[Views]].
 The runnable [`examples/jade-lua`](https://github.com/jordanbrauer/hex/tree/main/examples/jade-lua)
 app shows the full-stack version: Pug layout/page and component directories
-with colocated Lua data, embedded CSS/JS, and server-rendered component routes.
+with colocated Lua data, HTMX/Alpine interactions, and server-rendered
+component routes.
 
 ## Before you start
 

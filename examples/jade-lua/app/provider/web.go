@@ -1,19 +1,23 @@
 package provider
 
 import (
-	"github.com/jordanbrauer/hex/web"
-	webprovider "github.com/jordanbrauer/hex/web/provider"
+	"os"
 
-	"github.com/jordanbrauer/hex/examples/jade-lua/web/public"
+	"github.com/jordanbrauer/hex/asset"
+	"github.com/jordanbrauer/hex/provider"
+	webprovider "github.com/jordanbrauer/hex/web/provider"
 )
 
-// Web wires the Echo server and serves the hand-authored frontend assets from
-// web/public at /.
+// Web wires the Echo server and serves the Vite-built frontend from dist/web
+// under /assets. Build it with `pnpm --dir web run build`; view/provider
+// injects asset() so Pug templates resolve those built URLs.
 func Web() *webprovider.Provider {
 	return &webprovider.Provider{
 		Namespace: "server",
-		Configure: func(srv *web.Server) error {
-			return srv.Static(web.StaticOptions{FS: public.Files, Prefix: "/"})
+		AssetsFrom: func(provider.Application) (*asset.Assets, error) {
+			return asset.New(asset.Options{
+				Source: asset.FromFS(os.DirFS("dist/web")),
+			})
 		},
 	}
 }

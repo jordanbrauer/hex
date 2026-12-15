@@ -7,6 +7,10 @@ block content
     p= Message
     p.meta= page_subtitle + " · " + item_count(Items) + " · budget " + format_price(BudgetCents)
 
+    div.counter(x-data="{ clicks: 0 }")
+      button.btn(type="button" @click="clicks++") Alpine click
+      span.count(x-text="clicks") 0
+
   section.grid
     each item in Items
       article.card
@@ -18,8 +22,40 @@ block content
 
   section.gallery
     h2 Component directories
-    p.component-intro Each slot below is filled by fetching a route that renders its own Pug component template with its colocated Lua script.
+    p.component-intro Each slot below is filled by htmx with a route that renders its own Pug component template and colocated Lua script.
     div.component-grid
-      div.component-slot(data-component-src="/components/notification?kind=success&message=Saved%20with%20a%20server-rendered%20Pug%20component") Loading notification…
-      div.component-slot(data-component-src="/components/stat-card?label=Components&value=3") Loading stat card…
-      div.component-slot(data-component-src="/components/status-pill?status=active") Loading status pill…
+      div#notification-slot.component-slot(
+        hx-get="/components/notification?kind=success&message=Saved%20with%20a%20server-rendered%20Pug%20component"
+        hx-trigger="load"
+        hx-swap="innerHTML"
+      ) Loading notification…
+      div#stat-card-slot.component-slot(
+        hx-get="/components/stat-card?label=Components&value=3"
+        hx-trigger="load"
+        hx-swap="innerHTML"
+      ) Loading stat card…
+      div#status-pill-slot.component-slot(
+        hx-get="/components/status-pill?status=active"
+        hx-trigger="load"
+        hx-swap="innerHTML"
+      ) Loading status pill…
+
+    div.component-actions
+      button.btn(
+        type="button"
+        hx-get="/components/notification?kind=warning&message=Careful%20now"
+        hx-target="#notification-slot"
+        hx-swap="innerHTML"
+      ) Warning notification
+      button.btn(
+        type="button"
+        hx-get="/components/notification?kind=info&message=Reset%20by%20htmx"
+        hx-target="#notification-slot"
+        hx-swap="innerHTML"
+      ) Reset notification
+      button.btn(
+        type="button"
+        hx-get="/components/status-pill?status=paused"
+        hx-target="#status-pill-slot"
+        hx-swap="innerHTML"
+      ) Pause status

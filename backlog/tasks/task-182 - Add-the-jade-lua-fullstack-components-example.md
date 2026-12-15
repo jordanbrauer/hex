@@ -4,7 +4,7 @@ title: Add the jade-lua fullstack components example
 status: Done
 assignee: []
 created_date: '2026-12-15T22:55:00Z'
-updated_date: '2026-12-15T22:55:00Z'
+updated_date: '2026-12-15T23:31:00Z'
 labels:
   - examples
   - jade
@@ -37,6 +37,8 @@ Create examples/jade-lua as a self-contained Go module with providers, Pug layou
 
 <!-- SECTION:NOTES:BEGIN -->
 Added examples/jade-lua fullstack demo: Pug layout/page (root site.lua + pages/home.lua) and notification/stat-card/status-pill component directories with colocated Lua files and direct component routes; embedded web/public CSS/JS loaded by app.js; webtest covers Lua defaults, query overrides, component scope rendering, and static assets. Linked from README and template-script/view docs. Gates: just examples, example race test, golangci-lint run ./... in example, docs-site.
+
+Follow-up: replaced the hand-written fetch script/embedded public assets with a Vite frontend (web/package.json + pnpm-lock + resources/js/app.js) bundling htmx.org + alpinejs to dist/web; layout uses asset() via app/provider/web.go; Pug page/component markup uses Alpine x-data/@click/x-text/x-show/x-cloak and HTMX hx-get/hx-trigger="load"/hx-target/hx-swap. Tests assert asset URLs + HTMX/Alpine attributes; Go tests remain independent of dist. Verified pnpm --frozen-lockfile + build, just examples, golangci-lint in example, docs-site.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
