@@ -1,4 +1,4 @@
-// Package controller serves the hello-world page and its HTMX fragment.
+// Package controller serves the hello-world page and its HTMX greeting.
 package controller
 
 import (
@@ -18,13 +18,13 @@ func (c *Home) Index(ctx *echo.Context) error {
 	return ctx.Render(http.StatusOK, "pages/home", map[string]any{})
 }
 
-// Fragment renders the greeting component for HTMX. A name query parameter
+// Greeting renders the greeting mixin for HTMX. A name query parameter
 // overrides the Lua default; no query falls back to the script value.
-func (c *Home) Fragment(ctx *echo.Context) error {
+func (c *Home) Greeting(ctx *echo.Context) error {
 	data := map[string]any{}
 	if name := ctx.QueryParam("name"); name != "" {
 		data["name"] = name
 	}
 
-	return ctx.Render(http.StatusOK, "partials/greeting", data)
+	return ctx.Render(http.StatusOK, "greeting", data)
 }

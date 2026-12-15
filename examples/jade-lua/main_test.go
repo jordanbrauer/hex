@@ -10,7 +10,7 @@ import (
 	"github.com/jordanbrauer/hex/examples/jade-lua/app"
 )
 
-// TestApp boots the example and exercises the hello-world page and fragment.
+// TestApp boots the example and exercises the hello-world page and greeting.
 func TestApp(t *testing.T) {
 	kernel := hex.New()
 	if err := app.Boot(kernel); err != nil {
@@ -32,20 +32,22 @@ func TestApp(t *testing.T) {
 			See("Jade and Lua").
 			See("Hello, world!").
 			See("Hello, friend!").
-			See(`x-data="{ count: 0 }"`).
+			See(`x-data="{ count: 0, open: true }"`).
 			See(`@click="count++"`).
-			See(`hx-get="/fragment?name=hex"`).
-			See(`hx-target="#fragment"`).
+			See(`@click="open = !open"`).
+			See(`x-show="open"`).
+			See(`hx-get="/greeting?name=hex"`).
+			See(`hx-target="#greeting"`).
 			See(`href="/assets/css/app.css"`).
 			See(`src="/assets/js/app.js"`)
 	})
 
-	t.Run("fragment uses Lua defaults and query overrides", func(t *testing.T) {
-		client.Get("/fragment").
+	t.Run("greeting uses Lua defaults and query overrides", func(t *testing.T) {
+		client.Get("/greeting").
 			StatusIs(200).
 			See("Hello, friend!")
 
-		client.Get("/fragment?name=hex").
+		client.Get("/greeting?name=hex").
 			StatusIs(200).
 			See("Hello, hex!")
 	})

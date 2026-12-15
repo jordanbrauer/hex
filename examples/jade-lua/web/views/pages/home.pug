@@ -3,18 +3,21 @@ include ../components/greeting.pug
 
 block content
   +greeting(greeting)
-  p.intro The heading comes from web/views/hello.lua; the page is a Pug template.
+  p.intro A Pug template using Lua data from web/views/hello.lua.
 
-  div.alpine-demo(x-data="{ count: 0 }")
-    button.btn(type="button" @click="count++") Alpine count
-    span.count(x-text="count") 0
+  section.demo(x-data="{ count: 0, open: true }")
+    h2 HTMX + Alpine
+    div.demo-row
+      button.btn(type="button" @click="count++") Alpine count
+      span.count(x-text="count") 0
+      button.btn(type="button" @click="open = !open") Toggle line
+    p.toggle(x-show="open") This line is toggled by Alpine.
 
-  div.htmx-demo
-    div#fragment
+    div#greeting
       +greeting(greeting_for(name))
     button.btn(
       type="button"
-      hx-get="/fragment?name=hex"
-      hx-target="#fragment"
+      hx-get="/greeting?name=hex"
+      hx-target="#greeting"
       hx-swap="innerHTML"
-    ) HTMX greeting
+    ) Load greeting with HTMX
