@@ -1,0 +1,46 @@
+---
+id: TASK-182
+title: Add the jade-lua fullstack components example
+status: Done
+assignee: []
+created_date: '2026-12-15T22:55:00Z'
+updated_date: '2026-12-15T22:55:00Z'
+labels:
+  - examples
+  - jade
+  - lua
+  - docs
+dependencies: []
+ordinal: 182000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Add an examples/ module demonstrating the intended Jade/Pug + Lua template-script workflow: Pug layout/page and component directories with colocated Lua data/functions, directory scopes, handler map overrides, embedded CSS/JS, and server-rendered component endpoints.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 examples/jade-lua is its own Go module with a replace to ../.. and passes go build/vet/test through just examples.
+- [ ] #2 The example renders a Pug layout/page using root and page-scoped Lua scripts plus three component directories (notification, stat-card, status-pill) with colocated Lua funcs/data defaults and handler map overrides.
+- [ ] #3 Embedded CSS/JS are served, the page fetches server-rendered component routes, webtest covers page/components/assets, and README/docs link the example as the intended Jade+Lua component workflow.
+<!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Create examples/jade-lua as a self-contained Go module with providers, Pug layout/page, root/page Lua scripts, three component directories with colocated Lua scripts, embedded public CSS/JS, component routes, README, and webtest suite. Link from root README and template-script/view docs; verify just examples, race, lint, docs-site.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Added examples/jade-lua fullstack demo: Pug layout/page (root site.lua + pages/home.lua) and notification/stat-card/status-pill component directories with colocated Lua files and direct component routes; embedded web/public CSS/JS loaded by app.js; webtest covers Lua defaults, query overrides, component scope rendering, and static assets. Linked from README and template-script/view docs. Gates: just examples, example race test, golangci-lint run ./... in example, docs-site.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Added the runnable examples/jade-lua fullstack Pug/Jade + Lua components demo with component routes, scoped Lua data/functions, embedded CSS/JS, tests, README and docs links.
+<!-- SECTION:FINAL_SUMMARY:END -->

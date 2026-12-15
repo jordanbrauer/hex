@@ -1,0 +1,16 @@
+doctype html
+html(lang="en")
+  head
+    meta(charset="UTF-8")
+    meta(name="viewport" content="width=device-width, initial-scale=1.0")
+    title= Title + " · " + site_name
+    link(rel="stylesheet" href="/css/app.css")
+    script(src="/js/app.js" defer)
+  body
+    header.site-header
+      a.brand(href="/")= site_name
+      p.tagline= site_tagline
+    main.page
+      block content
+    footer.site-footer
+      p Rendered by hex/view + jordanbrauer/jade with directory-scoped Lua scripts.
