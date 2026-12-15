@@ -330,7 +330,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/container"
 	"github.com/jordanbrauer/hex/provider"
@@ -363,7 +363,7 @@ func (p *Web) Register(app provider.Application) error {
 	e.GET("/notes", p.list)
 	e.POST("/notes", p.create)
 	e.GET("/notes/fragment", p.fragment)
-	e.GET("/old-notes", func(c echo.Context) error {
+	e.GET("/old-notes", func(c *echo.Context) error {
 		return c.Redirect(http.StatusFound, "/notes")
 	})
 
@@ -378,14 +378,14 @@ func (p *Web) Register(app provider.Application) error {
 	return nil
 }
 
-func (p *Web) list(c echo.Context) error {
+func (p *Web) list(c *echo.Context) error {
 	page := "<h1>Notes</h1>" + lastNote(c) + "<ul>" + cards(p.store.List()) + "</ul>"
 
 	return c.HTML(http.StatusOK, page)
 }
 
-func (p *Web) create(c echo.Context) error {
-	form, err := c.FormParams()
+func (p *Web) create(c *echo.Context) error {
+	form, err := c.FormValues()
 	if err != nil {
 		return err
 	}
@@ -408,7 +408,7 @@ func (p *Web) create(c echo.Context) error {
 		`<p class="flash">Saved `+html.EscapeString(n.Title)+`</p>`)
 }
 
-func (p *Web) fragment(c echo.Context) error {
+func (p *Web) fragment(c *echo.Context) error {
 	return c.HTML(http.StatusOK, cards(p.store.List()))
 }
 
@@ -423,7 +423,7 @@ func cards(notes []note.Note) string {
 }
 
 // lastNote renders the cookie the form handler set, when the request has one.
-func lastNote(c echo.Context) string {
+func lastNote(c *echo.Context) string {
 	cookie, err := c.Cookie("last_note")
 	if err != nil {
 		return ""

@@ -113,10 +113,10 @@ func TestEngine_rendersMarkdownWithTemplateExpressions(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	err = engine.Render(&buf, "pages/home", map[string]any{
+	err = engine.Render(nil, &buf, "pages/home", map[string]any{
 		"Title":   "hex",
 		"Heading": "Hello, Markdown",
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}

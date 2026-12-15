@@ -508,7 +508,7 @@ func (p *Routes) Register(app provider.Application) error {
 
 	e := server.Echo()
 
-	e.GET("/accounts", func(ctx echo.Context) error {
+	e.GET("/accounts", func(ctx *echo.Context) error {
 		service, err := p.accounts()
 		if err != nil {
 			return err

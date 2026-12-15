@@ -1,6 +1,6 @@
 ---
 title: HTTP server
-summary: "The Echo v4 wrapper: options and defaults, middleware order, server lifecycle, embedded static serving, streaming-safe compression, health routes, and error handling."
+summary: "The Echo v5 wrapper: options and defaults, middleware order, server lifecycle, embedded static serving, streaming-safe compression, health routes, and error handling."
 aliases: [web, hex/web, http server, echo, echo server, middleware, static assets, static files, spa fallback, compression, gzip, health check, readiness, graceful shutdown]
 tags: [reference, http]
 verified_until: 2027-06-08
@@ -13,7 +13,7 @@ infobox:
 
 # HTTP server
 
-`hex/web` wraps [labstack/echo](https://echo.labstack.com/) v4. A `Server` owns
+`hex/web` wraps [labstack/echo](https://echo.labstack.com/) v5. A `Server` owns
 one `*echo.Echo` pre-wired with hex's middleware stack, health and readiness
 routes, optional embedded static serving and compression, and graceful
 shutdown. You register your own routes on the underlying Echo instance.
@@ -25,8 +25,10 @@ controller, router, or directory convention — those stay application decisions
 Every hex app that serves HTTP uses this package; the [[Providers]] lifecycle
 decides when it starts and stops.
 
-hex wraps Echo v4. An Echo v5 migration is planned but not shipped, so the
-`*echo.Echo` and `echo.Context` types in your handlers are v4 types.
+hex wraps Echo v5. Handlers receive a concrete `*echo.Context` (v5 changed
+`Context` from an interface to a struct), and `Echo()` returns the v5
+`*echo.Echo`. The upgrade from v4 is a breaking change with no compatibility
+layer; see [Migrating from Echo v4](#migrating-from-echo-v4).
 
 ## When to use it
 
@@ -83,14 +85,14 @@ body advertising `gzip`.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `Address` | `string` | `":8080"` | Listen address, e.g. `":8080"` or `"127.0.0.1:3000"`. |
-| `ReadTimeout` | `time.Duration` | Echo's default (none) | Copied to `http.Server.ReadTimeout`. |
-| `WriteTimeout` | `time.Duration` | Echo's default (none) | Copied to `http.Server.WriteTimeout`. |
-| `IdleTimeout` | `time.Duration` | Echo's default (none) | Copied to `http.Server.IdleTimeout`. |
+| `ReadTimeout` | `time.Duration` | `net/http` default (none) | Copied to `http.Server.ReadTimeout`. |
+| `WriteTimeout` | `time.Duration` | `net/http` default (none) | Copied to `http.Server.WriteTimeout`. |
+| `IdleTimeout` | `time.Duration` | `net/http` default (none) | Copied to `http.Server.IdleTimeout`. |
 | `HealthPath` | `string` | `"/healthz"` | Liveness route. `""` means default; `"-"` disables the route. |
 | `ReadyPath` | `string` | `"/readyz"` | Readiness route. Same conventions as `HealthPath`. |
 | `ReadyFn` | `func(context.Context) error` | `nil` | Runs on every readiness request. `nil` error is 200; an error is 503 with the error text as the body. |
 | `CORS` | `bool` | `false` | Enables Echo's default CORS middleware: `*` origins, methods `GET, HEAD, PUT, PATCH, POST, DELETE`. |
-| `CORSConfig` | `*echomw.CORSConfig` | `nil` | Custom CORS configuration; setting it enables CORS even when `CORS` is false. |
+| `CORSConfig` | `*echomw.CORSConfig` | `nil` | Custom CORS configuration; setting it enables CORS even when `CORS` is false. An empty `AllowOrigins` with no `UnsafeAllowOriginFunc` defaults to `["*"]`. |
 | `DisableRequestID` | `bool` | `false` | Skips the `RequestID` middleware. |
 | `DisableRecover` | `bool` | `false` | Skips panic recovery. Do not set this in production. |
 | `Compression` | `bool` | `false` | Enables hex's streaming-safe gzip middleware. |
@@ -254,7 +256,7 @@ func compressThroughProvider() *webprovider.Provider {
 }
 ```
 
-The snippet needs `echomw "github.com/labstack/echo/v4/middleware"` and
+The snippet needs `echomw "github.com/labstack/echo/v5/middleware"` and
 `webprovider "github.com/jordanbrauer/hex/web/provider"`.
 
 The two are not equivalent. hex's middleware skips event streams, small declared
@@ -419,9 +421,11 @@ Disable either route with `"-"`, or rename it. The provider maps
 ## Error handling
 
 hex/web installs no custom `HTTPErrorHandler`. A handler that returns an error
-gets Echo's default behaviour: an `*echo.HTTPError` renders its status and
-message; any other error renders a 500. Recovered panics also render a 500, and
-the server keeps serving.
+gets Echo v5's default behaviour: an error carrying an HTTP status (an
+`*echo.HTTPError`, a predefined sentinel such as `echo.ErrNotFound`, or any type
+implementing `HTTPStatusCoder`) renders its status and message; any other error
+renders a 500. The body is Echo's JSON error payload (`{"message": ...}`).
+Recovered panics also render a 500, and the server keeps serving.
 
 That means mapping domain errors to statuses is your handler's job. The
 [[Validation]] page shows the pattern for turning a `hex/errors` code into a
@@ -449,7 +453,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/web"
 )
@@ -474,7 +478,7 @@ func main() {
 		DisableLogger: true, // keep this example's output deterministic
 	})
 
-	srv.Echo().GET("/hello/:name", func(c echo.Context) error {
+	srv.Echo().GET("/hello/:name", func(c *echo.Context) error {
 		return c.String(http.StatusOK, "hi "+c.Param("name"))
 	})
 
@@ -543,7 +547,7 @@ import (
 	"strings"
 	"testing/fstest"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/web"
 )
@@ -582,10 +586,10 @@ func main() {
 	fmt.Printf("fallback %d %q cache=%q\n", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
 
 	zipped := web.New(web.Options{Compression: true, DisableLogger: true})
-	zipped.Echo().GET("/json", func(c echo.Context) error {
+	zipped.Echo().GET("/json", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"data": strings.Repeat("hex-", 400)})
 	})
-	zipped.Echo().GET("/boom", func(c echo.Context) error {
+	zipped.Echo().GET("/boom", func(c *echo.Context) error {
 		return fmt.Errorf("kaboom")
 	})
 
@@ -640,11 +644,45 @@ error 500 encoding="" body="{\"message\":\"Internal Server Error\"}"
 - The request logger writes through the process-wide `hex/log` logger; see
   [[Logging]] for the level and output contract.
 
+## Migrating from Echo v4
+
+Echo v5 is a breaking release; hex exposes it without a compatibility layer.
+The changes consumers feel most often:
+
+- **Import path.** Replace `github.com/labstack/echo/v4` with
+  `github.com/labstack/echo/v5` (and the matching `/middleware` package).
+- **Handler signatures.** `echo.Context` is now a concrete struct, so every
+  handler and middleware takes `*echo.Context`:
+  `func(c *echo.Context) error` instead of `func(c echo.Context) error`.
+- **Response access.** `c.Response()` returns `http.ResponseWriter`. Use
+  `echo.UnwrapResponse(c.Response())` when you need the `*echo.Response` fields
+  (`Status`, `Size`, `Committed`), or call `c.SetResponse(writer)` to wrap it.
+- **Error handling.** `HTTPErrorHandler` now has the signature
+  `func(c *echo.Context, err error)`. `echo.NewHTTPError` takes a string
+  message. Predefined errors like `echo.ErrNotFound` are sentinels that
+  implement `HTTPStatusCoder` rather than `*echo.HTTPError`; get a status with
+  `echo.StatusCode(err)` instead of a `*echo.HTTPError` type assertion.
+- **Renderers.** `echo.Renderer` is now
+  `Render(c *echo.Context, w io.Writer, templateName string, data any) error`
+  (context first). `view.Engine.Render` implements the v5 signature.
+- **Form helpers.** `c.FormParams()` is now `c.FormValues()`; the generic
+  `FormParam*` helpers were renamed to `FormValue*`.
+- **CORS config.** Echo v5 requires `AllowOrigins` (or
+  `UnsafeAllowOriginFunc`) on `CORSConfig`. `web.Options` fills an empty
+  `AllowOrigins` with `["*"]` and uses `CORS("*")` for the stock config.
+- **Start/Shutdown.** Echo v5 removed `Echo.Shutdown` and moved server
+  configuration/graceful shutdown to `StartConfig` (leaving `Echo.Start` as a
+  minimal demo helper); `web.Server` keeps its `Start()`/`Shutdown(ctx)` methods
+  over its own `*http.Server`, so app and provider lifecycle code is unchanged.
+
+Scaffolded controllers and templates emit `*echo.Context` handlers on the v5
+import. Regenerate or edit existing controllers accordingly.
+
 ## References
 
 - GoDoc: [`hex/web`](https://pkg.go.dev/github.com/jordanbrauer/hex/web),
   [`hex/web/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/web/provider)
-- Upstream: [Echo v4 documentation](https://echo.labstack.com/docs)
+- Upstream: [Echo documentation](https://echo.labstack.com/docs)
 - ADR-0006 (`docs/adr/0006-web-scope-medium.md`) — why the scope is a server plus
   the standard middleware, not a routing convention.
 - ADR-0018 (`docs/adr/0018-hex-web-static-and-compression.md`) — embedded static

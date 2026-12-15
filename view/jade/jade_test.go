@@ -54,10 +54,10 @@ func TestEngine_rendersJadeTemplate(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	err = engine.Render(&buf, "pages/home", map[string]any{
+	err = engine.Render(nil, &buf, "pages/home", map[string]any{
 		"Title":   "Test",
 		"Heading": "Hello, Jade",
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -93,10 +93,10 @@ func TestEngine_mixesJadeAndGotmpl(t *testing.T) {
 
 	// If the engine loaded both, calling Render on the jade one works.
 	var buf bytes.Buffer
-	err = engine.Render(&buf, "pages/home", map[string]any{
+	err = engine.Render(nil, &buf, "pages/home", map[string]any{
 		"Title":   "T",
 		"Heading": "H",
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}

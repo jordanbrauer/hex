@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/web"
 )
@@ -52,7 +52,7 @@ func gunzip(t *testing.T, r io.Reader) string {
 }
 
 func TestCompress_gzipsWhenClientAcceptsIt(t *testing.T) {
-	rec := serveCompressed(t, func(c echo.Context) error {
+	rec := serveCompressed(t, func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"data": strings.Repeat("hex-framework-", 100)})
 	}, map[string]string{"Accept-Encoding": "gzip"})
 
@@ -70,7 +70,7 @@ func TestCompress_gzipsWhenClientAcceptsIt(t *testing.T) {
 }
 
 func TestCompress_passesThroughWhenClientDoesNotAcceptGzip(t *testing.T) {
-	rec := serveCompressed(t, func(c echo.Context) error {
+	rec := serveCompressed(t, func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"data": strings.Repeat("x", 2000)})
 	}, nil)
 
@@ -92,7 +92,7 @@ func TestCompress_errorResponsesAreNeverCorrupt(t *testing.T) {
 	// error handler writes the 500 AFTER the middleware chain unwinds.
 	// The response must not advertise an encoding its plaintext body
 	// doesn't have — the exact bug ADR-0018 records.
-	rec := serveCompressed(t, func(c echo.Context) error {
+	rec := serveCompressed(t, func(c *echo.Context) error {
 		return errors.New("kaboom")
 	}, map[string]string{"Accept-Encoding": "gzip"})
 
@@ -110,14 +110,18 @@ func TestCompress_errorResponsesAreNeverCorrupt(t *testing.T) {
 }
 
 func TestCompress_serverSentEventsStreamUncompressedAndFlushed(t *testing.T) {
-	rec := serveCompressed(t, func(c echo.Context) error {
+	rec := serveCompressed(t, func(c *echo.Context) error {
 		c.Response().Header().Set("Content-Type", "text/event-stream")
 		c.Response().WriteHeader(http.StatusOK)
 
 		_, _ = c.Response().Write([]byte("data: one\n\n"))
-		c.Response().Flush()
+		if f, ok := c.Response().(http.Flusher); ok {
+			f.Flush()
+		}
 		_, _ = c.Response().Write([]byte("data: two\n\n"))
-		c.Response().Flush()
+		if f, ok := c.Response().(http.Flusher); ok {
+			f.Flush()
+		}
 
 		return nil
 	}, map[string]string{"Accept-Encoding": "gzip"})
@@ -136,12 +140,14 @@ func TestCompress_serverSentEventsStreamUncompressedAndFlushed(t *testing.T) {
 }
 
 func TestCompress_flushPassesThroughWhileCompressing(t *testing.T) {
-	rec := serveCompressed(t, func(c echo.Context) error {
+	rec := serveCompressed(t, func(c *echo.Context) error {
 		c.Response().Header().Set("Content-Type", "application/json")
 		c.Response().WriteHeader(http.StatusOK)
 
 		_, _ = c.Response().Write([]byte(`{"chunk":`))
-		c.Response().Flush()
+		if f, ok := c.Response().(http.Flusher); ok {
+			f.Flush()
+		}
 		_, _ = c.Response().Write([]byte(`"two"}`))
 
 		return nil
@@ -161,7 +167,7 @@ func TestCompress_flushPassesThroughWhileCompressing(t *testing.T) {
 }
 
 func TestCompress_skipsSmallDeclaredBodies(t *testing.T) {
-	rec := serveCompressed(t, func(c echo.Context) error {
+	rec := serveCompressed(t, func(c *echo.Context) error {
 		c.Response().Header().Set("Content-Length", "5")
 
 		return c.String(http.StatusOK, "small")
@@ -177,7 +183,7 @@ func TestCompress_skipsSmallDeclaredBodies(t *testing.T) {
 }
 
 func TestCompress_skipsNoContentResponses(t *testing.T) {
-	rec := serveCompressed(t, func(c echo.Context) error {
+	rec := serveCompressed(t, func(c *echo.Context) error {
 		return c.NoContent(http.StatusNoContent)
 	}, map[string]string{"Accept-Encoding": "gzip"})
 
@@ -191,7 +197,7 @@ func TestCompress_skipsNoContentResponses(t *testing.T) {
 }
 
 func TestCompress_respectsHandlerChosenEncoding(t *testing.T) {
-	rec := serveCompressed(t, func(c echo.Context) error {
+	rec := serveCompressed(t, func(c *echo.Context) error {
 		c.Response().Header().Set("Content-Encoding", "identity")
 
 		return c.String(http.StatusOK, strings.Repeat("y", 2000))
@@ -203,7 +209,7 @@ func TestCompress_respectsHandlerChosenEncoding(t *testing.T) {
 }
 
 func TestCompress_skipsIncompressibleTypes(t *testing.T) {
-	rec := serveCompressed(t, func(c echo.Context) error {
+	rec := serveCompressed(t, func(c *echo.Context) error {
 		c.Response().Header().Set("Content-Type", "image/png")
 
 		return c.Blob(http.StatusOK, "image/png", []byte(strings.Repeat("\x89PNG", 500)))
@@ -216,7 +222,7 @@ func TestCompress_skipsIncompressibleTypes(t *testing.T) {
 
 func TestCompress_disabledByDefault(t *testing.T) {
 	srv := web.New(web.Options{})
-	srv.Echo().GET("/x", func(c echo.Context) error {
+	srv.Echo().GET("/x", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"data": strings.Repeat("z", 2000)})
 	})
 

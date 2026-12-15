@@ -22,7 +22,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // Preprocessor converts arbitrary template source (e.g. Jade/Pug,
@@ -256,7 +256,7 @@ func matchExtension(p string, exts map[string]Preprocessor) (string, Preprocesso
 //
 // The template name is the file path relative to the view root,
 // without extension.
-func (e *Engine) Render(w io.Writer, name string, data any, _ echo.Context) error {
+func (e *Engine) Render(_ *echo.Context, w io.Writer, name string, data any) error {
 	if e == nil || e.tmpl == nil {
 		return errors.New("view: engine not initialised")
 	}

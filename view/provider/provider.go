@@ -15,7 +15,7 @@
 // unchanged.
 //
 // Any provider that wants to reach the engine directly (rare —
-// usually you use c.Render on echo.Context) resolves *view.Engine
+// usually you use c.Render on *echo.Context) resolves *view.Engine
 // from the container under "view".
 package provider
 

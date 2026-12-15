@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/config"
 	"github.com/jordanbrauer/hex/container"

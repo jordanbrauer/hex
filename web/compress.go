@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // minCompressLength is the smallest declared Content-Length worth
@@ -35,12 +35,10 @@ const minCompressLength = 1024
 //     declared-small bodies are never compressed.
 func compress() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
+		return func(c *echo.Context) error {
 			req := c.Request()
-			res := c.Response()
-
-			cw := acquireCompressWriter(res.Writer, req)
-			res.Writer = cw
+			cw := acquireCompressWriter(c.Response(), req)
+			c.SetResponse(cw)
 
 			err := next(c)
 
@@ -49,14 +47,14 @@ func compress() echo.MiddlewareFunc {
 				// centralized error handler writes the real error
 				// response after the chain unwinds — committing here
 				// would send a bogus 200 (or a stale encoding) first.
-				res.Writer = cw.rw
+				c.SetResponse(cw.rw)
 				releaseCompressWriter(cw)
 
 				return err
 			}
 
 			cw.close()
-			res.Writer = cw.rw
+			c.SetResponse(cw.rw)
 			releaseCompressWriter(cw)
 
 			return err

@@ -68,7 +68,7 @@ func render(t *testing.T, kernel *hex.App, name string, data any) string {
 	}
 
 	var buf bytes.Buffer
-	if err := engine.Render(&buf, name, data, nil); err != nil {
+	if err := engine.Render(nil, &buf, name, data); err != nil {
 		t.Fatalf("Render(%q): %v", name, err)
 	}
 

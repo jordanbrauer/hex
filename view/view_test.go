@@ -47,7 +47,7 @@ func TestRender_full(t *testing.T) {
 	data := map[string]any{"Title": "home", "Heading": "Welcome", "Name": "world"}
 
 	var buf bytes.Buffer
-	if err := e.Render(&buf, "pages/home", data, nil); err != nil {
+	if err := e.Render(nil, &buf, "pages/home", data); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 
@@ -87,7 +87,7 @@ func TestRender_unknownTemplateErrors(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	err = e.Render(&bytes.Buffer{}, "pages/nope", nil, nil)
+	err = e.Render(nil, &bytes.Buffer{}, "pages/nope", nil)
 	if err == nil {
 		t.Errorf("Render of missing template returned nil error")
 	}

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/asset"
@@ -532,7 +532,7 @@ func TestProvider_withoutAnyAssetsStillServesTheTheme(t *testing.T) {
 
 	// ...and no /assets/ route is mounted when neither the theme nor the app
 	// supplies a set.
-	for _, route := range stub.server.Echo().Routes() {
+	for _, route := range stub.server.Echo().Router().Routes() {
 		if strings.HasPrefix(route.Path, "/assets/") {
 			t.Errorf("route %q is mounted, want no /assets/ route without an asset set", route.Path)
 		}
@@ -559,9 +559,9 @@ func TestProvider_themed500RendersForErrorsAndPanics(t *testing.T) {
 	stub, _, _ := boot(t, false, false, withErrorPage(t, "testdata/theme500"))
 
 	e := stub.server.Echo()
-	e.GET("/boom", func(c echo.Context) error { return errors.New("kaboom") })
-	e.GET("/panic", func(c echo.Context) error { panic("kaboom") })
-	e.GET("/unavailable", func(c echo.Context) error {
+	e.GET("/boom", func(c *echo.Context) error { return errors.New("kaboom") })
+	e.GET("/panic", func(c *echo.Context) error { panic("kaboom") })
+	e.GET("/unavailable", func(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "down")
 	})
 
@@ -622,7 +622,7 @@ func TestProvider_themed500Leaves404HandlingAlone(t *testing.T) {
 	}
 
 	// A returned 4xx HTTPError still goes to echo's default handler.
-	stub.server.Echo().GET("/gone", func(c echo.Context) error {
+	stub.server.Echo().GET("/gone", func(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "gone")
 	})
 
@@ -642,7 +642,7 @@ func TestProvider_themed500FallsBackWhenThePageFailsToRender(t *testing.T) {
 	// the failure falls back to echo's default error handling.
 	stub, _, _ := boot(t, false, false, withErrorPage(t, "testdata/theme500-broken"))
 
-	stub.server.Echo().GET("/boom", func(c echo.Context) error { return errors.New("kaboom") })
+	stub.server.Echo().GET("/boom", func(c *echo.Context) error { return errors.New("kaboom") })
 
 	rec := get(t, stub, "/boom")
 
@@ -665,8 +665,8 @@ func TestProvider_fallsBackToEchoErrorHandlingWithoutA500Page(t *testing.T) {
 	stub, _, _ := boot(t, false, false)
 
 	e := stub.server.Echo()
-	e.GET("/boom", func(c echo.Context) error { return errors.New("kaboom") })
-	e.GET("/panic", func(c echo.Context) error { panic("kaboom") })
+	e.GET("/boom", func(c *echo.Context) error { return errors.New("kaboom") })
+	e.GET("/panic", func(c *echo.Context) error { panic("kaboom") })
 
 	for _, path := range []string{"/boom", "/panic"} {
 		rec := get(t, stub, path)

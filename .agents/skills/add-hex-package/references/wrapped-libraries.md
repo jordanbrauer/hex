@@ -7,7 +7,7 @@ documented in an ADR:
 |---|---|---|
 | `hex/cron` | `robfig/cron` | — |
 | `hex/log` | `charmbracelet/log` | — |
-| `hex/web` | `labstack/echo` | 0006 |
+| `hex/web` | `labstack/echo/v5` | 0006 |
 | `hex/lua` | `yuin/gopher-lua` | 0007 |
 | `hex/queue` | (bespoke; sqlite backend via `modernc.org/sqlite`) | 0009 |
 | `hex/pool` | `alitto/pond` | 0010 |

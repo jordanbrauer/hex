@@ -120,7 +120,7 @@ and preprocessor errors both fail `New` with the file path in the message.
 | Symbol | Signature | Notes |
 |---|---|---|
 | `New` | `func New(fsys fs.FS, opts ...Option) (*Engine, error)` | Walks and parses the FS. A missing FS is an error; a missing scan directory yields an empty engine. |
-| `Render` | `func (e *Engine) Render(w io.Writer, name string, data any, _ echo.Context) error` | `echo.Renderer`. Executes the named template against `data`. |
+| `Render` | `func (e *Engine) Render(_ *echo.Context, w io.Writer, name string, data any) error` | `echo.Renderer`. Executes the named template against `data`. |
 | `Partial` | `func (e *Engine) Partial(w io.Writer, block string, data any) error` | Executes a `{{ define }}` block. Suited to HTMX and JSON-free fragment responses. |
 | `Names` | `func (e *Engine) Names() string` | Comma-joined names of the registered templates, in unspecified order. Used in error messages. |
 | `Lookup` | `func (e *Engine) Lookup(name string) *template.Template` | The underlying template, or nil. For tests and lower-level rendering. |
@@ -191,7 +191,7 @@ package handler
 import (
 	"net/http"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/view"
 )
@@ -201,7 +201,7 @@ type Controller struct {
 	engine *view.Engine
 }
 
-func (h *Controller) Home(c echo.Context) error {
+func (h *Controller) Home(c *echo.Context) error {
 	return c.Render(http.StatusOK, "pages/home", map[string]any{
 		"Title": "Home",
 	})
@@ -326,7 +326,7 @@ func main() {
 	fmt.Println("templates:", strings.Join(names, ", "))
 
 	data := map[string]any{"Heading": "Welcome", "Name": "world"}
-	if err := engine.Render(os.Stdout, "pages/home", data, nil); err != nil {
+	if err := engine.Render(nil, os.Stdout, "pages/home", data); err != nil {
 		panic(err)
 	}
 

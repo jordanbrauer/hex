@@ -1,4 +1,4 @@
-// Package web is a hex-opinionated wrapper around labstack/echo/v4.
+// Package web is a hex-opinionated wrapper around labstack/echo/v5.
 //
 // A Server owns an *echo.Echo instance pre-wired with the hex-standard
 // middleware stack (request ID, panic recovery, structured logging
@@ -18,7 +18,7 @@
 // Example:
 //
 //	srv := web.New(web.Options{Address: ":8080"})
-//	srv.Echo().GET("/hello", func(c echo.Context) error {
+//	srv.Echo().GET("/hello", func(c *echo.Context) error {
 //	    return c.String(200, "hi")
 //	})
 //	if err := srv.Start(); err != nil { return err }
@@ -30,12 +30,11 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
-	"github.com/labstack/echo/v4"
-	echomw "github.com/labstack/echo/v4/middleware"
+	"github.com/labstack/echo/v5"
+	echomw "github.com/labstack/echo/v5/middleware"
 )
 
 // Options configures a new Server. All fields are optional; the zero value
@@ -47,7 +46,7 @@ type Options struct {
 	Address string
 
 	// ReadTimeout, WriteTimeout, IdleTimeout configure the underlying
-	// net/http server. Zero uses echo's defaults (no timeout).
+	// net/http server. Zero uses net/http's default (no timeout).
 	ReadTimeout  time.Duration
 	WriteTimeout time.Duration
 	IdleTimeout  time.Duration
@@ -68,7 +67,8 @@ type Options struct {
 	// CORS toggles the default CORS middleware. Opt-in: the zero value
 	// disables it. Set CORS true for the stock config (all origins and
 	// methods), or pass CORSConfig to customise — a non-nil CORSConfig
-	// also enables the middleware.
+	// also enables the middleware. An empty AllowOrigins with no
+	// UnsafeAllowOriginFunc falls back to the stock "*" origin.
 	CORS       bool
 	CORSConfig *echomw.CORSConfig
 
@@ -92,8 +92,9 @@ type Options struct {
 
 // Server is a hex HTTP server. Zero value is not usable; call New.
 type Server struct {
-	e    *echo.Echo
-	opts Options
+	e          *echo.Echo
+	httpServer *http.Server
+	opts       Options
 }
 
 // New constructs a Server with the hex-standard middleware stack applied.
@@ -108,8 +109,6 @@ func New(opts Options) *Server {
 	}
 
 	e := echo.New()
-	e.HideBanner = true
-	e.HidePort = true
 
 	if !opts.DisableRequestID {
 		e.Use(echomw.RequestID())
@@ -121,9 +120,14 @@ func New(opts Options) *Server {
 
 	if opts.CORS || opts.CORSConfig != nil {
 		if opts.CORSConfig != nil {
-			e.Use(echomw.CORSWithConfig(*opts.CORSConfig))
+			cfg := *opts.CORSConfig
+			if len(cfg.AllowOrigins) == 0 && cfg.UnsafeAllowOriginFunc == nil {
+				cfg.AllowOrigins = []string{"*"}
+			}
+
+			e.Use(echomw.CORSWithConfig(cfg))
 		} else {
-			e.Use(echomw.CORS())
+			e.Use(echomw.CORS("*"))
 		}
 	}
 
@@ -141,13 +145,13 @@ func New(opts Options) *Server {
 	ready := resolveHealthPath(opts.ReadyPath, "/readyz")
 
 	if health != "" {
-		e.GET(health, func(c echo.Context) error {
+		e.GET(health, func(c *echo.Context) error {
 			return c.String(http.StatusOK, "ok")
 		})
 	}
 
 	if ready != "" {
-		e.GET(ready, func(c echo.Context) error {
+		e.GET(ready, func(c *echo.Context) error {
 			if opts.ReadyFn == nil {
 				return c.String(http.StatusOK, "ready")
 			}
@@ -160,19 +164,17 @@ func New(opts Options) *Server {
 		})
 	}
 
-	if opts.ReadTimeout > 0 {
-		e.Server.ReadTimeout = opts.ReadTimeout
+	return &Server{
+		e: e,
+		httpServer: &http.Server{
+			Addr:         opts.Address,
+			Handler:      e,
+			ReadTimeout:  opts.ReadTimeout,
+			WriteTimeout: opts.WriteTimeout,
+			IdleTimeout:  opts.IdleTimeout,
+		},
+		opts: opts,
 	}
-
-	if opts.WriteTimeout > 0 {
-		e.Server.WriteTimeout = opts.WriteTimeout
-	}
-
-	if opts.IdleTimeout > 0 {
-		e.Server.IdleTimeout = opts.IdleTimeout
-	}
-
-	return &Server{e: e, opts: opts}
 }
 
 // resolveHealthPath applies our two conventions: "" means default, "-" means
@@ -205,20 +207,15 @@ func (s *Server) Address() string { return s.opts.Address }
 //	    return err
 //	}
 func (s *Server) Start() error {
-	err := s.e.Start(s.opts.Address)
-	if errors.Is(err, http.ErrServerClosed) {
-		return err // let caller decide; ErrServerClosed is often success
-	}
-
-	return err
+	return s.httpServer.ListenAndServe()
 }
 
 // Shutdown gracefully stops the server, waiting up to ctx's deadline for
 // in-flight requests to complete.
 func (s *Server) Shutdown(ctx context.Context) error {
-	if s.e == nil {
+	if s.httpServer == nil {
 		return nil
 	}
 
-	return s.e.Shutdown(ctx)
+	return s.httpServer.Shutdown(ctx)
 }

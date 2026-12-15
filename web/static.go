@@ -9,7 +9,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // StaticOptions configures embedded static asset serving. See Server.Static.
@@ -67,7 +67,7 @@ func (s *Server) Static(o StaticOptions) error {
 		cache = "no-cache"
 	}
 
-	serve := func(c echo.Context) error {
+	serve := func(c *echo.Context) error {
 		// Clean against a rooted path so ".." segments collapse instead
 		// of escaping; fs.FS paths are always slash-separated.
 		name := strings.TrimPrefix(path.Clean("/"+c.Param("*")), "/")
@@ -99,7 +99,7 @@ func (s *Server) Static(o StaticOptions) error {
 // serveFSFile writes the named file from fsys to the response with the
 // given Cache-Control. Returns fs.ErrNotExist when the name is missing or
 // a directory, so callers can fall through to SPA handling.
-func serveFSFile(c echo.Context, fsys fs.FS, name string, cache string) error {
+func serveFSFile(c *echo.Context, fsys fs.FS, name string, cache string) error {
 	f, err := fsys.Open(name)
 	if err != nil {
 		return err

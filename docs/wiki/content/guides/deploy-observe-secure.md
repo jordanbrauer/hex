@@ -559,7 +559,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/log"
 	"github.com/jordanbrauer/hex/telemetry"
@@ -601,7 +601,7 @@ func main() {
 		panic(err)
 	}
 
-	srv.Echo().GET("/work", func(c echo.Context) error {
+	srv.Echo().GET("/work", func(c *echo.Context) error {
 		ctx, span := telemetry.Tracer("deploy-check/http").Start(c.Request().Context(), "GET /work")
 		defer span.End()
 
@@ -611,7 +611,7 @@ func main() {
 		return c.String(http.StatusOK, "done")
 	})
 
-	srv.Echo().GET("/slow", func(c echo.Context) error {
+	srv.Echo().GET("/slow", func(c *echo.Context) error {
 		time.Sleep(2 * time.Second)
 
 		return c.String(http.StatusOK, "slow done")
@@ -762,8 +762,8 @@ package provider
 import (
 	"net/http"
 
-	"github.com/labstack/echo/v4"
-	"github.com/labstack/echo/v4/middleware"
+	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
 
 	"github.com/jordanbrauer/hex/ratelimit"
 	"github.com/jordanbrauer/hex/web"
@@ -778,7 +778,7 @@ func Web() *provider.Provider {
 		Configure: func(server *web.Server) error {
 			server.Echo().Use(middleware.Secure())
 			server.Echo().Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-				return func(c echo.Context) error {
+				return func(c *echo.Context) error {
 					if !perIP.Allow(c.RealIP()) {
 						return c.NoContent(http.StatusTooManyRequests)
 					}

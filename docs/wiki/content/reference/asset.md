@@ -180,7 +180,7 @@ import (
 	"html/template"
 	"io/fs"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/view"

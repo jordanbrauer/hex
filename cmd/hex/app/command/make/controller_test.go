@@ -30,7 +30,7 @@ func TestMakeController_writesControllerAndWiresRoutes(t *testing.T) {
 		"package controller",
 		"type Users struct{}",
 		"func NewUsers() *Users",
-		"func (c *Users) Index(ctx echo.Context) error",
+		"func (c *Users) Index(ctx *echo.Context) error",
 	)
 
 	routes := mustRead(t, dir, "app/provider/routes.go")
@@ -54,11 +54,11 @@ func TestMakeController_allScaffoldsEveryAction(t *testing.T) {
 	}
 
 	mustContain(t, "app/controller/users.go", mustRead(t, dir, "app/controller/users.go"),
-		"func (c *Users) Index(ctx echo.Context) error",
-		"func (c *Users) Show(ctx echo.Context) error",
-		"func (c *Users) Store(ctx echo.Context) error",
-		"func (c *Users) Update(ctx echo.Context) error",
-		"func (c *Users) Destroy(ctx echo.Context) error",
+		"func (c *Users) Index(ctx *echo.Context) error",
+		"func (c *Users) Show(ctx *echo.Context) error",
+		"func (c *Users) Store(ctx *echo.Context) error",
+		"func (c *Users) Update(ctx *echo.Context) error",
+		"func (c *Users) Destroy(ctx *echo.Context) error",
 	)
 
 	routes := mustRead(t, dir, "app/provider/routes.go")

@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/examples/swapi/infrastructure"
 )
@@ -20,7 +20,7 @@ type Resources struct {
 func NewResources(repo *infrastructure.Repo) *Resources { return &Resources{repo: repo} }
 
 // Home renders the landing page with per-resource counts.
-func (r *Resources) Home(c echo.Context) error {
+func (r *Resources) Home(c *echo.Context) error {
 	counts, err := r.repo.Counts(c.Request().Context())
 	if err != nil {
 		return err
@@ -35,7 +35,7 @@ func (r *Resources) Home(c echo.Context) error {
 // -- films ---------------------------------------------------------------
 
 // Films lists every film ordered by episode.
-func (r *Resources) Films(c echo.Context) error {
+func (r *Resources) Films(c *echo.Context) error {
 	films, err := r.repo.ListFilms(c.Request().Context())
 	if err != nil {
 		return err
@@ -48,7 +48,7 @@ func (r *Resources) Films(c echo.Context) error {
 }
 
 // Film renders one film with its opening crawl (Markdown) and cast.
-func (r *Resources) Film(c echo.Context) error {
+func (r *Resources) Film(c *echo.Context) error {
 	id, err := paramID(c)
 	if err != nil {
 		return err
@@ -91,7 +91,7 @@ func crawlParagraphs(s string) []string {
 // -- people --------------------------------------------------------------
 
 // People lists every character.
-func (r *Resources) People(c echo.Context) error {
+func (r *Resources) People(c *echo.Context) error {
 	people, err := r.repo.ListPeople(c.Request().Context())
 	if err != nil {
 		return err
@@ -104,7 +104,7 @@ func (r *Resources) People(c echo.Context) error {
 }
 
 // Person renders one character plus the films they appear in.
-func (r *Resources) Person(c echo.Context) error {
+func (r *Resources) Person(c *echo.Context) error {
 	id, err := paramID(c)
 	if err != nil {
 		return err
@@ -130,7 +130,7 @@ func (r *Resources) Person(c echo.Context) error {
 // -- planets / species / starships / vehicles ---------------------------
 
 // Planets lists every planet.
-func (r *Resources) Planets(c echo.Context) error {
+func (r *Resources) Planets(c *echo.Context) error {
 	planets, err := r.repo.ListPlanets(c.Request().Context())
 	if err != nil {
 		return err
@@ -143,7 +143,7 @@ func (r *Resources) Planets(c echo.Context) error {
 }
 
 // Species lists every species.
-func (r *Resources) Species(c echo.Context) error {
+func (r *Resources) Species(c *echo.Context) error {
 	species, err := r.repo.ListSpecies(c.Request().Context())
 	if err != nil {
 		return err
@@ -156,7 +156,7 @@ func (r *Resources) Species(c echo.Context) error {
 }
 
 // Starships lists every starship.
-func (r *Resources) Starships(c echo.Context) error {
+func (r *Resources) Starships(c *echo.Context) error {
 	starships, err := r.repo.ListStarships(c.Request().Context())
 	if err != nil {
 		return err
@@ -169,7 +169,7 @@ func (r *Resources) Starships(c echo.Context) error {
 }
 
 // Vehicles lists every vehicle.
-func (r *Resources) Vehicles(c echo.Context) error {
+func (r *Resources) Vehicles(c *echo.Context) error {
 	vehicles, err := r.repo.ListVehicles(c.Request().Context())
 	if err != nil {
 		return err
@@ -181,7 +181,7 @@ func (r *Resources) Vehicles(c echo.Context) error {
 	})
 }
 
-func paramID(c echo.Context) (int, error) {
+func paramID(c *echo.Context) (int, error) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {
 		return 0, echo.NewHTTPError(http.StatusBadRequest, "invalid id")

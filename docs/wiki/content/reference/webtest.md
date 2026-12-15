@@ -231,7 +231,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/container"
 	"github.com/jordanbrauer/hex/hextest"
@@ -247,7 +247,7 @@ type dashboardProvider struct{ provider.Base }
 func (p *dashboardProvider) Register(app provider.Application) error {
 	srv := web.New(web.Options{Address: ":0"})
 
-	srv.Echo().GET("/dashboard", func(c echo.Context) error {
+	srv.Echo().GET("/dashboard", func(c *echo.Context) error {
 		return c.HTML(http.StatusOK, `<h1>Dashboard</h1>
 <ul>
   <li class="user-card active">Alice</li>
@@ -256,8 +256,8 @@ func (p *dashboardProvider) Register(app provider.Application) error {
 </ul>`)
 	})
 
-	srv.Echo().POST("/login", func(c echo.Context) error {
-		form, err := c.FormParams()
+	srv.Echo().POST("/login", func(c *echo.Context) error {
+		form, err := c.FormValues()
 		if err != nil {
 			return err
 		}

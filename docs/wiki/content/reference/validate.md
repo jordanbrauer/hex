@@ -173,7 +173,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	hexerrors "github.com/jordanbrauer/hex/errors"
 	"github.com/jordanbrauer/hex/validate"
@@ -189,7 +189,7 @@ var signup = validate.Struct(validate.Shape{
 	"age":   validate.Int().Required().GTE(18),
 })
 
-func PostSignup(c echo.Context) error {
+func PostSignup(c *echo.Context) error {
 	var in Signup
 
 	if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil {
@@ -227,7 +227,7 @@ import (
 	"net/http/httptest"
 	"strings"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	hexerrors "github.com/jordanbrauer/hex/errors"
 	"github.com/jordanbrauer/hex/validate"
@@ -243,7 +243,7 @@ var signup = validate.Struct(validate.Shape{
 	"age":   validate.Int().Required().GTE(18),
 })
 
-func handle(c echo.Context) error {
+func handle(c *echo.Context) error {
 	var in Signup
 
 	issues := signup.Parse(map[string]any{"email": "not-an-email", "age": 12}, &in)

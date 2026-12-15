@@ -3,7 +3,7 @@ package web
 import (
 	"time"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	hexlog "github.com/jordanbrauer/hex/log"
 )
@@ -28,18 +28,13 @@ import (
 // RequestID middleware is installed before this one), and remote_ip.
 func requestLogger() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
+		return func(c *echo.Context) error {
 			start := time.Now()
 
 			err := next(c)
 
 			req := c.Request()
-			res := c.Response()
-
-			status := res.Status
-			if err != nil && status == 0 {
-				status = 500
-			}
+			_, status := echo.ResolveResponseStatus(c.Response(), err)
 
 			latency := time.Since(start)
 
@@ -51,7 +46,7 @@ func requestLogger() echo.MiddlewareFunc {
 				"remote_ip", c.RealIP(),
 			}
 
-			if id := res.Header().Get(echo.HeaderXRequestID); id != "" {
+			if id := c.Response().Header().Get(echo.HeaderXRequestID); id != "" {
 				fields = append(fields, "request_id", id)
 			}
 

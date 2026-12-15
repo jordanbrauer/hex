@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/bdd"
@@ -26,7 +26,7 @@ type demoWebProvider struct{ provider.Base }
 func (p *demoWebProvider) Register(app provider.Application) error {
 	srv := hexweb.New(hexweb.Options{Address: ":0"})
 
-	srv.Echo().GET("/", func(c echo.Context) error {
+	srv.Echo().GET("/", func(c *echo.Context) error {
 		return c.HTML(http.StatusOK, `<!DOCTYPE html>
 <html>
 <head><title>Home</title></head>

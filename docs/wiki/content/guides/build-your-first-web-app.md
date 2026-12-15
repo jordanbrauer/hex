@@ -266,7 +266,7 @@ The generated controller is deliberately plain:
 ```go
 package controller
 
-import "github.com/labstack/echo/v4"
+import "github.com/labstack/echo/v5"
 
 // Notes handles HTTP requests for the Notes resource.
 type Notes struct{}
@@ -279,12 +279,12 @@ func NewNotes() *Notes {
 }
 
 // Index handles GET requests.
-func (c *Notes) Index(ctx echo.Context) error {
+func (c *Notes) Index(ctx *echo.Context) error {
 	return ctx.String(200, "Notes.Index")
 }
 
 // Show handles GET requests.
-func (c *Notes) Show(ctx echo.Context) error {
+func (c *Notes) Show(ctx *echo.Context) error {
 	return ctx.String(200, "Notes.Show")
 }
 ```
@@ -427,7 +427,7 @@ parses every file once at boot, so the controller looks a page up by that name:
 
 ```go
 // Index renders the full page.
-func (c *Home) Index(ctx echo.Context) error {
+func (c *Home) Index(ctx *echo.Context) error {
 	return ctx.Render(http.StatusOK, "pages/home", map[string]any{
 		"Title":   "webapp",
 		"Heading": "Welcome to webapp",
@@ -437,7 +437,7 @@ func (c *Home) Index(ctx echo.Context) error {
 
 // Greet returns an HTMX fragment. The template is a {{ define "partials/greeting" }}
 // block in home.gotmpl; the browser swaps it into #greeting.
-func (c *Home) Greet(ctx echo.Context) error {
+func (c *Home) Greet(ctx *echo.Context) error {
 	return ctx.Render(http.StatusOK, "partials/greeting", map[string]any{
 		"Name": "friend",
 		"Time": time.Now().Format(time.Kitchen),

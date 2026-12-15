@@ -77,7 +77,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/config"
@@ -517,7 +517,7 @@ const serverErrorPage = "500"
 //
 // hex/web's Recover middleware hands a recovered panic to echo's error handler
 // as a plain error, so returned errors and panics land here alike. The status
-// comes from an *echo.HTTPError (500 otherwise), the page renders from the
+// comes from echo.StatusCode (500 otherwise), the page renders from the
 // current snapshot (so a Reload is honoured), and the response commits with
 // text/html; charset=utf-8 and Cache-Control: no-cache. Non-5xx errors, and
 // any failure to render, defer to the handler installed before this one.
@@ -540,27 +540,25 @@ func (p *Provider) installErrorHandler(srv *web.Server) error {
 	e := srv.Echo()
 	fallback := e.HTTPErrorHandler
 
-	e.HTTPErrorHandler = func(reqErr error, c echo.Context) {
-		if c.Response().Committed {
+	e.HTTPErrorHandler = func(c *echo.Context, reqErr error) {
+		if res, err := echo.UnwrapResponse(c.Response()); err == nil && res.Committed {
 			return
 		}
 
-		status := http.StatusInternalServerError
-
-		var he *echo.HTTPError
-		if errors.As(reqErr, &he) {
-			status = he.Code
+		status := echo.StatusCode(reqErr)
+		if status == 0 {
+			status = http.StatusInternalServerError
 		}
 
 		if status < http.StatusInternalServerError {
-			fallback(reqErr, c)
+			fallback(c, reqErr)
 
 			return
 		}
 
 		snap, release, acquireErr := p.acquire()
 		if acquireErr != nil {
-			fallback(reqErr, c)
+			fallback(c, reqErr)
 
 			return
 		}
@@ -571,7 +569,7 @@ func (p *Provider) installErrorHandler(srv *web.Server) error {
 		var body bytes.Buffer
 
 		if renderErr := snap.renderer.ServerError(&body, status); renderErr != nil {
-			fallback(reqErr, c)
+			fallback(c, reqErr)
 
 			return
 		}
@@ -587,7 +585,7 @@ func (p *Provider) installErrorHandler(srv *web.Server) error {
 		}
 
 		if _, writeErr := c.Response().Write(body.Bytes()); writeErr != nil {
-			e.Logger.Error(writeErr)
+			e.Logger.Error("site/provider: write error response", "error", writeErr)
 		}
 	}
 
@@ -740,15 +738,15 @@ func (p *Provider) mount(srv *web.Server) {
 
 	html := p.htmlHandler()
 
-	e.GET("/", html(func(s *snapshot, c echo.Context) error { return s.renderer.Index(c.Response()) }))
+	e.GET("/", html(func(s *snapshot, c *echo.Context) error { return s.renderer.Index(c.Response()) }))
 	e.GET("/search", html(searchHandler))
-	e.GET("/tags", html(func(s *snapshot, c echo.Context) error { return s.renderer.Tags(c.Response()) }))
-	e.GET("/tag/:slug", html(func(s *snapshot, c echo.Context) error {
+	e.GET("/tags", html(func(s *snapshot, c *echo.Context) error { return s.renderer.Tags(c.Response()) }))
+	e.GET("/tag/:slug", html(func(s *snapshot, c *echo.Context) error {
 		slug := c.Param("slug")
 
 		return s.renderer.Tag(c.Response(), site.Tag{Display: humanize(slug), Slug: slug})
 	}))
-	e.GET("/lexicon", html(func(s *snapshot, c echo.Context) error { return s.renderer.Lexicon(c.Response()) }))
+	e.GET("/lexicon", html(func(s *snapshot, c *echo.Context) error { return s.renderer.Lexicon(c.Response()) }))
 
 	// The provider-owned stats page. A theme without the template gets the
 	// themed not-found page (the route still exists), never a render error.
@@ -769,9 +767,9 @@ func (p *Provider) mount(srv *web.Server) {
 
 // htmlHandler wraps a snapshot-scoped handler with the per-request acquire /
 // release and the no-cache HTML headers every page shares.
-func (p *Provider) htmlHandler() func(func(*snapshot, echo.Context) error) echo.HandlerFunc {
-	return func(fn func(*snapshot, echo.Context) error) echo.HandlerFunc {
-		return func(c echo.Context) error {
+func (p *Provider) htmlHandler() func(func(*snapshot, *echo.Context) error) echo.HandlerFunc {
+	return func(fn func(*snapshot, *echo.Context) error) echo.HandlerFunc {
+		return func(c *echo.Context) error {
 			snap, release, err := p.acquire()
 			if err != nil {
 				return err
@@ -788,7 +786,7 @@ func (p *Provider) htmlHandler() func(func(*snapshot, echo.Context) error) echo.
 
 // searchHandler renders the search page, or just the results fragment for
 // htmx requests.
-func searchHandler(s *snapshot, c echo.Context) error {
+func searchHandler(s *snapshot, c *echo.Context) error {
 	query := c.QueryParam("q")
 
 	hits, err := s.site.Search(c.Request().Context(), query, 25)
@@ -805,7 +803,7 @@ func searchHandler(s *snapshot, c echo.Context) error {
 
 // statsHandler renders the provider-owned stats page, falling back to the
 // themed not-found page when the theme has no stats template.
-func statsHandler(s *snapshot, c echo.Context) error {
+func statsHandler(s *snapshot, c *echo.Context) error {
 	if !s.renderer.HasPage(render.StatsPage) {
 		c.Response().WriteHeader(http.StatusNotFound)
 
@@ -819,7 +817,7 @@ func statsHandler(s *snapshot, c echo.Context) error {
 // snapshot, so an edit lands without a restart. A retired URL declared through
 // an entry's redirect_from frontmatter answers with a permanent redirect once
 // no page or section owns it.
-func catchAllHandler(s *snapshot, c echo.Context) error {
+func catchAllHandler(s *snapshot, c *echo.Context) error {
 	slug := "/" + strings.TrimPrefix(c.Param("*"), "/")
 
 	if entry := s.site.Entry(slug); entry != nil {
@@ -848,7 +846,7 @@ func catchAllHandler(s *snapshot, c echo.Context) error {
 // so method preservation (308) buys nothing and 301 is the most widely cached
 // and understood permanent redirect. The request's query string carries over,
 // so deep links to a moved page keep their parameters.
-func permanentRedirect(c echo.Context, r site.Redirect) error {
+func permanentRedirect(c *echo.Context, r site.Redirect) error {
 	target := r.To
 
 	if query := c.Request().URL.RawQuery; query != "" {
@@ -877,7 +875,7 @@ func (p *Provider) mountJSONRoutes(e *echo.Echo) {
 // serveJSON mounts a no-cache JSON endpoint whose body is encoded from the
 // live snapshot.
 func (p *Provider) serveJSON(e *echo.Echo, route string, encode func(*snapshot) ([]byte, error)) {
-	e.GET(route, func(c echo.Context) error {
+	e.GET(route, func(c *echo.Context) error {
 		snap, release, err := p.acquire()
 		if err != nil {
 			return err

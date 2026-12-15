@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/container"
@@ -27,7 +27,7 @@ func (p *fakeWebProvider) Register(app provider.Application) error {
 	srv := hexweb.New(hexweb.Options{Address: ":0"})
 	e := srv.Echo()
 
-	e.GET("/", func(c echo.Context) error {
+	e.GET("/", func(c *echo.Context) error {
 		return c.HTML(200, `<!DOCTYPE html>
 <html>
 <head><title>Home</title></head>
@@ -41,19 +41,19 @@ func (p *fakeWebProvider) Register(app provider.Application) error {
 </html>`)
 	})
 
-	e.GET("/redirect", func(c echo.Context) error {
+	e.GET("/redirect", func(c *echo.Context) error {
 		return c.Redirect(http.StatusFound, "/target")
 	})
 
-	e.POST("/login", func(c echo.Context) error {
-		form, _ := c.FormParams()
+	e.POST("/login", func(c *echo.Context) error {
+		form, _ := c.FormValues()
 		if form.Get("email") == "user@example.com" && form.Get("password") == "hunter2" {
 			return c.HTML(200, `<p>signed in</p>`)
 		}
 		return c.HTML(401, `<p>bad credentials</p>`)
 	})
 
-	e.GET("/echo-header", func(c echo.Context) error {
+	e.GET("/echo-header", func(c *echo.Context) error {
 		return c.String(200, c.Request().Header.Get("HX-Request"))
 	})
 

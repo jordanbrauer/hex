@@ -257,7 +257,7 @@ func (r *Renderer) base(title string) BaseView {
 // --- page rendering ------------------------------------------------------
 
 func (r *Renderer) execute(w io.Writer, name string, data any) error {
-	if err := r.engine.Render(w, name, data, nil); err != nil {
+	if err := r.engine.Render(nil, w, name, data); err != nil {
 		return fmt.Errorf("render: execute %s: %w", name, err)
 	}
 

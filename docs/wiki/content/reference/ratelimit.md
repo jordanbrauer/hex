@@ -181,7 +181,7 @@ wire it as Echo middleware:
 perIP := ratelimit.NewKeyed(10, 20, 10_000)
 
 srv.Echo().Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c echo.Context) error {
+	return func(c *echo.Context) error {
 		if !perIP.Allow(c.RealIP()) {
 			return c.NoContent(http.StatusTooManyRequests)
 		}
@@ -248,7 +248,7 @@ import (
 	"net/http/httptest"
 
 	"github.com/jordanbrauer/hex/ratelimit"
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 func main() {
@@ -269,14 +269,14 @@ func main() {
 
 	e := echo.New()
 	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
+		return func(c *echo.Context) error {
 			if !perIP.Allow(c.RealIP()) {
 				return c.NoContent(http.StatusTooManyRequests)
 			}
 			return next(c)
 		}
 	})
-	e.GET("/", func(c echo.Context) error {
+	e.GET("/", func(c *echo.Context) error {
 		return c.String(http.StatusOK, "ok")
 	})
 

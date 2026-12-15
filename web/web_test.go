@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/web"
 )
@@ -201,7 +201,7 @@ func TestCustomPath(t *testing.T) {
 
 func TestUserRouteWorks(t *testing.T) {
 	_, base, cleanup := startServer(t, web.Options{}, func(e *echo.Echo) {
-		e.GET("/hello/:name", func(c echo.Context) error {
+		e.GET("/hello/:name", func(c *echo.Context) error {
 			return c.String(http.StatusOK, "hi "+c.Param("name"))
 		})
 	})
@@ -222,7 +222,7 @@ func TestUserRouteWorks(t *testing.T) {
 
 func TestRequestID_defaultOn(t *testing.T) {
 	_, base, cleanup := startServer(t, web.Options{}, func(e *echo.Echo) {
-		e.GET("/id", func(c echo.Context) error {
+		e.GET("/id", func(c *echo.Context) error {
 			return c.String(http.StatusOK, c.Response().Header().Get(echo.HeaderXRequestID))
 		})
 	})
@@ -247,7 +247,7 @@ func TestRequestID_defaultOn(t *testing.T) {
 
 func TestRequestID_disabled(t *testing.T) {
 	_, base, cleanup := startServer(t, web.Options{DisableRequestID: true}, func(e *echo.Echo) {
-		e.GET("/id", func(c echo.Context) error {
+		e.GET("/id", func(c *echo.Context) error {
 			return c.String(http.StatusOK, "ok")
 		})
 	})
@@ -267,7 +267,7 @@ func TestRequestID_disabled(t *testing.T) {
 
 func TestRecover_catchesPanic(t *testing.T) {
 	_, base, cleanup := startServer(t, web.Options{}, func(e *echo.Echo) {
-		e.GET("/boom", func(c echo.Context) error {
+		e.GET("/boom", func(c *echo.Context) error {
 			panic("kaboom")
 		})
 	})
@@ -299,7 +299,7 @@ func TestRecover_catchesPanic(t *testing.T) {
 
 func TestCORS_optIn(t *testing.T) {
 	_, base, cleanup := startServer(t, web.Options{CORS: true}, func(e *echo.Echo) {
-		e.GET("/x", func(c echo.Context) error {
+		e.GET("/x", func(c *echo.Context) error {
 			return c.String(http.StatusOK, "ok")
 		})
 	})
@@ -323,7 +323,7 @@ func TestCORS_optIn(t *testing.T) {
 
 func TestCORS_defaultOff(t *testing.T) {
 	_, base, cleanup := startServer(t, web.Options{}, func(e *echo.Echo) {
-		e.GET("/x", func(c echo.Context) error {
+		e.GET("/x", func(c *echo.Context) error {
 			return c.String(http.StatusOK, "ok")
 		})
 	})
