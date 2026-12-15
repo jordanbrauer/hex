@@ -95,22 +95,6 @@ func hookTOC(items []TOCItem) []hooks.TOCItem {
 	return out
 }
 
-// tocFromHook converts a page.toc filter's replacement back into the domain
-// outline.
-func tocFromHook(items []hooks.TOCItem) []TOCItem {
-	if len(items) == 0 {
-		return nil
-	}
-
-	out := make([]TOCItem, len(items))
-
-	for i, item := range items {
-		out[i] = TOCItem{Level: item.Level, ID: item.ID, Text: item.Text}
-	}
-
-	return out
-}
-
 // hookPage converts an entry's identity into the hook-side page value.
 func hookPage(e *Entry) hooks.Page {
 	return hooks.Page{

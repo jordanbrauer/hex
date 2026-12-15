@@ -43,6 +43,35 @@ type Loader struct {
 	// Pipeline hooks (markdown.source) plug in here.
 	BodyTransform func(p Page, body []byte) ([]byte, error)
 
+	// HTMLTransform, when set, filters a page's rendered HTML after the
+	// shared goldmark render (including Markdown.Extensions). It runs after
+	// BodyTransform and before TOCTransform/PlainTextTransform, so the three
+	// artifacts stay independent. Returning an error aborts the render. Nil
+	// leaves HTML untouched.
+	HTMLTransform func(p Page, html template.HTML) (template.HTML, error)
+
+	// TOCTransform, when set, filters a page's extracted outline after the
+	// shared goldmark render. It is independent of HTMLTransform and
+	// PlainTextTransform. Returning an error aborts the render. Nil leaves
+	// the outline untouched.
+	TOCTransform func(p Page, toc []Heading) ([]Heading, error)
+
+	// PlainTextTransform, when set, filters a page's extracted plaintext
+	// after the shared goldmark render. It is independent of HTMLTransform
+	// and TOCTransform. Returning an error aborts the render. Nil leaves the
+	// text untouched.
+	PlainTextTransform func(p Page, text string) (string, error)
+
+	// Finalize, when set, runs once per page after the artifact transforms
+	// and may replace the page before Rendered observes it. Returning an
+	// error aborts the render. Nil leaves the rendered page unchanged.
+	Finalize func(p Page) (Page, error)
+
+	// Rendered, when set, observes each finalized page. It runs after
+	// Finalize (and therefore after all source/artifact transforms) and
+	// returning an error aborts the render. Nil skips the observation stage.
+	Rendered func(p Page) error
+
 	md goldmark.Markdown // built lazily by Scan, reused by Render
 }
 
@@ -141,17 +170,61 @@ func (l *Loader) Render(ctx context.Context, pages []Page) ([]Page, error) {
 			return nil, err
 		}
 
+		p := &pages[i]
+
 		if l.BodyTransform != nil {
-			body, err := l.BodyTransform(pages[i], pages[i].body)
+			body, err := l.BodyTransform(*p, p.body)
 			if err != nil {
-				return nil, fmt.Errorf("view: transform %s: %w", pages[i].Path, err)
+				return nil, fmt.Errorf("view: transform %s: %w", p.Path, err)
 			}
 
-			pages[i].body = body
+			p.body = body
 		}
 
-		if err := renderPage(l.md, &pages[i]); err != nil {
+		if err := renderPage(l.md, p); err != nil {
 			return nil, err
+		}
+
+		if l.HTMLTransform != nil {
+			html, err := l.HTMLTransform(*p, p.HTML)
+			if err != nil {
+				return nil, fmt.Errorf("view: transform html %s: %w", p.Path, err)
+			}
+
+			p.HTML = html
+		}
+
+		if l.TOCTransform != nil {
+			toc, err := l.TOCTransform(*p, p.TOC)
+			if err != nil {
+				return nil, fmt.Errorf("view: transform toc %s: %w", p.Path, err)
+			}
+
+			p.TOC = toc
+		}
+
+		if l.PlainTextTransform != nil {
+			text, err := l.PlainTextTransform(*p, p.PlainText)
+			if err != nil {
+				return nil, fmt.Errorf("view: transform plaintext %s: %w", p.Path, err)
+			}
+
+			p.PlainText = text
+		}
+
+		if l.Finalize != nil {
+			finalized, err := l.Finalize(*p)
+			if err != nil {
+				return nil, fmt.Errorf("view: finalize %s: %w", p.Path, err)
+			}
+
+			*p = finalized
+		}
+
+		if l.Rendered != nil {
+			if err := l.Rendered(*p); err != nil {
+				return nil, fmt.Errorf("view: rendered %s: %w", p.Path, err)
+			}
 		}
 	}
 

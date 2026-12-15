@@ -20,9 +20,9 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/jordanbrauer/hex/asset"
-	"github.com/jordanbrauer/hex/content"
 	"github.com/jordanbrauer/hex/site"
 	"github.com/jordanbrauer/hex/site/theme"
+	"github.com/jordanbrauer/hex/view"
 )
 
 // DiscoverSections derives sections from a content tree's first-level
@@ -428,30 +428,39 @@ func frontendSource(dir string) (asset.Source, error) {
 	return asset.FromFS(os.DirFS(dir)), nil
 }
 
-// MarkdownPipeline resolves the docs markdown pipeline for a content tree:
-// the same defaults the provider applies (GFM, footnotes, typographer,
-// linkify, class-based highlighting on; unsafe and definition lists off),
-// overridden by [markdown] keys in site.toml.
-func MarkdownPipeline(sf *SiteFile) content.Markdown {
-	on := func(v *bool) bool { return v == nil || *v }
-
-	var md content.Markdown
-
-	if sf != nil {
-		md.GFM = on(sf.Markdown.GFM)
-		md.Footnotes = on(sf.Markdown.Footnotes)
-		md.Typographer = on(sf.Markdown.Typographer)
-		md.Linkify = on(sf.Markdown.Linkify)
-		md.Highlight = on(sf.Markdown.Highlight)
-		md.DefinitionList = sf.Markdown.DefinitionList
-		md.Unsafe = sf.Markdown.Unsafe
-	} else {
-		md.GFM = true
-		md.Footnotes = true
-		md.Typographer = true
-		md.Linkify = true
-		md.Highlight = true
+// MarkdownPipeline resolves the docs markdown pipeline for a content tree from
+// view.DefaultMarkdown, overridden by [markdown] keys in site.toml. The
+// zero-config result is the shared settled view defaults, so the docs profile
+// and view pages agree on GFM, footnotes, typographer, linkify, class-based
+// highlighting, unsafe and definition-list defaults.
+func MarkdownPipeline(sf *SiteFile) view.Markdown {
+	md := view.DefaultMarkdown()
+	if sf == nil {
+		return md
 	}
+
+	if sf.Markdown.GFM != nil {
+		md.GFM = *sf.Markdown.GFM
+	}
+
+	if sf.Markdown.Footnotes != nil {
+		md.Footnotes = *sf.Markdown.Footnotes
+	}
+
+	if sf.Markdown.Typographer != nil {
+		md.Typographer = *sf.Markdown.Typographer
+	}
+
+	if sf.Markdown.Linkify != nil {
+		md.Linkify = *sf.Markdown.Linkify
+	}
+
+	if sf.Markdown.Highlight != nil {
+		md.Highlight = *sf.Markdown.Highlight
+	}
+
+	md.DefinitionList = sf.Markdown.DefinitionList
+	md.Unsafe = sf.Markdown.Unsafe
 
 	return md
 }

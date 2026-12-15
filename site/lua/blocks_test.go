@@ -5,6 +5,8 @@ import (
 	"embed"
 	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -13,7 +15,9 @@ import (
 
 	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/site"
+	"github.com/jordanbrauer/hex/site/export"
 	"github.com/jordanbrauer/hex/site/lua"
+	"github.com/jordanbrauer/hex/view"
 )
 
 //go:embed testdata
@@ -185,5 +189,56 @@ func TestInstall_requiresSiteModuleViaRequire(t *testing.T) {
 
 	if out != "LOUD" {
 		t.Errorf("handler output = %q, want LOUD", out)
+	}
+}
+
+func TestBlocks_luaBlocksRenderThroughSharedPipelineForServedAndExportedPages(t *testing.T) {
+	blocks, _ := luaBlocks(t)
+
+	served, err := site.Build(context.Background(), site.Options{
+		Source:     sub(t, "content"),
+		Mark:       view.DefaultMarkdown(),
+		Extensions: []goldmark.Extender{blocks.Extension()},
+	})
+	if err != nil {
+		t.Fatalf("served Build: %v", err)
+	}
+
+	defer func() { _ = served.Close() }()
+
+	servedEntry := served.Entry("/index")
+	if servedEntry == nil {
+		t.Fatal("/index entry missing from served build")
+	}
+
+	servedHTML := string(servedEntry.HTML)
+	for _, want := range []string{`<p class="greeting">Hello, World!</p>`, `<span class="badge">beta</span>`} {
+		if !strings.Contains(servedHTML, want) {
+			t.Errorf("served HTML missing %q: %.300q", want, servedHTML)
+		}
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+	err = export.Export(context.Background(), export.Options{
+		Dir:        "testdata/content",
+		Out:        out,
+		ThemeDir:   filepath.Join("..", "export", "testdata", "theme"),
+		Extensions: []goldmark.Extender{blocks.Extension()},
+	})
+	if err != nil {
+		t.Fatalf("Export with Lua blocks: %v", err)
+	}
+
+	exported, err := os.ReadFile(filepath.Join(out, "index", "index.html")) //nolint:gosec // G304: path is under the test's scratch output dir
+	if err != nil {
+		t.Fatalf("read exported entry: %v", err)
+	}
+
+	if !strings.Contains(string(exported), servedHTML) {
+		t.Errorf("exported page diverged from served page:\nserved: %.400q\nexported: %.400q", servedHTML, exported)
+	}
+
+	if strings.Contains(string(exported), ":::") {
+		t.Errorf("exported page leaked block fences: %.300q", exported)
 	}
 }

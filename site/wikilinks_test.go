@@ -8,8 +8,8 @@ import (
 
 	"github.com/yuin/goldmark"
 
-	"github.com/jordanbrauer/hex/content"
 	"github.com/jordanbrauer/hex/site"
+	"github.com/jordanbrauer/hex/view"
 )
 
 func sub(t *testing.T, dir string) fs.FS {
@@ -23,18 +23,18 @@ func sub(t *testing.T, dir string) fs.FS {
 	return s
 }
 
-// renderFixture loads exactly one fixture through hex/content with the
-// given extenders, proving they compose through the Markdown.Extensions
-// seam.
-func renderFixture(t *testing.T, name string, resolver site.LinkResolver, rec *site.LinkRecorder) content.Page {
+// renderFixture loads exactly one fixture through the shared view loader
+// with the given extenders, proving they compose through the
+// Markdown.Extensions seam.
+func renderFixture(t *testing.T, name string, resolver site.LinkResolver, rec *site.LinkRecorder) view.Page {
 	t.Helper()
 
 	exts := []goldmark.Extender{site.Wikilinks(resolver, rec), site.Callouts()}
 
-	ld := content.Loader{
+	ld := view.Loader{
 		Source:  sub(t, "render"),
 		Include: func(p string) bool { return p == name },
-		Mark:    content.Markdown{GFM: true, Extensions: exts},
+		Mark:    view.Markdown{GFM: true, Extensions: exts},
 	}
 
 	pages, err := ld.Load(context.Background())

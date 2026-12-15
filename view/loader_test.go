@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"html/template"
 	"io/fs"
 	"strings"
 	"testing"
@@ -349,5 +350,145 @@ func TestLoader_defaultsMatchSettledMarkdownContract(t *testing.T) {
 		if !strings.Contains(html, want) {
 			t.Errorf("defaults output missing %q:\n%s", want, html)
 		}
+	}
+}
+
+func TestLoader_pageStagesRunInDocumentedOrderOverIndependentArtifacts(t *testing.T) {
+	var events []string
+
+	ld := view.Loader{
+		Source:  loaderFS(t),
+		Include: func(p string) bool { return p == "guide.md" },
+		Mark:    view.DefaultMarkdown(),
+	}
+
+	ld.BodyTransform = func(p view.Page, body []byte) ([]byte, error) {
+		events = append(events, "source:"+p.Path)
+
+		return []byte(strings.ReplaceAll(string(body), "Intro", "Howdy")), nil
+	}
+
+	ld.HTMLTransform = func(p view.Page, html template.HTML) (template.HTML, error) {
+		events = append(events, "html:"+p.Path)
+
+		return html + "<!--html-stage-->", nil
+	}
+
+	ld.TOCTransform = func(p view.Page, toc []view.Heading) ([]view.Heading, error) {
+		events = append(events, "toc:"+p.Path)
+
+		for i := range toc {
+			toc[i].Text = "H:" + toc[i].Text
+		}
+
+		return toc, nil
+	}
+
+	ld.PlainTextTransform = func(p view.Page, text string) (string, error) {
+		events = append(events, "plaintext:"+p.Path)
+
+		return text + " [plaintext-stage]", nil
+	}
+
+	ld.Finalize = func(p view.Page) (view.Page, error) {
+		events = append(events, "finalize:"+p.Path)
+		p.HTML += "<!--finalize-stage-->"
+		p.Meta["stage"] = "finalized"
+
+		return p, nil
+	}
+
+	ld.Rendered = func(p view.Page) error {
+		events = append(events, "rendered:"+p.Path)
+
+		if !strings.Contains(string(p.HTML), "<!--finalize-stage-->") || p.Meta["stage"] != "finalized" {
+			t.Errorf("Rendered did not observe the finalized page: %+v", p)
+		}
+
+		return nil
+	}
+
+	p := pageByPath(t, loadPages(t, ld), "guide.md")
+
+	wantEvents := []string{
+		"source:guide.md",
+		"html:guide.md",
+		"toc:guide.md",
+		"plaintext:guide.md",
+		"finalize:guide.md",
+		"rendered:guide.md",
+	}
+
+	if strings.Join(events, ",") != strings.Join(wantEvents, ",") {
+		t.Errorf("stage order = %v, want %v", events, wantEvents)
+	}
+
+	html := string(p.HTML)
+	for _, want := range []string{"Howdy", "<!--html-stage-->", "<!--finalize-stage-->"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("HTML missing %q: %.300q", want, html)
+		}
+	}
+
+	if strings.Contains(html, "plaintext-stage") || strings.Contains(html, "H:") {
+		t.Errorf("TOC/plaintext transforms leaked into HTML: %.300q", html)
+	}
+
+	if len(p.TOC) == 0 || !strings.HasPrefix(p.TOC[0].Text, "H:") {
+		t.Errorf("TOC transform missing: %+v", p.TOC)
+	}
+
+	for _, want := range []string{"Howdy", "[plaintext-stage]"} {
+		if !strings.Contains(p.PlainText, want) {
+			t.Errorf("PlainText missing %q: %.300q", want, p.PlainText)
+		}
+	}
+
+	if strings.Contains(p.PlainText, "html-stage") || strings.Contains(p.PlainText, "H:") {
+		t.Errorf("HTML/TOC transforms leaked into plaintext: %.300q", p.PlainText)
+	}
+}
+
+func TestLoader_pageStageErrorsAbortTheRenderAndNameTheStage(t *testing.T) {
+	boom := errors.New("stage boom")
+
+	cases := map[string]func(*view.Loader){
+		"html": func(l *view.Loader) {
+			l.HTMLTransform = func(view.Page, template.HTML) (template.HTML, error) { return "", boom }
+		},
+		"toc": func(l *view.Loader) {
+			l.TOCTransform = func(view.Page, []view.Heading) ([]view.Heading, error) { return nil, boom }
+		},
+		"plaintext": func(l *view.Loader) {
+			l.PlainTextTransform = func(view.Page, string) (string, error) { return "", boom }
+		},
+		"finalize": func(l *view.Loader) {
+			l.Finalize = func(p view.Page) (view.Page, error) { return p, boom }
+		},
+		"rendered": func(l *view.Loader) {
+			l.Rendered = func(view.Page) error { return boom }
+		},
+	}
+
+	for stage, configure := range cases {
+		t.Run(stage, func(t *testing.T) {
+			ld := view.Loader{
+				Source:  loaderFS(t),
+				Include: func(p string) bool { return p == "guide.md" },
+				Mark:    view.DefaultMarkdown(),
+			}
+			configure(&ld)
+
+			_, err := ld.Load(context.Background())
+			if !errors.Is(err, boom) {
+				t.Fatalf("Load error = %v, want wrapped stage error", err)
+			}
+
+			for _, want := range []string{stage, "guide.md"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("Load error = %v, want it to mention %q", err, want)
+				}
+			}
+		})
 	}
 }

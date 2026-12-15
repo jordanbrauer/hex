@@ -336,3 +336,21 @@ func TestBuild_rootFallbackSectionOwnsTopLevelPages(t *testing.T) {
 		t.Errorf("reference fallback = %v, want [/entries/entry]", fallback)
 	}
 }
+
+func TestBuild_strictFrontmatterErrorsNameTheSourceFile(t *testing.T) {
+	for _, dir := range []string{"unterminated", "invalid-yaml", "non-mapping"} {
+		t.Run(dir, func(t *testing.T) {
+			_, err := site.Build(context.Background(), site.Options{
+				Source: sub(t, "bad-frontmatter/"+dir),
+				Info:   site.SiteInfo{Title: "Broken Docs"},
+			})
+			if err == nil {
+				t.Fatal("Build = nil error, want a strict frontmatter error")
+			}
+
+			if !strings.Contains(err.Error(), "broken.md") {
+				t.Errorf("Build error = %v, want it to name broken.md", err)
+			}
+		})
+	}
+}

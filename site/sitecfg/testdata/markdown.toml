@@ -1,0 +1,10 @@
+# A content site.toml overriding every [markdown] key so MarkdownPipeline's
+# site-config resolution is covered against the shared view defaults.
+[markdown]
+gfm = false
+footnotes = false
+definition_list = true
+typographer = false
+linkify = false
+highlight = false
+unsafe = true

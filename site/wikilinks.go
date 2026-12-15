@@ -279,9 +279,9 @@ type wikilinkExtender struct {
 // links and renders them as anchors (resolved) or muted spans (red
 // links), recording both outcomes on rec when non-nil.
 //
-// Pass the extension through content.Markdown.Extensions; the resolver
-// is read at render time, so it may be seeded after content's Scan and
-// before Render (the two-phase window ADR-0019 provides).
+// Pass the extension through site.Options.Extensions or view.Markdown.Extensions; the resolver
+// is read at render time, so it may be seeded after view's Scan and before
+// Render (the two-phase window ADR-0028 provides).
 func Wikilinks(resolver LinkResolver, rec *LinkRecorder) goldmark.Extender {
 	return &wikilinkExtender{resolver: resolver, recorder: rec}
 }

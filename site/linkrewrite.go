@@ -11,7 +11,7 @@ import (
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 
-	"github.com/jordanbrauer/hex/content"
+	"github.com/jordanbrauer/hex/view"
 )
 
 // MDLinkRewrite returns the goldmark extension that resolves relative
@@ -38,7 +38,7 @@ func (e *mdLinkExtender) Extend(m goldmark.Markdown) {
 type mdLinkTransformer struct{ links map[string]string }
 
 func (t *mdLinkTransformer) Transform(doc *ast.Document, _ text.Reader, pc parser.Context) {
-	page := content.PagePath(pc)
+	page := view.PagePath(pc)
 	if page == "" {
 		return
 	}

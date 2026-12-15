@@ -7,7 +7,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/jordanbrauer/hex/content"
+	"github.com/jordanbrauer/hex/view"
 )
 
 // rawFrontmatter is the YAML decode target. Unknown keys fall into Extra.
@@ -23,10 +23,10 @@ type rawFrontmatter struct {
 	Extra         map[string]any `yaml:",inline"`
 }
 
-// decodeFrontmatter parses a page's raw YAML block into a site.Frontmatter.
-// The ordered Infobox survives because the raw bytes are decoded into a
-// yaml.Node rather than a map.
-func decodeFrontmatter(p content.Page) (Frontmatter, error) {
+// decodeFrontmatter decodes a view page's raw frontmatter bytes into a typed
+// site.Frontmatter. The ordered Infobox survives because the raw bytes are
+// decoded into a yaml.Node rather than a map.
+func decodeFrontmatter(p view.Page) (Frontmatter, error) {
 	var rf rawFrontmatter
 
 	if len(p.Frontmatter) > 0 {

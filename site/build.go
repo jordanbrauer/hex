@@ -12,9 +12,9 @@ import (
 
 	"github.com/yuin/goldmark"
 
-	"github.com/jordanbrauer/hex/content"
 	"github.com/jordanbrauer/hex/search"
 	"github.com/jordanbrauer/hex/site/hooks"
+	"github.com/jordanbrauer/hex/view"
 
 	// Default search driver for sites that do not inject one.
 	_ "github.com/jordanbrauer/hex/search/memory"
@@ -61,11 +61,11 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 	// populated after it (the transformer reads it at render time).
 	slugByPath := map[string]string{}
 
-	loader := content.Loader{Source: opts.Source, Mark: opts.Mark}
+	loader := view.Loader{Source: opts.Source, Mark: opts.Mark}
 	loader.Mark.Extensions = append(loader.Mark.Extensions, buildExtensions(resolver, recorder, slugByPath, opts.Extensions)...)
 
 	// Phase 1: frontmatter only, so the resolver can be seeded before any
-	// body renders (the window content's two-phase API provides).
+	// body renders (the window view's two-phase API provides).
 	pages, err := loader.Scan(ctx)
 	if err != nil {
 		return nil, err
@@ -171,13 +171,13 @@ func buildExtensions(
 // slices in lockstep.
 func decodeEntries(
 	ctx context.Context,
-	pages []content.Page,
+	pages []view.Page,
 	sections []Section,
 	resolver *Resolver,
 	reg *hooks.Registry,
-) ([]*Entry, []content.Page, error) {
+) ([]*Entry, []view.Page, error) {
 	entries := make([]*Entry, 0, len(pages))
-	kept := make([]content.Page, 0, len(pages))
+	kept := make([]view.Page, 0, len(pages))
 
 	for _, p := range pages {
 		if err := ctx.Err(); err != nil {
@@ -252,14 +252,15 @@ func decodeEntries(
 }
 
 // renderEntries renders each body individually so the recorder's wikilink
-// outcomes attribute to the right page, and runs the render-phase hooks: markdown.source
-// rewrites the body before parsing, markdown.html / page.toc / page.plaintext
-// filter the three independent artifacts, entry.finalized may replace a page's
-// identity, and page.rendered observes the finished page.
+// outcomes attribute to the right page, and maps the site hook catalogue onto
+// the unified view page stages: markdown.source rewrites the body before
+// goldmark parses it, markdown.html / page.toc / page.plaintext filter the
+// three independent artifacts, entry.finalized may replace a page's identity,
+// and page.rendered observes the finished page.
 func renderEntries(
 	ctx context.Context,
-	loader *content.Loader,
-	pages []content.Page,
+	loader *view.Loader,
+	pages []view.Page,
 	entries []*Entry,
 	recorder *LinkRecorder,
 	reg *hooks.Registry,
@@ -267,11 +268,12 @@ func renderEntries(
 	for i, e := range entries {
 		recorder.Reset()
 
-		// markdown.source runs inside content's render, before goldmark
-		// parses the body (and before TOC/plaintext extraction).
+		// markdown.source runs inside view's render, before the shared
+		// goldmark builder parses the body (and before TOC/plaintext
+		// extraction).
 		if reg.HasFilters(hooks.MarkdownSource) {
 			pageCtx := hookPageContext(e)
-			loader.BodyTransform = func(_ content.Page, body []byte) ([]byte, error) {
+			loader.BodyTransform = func(_ view.Page, body []byte) ([]byte, error) {
 				out, applyErr := hooks.Apply[string](reg, hooks.MarkdownSource, string(body), pageCtx)
 				if applyErr != nil {
 					return nil, applyErr
@@ -283,7 +285,93 @@ func renderEntries(
 			loader.BodyTransform = nil
 		}
 
-		rendered, err := loader.Render(ctx, []content.Page{pages[i]})
+		if reg.HasFilters(hooks.MarkdownHTML) {
+			pageCtx := hookPageContext(e)
+			loader.HTMLTransform = func(_ view.Page, html template.HTML) (template.HTML, error) {
+				pageCtx.HTML = string(html)
+
+				out, applyErr := hooks.Apply[string](reg, hooks.MarkdownHTML, string(html), pageCtx)
+				if applyErr != nil {
+					return "", applyErr
+				}
+
+				return template.HTML(out), nil //nolint:gosec // G203: hooks are trusted plugin code (decision-6/14), like the markdown pipeline itself
+			}
+		} else {
+			loader.HTMLTransform = nil
+		}
+
+		if reg.HasFilters(hooks.PageTOC) {
+			pageCtx := hookPageContext(e)
+			loader.TOCTransform = func(_ view.Page, headings []view.Heading) ([]view.Heading, error) {
+				pageCtx.TOC = hookTOC(tocItems(headings))
+
+				items, applyErr := hooks.Apply[[]hooks.TOCItem](reg, hooks.PageTOC, pageCtx.TOC, pageCtx)
+				if applyErr != nil {
+					return nil, applyErr
+				}
+
+				return headingsFromHook(items), nil
+			}
+		} else {
+			loader.TOCTransform = nil
+		}
+
+		if reg.HasFilters(hooks.PagePlainText) {
+			pageCtx := hookPageContext(e)
+			loader.PlainTextTransform = func(_ view.Page, text string) (string, error) {
+				pageCtx.PlainText = text
+
+				out, applyErr := hooks.Apply[string](reg, hooks.PagePlainText, text, pageCtx)
+				if applyErr != nil {
+					return "", applyErr
+				}
+
+				return out, nil
+			}
+		} else {
+			loader.PlainTextTransform = nil
+		}
+
+		loader.Finalize = func(p view.Page) (view.Page, error) {
+			e.HTML = p.HTML
+			e.Text = p.PlainText
+			e.TOC = tocItems(p.TOC)
+			e.Outgoing = append([]string(nil), recorder.Outgoing...)
+			e.Missing = append([]string(nil), recorder.Missing...)
+
+			e.WordCount = len(strings.Fields(e.Text))
+
+			if e.WordCount > 0 {
+				e.ReadMinutes = int(math.Ceil(float64(e.WordCount) / 225))
+				if e.ReadMinutes < 1 {
+					e.ReadMinutes = 1
+				}
+			}
+
+			if err := applyFinalized(reg, e); err != nil {
+				return view.Page{}, err
+			}
+
+			return p, nil
+		}
+
+		if reg.HasActions(hooks.PageRendered) {
+			loader.Rendered = func(view.Page) error {
+				pageCtx := hookPageContext(e)
+				pageCtx.HTML = string(e.HTML)
+				pageCtx.PlainText = e.Text
+				pageCtx.TOC = hookTOC(e.TOC)
+
+				hooks.Perform(reg, hooks.PageRendered, pageCtx)
+
+				return nil
+			}
+		} else {
+			loader.Rendered = nil
+		}
+
+		rendered, err := loader.Render(ctx, []view.Page{pages[i]})
 		if err != nil {
 			return err
 		}
@@ -295,77 +383,7 @@ func renderEntries(
 		e.TOC = tocItems(p.TOC)
 		e.Outgoing = append([]string(nil), recorder.Outgoing...)
 		e.Missing = append([]string(nil), recorder.Missing...)
-
-		if err := applyRenderFilters(reg, e); err != nil {
-			return err
-		}
-
-		e.WordCount = len(strings.Fields(e.Text))
-
-		if e.WordCount > 0 {
-			e.ReadMinutes = int(math.Ceil(float64(e.WordCount) / 225))
-			if e.ReadMinutes < 1 {
-				e.ReadMinutes = 1
-			}
-		}
-
-		if err := applyFinalized(reg, e); err != nil {
-			return err
-		}
-
 		e.Infobox = infoboxFields(e.Meta.Infobox, loader)
-
-		if reg.HasActions(hooks.PageRendered) {
-			pageCtx := hookPageContext(e)
-			pageCtx.HTML = string(e.HTML)
-			pageCtx.PlainText = e.Text
-			pageCtx.TOC = hookTOC(e.TOC)
-
-			hooks.Perform(reg, hooks.PageRendered, pageCtx)
-		}
-	}
-
-	return nil
-}
-
-// applyRenderFilters runs the three artifact filters. HTML, TOC and plaintext
-// are independent by design: TOC and plaintext derive from the AST, so a
-// markdown.html filter never silently changes them.
-func applyRenderFilters(reg *hooks.Registry, e *Entry) error {
-	if reg.HasFilters(hooks.MarkdownHTML) {
-		pageCtx := hookPageContext(e)
-		pageCtx.HTML = string(e.HTML)
-
-		html, err := hooks.Apply[string](reg, hooks.MarkdownHTML, string(e.HTML), pageCtx)
-		if err != nil {
-			return err
-		}
-
-		e.HTML = template.HTML(html) //nolint:gosec // G203: hooks are trusted plugin code (decision-6/14), like the markdown pipeline itself
-	}
-
-	if reg.HasFilters(hooks.PageTOC) {
-		pageCtx := hookPageContext(e)
-		pageCtx.TOC = hookTOC(e.TOC)
-
-		items, err := hooks.Apply[[]hooks.TOCItem](reg, hooks.PageTOC, pageCtx.TOC, pageCtx)
-		if err != nil {
-			return err
-		}
-
-		e.TOC = tocFromHook(items)
-	}
-
-	if reg.HasFilters(hooks.PagePlainText) {
-		pageCtx := hookPageContext(e)
-		pageCtx.PlainText = e.Text
-
-		text, err := hooks.Apply[string](reg, hooks.PagePlainText, e.Text, pageCtx)
-		if err != nil {
-			return err
-		}
-
-		e.Text = text
 	}
 
 	return nil
@@ -541,8 +559,8 @@ func sectionFor(slug string, sections []Section) Section {
 	return best
 }
 
-// tocItems converts content headings into site TOC items.
-func tocItems(headings []content.Heading) []TOCItem {
+// tocItems converts view headings into site TOC items.
+func tocItems(headings []view.Heading) []TOCItem {
 	if len(headings) == 0 {
 		return nil
 	}
@@ -556,9 +574,25 @@ func tocItems(headings []content.Heading) []TOCItem {
 	return out
 }
 
+// headingsFromHook converts a page.toc filter's replacement back into view
+// headings for the shared loader stages.
+func headingsFromHook(items []hooks.TOCItem) []view.Heading {
+	if len(items) == 0 {
+		return nil
+	}
+
+	out := make([]view.Heading, len(items))
+
+	for i, item := range items {
+		out[i] = view.Heading{Level: item.Level, ID: item.ID, Text: item.Text}
+	}
+
+	return out
+}
+
 // infoboxFields renders the authored infobox rows, resolving wikilinks
 // through the same pipeline as bodies.
-func infoboxFields(rows []KV, loader *content.Loader) []InfoboxField {
+func infoboxFields(rows []KV, loader *view.Loader) []InfoboxField {
 	if len(rows) == 0 {
 		return nil
 	}

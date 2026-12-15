@@ -2,13 +2,13 @@
 // tree of markdown files (ADR-0022).
 //
 // It is the framework's docs engine: build once, then read entries, tags,
-// the lexicon, stats, the link graph, and search from memory. Content
-// loading and rendering come from hex/content — wikilinks and callouts are
-// extenders over its pipeline — and indexing comes from hex/search. The
-// package performs no I/O beyond the supplied source and imports no web
-// framework or provider: it produces data, not routes. Serving lives in
-// site/provider (inside an app kernel) and site/preview (the standalone
-// development preview behind `hex gen docs --serve`).
+// the lexicon, stats, the link graph, and search from memory. Pages, Markdown
+// parsing, frontmatter, and rendering come from hex/view (ADR-0028) —
+// wikilinks and callouts are extenders over its pipeline — and indexing comes
+// from hex/search. The package performs no I/O beyond the supplied source and
+// imports no web framework or provider: it produces data, not routes. Serving
+// lives in site/provider (inside an app kernel) and site/preview (the
+// standalone development preview behind `hex gen docs --serve`).
 //
 // Example:
 //
@@ -31,9 +31,9 @@ import (
 
 	"github.com/yuin/goldmark"
 
-	"github.com/jordanbrauer/hex/content"
 	"github.com/jordanbrauer/hex/search"
 	"github.com/jordanbrauer/hex/site/hooks"
+	"github.com/jordanbrauer/hex/view"
 )
 
 // Options configures a Build.
@@ -55,10 +55,10 @@ type Options struct {
 	// asset.DefaultPrefix ("/assets/").
 	AssetPrefix string
 
-	// Mark configures the markdown pipeline. The site's wikilink and callout
-	// extenders are always added; Extensions appends caller extenders
-	// after them.
-	Mark content.Markdown
+	// Mark configures the markdown pipeline through the shared view builder.
+	// The site's wikilink and callout extenders are always added; Extensions
+	// appends caller extenders after them.
+	Mark view.Markdown
 
 	// Extensions are extra goldmark extensions applied after the site's
 	// pipeline (e.g. the Lua block extension).

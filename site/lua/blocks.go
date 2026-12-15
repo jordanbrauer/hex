@@ -204,8 +204,9 @@ func (r *blockRenderer) render(w util.BufWriter, src []byte, node ast.Node, ente
 }
 
 // Extension returns the goldmark extension dispatching ::: blocks to the
-// registry. Pass it through site.Options.Extensions (or
-// content.Markdown.Extensions).
+// registry. Pass it through site.Options.Extensions, export.Options.Extensions,
+// or view.Markdown.Extensions so blocks render through the shared Markdown
+// pipeline on every build path.
 func (b *Blocks) Extension() goldmark.Extender { return &blockExtender{blocks: b} }
 
 type blockExtender struct{ blocks *Blocks }

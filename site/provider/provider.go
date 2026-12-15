@@ -82,7 +82,6 @@ import (
 	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/config"
 	"github.com/jordanbrauer/hex/container"
-	"github.com/jordanbrauer/hex/content"
 	"github.com/jordanbrauer/hex/mcp"
 	"github.com/jordanbrauer/hex/provider"
 	"github.com/jordanbrauer/hex/search"
@@ -91,6 +90,7 @@ import (
 	"github.com/jordanbrauer/hex/site/lua"
 	"github.com/jordanbrauer/hex/site/render"
 	"github.com/jordanbrauer/hex/site/theme"
+	"github.com/jordanbrauer/hex/view"
 	"github.com/jordanbrauer/hex/web"
 )
 
@@ -240,7 +240,7 @@ func (p *Provider) Register(app provider.Application) error {
 
 	opts := site.Options{
 		Source: p.Source,
-		Mark: content.Markdown{
+		Mark: view.Markdown{
 			GFM:            wc.Markdown.GFM,
 			Footnotes:      wc.Markdown.Footnotes,
 			DefinitionList: wc.Markdown.DefinitionList,

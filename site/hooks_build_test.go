@@ -629,3 +629,159 @@ func TestBuild_emptyRegistryLeavesTheCorpusUnchanged(t *testing.T) {
 		}
 	}
 }
+
+func TestBuild_hooksRunOnTheUnifiedPageStagesInOrderedSequence(t *testing.T) {
+	reg := hooks.New()
+
+	var events []string
+
+	record := func(event string) { events = append(events, event) }
+
+	addAction(t, reg, hooks.BuildBefore, 1, func(ctx hooks.SiteContext) error {
+		record(hooks.BuildBefore)
+		if len(ctx.Entries) != 0 {
+			t.Errorf("build.before context has %d entries, want 0", len(ctx.Entries))
+		}
+
+		return nil
+	})
+
+	addFilter(t, reg, hooks.EntryFrontmatter, 1, func(meta hooks.Frontmatter, page hooks.PageContext) (hooks.Frontmatter, error) {
+		record(hooks.EntryFrontmatter + ":" + page.Slug)
+		if page.Slug == "/guides/target" {
+			meta.Title = "Zeta Target"
+			meta.Aliases = append(meta.Aliases, "Fresh Alias")
+		}
+
+		return meta, nil
+	})
+
+	addFilter(t, reg, hooks.EntryInclude, 2, func(include bool, page hooks.PageContext) (bool, error) {
+		record(hooks.EntryInclude + ":" + page.Slug)
+		if page.Slug == "/guides/target" && page.Title != "Zeta Target" {
+			t.Errorf("entry.include did not see the frontmatter replacement: %+v", page.Page)
+		}
+
+		return include, nil
+	})
+
+	addFilter(t, reg, hooks.MarkdownSource, 1, func(source string, page hooks.PageContext) (string, error) {
+		record(hooks.MarkdownSource + ":" + page.Slug)
+
+		return source, nil
+	})
+
+	addFilter(t, reg, hooks.MarkdownHTML, 1, func(html string, page hooks.PageContext) (string, error) {
+		record(hooks.MarkdownHTML + ":" + page.Slug)
+
+		return html, nil
+	})
+
+	addFilter(t, reg, hooks.PageTOC, 1, func(items []hooks.TOCItem, page hooks.PageContext) ([]hooks.TOCItem, error) {
+		record(hooks.PageTOC + ":" + page.Slug)
+
+		return items, nil
+	})
+
+	addFilter(t, reg, hooks.PagePlainText, 1, func(text string, page hooks.PageContext) (string, error) {
+		record(hooks.PagePlainText + ":" + page.Slug)
+
+		return text, nil
+	})
+
+	addFilter(t, reg, hooks.EntryFinalized, 1, func(page hooks.Page, _ hooks.PageContext) (hooks.Page, error) {
+		record(hooks.EntryFinalized + ":" + page.Slug)
+		if page.Slug == "/guides/target" {
+			page.Title = "Alpha Target"
+		}
+
+		return page, nil
+	})
+
+	addAction(t, reg, hooks.PageRendered, 1, func(page hooks.PageContext) error {
+		record(hooks.PageRendered + ":" + page.Slug)
+
+		return nil
+	})
+
+	addFilter(t, reg, hooks.SiteEntries, 1, func(slugs []string, _ hooks.SiteContext) ([]string, error) {
+		record(hooks.SiteEntries)
+
+		return slugs, nil
+	})
+
+	addFilter(t, reg, hooks.SearchDocument, 1, func(doc hooks.Document, _ hooks.SiteContext) (hooks.Document, error) {
+		record(hooks.SearchDocument + ":" + doc.ID)
+
+		return doc, nil
+	})
+
+	addAction(t, reg, hooks.BuildAfter, 1, func(ctx hooks.SiteContext) error {
+		record(hooks.BuildAfter)
+		if len(ctx.Entries) != 2 {
+			t.Errorf("build.after context has %d entries, want 2", len(ctx.Entries))
+		}
+
+		return nil
+	})
+
+	s, err := site.Build(context.Background(), site.Options{
+		Source:   sub(t, "order"),
+		Sections: []site.Section{{Name: "guides", Prefix: "/guides/", Title: "Guides"}},
+		Info:     site.SiteInfo{Title: "Order Docs"},
+		Hooks:    reg,
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	t.Cleanup(func() { _ = s.Close() })
+
+	// The resolver is seeded from the frontmatter filter's replacement title
+	// and alias before bodies render, so the wikilink resolves.
+	source := s.Entry("/guides/source")
+	if source == nil {
+		t.Fatal("/guides/source missing")
+	}
+
+	if len(source.Outgoing) != 1 || source.Outgoing[0] != "/guides/target" {
+		t.Errorf("Outgoing = %v, want [/guides/target] resolved through the filtered alias", source.Outgoing)
+	}
+
+	if !strings.Contains(string(source.HTML), `href="/guides/target"`) {
+		t.Errorf("source HTML missing resolved wikilink: %.300q", source.HTML)
+	}
+
+	target := s.Entry("/guides/target")
+	if target == nil || target.Title != "Alpha Target" {
+		t.Fatalf("target = %+v, want finalized title Alpha Target", target)
+	}
+
+	want := []string{
+		hooks.BuildBefore,
+		hooks.EntryFrontmatter + ":/guides/source",
+		hooks.EntryInclude + ":/guides/source",
+		hooks.EntryFrontmatter + ":/guides/target",
+		hooks.EntryInclude + ":/guides/target",
+		hooks.MarkdownSource + ":/guides/source",
+		hooks.MarkdownHTML + ":/guides/source",
+		hooks.PageTOC + ":/guides/source",
+		hooks.PagePlainText + ":/guides/source",
+		hooks.EntryFinalized + ":/guides/source",
+		hooks.PageRendered + ":/guides/source",
+		hooks.MarkdownSource + ":/guides/target",
+		hooks.MarkdownHTML + ":/guides/target",
+		hooks.PageTOC + ":/guides/target",
+		hooks.PagePlainText + ":/guides/target",
+		hooks.EntryFinalized + ":/guides/target",
+		hooks.PageRendered + ":/guides/target",
+		hooks.SiteEntries,
+		hooks.SearchDocument + ":/guides/target",
+		hooks.SearchDocument + ":/guides/source",
+		hooks.BuildAfter,
+	}
+
+	if strings.Join(events, ",") != strings.Join(want, ",") {
+		t.Errorf("hook sequence =\n%s\nwant\n%s", strings.Join(events, "\n"), strings.Join(want, "\n"))
+	}
+}

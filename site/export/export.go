@@ -32,11 +32,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jordanbrauer/hex/content"
+	"github.com/yuin/goldmark"
+
 	"github.com/jordanbrauer/hex/site"
 	"github.com/jordanbrauer/hex/site/render"
 	"github.com/jordanbrauer/hex/site/sitecfg"
 	"github.com/jordanbrauer/hex/site/theme"
+	"github.com/jordanbrauer/hex/view"
 )
 
 // Options configures Export.
@@ -79,6 +81,12 @@ type Options struct {
 	// a section landing page; sources and targets follow
 	// site.Options.Redirects's validation.
 	Redirects []site.Redirect
+
+	// Extensions are extra goldmark extensions applied after the site's
+	// pipeline (for example the Lua :::block extension). They feed the same
+	// shared view Markdown builder the served site uses, so exported pages
+	// render blocks and other extenders through one pipeline.
+	Extensions []goldmark.Extender
 }
 
 // Export renders opts.Dir's site into opts.Out. It runs the same site.Build +
@@ -109,6 +117,7 @@ func Export(ctx context.Context, opts Options) error {
 		Sections:    in.sections,
 		Info:        site.SiteInfo{Title: in.title},
 		Mark:        in.mark,
+		Extensions:  opts.Extensions,
 		Redirects:   redirects,
 		AssetPrefix: in.assetPrefix,
 	})
@@ -222,7 +231,7 @@ type exportInputs struct {
 	sections    []site.Section
 	brand       theme.Theme
 	layout      sitecfg.Layout
-	mark        content.Markdown
+	mark        view.Markdown
 	redirects   []site.Redirect
 	assetPrefix string
 	indexBudget int

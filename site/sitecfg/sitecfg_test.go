@@ -14,12 +14,18 @@ import (
 	"github.com/jordanbrauer/hex/site"
 	"github.com/jordanbrauer/hex/site/sitecfg"
 	"github.com/jordanbrauer/hex/site/theme"
+	"github.com/jordanbrauer/hex/view"
 )
 
 // layoutFixture is a content site.toml declaring its own theme/assets layout.
 //
 //go:embed testdata/site.toml
 var layoutFixture []byte
+
+// markdownFixture overrides every [markdown] key in site.toml.
+//
+//go:embed testdata/markdown.toml
+var markdownFixture []byte
 
 // project creates a temp project root with a content directory plus the named
 // sibling directories (paths relative to the root), returning both. Sibling
@@ -393,5 +399,40 @@ func TestLoadAssets_rejectsAPathThatIsNotADirectory(t *testing.T) {
 
 	if _, err := sitecfg.LoadAssets(nil, false, file, ""); err == nil || !strings.Contains(err.Error(), "frontend directory") {
 		t.Fatalf("LoadAssets(%q) = %v, want a not-a-directory error", file, err)
+	}
+}
+
+func TestMarkdownPipeline_usesSharedViewDefaultsAndAppliesSiteTomlOverrides(t *testing.T) {
+	defaults := view.DefaultMarkdown()
+
+	got := sitecfg.MarkdownPipeline(nil)
+	if got.GFM != defaults.GFM || got.Footnotes != defaults.Footnotes ||
+		got.DefinitionList != defaults.DefinitionList || got.Typographer != defaults.Typographer ||
+		got.Linkify != defaults.Linkify || got.Highlight != defaults.Highlight ||
+		got.Unsafe != defaults.Unsafe || got.WithAttribute != defaults.WithAttribute {
+		t.Errorf("MarkdownPipeline(nil) = %+v, want shared view defaults %+v", got, defaults)
+	}
+
+	empty := sitecfg.MarkdownPipeline(&sitecfg.SiteFile{})
+	if empty.GFM != defaults.GFM || empty.Footnotes != defaults.Footnotes ||
+		empty.Typographer != defaults.Typographer || empty.Linkify != defaults.Linkify ||
+		empty.Highlight != defaults.Highlight || empty.DefinitionList || empty.Unsafe {
+		t.Errorf("MarkdownPipeline(empty) = %+v, want shared view defaults %+v", empty, defaults)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "site.toml"), markdownFixture, 0o600); err != nil {
+		t.Fatalf("write site.toml: %v", err)
+	}
+
+	sf, err := sitecfg.LoadSiteFile(dir)
+	if err != nil {
+		t.Fatalf("LoadSiteFile: %v", err)
+	}
+
+	overridden := sitecfg.MarkdownPipeline(sf)
+	if overridden.GFM || overridden.Footnotes || overridden.Typographer ||
+		overridden.Linkify || overridden.Highlight || !overridden.DefinitionList || !overridden.Unsafe {
+		t.Errorf("MarkdownPipeline(overrides) = %+v, want every site.toml key applied", overridden)
 	}
 }

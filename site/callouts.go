@@ -159,7 +159,7 @@ type calloutExtender struct{}
 
 // Callouts returns the goldmark extension that turns
 // "> [!NOTE]" blockquotes into styled callout blocks. Pass it through
-// content.Markdown.Extensions.
+// view.Markdown.Extensions.
 func Callouts() goldmark.Extender { return calloutExtender{} }
 
 func (calloutExtender) Extend(m goldmark.Markdown) {
