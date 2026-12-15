@@ -4,7 +4,7 @@ title: Add the jade-lua fullstack components example
 status: Done
 assignee: []
 created_date: '2026-12-15T22:55:00Z'
-updated_date: '2026-12-15T23:36:00Z'
+updated_date: '2026-12-15T23:38:00Z'
 labels:
   - examples
   - jade
@@ -43,6 +43,8 @@ Follow-up: replaced the hand-written fetch script/embedded public assets with a 
 Simplified the example to a hello-world shape: one Pug layout/page + greeting mixin, one root Lua data file (hello.lua), one HTMX fragment route partial, and one Alpine counter; removed component directories/slots and hand-written fetch JS. Updated README/docs accordingly.
 
 Cleaned example structure: removed empty fragments/partials dirs, moved HTMX fragment to web/views/greeting.pug and route /greeting, and consolidated the basic HTMX+Alpine demo into one section on home.pug (Alpine counter/toggle + HTMX greeting swap).
+
+Grouped the greeting component files under web/views/components/greeting/: component.pug (mixin) + response.pug (HTMX response); controller renders components/greeting/response.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

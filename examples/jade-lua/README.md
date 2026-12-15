@@ -28,9 +28,10 @@ frontend.
 web/views/
 ├── hello.lua                  # root Lua scope: data + helper
 ├── layouts/main.pug           # Pug layout + asset()
-├── components/greeting.pug    # Pug mixin
-├── pages/home.pug             # includes mixin; HTMX + Alpine demo
-└── greeting.pug               # HTMX fragment using the same mixin
+├── components/greeting/
+│   ├── component.pug          # Pug mixin
+│   └── response.pug           # HTMX response using the same mixin
+└── pages/home.pug             # includes mixin; HTMX + Alpine demo
 ```
 
 - `/` renders the page with `greeting` from `hello.lua`, the `+greeting`

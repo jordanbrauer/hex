@@ -26,5 +26,5 @@ func (c *Home) Greeting(ctx *echo.Context) error {
 		data["name"] = name
 	}
 
-	return ctx.Render(http.StatusOK, "greeting", data)
+	return ctx.Render(http.StatusOK, "components/greeting/response", data)
 }
