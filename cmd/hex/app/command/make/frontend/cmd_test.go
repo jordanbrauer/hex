@@ -287,91 +287,109 @@ func TestGenerate_jadeScaffoldsPugViewsAndPreprocessors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := project(t)
-			opts := frontend.DefaultOptions()
-			opts.Dir = dir
-			opts.TS = tc.ts
-			opts.Templating = "jade"
-			opts.Force = true
-
-			if err := frontend.Generate(context.Background(), newService(t), opts,
-				frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
-				t.Fatalf("Generate: %v", err)
-			}
-
-			assertPresent(t, dir,
-				"web/views/layouts/main.pug",
-				"web/views/pages/home.pug",
-				"web/views/partials/greeting.pug",
-				"web/views/views.go",
-			)
-			assertAbsent(t, dir,
-				"web/views/layouts/main.gotmpl",
-				"web/views/pages/home.gotmpl",
-			)
-			assertContains(t, dir, "app/provider/view.go",
-				"jade.New(views.Files)",
-				`view.WithPreprocessor(".pug", compiler.Preprocess)`,
-				`view.WithPreprocessor(".jade", compiler.Preprocess)`,
-			)
-			assertContains(t, dir, "app/controller/home.go",
-				"web/views/pages/home.pug",
-				"web/views/partials/greeting.pug",
-			)
-			assertContains(t, dir, "web/views/layouts/main.pug",
-				`link(rel="stylesheet" href=asset("css/app.css"))`,
-			)
-			if tc.ts {
-				assertContains(t, dir, "web/views/layouts/main.pug", `type="module"`, `asset("js/app.js")`)
-			} else {
-				assertContains(t, dir, "web/views/layouts/main.pug", `asset("vendor/htmx.min.js")`, `asset("js/app.js")`)
-			}
-
-			views := os.DirFS(filepath.Join(dir, "web", "views"))
-			compiler := jade.New(views)
-			engine, err := view.New(views,
-				view.WithPreprocessor(".pug", compiler.Preprocess),
-				view.WithPreprocessor(".jade", compiler.Preprocess),
-				view.WithFuncs(template.FuncMap{"asset": func(name string) string { return "/assets/" + name }}),
-			)
-			if err != nil {
-				t.Fatalf("view.New: %v", err)
-			}
-
-			var home bytes.Buffer
-			if err := engine.Render(nil, &home, "pages/home", map[string]any{
-				"Title":   "demo",
-				"Heading": "Welcome to demo",
-				"Message": "Edit web/views/pages/home.pug and refresh — no rebuild needed.",
-			}); err != nil {
-				t.Fatalf("render pages/home: %v", err)
-			}
-
-			for _, want := range []string{
-				`href="/assets/css/app.css"`,
-				`Welcome to demo`,
-				`x-data="{ count: 0 }"`,
-				`@click="count++"`,
-				`hx-get="/greet"`,
-				`x-text="count"`,
-				`<div id="greeting" class="mt-6 text-slate-700">`,
-			} {
-				if !strings.Contains(home.String(), want) {
-					t.Errorf("rendered home missing %q:\n%s", want, home.String())
-				}
-			}
-
-			var greeting bytes.Buffer
-			if err := engine.Render(nil, &greeting, "partials/greeting", map[string]any{
-				"Name": "friend",
-				"Time": "5:00PM",
-			}); err != nil {
-				t.Fatalf("render partials/greeting: %v", err)
-			}
-
-			if !strings.Contains(greeting.String(), "Hello, friend — server said hi at 5:00PM.") {
-				t.Errorf("rendered greeting = %q", greeting.String())
-			}
+			generateJade(t, dir, tc.ts)
+			assertJadeScaffold(t, dir, tc.ts)
+			assertJadeRenders(t, dir)
 		})
+	}
+}
+
+func generateJade(t *testing.T, dir string, ts bool) {
+	t.Helper()
+
+	opts := frontend.DefaultOptions()
+	opts.Dir = dir
+	opts.TS = ts
+	opts.Templating = "jade"
+	opts.Force = true
+
+	if err := frontend.Generate(context.Background(), newService(t), opts,
+		frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+}
+
+func assertJadeScaffold(t *testing.T, dir string, ts bool) {
+	t.Helper()
+
+	assertPresent(t, dir,
+		"web/views/layouts/main.pug",
+		"web/views/pages/home.pug",
+		"web/views/partials/greeting.pug",
+		"web/views/views.go",
+	)
+	assertAbsent(t, dir,
+		"web/views/layouts/main.gotmpl",
+		"web/views/pages/home.gotmpl",
+	)
+	assertContains(t, dir, "app/provider/view.go",
+		"jade.New(views.Files)",
+		`view.WithPreprocessor(".pug", compiler.Preprocess)`,
+		`view.WithPreprocessor(".jade", compiler.Preprocess)`,
+	)
+	assertContains(t, dir, "app/controller/home.go",
+		"web/views/pages/home.pug",
+		"web/views/partials/greeting.pug",
+	)
+	assertContains(t, dir, "web/views/layouts/main.pug",
+		`link(rel="stylesheet" href=asset("css/app.css"))`,
+	)
+
+	if ts {
+		assertContains(t, dir, "web/views/layouts/main.pug", `type="module"`, `asset("js/app.js")`)
+		return
+	}
+
+	assertContains(t, dir, "web/views/layouts/main.pug", `asset("vendor/htmx.min.js")`, `asset("js/app.js")`)
+}
+
+func assertJadeRenders(t *testing.T, dir string) {
+	t.Helper()
+
+	views := os.DirFS(filepath.Join(dir, "web", "views"))
+	compiler := jade.New(views)
+	engine, err := view.New(views,
+		view.WithPreprocessor(".pug", compiler.Preprocess),
+		view.WithPreprocessor(".jade", compiler.Preprocess),
+		view.WithFuncs(template.FuncMap{"asset": func(name string) string { return "/assets/" + name }}),
+	)
+	if err != nil {
+		t.Fatalf("view.New: %v", err)
+	}
+
+	var home bytes.Buffer
+	if err := engine.Render(nil, &home, "pages/home", map[string]any{
+		"Title":   "demo",
+		"Heading": "Welcome to demo",
+		"Message": "Edit web/views/pages/home.pug and refresh — no rebuild needed.",
+	}); err != nil {
+		t.Fatalf("render pages/home: %v", err)
+	}
+
+	for _, want := range []string{
+		`href="/assets/css/app.css"`,
+		`Welcome to demo`,
+		`x-data="{ count: 0 }"`,
+		`@click="count++"`,
+		`hx-get="/greet"`,
+		`x-text="count"`,
+		`<div id="greeting" class="mt-6 text-slate-700">`,
+	} {
+		if !strings.Contains(home.String(), want) {
+			t.Errorf("rendered home missing %q:\n%s", want, home.String())
+		}
+	}
+
+	var greeting bytes.Buffer
+	if err := engine.Render(nil, &greeting, "partials/greeting", map[string]any{
+		"Name": "friend",
+		"Time": "5:00PM",
+	}); err != nil {
+		t.Fatalf("render partials/greeting: %v", err)
+	}
+
+	if !strings.Contains(greeting.String(), "Hello, friend — server said hi at 5:00PM.") {
+		t.Errorf("rendered greeting = %q", greeting.String())
 	}
 }
 
