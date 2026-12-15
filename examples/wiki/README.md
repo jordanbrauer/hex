@@ -16,7 +16,8 @@ examples/wiki/
 ├── vite.config.js
 └── theme/              # the site's theme (tokens + template overrides)
     ├── theme.toml      # tokens (accent, radius, fonts, …)
-    ├── templates/      # overridden header + per-section entry layouts
+    ├── templates/      # entry layouts plus .lua/.tl/.fnl template scripts,
+    │                   #   a .gotmpl partial, and a .pug partial
     └── assets/         # brand.css
 ```
 
@@ -76,6 +77,11 @@ on reload.
   `.Entry.Section.Name`, so `guides` entries get a **Guide** header and a
   numbered "In this guide" outline while other sections keep the
   reference layout — no engine change.
+- **Template scripts** colocated under `theme/templates/` in all three
+  languages: `site_helpers.lua`, `labels.tl`, and `notes.fnl` export funcs and
+  map data defaults, consumed by a `.gotmpl` partial and a `.pug` partial on
+  the `Template scripts` guide page — no Go, no component registry, and no
+  browser script execution.
 
 Hex's own docs site is the *dogfood* site (`hex gen docs --serve`);
 this example is the *demo* site that shows the feature set on purpose.

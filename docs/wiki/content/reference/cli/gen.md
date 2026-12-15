@@ -176,8 +176,9 @@ yet. The serve-only flags — `--watch`, `--addr`, `--dev`, `--mcp` — fail wit
 `error: gen docs: --watch requires --serve` when passed without `--serve`.
 
 Live rebuilds poll the profile source roots — the content tree (pages,
-`site.toml`, and colocated `.lua` scripts), the theme's templates and assets,
-and the project frontend — comparing mtimes and sizes every 500ms. An edit
+`site.toml`, and colocated `.lua` pipeline scripts), the theme's templates and
+assets (including `.lua`/`.tl`/`.fnl` theme template scripts), and the project
+frontend — comparing mtimes and sizes every 500ms. An edit
 starts a rebuild only after 300ms of quiet, so an editor save burst coalesces
 into one rebuild; a burst that never goes quiet still rebuilds at least every
 two seconds. Each reload re-resolves the docs profile, so section discovery,

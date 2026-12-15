@@ -635,6 +635,14 @@ and prefix, hooks, and Lua blocks/scripts. Pages and configuration therefore
 cannot drift between served and exported output, and hooks and blocks apply in
 every build path, including `hex gen docs` and its preview.
 
+Theme templates can also carry server-side `.lua`, `.tl`, and `.fnl` template
+scripts beside them; `site/render` loads them from the theme's merged overlay
+filesystem through `hex/view/lua` before parsing templates. Those are view
+template scripts ([[Lua template scripts]]), distinct from the content-tree
+`site` pipeline scripts and blocks in [[Site hooks]]. Both kinds load before
+the build renders, apply to export and preview, and never execute in the
+browser.
+
 In an app kernel the hook registry comes from providers and freezes at Boot. A
 standalone docs profile constructs a fresh registry and loads scripts from the
 profile's script source, which defaults to the content source FS, so a `.lua`

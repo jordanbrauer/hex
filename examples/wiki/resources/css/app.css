@@ -1,7 +1,9 @@
 @import "tailwindcss";
 
-/* Scan the Go templates and client JS for classes. */
+/* Scan the templates and client JS for classes. */
 @source "../../theme/templates/**/*.html";
+@source "../../theme/templates/**/*.gotmpl";
+@source "../../theme/templates/**/*.pug";
 @source "../js/**/*.js";
 
 /* Brand tokens: theme.toml values win by loading after this file. */

@@ -1,14 +1,14 @@
 ---
 title: Views
-summary: "The html/template engine and the framework's page pipeline: the Page model and Scan/Render loader, strict YAML frontmatter, shared Markdown defaults, Jade/Pug preprocessors, the template Bundle seam, directory template scopes, map-root versus struct data, and the Render/Partial API."
+summary: "The html/template engine and the framework's page pipeline: the Page model and Scan/Render loader, strict YAML frontmatter, shared Markdown defaults, Jade/Pug preprocessors, the template Bundle seam, directory template scopes and Lua/Teal/Fennel template scripts, map-root versus struct data, and the Render/Partial API."
 aliases: [view, hex/view, view engine, templates, html/template, gotmpl, layouts, partials, directory scopes, template scopes, markdown pages, markdown templates, frontmatter, page loader, view bundle, jade, pug, htmx fragments, hex/view/md, hex/view/jade]
 tags: [reference, templates]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/view`"
   provider: "`hex/view/provider`"
-  subpackages: "`hex/view/md` (compatibility adapter), `hex/view/jade`"
-  related: "[[Content]], [[Site rendering and themes]], [[Site hooks]], [[HTTP server]]"
+  subpackages: "`hex/view/md` (compatibility adapter), `hex/view/jade`, `hex/view/lua` (template scripts)"
+  related: "[[Lua template scripts]], [[Content]], [[Site rendering and themes]], [[Site hooks]], [[HTTP server]]"
 ---
 
 # Views
@@ -29,11 +29,15 @@ engine-wide `WithMarkdownTemplates()` opt-in. `hex/view/jade` transpiles
 Jade/Pug to `html/template` source through the same preprocessor seam, and
 `hex/view/md` remains a deprecated compatibility adapter over the shared
 strict frontmatter parser and safe Markdown defaults; [[Content]] is the
-opinion-free compatibility facade over the same page loader.
+opinion-free compatibility facade over the same page loader. The optional
+`hex/view/lua` loader adds server-side Lua, Teal, and Fennel template scripts
+beside the templates; see [[Lua template scripts]] for discovery, exports,
+scopes, and the function bridge.
 
-hex adds no template syntax, no layout resolution rules, and no helper
+hex ships no built-in template syntax, layout resolution rules, or helper
 functions. Layouts and partials compose with standard `{{ define }}` and
-`{{ template }}`; funcs arrive through `WithFuncs`. The vocabulary is exact: a
+`{{ template }}`; funcs arrive through `WithFuncs` or directory template
+scripts. The vocabulary is exact: a
 **template** is one file in the set, a **block** is a `{{ define }}` name, a
 **partial** is a block rendered on its own, the **engine** is the parsed
 `*template.Template` plus its options, and a **bundle** is the declarative
@@ -55,6 +59,10 @@ description `NewBundle` turns into an engine.
   [[Site rendering and themes]] for the theme contract and page views).
 - A custom file syntax (a DSL, an alternate markdown pipeline) registers a
   `Preprocessor`.
+- A view or theme wants server-side view helpers and data defaults without
+  writing Go: colocate arbitrary `.lua`, `.tl`, or `.fnl` scripts with the
+  templates; [[Template scripts]] walks the workflow and [[Lua template
+  scripts]] is the reference.
 
 Do not use it as a general-purpose templating abstraction for non-HTML output.
 It is `html/template`; the automatic contextual escaping is the point. A text
@@ -71,9 +79,13 @@ web/views/                     FS root = web/views
   pages/home.gotmpl            → "pages/home"
   partials/greeting.gotmpl     → "partials/greeting"
   docs/getting-started.md      → "docs/getting-started"   (first-class Markdown page)
+  helpers.lua                  → root template scope (funcs + map data defaults)
+  pages/page_helpers.tl        → pages template scope (inherited by pages/)
 ```
 
 The name is the path relative to the scan root, minus the matched extension.
+Script files are not templates; a `view/lua` loader feeds their globals into the
+directory scopes described under [Directory template scopes](#directory-template-scopes).
 `WithDir("views")` moves the scan root one level down and the prefix disappears
 with it. The extension is stripped, so `pages/home.gotmpl` and `pages/home.md`
 normalize to the same name; the engine does not detect the collision, and raw
@@ -147,7 +159,7 @@ and preprocessor errors both fail `New` with the file path in the message.
 | `Preprocessors map[string]Preprocessor` | Extension → source translator, e.g. `.jade` → `hex/view/jade.Preprocess`. |
 | `Funcs template.FuncMap` | Template funcs available to every template; root baseline that overrides a same-named root scope entry and may be shadowed by a child scope. |
 | `Asset func(string) string` | Registers the `asset` func when non-nil; `Funcs` wins if both define `asset`. |
-| `Scopes *ScopeTree` | Lexical directory scope tree; nil keeps the single root-scope behavior. |
+| `Scopes *ScopeTree` | Lexical directory scope tree, typically filled by the `view/lua` loader; nil keeps the single root-scope behavior. |
 | `Options []Option` | Applied last, so options win over bundle fields. |
 
 `NewBundle` applies fields in a fixed order: `Dir`, `Extensions`,
@@ -190,6 +202,14 @@ scope. An included component's local funcs do not leak into the caller; the
 component template rendered directly through its own path still uses its own
 scope.
 
+The optional `hex/view/lua` loader turns arbitrary `.lua`, `.tl`, and `.fnl`
+files into these scope entries: top-level global functions become FuncMap
+entries, top-level non-function values become map data defaults, and `local`
+definitions stay private. `view/provider` and `site/render` call it before
+template parsing; direct callers pass `scripts.Scopes()` to `Bundle.Scopes` or
+`WithScopes`. [[Lua template scripts]] covers every rule, including
+`SafeHTML`, the `(value, err)` convention, error identity, and embedding.
+
 ## API
 
 | Symbol | Signature | Notes |
@@ -227,13 +247,15 @@ The provider builds the engine and installs it as the renderer on the
 ```go
 func View() *viewprovider.Provider {
 	return &viewprovider.Provider{
-		FS: views.Files, // //go:embed layouts pages
+		FS: views.Files, // //go:embed all:*
 	}
 }
 ```
 
 The snippet needs `viewprovider "github.com/jordanbrauer/hex/view/provider"`
-and the package that declares `views.Files`.
+and the package that declares `views.Files`. The generated `views.go` uses
+`//go:embed all:*` so templates, Markdown pages, and template scripts at any
+depth are embedded; see [[Lua template scripts]] for the embed shape.
 
 Register the web provider first: `hex/view/provider` resolves the server from
 the container during `Register` and fails if it is absent. The provider:
@@ -473,8 +495,9 @@ existing view-model field names — `Title`, `Site`, `Tokens`, `NavSections`,
 plus page-specific keys such as `Entry`, `Verification`, `Section`, `Entries`,
 `Tag`, `Tags`, `Stats`, `Freshness`, `Lexicon`, `Query`, `Hits`, `Status`, and
 `Sections`. Nested values stay the typed domain values, so `.Entry.Title`,
-`.Site.Title`, and the rest keep working while future script values can merge at
-the root. See [[Site rendering and themes]].
+`.Site.Title`, and the rest keep working while directory-scope script values
+merge into the same root map. See [[Site rendering and themes]] and
+[[Lua template scripts]].
 
 ## Jade templates
 
@@ -494,7 +517,10 @@ Both `.jade` and `.pug` are accepted when both are registered. Because the
 extension is stripped, `pages/home.jade` and `pages/home.gotmpl` share the name
 `pages/home`; ship one of them, not both. Expressions survive transpilation
 (`p= .Message` becomes `<p>{{ .Message }}</p>`), which is what lets a Jade page
-call a layout or read the render data.
+call a layout, read the render data, or call directory-scope script funcs.
+`jade.RuntimeFuncMap()` supplies compiler runtime helpers and
+`jade.MergeFuncs(layers...)` merges them with app and theme funcs; see
+[[Lua template scripts]] for the script side of that seam.
 
 ## Example
 
@@ -613,6 +639,7 @@ because the engine's own order is unspecified. The Markdown page keeps
 | Template func missing at render | `html/template` execution error naming the function. |
 | Data does not match the template's expectations | Execution error from `html/template`; escaping is never skipped. |
 | `.jade` registered without `.gotmpl` | Plain `.gotmpl` files are not loaded — register the extension explicitly. First-class `.md` pages still load unless `.md` is registered as an extension or preprocessor. |
+| Template script fails to load | `view/lua` error naming the script path (and both scripts for a same-scope duplicate global). |
 
 ## Threading and ownership
 
@@ -625,14 +652,16 @@ because the engine's own order is unspecified. The Markdown page keeps
   mutable state is your synchronization problem, not the engine's.
 - The engine does not own the FS. The application embeds or supplies it and is
   responsible for its contents.
-- The provider binds the engine as a singleton; see [[Providers]] for the
-  Register/Boot split.
+- The provider binds the engine as a singleton and closes the `view/lua` loader
+  in `Shutdown`; see [[Providers]] for the Register/Boot split and
+  [[Lua template scripts]] for pooled Lua state ownership.
 
 ## References
 
 - GoDoc: [`hex/view`](https://pkg.go.dev/github.com/jordanbrauer/hex/view),
   [`hex/view/md`](https://pkg.go.dev/github.com/jordanbrauer/hex/view/md),
   [`hex/view/jade`](https://pkg.go.dev/github.com/jordanbrauer/hex/view/jade),
+  [`hex/view/lua`](https://pkg.go.dev/github.com/jordanbrauer/hex/view/lua),
   [`hex/view/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/view/provider)
 - ADR-0028 (`docs/adr/0028-unified-view-docs-pipeline.md`) — view owns the
   single Page model, strict frontmatter parser, shared goldmark builder, and
@@ -643,8 +672,10 @@ because the engine's own order is unspecified. The Markdown page keeps
 - decision-9 — theme rendering goes through this engine rather than a bespoke
   renderer; the site's renderer is built through `view.NewBundle`.
 - Tests: `view/view_test.go`, `view/loader_test.go`, `view/markdown_test.go`,
-  `view/bundle_test.go`, `view/md/md_test.go`, `view/md/adapter_test.go`,
-  `view/jade/jade_test.go`
+  `view/bundle_test.go`, `view/scope_test.go`, `view/lua/lua_test.go`,
+  `view/md/md_test.go`, `view/md/adapter_test.go`, `view/jade/jade_test.go`
 - Example: `examples/swapi/app/provider/view.go` embeds views and installs the
-  provider; `examples/swapi/app/controller/controllers.go` renders pages.
-- Related: [[Content]], [[HTTP server]], [[Providers]], [[Container]], [[Site rendering and themes]]
+  provider; `examples/swapi/app/controller/controllers.go` renders pages;
+  `examples/wiki/` demonstrates theme template scripts.
+- Related: [[Lua template scripts]], [[Template scripts]], [[Content]],
+  [[HTTP server]], [[Providers]], [[Container]], [[Site rendering and themes]]

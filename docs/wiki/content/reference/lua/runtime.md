@@ -8,7 +8,7 @@ infobox:
   package: "`hex/lua`"
   subpackages: "`hex/lua/conv`, `hex/lua/teal`, `hex/lua/fennel`"
   provider: "`hex/lua/provider`"
-  related: "[[Lua bindings]], [[Lua plugins]], [[REPL]]"
+  related: "[[Lua bindings]], [[Lua plugins]], [[REPL]], [[Lua template scripts]]"
 ---
 
 # Lua runtime
@@ -18,7 +18,9 @@ infobox:
 source. It is deliberately a runtime, not a plugin system (ADR-0007) — the
 package installs no framework bindings of its own. Bindings arrive from
 providers as module descriptors ([[Lua bindings]]), and repo-local commands
-arrive from `hex/lua/plugin` ([[Lua plugins]]).
+arrive from `hex/lua/plugin` ([[Lua plugins]]). View template scripts
+(`hex/view/lua`) use the same compilers and conversion package in a scoped,
+pooled template environment; see [[Lua template scripts]].
 
 Use the runtime directly when you are:
 

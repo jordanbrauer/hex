@@ -24,7 +24,7 @@ it against every page's title, aliases, slug, and slug tail — across
 directories. Red links (unresolved targets) render muted and are counted in
 the site stats.
 
-See [[Theming]] and [[Service Provider]].
+See [[Theming]], [[Service Provider]], and [[Template scripts]].
 
 ## Callouts
 

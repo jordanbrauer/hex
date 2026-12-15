@@ -20,5 +20,9 @@ under `docs/wiki/content/` and it becomes a page.
   page in the site stats instead of breaking the build.
 - Change the look in `docs/wiki/theme/`: `theme.toml` holds design tokens and
   `templates/` holds one template per page kind.
+- Add server-side helpers or data defaults beside the templates with arbitrary
+  `.lua`, `.tl`, or `.fnl` files under `docs/wiki/theme/templates/`; top-level
+  globals export as template funcs or map-root data, and directory scopes keep
+  them local to that directory and its descendants.
 - Build the frontend with `cd docs/wiki && pnpm install && pnpm run build`,
   then render the site from the project root with `hex gen docs`.

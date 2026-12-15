@@ -17,7 +17,8 @@ hex gen docs --dir examples/wiki/content --out dist/wiki-example
 The theme and the frontend build are declared in `site.toml`, so no
 `--theme`/`--assets` flags are needed.
 
-Start with [[Getting Started]] or see how [[Theming]] works.
+Start with [[Getting Started]], see how [[Theming]] works, or add server-side
+helpers with [[Template scripts]].
 
 > [!NOTE]
 > Everything here is content: frontmatter carries the structure, wikilinks

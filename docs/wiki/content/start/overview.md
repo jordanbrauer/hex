@@ -81,14 +81,16 @@ The framework is a set of small packages that compose. Grouped by concern:
 - **Runtime and wiring** — the App (`hex`), `container`, `provider`, `config`,
   `log`, `env`, `build`.
 - **HTTP and views** — `web` (Echo) with middleware and health probes, `view`
-  with Go templates, first-class Markdown pages, strict YAML frontmatter, and
-  Jade/Pug support, `asset`, `httpx`, `validate`.
+  with Go templates, first-class Markdown pages, strict YAML frontmatter,
+  Jade/Pug support, and directory-scoped Lua/Teal/Fennel template scripts,
+  `asset`, `httpx`, `validate`.
 - **Data** — `db` with SQLite and Postgres drivers plus migrations, `cache`,
   `disk` for named filesystems, `queue` with jobs, `pool`, `cron`.
 - **Cross-cutting** — `events` (an in-process event bus), `policy` (Casbin),
   `i18n`, `featureflag`, `telemetry` (OpenTelemetry), `retry`, `ratelimit`.
 - **Scripting** — an embedded `lua` runtime for Lua, Teal, and Fennel, typed
-  module bindings, and the `repl` console.
+  module bindings, the `repl` console, and server-side template scripts for
+  views and themes.
 - **Testing** — `bdd` for Gherkin features, `webtest` for HTTP and DOM
   assertions, `hextest` for booting an app inside a test.
 - **Content and sites** — `content` (a compatibility facade over `view`'s
@@ -125,6 +127,8 @@ deliberately not part of this content tree.
   security.
 - [[REPL]] and [[Lua bindings]] — console into a booted app and expose your own
   packages to Lua and Teal.
+- [[Template scripts]] — colocate Lua, Teal, and Fennel helpers with your
+  views; [[Lua template scripts]] is the reference.
 - [[Site hooks]] — extend the build pipeline of the docs profile that renders
   this site, through Go or Lua scripts.
 - [[Releasing hex]] — how a hex release is cut, published, and installed.

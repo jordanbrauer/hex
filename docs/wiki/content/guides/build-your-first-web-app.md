@@ -147,9 +147,10 @@ The files that matter for this guide:
 - `app/provider/view.go` installs the view engine into the server.
 - `app/provider/disk.go` binds `config/disk.toml`, the local disk rooted at
   `dist/web`. It must register before `app/provider/web.go`, which resolves it.
-- `web/views/` holds the embedded templates; `web/views/views.go` is the
-  `//go:embed` that puts them in the binary. `web/resources/` is CSS/JS source
-  and `web/public/` is hand-authored static files.
+- `web/views/` holds the embedded templates and any optional server-side
+  `.lua`/`.tl`/`.fnl` template scripts; `web/views/views.go` is the
+  `//go:embed all:*` that puts the whole tree in the binary. `web/resources/`
+  is CSS/JS source and `web/public/` is hand-authored static files.
 - `config/` holds per-namespace TOML, and `config/schema.cue` is where your own
   constraints go. See [[Configuration]].
 
@@ -445,11 +446,13 @@ func (c *Home) Greet(ctx *echo.Context) error {
 }
 ```
 
-`web/views/views.go` embeds `layouts` and `pages` into the binary, and
-`app/provider/view.go` hands that filesystem to the provider:
+`web/views/views.go` embeds the whole views tree into the binary with
+`//go:embed all:*`, so templates, Markdown pages, and any `.lua`/`.tl`/`.fnl`
+template scripts at any depth load, and `app/provider/view.go` hands that
+filesystem to the provider:
 
 ```go
-//go:embed layouts pages
+//go:embed all:*
 var Files embed.FS
 ```
 
@@ -467,7 +470,10 @@ The view provider resolves the server from the container, so it must appear
 after the web provider in `app/boot.go`. Changing a template requires a restart
 because the engine is parsed once at construction; changing the handler's data
 does not. [[Views]] covers the engine API, Markdown and Jade preprocessors, and
-the `Partial` path for fragments.
+the `Partial` path for fragments. To add server-side helpers or data defaults
+beside the templates, drop a `.lua`, `.tl`, or `.fnl` file under `web/views/`;
+[[Template scripts]] walks through a helper and component directory, and
+[[Lua template scripts]] is the reference.
 
 > [!WARNING]
 > The starter layout calls a single `content` block, and all templates are

@@ -878,6 +878,7 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 	assertExampleIndexIdentity(t, index)
 	assertExampleEntryFeatures(t, read("guides/getting-started/index.html"))
 	assertExampleSectionLayouts(t, read)
+	assertExampleTemplateScripts(t, read("guides/template-scripts/index.html"))
 
 	assertExampleBreadcrumbs(t, read)
 	assertExampleStats(t, read)
@@ -907,6 +908,26 @@ func assertExampleEntryFeatures(t *testing.T, entry string) {
 	for _, want := range []string{`class="infobox `, `class="callout callout--tip"`, `href="/guides/theming"`} {
 		if !strings.Contains(entry, want) {
 			t.Errorf("example entry missing %q", want)
+		}
+	}
+}
+
+// assertExampleTemplateScripts checks the example's colocated .lua/.tl/.fnl
+// template scripts rendered through both a .gotmpl and a .pug partial on the
+// Template scripts guide page.
+func assertExampleTemplateScripts(t *testing.T, entry string) {
+	t.Helper()
+
+	for _, want := range []string{
+		`data-script-demo="gotmpl"`,
+		`data-script-demo="pug"`,
+		`<span class="inline-flex rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs">template scripts demo</span>`,
+		`<span class="inline-flex rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs">Template scripts</span>`,
+		"fennel:demo edition",
+		`<p class="m-0">pug:world</p>`,
+	} {
+		if !strings.Contains(entry, want) {
+			t.Errorf("example template-scripts entry missing %q", want)
 		}
 	}
 }
@@ -1021,8 +1042,8 @@ func assertExampleStats(t *testing.T, read func(string) string) {
 	index := read("index.html")
 	for _, want := range []string{
 		`data-stats-freshness`,
-		"1 verified · 1 expired · 2 unverified",
-		"25% verified",
+		"2 verified · 1 expired · 2 unverified",
+		"40% verified",
 		`href="/stats"`,
 	} {
 		if !strings.Contains(index, want) {
@@ -1041,7 +1062,7 @@ func assertExampleStats(t *testing.T, read func(string) string) {
 		"Stats",
 		"red links",
 		`data-stats-freshness`,
-		"25% verified",
+		"40% verified",
 		`data-stats-expired`,
 		"Stale pages",
 		"days stale",

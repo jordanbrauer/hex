@@ -91,6 +91,12 @@ Framework bindings and command plugins are separate mechanisms, and mixing them
 up is the usual first mistake: a plugin cannot see `db`, `cache`, or your domain
 module, and a binding is not a command.
 
+Server-side templates have a fourth, separate surface: directory-scoped
+`.lua`/`.tl`/`.fnl` template scripts in the view/theme template filesystem.
+They are view logic with safe standard libraries only, not the app's `lua`
+environment, so they cannot `require` `db` or other modules. [[Lua template
+scripts]] is the reference and [[Template scripts]] is the guide.
+
 ## Wire the shared environment
 
 The scaffolder already wires it. `app/provider/lua.go` is the whole provider:

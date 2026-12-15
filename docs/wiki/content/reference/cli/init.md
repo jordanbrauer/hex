@@ -165,7 +165,9 @@ its config:
 `app/provider/{view,disk,frontend}.go`, `app/controller/home.go`, and
 `config/disk.toml`. `--frontend ts` swaps the inline script for
 `web/tsconfig.json`, `web/vite.config.js`, and `web/resources/js/app.ts`, and a
-later `just build-fe` writes `dist/web`.
+later `just build-fe` writes `dist/web`. The generated `web/views/views.go`
+uses `//go:embed all:*`, so templates and optional `.lua`/`.tl`/`.fnl`
+template scripts at any depth are embedded.
 
 The frontend turns on the built-asset path, which adds two provider
 registrations to `app/boot.go` beyond the view provider:

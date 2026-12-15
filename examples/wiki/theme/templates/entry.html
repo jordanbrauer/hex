@@ -24,6 +24,10 @@
   </nav>
   {{end}}
   <div class="content">{{.Entry.HTML}}</div>
+  {{if eq .Entry.Slug "/guides/template-scripts"}}
+  {{template "partials/script-demo" .}}
+  {{template "partials/pug-demo" .}}
+  {{end}}
   {{if .Entry.Missing}}
   <aside class="mt-8 border-t border-line pt-4 text-sm"><strong>Missing pages:</strong> {{range .Entry.Missing}}<span class="wikilink wikilink--missing">{{.}}</span> {{end}}</aside>
   {{end}}

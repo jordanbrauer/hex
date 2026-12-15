@@ -1,0 +1,6 @@
+{{ define "partials/script-demo" }}
+<aside class="script-demo mb-4 rounded-hex border border-line bg-surface px-4 py-3 text-sm" data-script-demo="gotmpl">
+  <p class="m-0">{{ script_badge .site_edition }} · {{ teal_badge .docs_section }} · {{ fennel_label .docs_edition }}</p>
+  <p class="m-0 text-muted">This .gotmpl partial calls funcs and reads map data defaults from colocated .lua, .tl, and .fnl scripts.</p>
+</aside>
+{{ end }}

@@ -541,9 +541,10 @@ With `--dev`, editing a markdown file rebuilds the site after a short debounce;
 reload the browser to see it. Change `acme run nightly` to `acme run weekly` in
 `content/guides/getting-started.md`, save, and the next request serves the new
 text. The watcher fingerprints the content tree (pages, `site.toml`, and
-colocated `.lua` scripts), the theme's templates and assets, and the project
-frontend; a reload re-resolves the profile, so section, layout, Markdown,
-search, hook/block, and asset changes land without a restart. Requests already
+colocated `.lua` pipeline scripts), the theme's templates and assets (including
+theme `.lua`/`.tl`/`.fnl` template scripts), and the project frontend; a reload
+re-resolves the profile, so section, layout, Markdown, search, hook/block,
+template-script, and asset changes land without a restart. Requests already
 in flight finish against the snapshot they started with, and a broken edit is
 logged while the previous site keeps serving.
 
@@ -582,6 +583,29 @@ the later layer winning, so a brand layer can override `header.html` and
 `color-accent` while inheriting every page template. That is app code rather
 than CLI configuration; [[Site rendering and themes]] has the full contract,
 template function list, and the view model for every page.
+
+### Template scripts
+
+A theme can carry server-side Lua, Teal, or Fennel helpers beside its
+templates. Any `.lua`, `.tl`, or `.fnl` file under `theme/templates/` is loaded
+before the templates are parsed and scoped to its directory and descendants:
+
+```text
+theme/templates/
+├── helpers.lua          root scope: funcs + map data defaults
+└── partials/
+    ├── badge.tl         partials scope
+    └── header.html
+```
+
+For example, a `theme/templates/helpers.lua` exporting `greeting` and `brand`
+makes both available to every theme page; `local` definitions stay private, and
+a theme view value (or handler map key) still overrides a script default.
+`.gotmpl`, `.html`, opted-in Markdown templates, and Pug overrides share the
+same scope. Scripts apply to the live preview and static export alike, and
+`--dev` reloads when they change. The full rules, `SafeHTML`, embedding, and
+limitations are in [[Lua template scripts]]; [[Template scripts]] builds a
+colocated helper and component directory step by step.
 
 ## Add a frontend, or don't
 

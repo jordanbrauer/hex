@@ -33,6 +33,12 @@ engine]], and the view page stages the catalogue maps onto in ADR-0028
 (`docs/adr/0028-unified-view-docs-pipeline.md`). [[Build and style a docs
 site]] shows the build they hook into.
 
+> [!NOTE]
+> Site hooks and blocks are build-pipeline scripts loaded from the profile's
+> script source. They are not template scripts: helpers and data defaults
+> colocated with theme templates are a separate view feature described in
+> [[Lua template scripts]].
+
 ## Registering a Go hook
 
 Register from an app provider's `Register`, after `site/provider` (which binds the

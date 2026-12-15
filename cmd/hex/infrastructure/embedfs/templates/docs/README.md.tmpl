@@ -32,10 +32,11 @@ hex gen docs --serve --dev
 
 Theme templates can live at any depth under `theme/templates/`. Place any
 `.lua`, `.tl`, or `.fnl` file beside them to export top-level globals as
-template funcs or map-root data; directory scopes apply to the templates in
-that directory and their descendants. Scripts are server-side only and are
-loaded before the theme templates are parsed for both `hex gen docs` and its
-live preview.
+template funcs or map-root data; `local` definitions stay private. There is no
+special filename and no export table — every script file is discovered and
+directory scopes apply to the templates in that directory and their
+descendants. Scripts are server-side only and are loaded before the theme
+templates are parsed for both `hex gen docs` and its live preview.
 
 `hex make docs` also adds `docs-install`, `docs-fe`, `docs-build`, and
 `docs-serve` to the project justfile and ignores the docs build output in

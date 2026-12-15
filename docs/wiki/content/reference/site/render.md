@@ -71,7 +71,8 @@ A theme directory looks like this:
 ```text
 theme/
   theme.toml        optional: [theme] name, [tokens] …
-  templates/        required: pages, plus partials/ by convention
+  templates/        required: pages, partials/ by convention, plus optional
+                    .lua/.tl/.fnl template scripts beside them at any depth
   assets/           optional: static files served under the asset prefix (default /assets/)
 ```
 
@@ -176,6 +177,9 @@ func main() {
 
 The renderer merges its own functions with the theme's. A theme may override any
 of them by declaring the same key in `WithFuncs` or its `Funcs()`.
+`jade.RuntimeFuncMap()` sits under those layers through `jade.MergeFuncs`, and
+the theme's directory-scope template scripts overlay the root FuncMap and map
+data through the same `view.Bundle`; see [[Lua template scripts]].
 
 | Function | Signature | Meaning |
 |---|---|---|
@@ -231,9 +235,10 @@ fields:
 theme needs no width argument); `ServerErrorView.Status` carries the HTTP
 status. Nested values stay the typed domain values, so existing field access
 such as `.Entry.Title` and `.Site.Title` is unchanged. The renderer does the
-mapping explicitly with no reflection, and future template-scope script values
-can merge into the same root map without changing the data model. See [[Views]]
-for the map-root versus struct rule.
+mapping explicitly with no reflection, and directory-scope template script
+values merge into the same root map without changing the data model. See
+[[Views]] for the map-root versus struct rule and [[Lua template scripts]] for
+the scripts themselves.
 
 The `stats` page is **optional**: a theme without a `stats` template leaves the
 route answering 404 with the themed not-found page (never a 500) and adds no
@@ -243,15 +248,20 @@ the provider's.
 Templates are parsed through [[Views]]'s `view.NewBundle` over the theme's
 merged overlay FS, with `.html` and `.gotmpl` extensions plus `.jade`/`.pug`
 preprocessors (`theme.ViewBundle` supplies them). A theme overrides a page by
-shipping the same base name in either syntax. A `partials/` directory is a
-convention, not a requirement: the search page's htmx fragment is the one
-partial the renderer names itself.
+shipping the same base name in either syntax. Before parsing, the renderer loads
+any `.lua`, `.tl`, or `.fnl` template scripts from that same merged overlay FS
+through `hex/view/lua`; a brand overlay can override or shadow a script just
+like a template, and the renderer closes its pooled Lua states on reload or
+shutdown. A `partials/` directory is a convention, not a requirement: the search
+page's htmx fragment is the one partial the renderer names itself. See
+[[Lua template scripts]].
 
 ## API
 
 | Symbol | Signature | Notes |
 |---|---|---|
 | `New` | `func New(s *site.Site, opts Options) (*Renderer, error)` | Parses the theme and validates `Options.Theme`. |
+| `Close` | `func (r *Renderer) Close() error` | Releases pooled Lua states owned by the theme's template scripts; safe to call twice. |
 | `Index`, `Entry`, `Section`, `Tag`, `Tags`, `Lexicon`, `Stats`, `Search`, `SearchFragment`, `NotFound`, `ServerError` | `(w io.Writer, …) error` | Render one page into a writer. |
 | `HasPage` | `func (r *Renderer) HasPage(name string) bool` | Whether the theme defines a page template. |
 | `SearchIndexJSON` | `func (r *Renderer) SearchIndexJSON() ([]byte, error)` | The browser search payload. |
@@ -305,6 +315,7 @@ drift (see [[Site engine]]).
 |---|---|
 | `Options.Theme` nil | `render: Options.Theme is required` |
 | Theme parse error | `render: parse templates: …` |
+| Theme template script fails to load | `render: load template scripts: …` naming the script path |
 | Theme has no `templates/` directory | `theme: … (a theme directory needs a templates/ dir)` |
 | Render a page whose template is missing | `render: execute <name>: …` |
 | Call `Stats` without a `stats` template | error and nothing written; the provider checks `HasPage` first |
@@ -319,6 +330,10 @@ drift (see [[Site engine]]).
 - The renderer reads the `site.Site` it was built with. To pick up new content,
   build a new site and renderer and swap them — that is what the provider's
   reload does.
+- Template scripts load once per renderer build and borrow pooled Lua states
+  per function call, so concurrent renders are safe; `Close` waits for active
+  calls before releasing the pools. See [[Lua template scripts]] for the
+  per-state mutable-state caveat.
 - The theme's filesystems are read-only by contract. The renderer never writes
   to them, and the static export copies assets out.
 - `Options.Now` is for tests and reproducible builds; the provider leaves it nil.
@@ -341,5 +356,5 @@ drift (see [[Site engine]]).
   the renderer builds on; see [[Views]].
 - Tests: `site/render/render_test.go`, `site/theme/theme_test.go`,
   `site/theme/fromdir_test.go`, `view/bundle_test.go`
-- Related: [[Site engine]], [[Site hooks]], [[Views]], [[Assets]],
-  [[HTTP server]]
+- Related: [[Site engine]], [[Site hooks]], [[Views]], [[Lua template scripts]],
+  [[Assets]], [[HTTP server]]

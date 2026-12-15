@@ -400,6 +400,8 @@ which the web provider mounts under `/assets`:
 `dist/web` in `config/disk.toml`) and `publicFiles` serves `web/public` at `/`
 through `web.Static`. The generated layout references built files with
 `asset "css/app.css"`, never a hard-coded `/css`, `/js`, or `/vendor` URL.
+`web/views/views.go` uses `//go:embed all:*`, so templates and optional
+`.lua`/`.tl`/`.fnl` template scripts at any depth are embedded.
 
 It also wires the generators' registrations and appends the frontend ignore
 rules to `.gitignore`, creating the file when absent:
