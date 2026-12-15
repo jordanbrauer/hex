@@ -460,6 +460,9 @@ Hex-side implications:
 - A base/`extends` target is also loaded as a template by `view`; the plan
   needs a convention for include/base files versus page templates to avoid
   duplicate definitions.
+- Lua/Teal/Fennel template scripts, directory scopes, map-first data, and the
+  no-component-registry decision are recorded in
+  [`doc-11`](doc-11 - Lua-template-scripts-and-directory-scopes.md).
 
 ---
 
@@ -724,6 +727,8 @@ for grooming:
 
 - `../jade/PLAN.md` — Pug/Jade compiler plan, FS-aware compiler, template
   scripts, expression language, Lua staging.
+- [`doc-11`](doc-11 - Lua-template-scripts-and-directory-scopes.md) — Lua
+  template scripts, directory scopes, map-first data, component conventions.
 - `backlog/docs/doc-1 - Hex-Framework-Plan.md` — framework scope/package
   roster.
 - `backlog/docs/doc-2 - Follow-ups-and-Ideas.md` — deferred items.

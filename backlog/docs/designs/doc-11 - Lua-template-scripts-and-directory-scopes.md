@@ -1,0 +1,252 @@
+---
+id: doc-11
+title: Lua template scripts and directory scopes
+type: specification
+created_date: '2026-12-15T17:11:00Z'
+updated_date: '2026-12-15T17:11:00Z'
+---
+# Lua template scripts and directory scopes
+
+**Status:** agreed design — planning only. Not an ADR and no implementation yet.
+
+**Date:** 2026-12-12
+
+**Scope:** server-side Lua/Teal/Fennel template scripts, their exports and data,
+template scopes, embedding, and the boundary between server-side view logic and
+client-side components (HTMX, Alpine, etc.).
+
+This design follows Algernon's template model: the template context is a map
+containing script functions and values, not a typed Go view model that has to be
+merged with script data.
+
+---
+
+## 1. Principles
+
+- Scripts are server-side view logic, like templates; they belong in the
+  template filesystem and template embed.
+- There is no component registry and no `component()` helper. Directory scopes
+  plus ordinary templates/includes/mixins are the primitives; server-side
+  "components" are a convention users build from them.
+- Client components stay client-side: Lua and template helpers never execute
+  HTMX/Alpine code.
+- Script files are arbitrary `.lua`, `.tl`, or `.fnl` files. `data.lua` is only
+  a convention, not a special filename.
+- No export table: top-level globals are the export surface; `local` is private.
+- One scoped template context is a map; functions live in `template.FuncMap` and
+  values are root map entries.
+- Existing `view.Render(any)` stays compatible; a typed Go struct can still be
+  rendered, but script **values** are merged only into map contexts. Script
+  **functions** work with any data shape.
+
+---
+
+## 2. Script discovery and execution
+
+A script is any `.lua`, `.tl`, or `.fnl` file under the view/theme filesystem:
+
+```text
+web/views/
+├── helpers.lua
+├── pages/
+│   ├── page_helpers.lua
+│   └── home.pug
+└── components/
+    └── button/
+        ├── component.pug
+        └── component.lua
+```
+
+- `.lua` executes directly.
+- `.tl` compiles through `hex/lua/teal`.
+- `.fnl` compiles through `hex/lua/fennel`.
+- Scripts load once at engine build/reload, before templates are parsed.
+- Scripts in the same directory share a scope environment and can call each
+  other's globals. Parent-directory globals are visible to child scopes.
+- A script executes in an environment with the standard safe libraries; OS/IO/
+  database capabilities are not exposed automatically.
+- The loader snapshots the environment before/after execution and collects the
+  new top-level globals.
+- Standard library tables and internal helpers are not exported.
+- The environment is trusted app code (decision-6/decision-12 posture); caching
+  compiled chunks and Lua state pooling are implementation performance work.
+
+## 3. Export contract
+
+No explicit export table is required.
+
+- Top-level global function -> `template.FuncMap` entry.
+- Top-level global non-function value -> template root data field.
+- Top-level `local` function/value -> private to that script.
+- Returned values/tables are not an export mechanism; globals are.
+- Same-scope duplicate names are load-time errors naming both scripts.
+- Child scopes may shadow parent names (normal lexical scoping).
+- Sibling directories do not see each other's globals.
+- Handler data overrides script default values on collision.
+
+Example:
+
+```lua
+-- web/views/components/button/component.lua
+local function size_class(size)
+  return "btn-" .. size
+end
+
+function button_class(variant, size)
+  return "btn btn-" .. variant .. " " .. size_class(size)
+end
+
+default_variant = "primary"
+brand = "Acme"
+```
+
+`component.pug` and any template in the same or a descendant scope can call
+`button_class(...)`. `size_class` is private. The root map gets `brand` and
+`default_variant` as data defaults.
+
+## 4. Template context: map-first
+
+Algernon builds one global template context map containing script functions and
+values. `html/template` separates functions (`FuncMap`) from root data, so hex
+uses the same model in two layers:
+
+- script functions -> `template.FuncMap`;
+- script values -> root `map[string]any`, merged with handler map data.
+
+```go
+data := map[string]any{
+    "Title": "Dashboard",
+    "User":  map[string]any{"Name": "Ada"},
+}
+```
+
+Pug:
+
+```pug
+h1= Title
+p= greet(User.Name)
+footer #{brand}
+```
+
+Go template:
+
+```html
+<h1>{{ .Title }}</h1>
+<p>{{ greet .User.Name }}</p>
+<footer>{{ .brand }}</footer>
+```
+
+Script `brand` merges into the root map; `greet` is a function; handler data
+wins over script defaults.
+
+### Typed struct data
+
+`view.Render` still accepts a struct. Script **functions** work normally; script
+**values** are not merged into a struct root and must be accessed through a map
+context or a function. There is no reflection conversion, struct rewriting, or
+method-preserving bridge. If a template wants bare script values, it uses a map
+root.
+
+The site renderer currently passes typed view-model structs. Those templates
+continue to work. To use bare script values in site themes, `site/render` can
+pass map view models at the render boundary (its view models are field-only and
+have no methods); this is an integration decision, not a new data model.
+
+## 5. Per-directory scopes
+
+Scopes are lexical by template directory:
+
+1. the template's own directory scripts;
+2. parent directory scripts;
+3. … up to the view root.
+
+Rules:
+
+- Root scripts apply everywhere.
+- A directory's scripts apply to that directory and its descendants.
+- Siblings are isolated.
+- A child scope shadows a parent name with the same name.
+- Same-scope duplicate definitions are load errors.
+- Pug `include`/`extends` are compile-time inlining and therefore use the
+  caller's template scope; included component-local scripts do not leak into the
+  caller.
+- `html/template` partials behave by the same rule: a template's scope is its
+  directory's inherited scope.
+- Templates are compiled with their scope's FuncMap/data defaults; this requires
+  per-scope template sets in `view` rather than one global FuncMap.
+
+## 6. Components are conventions, not an API
+
+There is no `component()` function and no component registry. A "server-side
+component" is simply a directory convention:
+
+```text
+web/views/components/button/
+├── component.pug
+└── component.lua
+```
+
+The template uses `include`/mixins and its local scripts; the directory scope
+keeps its helpers/data local to that directory and descendants. Client-side
+components remain HTMX/Alpine/etc. This keeps one way to write templates and
+scripts.
+
+## 7. Embedding and provider wiring
+
+Scripts are part of the template embed because they are server-side view logic.
+
+- Generated `web/views/views.go` must embed scripts at arbitrary depths (for
+  example `//go:embed all:.` or an equivalent explicit set), not only
+  `layouts`/`pages`.
+- `site/theme` templates FS carries theme scripts; overlays resolve the merged
+  FS before script loading.
+- `hex/view/provider` and `site/render` construct the scoped loader before
+  template parsing.
+- `hex make frontend` / `hex make docs` templates and docs examples must reflect
+  the new embed shape.
+
+## 8. Runtime bridge
+
+`hex/view/lua` (working name) owns:
+
+- script discovery and per-scope environments;
+- Lua/Teal/Fennel compilation;
+- Go↔Lua argument/return conversion through `hex/lua/conv`;
+- `(value, err)` return convention and error propagation;
+- `template.HTML`/`SafeHTML` for trusted output;
+- script and function caching; Lua state pooling for concurrent renders;
+- merging `jade.RuntimeFuncMap()` with script/app funcs when Jade is used.
+
+The compiler does not change: Pug sees ordinary function calls; `.gotmpl`,
+Markdown, and Pug all use the same FuncMap.
+
+## 9. Out of scope
+
+- Component registry/`component()` render boundary.
+- Lua expressions/control flow in templates (L2/L3).
+- Lua-backed `while` loops and unbuffered `-` code.
+- Sandboxing untrusted scripts.
+- Replacing `html/template` as the default engine.
+
+## 10. Proposed work layout (m-12)
+
+Not created yet; intended to be groomed into tickets:
+
+1. **Design record** — this document plus updates to `doc-10` and
+   `../jade/PLAN.md`.
+2. **`view`: directory scopes** — scope tree, per-scope template sets,
+   inheritance/shadowing/duplicate errors, `Render`/`Partial` dispatch; test with
+   Go funcs/data only.
+3. **`view/lua`: script discovery/export** — arbitrary `.lua`/`.tl`/`.fnl`,
+   Teal/Fennel compilation, shared scope env, globals -> funcs/map data, `local`
+   privacy, collision errors; load before parse.
+4. **`view/lua`: runtime bridge** — conv, tuple errors, SafeHTML, caching, state
+   pooling, concurrency.
+5. **Provider/site integration** — `view/provider`, `site/render`, preview,
+   gen docs, theme overlays, embedded script FS, scaffold embed patterns.
+6. **Docs/examples** — reference, guide, component-style directory example,
+   `.gotmpl` + preprocessor coverage.
+7. **Jade integration** — TASK-61 adoption merges `jade.RuntimeFuncMap()` and
+   script funcs; Pug call coverage.
+
+`m-13` component registry is tabled and not part of this plan.
