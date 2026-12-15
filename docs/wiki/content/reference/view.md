@@ -1,7 +1,7 @@
 ---
 title: Views
-summary: "The html/template engine and the framework's page pipeline: the Page model and Scan/Render loader, strict YAML frontmatter, shared Markdown defaults, Jade/Pug preprocessors, the template Bundle seam, map-root versus struct data, and the Render/Partial API."
-aliases: [view, hex/view, view engine, templates, html/template, gotmpl, layouts, partials, markdown pages, markdown templates, frontmatter, page loader, view bundle, jade, pug, htmx fragments, hex/view/md, hex/view/jade]
+summary: "The html/template engine and the framework's page pipeline: the Page model and Scan/Render loader, strict YAML frontmatter, shared Markdown defaults, Jade/Pug preprocessors, the template Bundle seam, directory template scopes, map-root versus struct data, and the Render/Partial API."
+aliases: [view, hex/view, view engine, templates, html/template, gotmpl, layouts, partials, directory scopes, template scopes, markdown pages, markdown templates, frontmatter, page loader, view bundle, jade, pug, htmx fragments, hex/view/md, hex/view/jade]
 tags: [reference, templates]
 verified_until: 2027-06-08
 infobox:
@@ -110,6 +110,7 @@ a `func(*config)`, applied before parsing.
 | `WithExtension(ext string)` | Accept files ending in `ext` as raw `html/template` source. Call once per extension. |
 | `WithPreprocessor(ext string, fn Preprocessor)` | Accept `ext` and run `fn` on its source before parsing. Registering `.md` here replaces first-class Markdown page handling. |
 | `WithDir(dir string)` | Scan this subdirectory of the FS instead of the root. |
+| `WithScopes(scopes *ScopeTree)` | Attach per-directory template funcs and data defaults. Nil keeps the single root-scope behavior. |
 | `WithMarkdown(md Markdown)` | Configure the shared goldmark pipeline for first-class `.md` pages. Without it the engine uses `DefaultMarkdown()`. |
 | `WithMarkdownTemplates()` | Opt first-class `.md` pages into `html/template` parsing after Markdown conversion. Off by default; never enabled by the docs profile. |
 
@@ -144,15 +145,50 @@ and preprocessor errors both fail `New` with the file path in the message.
 | `Dir string` | Subdirectory to scan; empty scans the root. |
 | `Extensions []string` | Raw `html/template` extensions, e.g. `.html`, `.gotmpl`. |
 | `Preprocessors map[string]Preprocessor` | Extension → source translator, e.g. `.jade` → `hex/view/jade.Preprocess`. |
-| `Funcs template.FuncMap` | Template funcs available to every template. |
+| `Funcs template.FuncMap` | Template funcs available to every template; root baseline that overrides a same-named root scope entry and may be shadowed by a child scope. |
 | `Asset func(string) string` | Registers the `asset` func when non-nil; `Funcs` wins if both define `asset`. |
+| `Scopes *ScopeTree` | Lexical directory scope tree; nil keeps the single root-scope behavior. |
 | `Options []Option` | Applied last, so options win over bundle fields. |
 
 `NewBundle` applies fields in a fixed order: `Dir`, `Extensions`,
-`Preprocessors` (sorted by extension), `Asset`, `Funcs`, then `Options`. When
-both `Extensions` and `Preprocessors` are empty the engine keeps its default
-`.gotmpl` extension. `view` stays unaware of asset storage: callers pass a
-resolved URL function.
+`Preprocessors` (sorted by extension), `Asset`, `Funcs`, `Scopes`, then
+`Options`. When both `Extensions` and `Preprocessors` are empty the engine
+keeps its default `.gotmpl` extension. `view` stays unaware of asset storage:
+callers pass a resolved URL function.
+
+## Directory template scopes
+
+`view.ScopeTree` is the Go foundation for lexical per-directory template
+scopes, the seam a script loader uses to supply discovered funcs and data
+without changing engine construction. `NewBundle` receives it through
+`Bundle.Scopes`; `view.New` receives it through `WithScopes`. A tree whose
+only entries are in the root directory keeps one template set, and a nil tree
+preserves the original single-scope behavior.
+
+Add a source's exports with `ScopeTree.Add(dir, source, funcs, data)`: `dir` is
+slash-separated relative to the template scan root (`""` or `"."` is the root),
+`source` labels the origin for error messages, and functions and data share one
+lexical name space per directory. The rules are:
+
+- Root entries are inherited by every template.
+- Entries in a directory apply to that directory and all descendants.
+- A child scope shadows a same-named parent entry.
+- Sibling scopes are isolated and cannot see each other's entries.
+- A duplicate name in the same directory is a load error naming both sources.
+
+Functions work with either map or struct render data. Data defaults merge only
+into a `map[string]any` root — a handler value wins on collision, the caller's
+map is not mutated, and a struct root receives functions without bare data
+defaults. `Render` and `Partial` select the template scope by template path,
+so inherited parent templates and partials work while `Partial` dispatches a
+block through its defining template's scope.
+
+Pug `include` and `extends` are compile-time inlining: the included or extended
+source becomes part of the caller's template before `html/template` parsing
+and therefore uses the caller's scope, not the included component directory's
+scope. An included component's local funcs do not leak into the caller; the
+component template rendered directly through its own path still uses its own
+scope.
 
 ## API
 
@@ -165,6 +201,8 @@ resolved URL function.
 | `Lookup` | `func (e *Engine) Lookup(name string) *template.Template` | The underlying template, or nil. For tests and lower-level rendering. |
 | `Preprocessor` | `type Preprocessor func(name string, source []byte) (string, error)` | The extension seam. |
 | `Bundle`, `NewBundle` | `struct`, `func(Bundle) (*Engine, error)` | The single engine-construction seam shared with `view/provider` and `site/render`. |
+| `ScopeTree`, `NewScopeTree` | `struct`, `func() *ScopeTree` | Per-directory template scope tree; `Add(dir, source, funcs, data)` records one named source's exports with duplicate detection. |
+| `WithScopes` | `func(*ScopeTree) Option` | `view.New` option that attaches a directory scope tree. |
 | `Loader`, `Page`, `Heading` | `struct` | The Markdown page pipeline and page model. |
 | `Loader.Scan`, `Loader.Render`, `Loader.Load`, `Loader.RenderInline` | methods on `*Loader` | Two-phase load (frontmatter only, then bodies) and one-shot/inline helpers. |
 | `ParseFrontmatter` | `func([]byte) (map[string]any, []byte, []byte, error)` | The strict frontmatter parser shared with `content` and `site`; returns meta, raw YAML, and body. |

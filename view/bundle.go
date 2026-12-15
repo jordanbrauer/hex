@@ -8,12 +8,13 @@ import (
 
 // Bundle is the declarative description of one view template set: the
 // template filesystem (which may be an overlay), the file extensions and
-// preprocessors to load, template functions, and the optional asset URL
-// resolver. NewBundle is the single engine-construction seam shared by
-// hex/view/provider and profile renderers such as hex/site/render, so
-// extension, preprocessor, function, and asset wiring cannot drift between
-// them. Later per-scope template data (m-12) extends this bundle rather than
-// adding a second construction path.
+// preprocessors to load, template functions, the optional asset URL
+// resolver, and the per-directory template scope tree. NewBundle is the
+// single engine-construction seam shared by hex/view/provider and profile
+// renderers such as hex/site/render, so extension, preprocessor, function,
+// asset, and scope wiring cannot drift between them. Script loaders supply
+// their discovered funcs and data through Scopes rather than adding a second
+// construction path.
 type Bundle struct {
 	// Templates is the template filesystem. Required.
 	Templates fs.FS
@@ -34,7 +35,9 @@ type Bundle struct {
 	Preprocessors map[string]Preprocessor
 
 	// Funcs are template functions available to every template. When both
-	// Asset and Funcs define "asset", Funcs wins.
+	// Asset and Funcs define "asset", Funcs wins. Funcs are the root baseline:
+	// a child scope shadows a same-named func, and a same-named root scope
+	// entry is overridden by Funcs.
 	Funcs template.FuncMap
 
 	// Asset resolves a template asset name to a URL and is registered as the
@@ -43,6 +46,11 @@ type Bundle struct {
 	// unchanged.
 	Asset func(string) string
 
+	// Scopes is the lexical directory scope tree discovered by the caller or a
+	// scope loader. Nil keeps the single root-scope behavior. A scope tree
+	// whose only entries are in the root directory also stays a single set.
+	Scopes *ScopeTree
+
 	// Options are applied last, after every bundle field, for Markdown and
 	// consumer-specific configuration.
 	Options []Option
@@ -50,10 +58,10 @@ type Bundle struct {
 
 // NewBundle builds an Engine from b. Fields apply in a fixed order: Dir, raw
 // Extensions, Preprocessors (sorted by extension), the injected Asset func,
-// Funcs, then Options. Options therefore win over bundle fields, and Funcs
-// overrides Asset when both define "asset".
+// Funcs, Scopes, then Options. Options therefore win over bundle fields, and
+// Funcs overrides Asset when both define "asset".
 func NewBundle(b Bundle) (*Engine, error) {
-	opts := make([]Option, 0, len(b.Extensions)+len(b.Preprocessors)+len(b.Options)+3)
+	opts := make([]Option, 0, len(b.Extensions)+len(b.Preprocessors)+len(b.Options)+4)
 
 	if b.Dir != "" {
 		opts = append(opts, WithDir(b.Dir))
@@ -80,6 +88,10 @@ func NewBundle(b Bundle) (*Engine, error) {
 
 	if len(b.Funcs) > 0 {
 		opts = append(opts, WithFuncs(b.Funcs))
+	}
+
+	if b.Scopes != nil {
+		opts = append(opts, WithScopes(b.Scopes))
 	}
 
 	opts = append(opts, b.Options...)

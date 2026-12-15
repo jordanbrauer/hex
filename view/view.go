@@ -12,7 +12,13 @@
 //
 // Templates use standard html/template syntax, so layouts and partials compose
 // via {{ template "name" . }}. hex ships no additional syntax or helpers —
-// consumers add funcs via WithFuncs. Markdown pages are content by default:
+// consumers add funcs via WithFuncs, and optional directory scopes via
+// WithScopes and ScopeTree. A ScopeTree supplies per-directory funcs and data
+// defaults that inherit to descendants, shadow parent names in child scopes,
+// and stay isolated between siblings; Render and Partial select the scope from
+// the template's path, and Pug include/extends are compile-time inlining that
+// uses the caller's scope. A view with no child scopes keeps the original
+// single template-set behavior. Markdown pages are content by default:
 // literal {{ stays literal and template actions require the explicit
 // WithMarkdownTemplates opt-in.
 //
@@ -31,7 +37,6 @@ import (
 	"strings"
 
 	"github.com/labstack/echo/v5"
-	"github.com/yuin/goldmark"
 )
 
 // Preprocessor converts arbitrary template source (e.g. Jade/Pug,
@@ -43,13 +48,14 @@ import (
 // an empty string is treated as "skip this template".
 type Preprocessor func(name string, source []byte) (string, error)
 
-// Engine holds a parsed template set + optional per-render helpers.
+// Engine holds the parsed template sets + optional per-render helpers.
 type Engine struct {
-	tmpl  *template.Template
-	fsys  fs.FS
-	dir   string
-	exts  map[string]Preprocessor
-	pages map[string]string
+	tmpl   *template.Template
+	fsys   fs.FS
+	dir    string
+	exts   map[string]Preprocessor
+	pages  map[string]string
+	scopes *engineScopes
 }
 
 // Option configures a new Engine.
@@ -62,6 +68,7 @@ type config struct {
 	markdown          Markdown
 	markdownSet       bool
 	markdownTemplates bool
+	scopes            *ScopeTree
 }
 
 // WithFuncs registers template funcs available in every template. Calls
@@ -137,6 +144,14 @@ func WithDir(dir string) Option {
 	return func(c *config) { c.dir = dir }
 }
 
+// WithScopes attaches a directory scope tree to the engine. Scope entries are
+// relative to the template scan root, inherited by descendant directories,
+// and shadowed by child scopes. A nil tree keeps the single root-scope
+// behavior.
+func WithScopes(scopes *ScopeTree) Option {
+	return func(c *config) { c.scopes = scopes }
+}
+
 // WithMarkdown configures the shared goldmark pipeline used by first-class
 // .md pages. Without it the engine uses DefaultMarkdown. Callers opting into
 // raw HTML or heading attributes start from DefaultMarkdown and set Unsafe or
@@ -190,128 +205,19 @@ func New(fsys fs.FS, opts ...Option) (*Engine, error) {
 		scanDir = "."
 	}
 
-	root := template.New("")
-	if cfg.funcs != nil {
-		root = root.Funcs(cfg.funcs)
-	}
-
-	pages := map[string]string{}
-	if err := parseTemplates(fsys, scanDir, root, cfg, cfg.markdown.Build(), pages); err != nil {
+	scopes, pages, err := buildEngineScopes(fsys, scanDir, cfg)
+	if err != nil {
 		return nil, err
 	}
 
 	return &Engine{
-		tmpl:  root,
-		fsys:  fsys,
-		dir:   scanDir,
-		exts:  cfg.exts,
-		pages: pages,
+		tmpl:   scopes.root.tmpl,
+		fsys:   fsys,
+		dir:    scanDir,
+		exts:   cfg.exts,
+		pages:  pages,
+		scopes: scopes,
 	}, nil
-}
-
-// parseTemplates walks fsys under scanDir and parses every matching template
-// and first-class Markdown page into root or pages. A scan root that does not
-// exist is not an error: it yields an engine with no pages.
-func parseTemplates(fsys fs.FS, scanDir string, root *template.Template, cfg config, md goldmark.Markdown, pages map[string]string) error {
-	err := fs.WalkDir(fsys, scanDir, func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-
-		if d.IsDir() {
-			return nil
-		}
-
-		return parseTemplateFile(fsys, scanDir, root, cfg, md, pages, p)
-	})
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-
-	return nil
-}
-
-// parseTemplateFile parses one template file into root, running its
-// preprocessor when the extension has one. A preprocessor that returns an
-// empty string skips the file; templates are named by their path relative to
-// the scan root, minus the extension. Files without an explicit extension
-// registration but ending in .md are first-class Markdown pages.
-func parseTemplateFile(fsys fs.FS, scanDir string, root *template.Template, cfg config, md goldmark.Markdown, pages map[string]string, p string) error {
-	if ext, preprocessor, ok := matchExtension(p, cfg.exts); ok {
-		return parseRegisteredTemplate(fsys, scanDir, root, ext, preprocessor, p)
-	}
-
-	if ext, ok := markdownExtension(p); ok {
-		return parseMarkdownPage(fsys, scanDir, root, md, cfg.markdownTemplates, pages, ext, p)
-	}
-
-	return nil
-}
-
-// parseRegisteredTemplate parses a file whose extension was explicitly
-// registered as raw html/template source or through a preprocessor.
-func parseRegisteredTemplate(fsys fs.FS, scanDir string, root *template.Template, ext string, preprocessor Preprocessor, p string) error {
-	data, err := fs.ReadFile(fsys, p)
-	if err != nil {
-		return fmt.Errorf("view: read %s: %w", p, err)
-	}
-
-	name := templateName(p, scanDir, ext)
-	source := string(data)
-
-	if preprocessor != nil {
-		converted, ppErr := preprocessor(name, data)
-		if ppErr != nil {
-			return fmt.Errorf("view: preprocess %s: %w", p, ppErr)
-		}
-
-		if converted == "" {
-			return nil
-		}
-
-		source = converted
-	}
-
-	if _, parseErr := root.New(name).Parse(source); parseErr != nil {
-		return fmt.Errorf("view: parse %s: %w", p, parseErr)
-	}
-
-	return nil
-}
-
-// parseMarkdownPage loads one first-class .md page. Frontmatter is parsed
-// strictly and stripped, and the body is rendered through the shared Markdown
-// builder. By default the result is stored as finished HTML content; with
-// markdownTemplates it is parsed as an html/template source instead.
-func parseMarkdownPage(fsys fs.FS, scanDir string, root *template.Template, md goldmark.Markdown, markdownTemplates bool, pages map[string]string, ext, p string) error {
-	data, err := fs.ReadFile(fsys, p)
-	if err != nil {
-		return fmt.Errorf("view: read %s: %w", p, err)
-	}
-
-	_, _, body, err := ParseFrontmatter(data)
-	if err != nil {
-		return fmt.Errorf("view: %s: %w", p, err)
-	}
-
-	html, _, _, err := renderMarkdownBody(md, p, body)
-	if err != nil {
-		return err
-	}
-
-	name := templateName(p, scanDir, ext)
-
-	if markdownTemplates {
-		if _, parseErr := root.New(name).Parse(string(html)); parseErr != nil {
-			return fmt.Errorf("view: parse %s: %w", p, parseErr)
-		}
-
-		return nil
-	}
-
-	pages[name] = string(html)
-
-	return nil
 }
 
 // templateName returns the path relative to the scan root, minus ext.
@@ -363,8 +269,11 @@ func (e *Engine) Render(_ *echo.Context, w io.Writer, name string, data any) err
 		return errors.New("view: engine not initialised")
 	}
 
-	if t := e.tmpl.Lookup(name); t != nil {
-		return t.Execute(w, data)
+	br := e.scopes.branchForName(name)
+	if br != nil && br.tmpl != nil {
+		if t := br.tmpl.Lookup(name); t != nil {
+			return t.Execute(w, mergeScopeData(br.data, data))
+		}
 	}
 
 	if html, ok := e.pages[name]; ok {
@@ -384,12 +293,17 @@ func (e *Engine) Partial(w io.Writer, block string, data any) error {
 		return errors.New("view: engine not initialised")
 	}
 
-	t := e.tmpl.Lookup(block)
+	br := e.scopes.branchForName(block)
+	if br == nil || br.tmpl == nil {
+		return fmt.Errorf("view: no block %q", block)
+	}
+
+	t := br.tmpl.Lookup(block)
 	if t == nil {
 		return fmt.Errorf("view: no block %q", block)
 	}
 
-	return t.Execute(w, data)
+	return t.Execute(w, mergeScopeData(br.data, data))
 }
 
 // Names returns the loaded template names, comma-joined in unspecified
@@ -403,8 +317,17 @@ func (e *Engine) Names() string {
 	names := make([]string, 0)
 	seen := map[string]bool{}
 
+	if e.scopes != nil {
+		for name := range e.scopes.owners {
+			if name != "" && !seen[name] {
+				names = append(names, name)
+				seen[name] = true
+			}
+		}
+	}
+
 	for _, t := range e.tmpl.Templates() {
-		if n := t.Name(); n != "" && n != e.tmpl.Name() {
+		if n := t.Name(); n != "" && n != e.tmpl.Name() && !seen[n] {
 			names = append(names, n)
 			seen[n] = true
 		}
@@ -428,5 +351,10 @@ func (e *Engine) Lookup(name string) *template.Template {
 		return nil
 	}
 
-	return e.tmpl.Lookup(name)
+	br := e.scopes.branchForName(name)
+	if br == nil || br.tmpl == nil {
+		return nil
+	}
+
+	return br.tmpl.Lookup(name)
 }
