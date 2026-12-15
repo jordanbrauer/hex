@@ -206,7 +206,7 @@ What is missing is app-owned docs source plus the derived-reference pipeline.
 |---|---|---|
 | `web` | HTTP transport, middleware, mounting the configured asset set, arbitrary static/SPA files | asset source/storage, docs, templates |
 | `asset` | built frontend `Source` (disk or FS), URL resolution, manifest, cache, MIME | template rendering, content, disk configuration |
-| `view` | template sets, extensions/preprocessors, funcs, data files, dialect, Render/Partial | HTTP, asset serving, site content |
+| `view` | template sets, extensions/preprocessors, funcs, template scripts, Render/Partial | HTTP, asset serving, site content |
 | `site` | content sources, generated entries, special pages, indexes, graph/search/lexicon, renderer | app views, framework themes, frontend build |
 | `theme` | a site view bundle: templates, theme assets, tokens, funcs | content, frontend build |
 | `gen` | derived artifacts from app surface | serving, rendering, theme |
@@ -447,9 +447,9 @@ Hex-side implications:
   overlays resolve includes consistently.
 - If `view.Preprocessor` is insufficient, prefer an FS-aware constructor or a
   small `Loader` option in `hex/view`, not a fork-specific hack.
-- `view` owns template discovery, caching, funcs, data files
-  (`data.lua`/`.tl`/`.fnl`) and future dialect selection; the fork owns Pug
-  parsing/emission.
+- `view` owns template discovery, caching, funcs, and template scripts
+  (any `.lua`/`.tl`/`.fnl`; top-level globals exposed, `local` private); the
+  fork owns Pug parsing/emission.
 - `html/template` stays the default (decision-9). Jade remains opt-in until
   loops, includes, and theme tests pass.
 - The generator gains `--templating jade` only after the fork's compiler and
@@ -722,8 +722,8 @@ for grooming:
 
 ### Plans
 
-- `../jade/PLAN.md` — Pug/Jade compiler plan, FS-aware compiler, data files,
-  expression dialect, Lua staging.
+- `../jade/PLAN.md` — Pug/Jade compiler plan, FS-aware compiler, template
+  scripts, expression language, Lua staging.
 - `backlog/docs/doc-1 - Hex-Framework-Plan.md` — framework scope/package
   roster.
 - `backlog/docs/doc-2 - Follow-ups-and-Ideas.md` — deferred items.
