@@ -1,5 +1,0 @@
-aside(class="notification notification-" + kind x-data="{ open: true }" x-show="open" x-cloak)
-  div.notification-head
-    strong= notification_icon(kind) + " " + notification_title(kind)
-    button.notification-close(type="button" @click="open = false" aria-label="Dismiss") ×
-  p= message

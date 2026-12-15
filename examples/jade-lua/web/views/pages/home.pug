@@ -1,61 +1,20 @@
 extends ../layouts/main.pug
+include ../components/greeting.pug
 
 block content
-  section.hero
-    h1= page_heading()
-    p.lede= Heading
-    p= Message
-    p.meta= page_subtitle + " · " + item_count(Items) + " · budget " + format_price(BudgetCents)
+  +greeting(greeting)
+  p.intro The heading comes from web/views/hello.lua; the page is a Pug template.
 
-    div.counter(x-data="{ clicks: 0 }")
-      button.btn(type="button" @click="clicks++") Alpine click
-      span.count(x-text="clicks") 0
+  div.alpine-demo(x-data="{ count: 0 }")
+    button.btn(type="button" @click="count++") Alpine count
+    span.count(x-text="count") 0
 
-  section.grid
-    each item in Items
-      article.card
-        h2= item.Name
-        p= item.Description
-        div.card-footer
-          strong= format_price(item.PriceCents)
-          span.badge= item.Status
-
-  section.gallery
-    h2 Component directories
-    p.component-intro Each slot below is filled by htmx with a route that renders its own Pug component template and colocated Lua script.
-    div.component-grid
-      div#notification-slot.component-slot(
-        hx-get="/components/notification?kind=success&message=Saved%20with%20a%20server-rendered%20Pug%20component"
-        hx-trigger="load"
-        hx-swap="innerHTML"
-      ) Loading notification…
-      div#stat-card-slot.component-slot(
-        hx-get="/components/stat-card?label=Components&value=3"
-        hx-trigger="load"
-        hx-swap="innerHTML"
-      ) Loading stat card…
-      div#status-pill-slot.component-slot(
-        hx-get="/components/status-pill?status=active"
-        hx-trigger="load"
-        hx-swap="innerHTML"
-      ) Loading status pill…
-
-    div.component-actions
-      button.btn(
-        type="button"
-        hx-get="/components/notification?kind=warning&message=Careful%20now"
-        hx-target="#notification-slot"
-        hx-swap="innerHTML"
-      ) Warning notification
-      button.btn(
-        type="button"
-        hx-get="/components/notification?kind=info&message=Reset%20by%20htmx"
-        hx-target="#notification-slot"
-        hx-swap="innerHTML"
-      ) Reset notification
-      button.btn(
-        type="button"
-        hx-get="/components/status-pill?status=paused"
-        hx-target="#status-pill-slot"
-        hx-swap="innerHTML"
-      ) Pause status
+  div.htmx-demo
+    div#fragment
+      +greeting(greeting_for(name))
+    button.btn(
+      type="button"
+      hx-get="/fragment?name=hex"
+      hx-target="#fragment"
+      hx-swap="innerHTML"
+    ) HTMX greeting

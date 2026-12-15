@@ -1,10 +1,10 @@
-// Package views embeds the Pug templates, layouts, partials, and colocated Lua
-// component scripts for the jade-lua example.
+// Package views embeds the Pug templates and Lua data file for the jade-lua
+// example.
 package views
 
 import "embed"
 
-// Files holds the embedded files.
+// Files holds the embedded views files.
 //
 //go:embed all:*
 var Files embed.FS

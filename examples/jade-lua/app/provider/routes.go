@@ -8,13 +8,12 @@ import (
 	"github.com/jordanbrauer/hex/examples/jade-lua/app/controller"
 )
 
-// Routes registers the example's page and component endpoints on the same
-// Echo server.
+// Routes registers the example routes on Echo.
 type Routes struct {
 	provider.Base
 }
 
-// Register attaches the HTTP routes.
+// Register attaches the page and HTMX fragment routes.
 func (p *Routes) Register(app provider.Application) error {
 	server, err := container.Make[*web.Server](app, "http")
 	if err != nil {
@@ -25,9 +24,7 @@ func (p *Routes) Register(app provider.Application) error {
 	e := server.Echo()
 
 	e.GET("/", home.Index)
-	e.GET("/components/notification", home.Notification)
-	e.GET("/components/status-pill", home.StatusPill)
-	e.GET("/components/stat-card", home.StatCard)
+	e.GET("/fragment", home.Fragment)
 
 	return nil
 }
