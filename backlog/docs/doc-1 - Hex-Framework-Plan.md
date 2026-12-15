@@ -65,7 +65,7 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/telemetry` | OpenTelemetry setup (tracer + metrics + propagation; log bridge deferred — ADR-0014) |
 | `hex/bdd` | BDD test runner via gobdd; Gherkin `.feature` support + embed.FS (ADR-0015) |
 | `hex/env` | Runtime environment (dev/test/prod) detection via `HEX_ENV`/`APP_ENV` (ADR-0016) |
-| `hex/view` | Server-side view engine (html/template) with `md` (goldmark) and `jade` preprocessors + echo renderer |
+| `hex/view` | Server-side view engine (html/template) with `md` (goldmark) and `jade` preprocessors, directory template scopes, optional `view/lua` Lua/Teal/Fennel template scripts + echo renderer |
 | `hex/webtest` | supertest-style HTTP test client with DOM assertions, cookies, and BDD steps |
 | `hex/hextest` | Boot a full `hex.App` in tests with automatic shutdown |
 | `hex/ai` | LLM agent wrapper (charm.land/fantasy) with per-provider factories (`anthropic`, `openai`) + Lua bindings (ADR-0025) |
