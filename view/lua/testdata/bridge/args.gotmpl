@@ -1,0 +1,1 @@
+{{ $u := formatUser .User .Tags }}{{ $u.name }}|{{ $u.label }}|{{ $u.count }}|{{ range listTags "t:" "a" "b" }}{{ . }};{{ end }}

@@ -6,10 +6,20 @@
 // parent scopes are inherited, child scopes shadow parent names, siblings stay
 // isolated, and same-scope duplicate globals fail loading naming both scripts.
 //
-// Scripts load once when Load runs, before templates are parsed. Build the
-// view engine through view.NewBundle (or view.WithScopes) with Loader.Scopes()
-// so .gotmpl, Markdown, and preprocessed templates share the same scope funcs
-// and data. Close the loader when the engine is no longer used.
+// Scripts are compiled and cached once when Load runs, before templates are
+// parsed. Exported Lua functions are bridged into template FuncMap entries:
+// arguments and results convert through hex/lua/conv, two returned values
+// follow the documented (value, err) convention (Lua nil means success and a
+// non-nil second value is propagated as an error), and SafeHTML(...) returns
+// template.HTML while ordinary strings stay escaped by html/template. Runtime
+// and conversion errors name the defining script path and Lua function.
+//
+// Build the view engine through view.NewBundle (or view.WithScopes) with
+// Loader.Scopes() so .gotmpl, Markdown, and preprocessed templates share the
+// same scope funcs and data. Renders are safe to run concurrently: each
+// directory scope pools Lua states and borrows one per function call, so no
+// gopher-lua LState is shared across goroutines. Close the loader when the
+// engine is no longer used.
 package lua
 
 import (
@@ -26,7 +36,6 @@ import (
 	glua "github.com/yuin/gopher-lua"
 
 	hexlua "github.com/jordanbrauer/hex/lua"
-	"github.com/jordanbrauer/hex/lua/conv"
 	"github.com/jordanbrauer/hex/view"
 )
 
@@ -35,7 +44,7 @@ import (
 // Close when rendering is done.
 type Loader struct {
 	tree *view.ScopeTree
-	envs []*hexlua.Environment
+	envs []*scopeEnv
 
 	closeOnce sync.Once
 	closeErr  error
@@ -117,8 +126,8 @@ func (l *Loader) Scopes() *view.ScopeTree {
 	return l.tree
 }
 
-// Close releases every Lua environment owned by the loader. It is safe to call
-// more than once; render through the engine before closing.
+// Close releases every pooled Lua environment owned by the loader. It is safe
+// to call more than once; render through the engine before closing.
 func (l *Loader) Close() error {
 	if l == nil {
 		return nil
@@ -127,8 +136,12 @@ func (l *Loader) Close() error {
 	l.closeOnce.Do(func() {
 		var errs []error
 
-		for _, env := range l.envs {
-			if err := env.Close(); err != nil {
+		for _, scope := range l.envs {
+			if scope == nil || scope.pool == nil {
+				continue
+			}
+
+			if err := scope.pool.close(); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -150,14 +163,15 @@ type binding struct {
 	kind   bindingKind
 	source string
 	value  any
-
-	luaFn *glua.LFunction
-	owner *scopeEnv
+	owner  *scopeEnv
 }
 
 type scopeEnv struct {
-	env       *hexlua.Environment
+	dir       string
+	parent    *scopeEnv
+	scripts   []compiledScript
 	effective map[string]binding
+	pool      *statePool
 }
 
 type compiledScript struct {
@@ -172,13 +186,63 @@ type scriptContribution struct {
 
 func (l *Loader) loadScope(fsys fs.FS, dir string, scripts []string, parent *scopeEnv) (*scopeEnv, error) {
 	env := hexlua.New()
+	seeded := false
+
+	defer func() {
+		if !seeded {
+			_ = env.Close()
+		}
+	}()
+
+	compiled, err := compileScripts(env, fsys, scripts)
+	if err != nil {
+		return nil, err
+	}
+
+	restrictEnvironment(env)
+	installSafeHTML(env.L)
+
 	scope := &scopeEnv{
-		env:       env,
+		dir:       dir,
+		parent:    parent,
+		scripts:   compiled,
 		effective: map[string]binding{},
 	}
 
-	l.envs = append(l.envs, env)
+	inherited, err := inheritScope(env, dir, parent)
+	if err != nil {
+		return nil, err
+	}
 
+	owners, err := runScripts(env, compiled, dir, inherited)
+	if err != nil {
+		return nil, err
+	}
+
+	own, contributions, err := buildScopeExports(env, scope, compiled, owners)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := addScopeContributions(l.tree, dir, compiled, contributions); err != nil {
+		return nil, err
+	}
+
+	if parent != nil {
+		maps.Copy(scope.effective, parent.effective)
+	}
+
+	maps.Copy(scope.effective, own)
+
+	scope.pool = newStatePool(scope.newState)
+	scope.pool.seed(env)
+	seeded = true
+	l.envs = append(l.envs, scope)
+
+	return scope, nil
+}
+
+func compileScripts(env *hexlua.Environment, fsys fs.FS, scripts []string) ([]compiledScript, error) {
 	compiled := make([]compiledScript, 0, len(scripts))
 
 	for _, scriptPath := range scripts {
@@ -195,31 +259,40 @@ func (l *Loader) loadScope(fsys fs.FS, dir string, scripts []string, parent *sco
 		compiled = append(compiled, compiledScript{path: scriptPath, script: script})
 	}
 
-	restrictEnvironment(env)
+	return compiled, nil
+}
 
+func inheritScope(env *hexlua.Environment, dir string, parent *scopeEnv) (map[string]struct{}, error) {
 	inherited := map[string]struct{}{}
-
-	if parent != nil {
-		names := make([]string, 0, len(parent.effective))
-		for name := range parent.effective {
-			names = append(names, name)
-		}
-
-		sort.Strings(names)
-
-		for _, name := range names {
-			if err := installInherited(scope, name, parent.effective[name]); err != nil {
-				return nil, fmt.Errorf("view/lua: %s: inherit %q from %s: %w", dirLabel(dir), name, parent.effective[name].source, err)
-			}
-
-			inherited[name] = struct{}{}
-		}
+	if parent == nil {
+		return inherited, nil
 	}
 
+	names := make([]string, 0, len(parent.effective))
+	for name := range parent.effective {
+		names = append(names, name)
+	}
+
+	sort.Strings(names)
+
+	for _, name := range names {
+		b := parent.effective[name]
+		if err := installInheritedGlobal(env, name, b); err != nil {
+			return nil, fmt.Errorf("view/lua: %s: inherit %q from %s: %w", dirLabel(dir), name, b.source, err)
+		}
+
+		inherited[name] = struct{}{}
+	}
+
+	return inherited, nil
+}
+
+func runScripts(env *hexlua.Environment, compiled []compiledScript, dir string, inherited map[string]struct{}) (map[string]string, error) {
 	owners := map[string]string{}
 
 	for _, cs := range compiled {
 		pre := snapshotGlobals(env.L)
+
 		written, err := execScript(env, cs.script)
 		if err != nil {
 			return nil, fmt.Errorf("view/lua: load %s: %w", cs.path, err)
@@ -227,49 +300,69 @@ func (l *Loader) loadScope(fsys fs.FS, dir string, scripts []string, parent *sco
 
 		post := snapshotGlobals(env.L)
 
-		for name := range written {
-			if first, own := owners[name]; own {
-				return nil, duplicateGlobalError(name, dir, first, cs.path)
-			}
-
-			if _, existed := pre[name]; existed {
-				if _, ok := inherited[name]; !ok {
-					// Redefining a stdlib/internal global is not an export.
-					continue
-				}
-			}
-
-			owners[name] = cs.path
+		if err := noteWrites(written, pre, inherited, owners, dir, cs.path); err != nil {
+			return nil, err
 		}
 
-		for name, after := range post {
-			if _, ok := written[name]; ok {
-				continue
-			}
-
-			before, existed := pre[name]
-
-			if existed {
-				if sameGlobal(before, after) {
-					continue
-				}
-
-				if first, own := owners[name]; own {
-					return nil, duplicateGlobalError(name, dir, first, cs.path)
-				}
-
-				if _, ok := inherited[name]; ok {
-					owners[name] = cs.path
-				}
-
-				// Changes to a pre-existing stdlib/internal global are not exports.
-				continue
-			}
-
-			owners[name] = cs.path
+		if err := noteChanges(post, written, pre, inherited, owners, dir, cs.path); err != nil {
+			return nil, err
 		}
 	}
 
+	return owners, nil
+}
+
+func noteWrites(written map[string]struct{}, pre map[string]glua.LValue, inherited map[string]struct{}, owners map[string]string, dir, scriptPath string) error {
+	for name := range written {
+		if first, own := owners[name]; own {
+			return duplicateGlobalError(name, dir, first, scriptPath)
+		}
+
+		if _, existed := pre[name]; existed {
+			if _, ok := inherited[name]; !ok {
+				// Redefining a stdlib/internal global is not an export.
+				continue
+			}
+		}
+
+		owners[name] = scriptPath
+	}
+
+	return nil
+}
+
+func noteChanges(post map[string]glua.LValue, written map[string]struct{}, pre map[string]glua.LValue, inherited map[string]struct{}, owners map[string]string, dir, scriptPath string) error {
+	for name, after := range post {
+		if _, ok := written[name]; ok {
+			continue
+		}
+
+		before, existed := pre[name]
+		if !existed {
+			owners[name] = scriptPath
+
+			continue
+		}
+
+		if sameGlobal(before, after) {
+			continue
+		}
+
+		if first, own := owners[name]; own {
+			return duplicateGlobalError(name, dir, first, scriptPath)
+		}
+
+		if _, ok := inherited[name]; ok {
+			owners[name] = scriptPath
+		}
+
+		// Changes to a pre-existing stdlib/internal global are not exports.
+	}
+
+	return nil
+}
+
+func buildScopeExports(env *hexlua.Environment, scope *scopeEnv, compiled []compiledScript, owners map[string]string) (map[string]binding, map[string]*scriptContribution, error) {
 	own := map[string]binding{}
 	contributions := make(map[string]*scriptContribution, len(compiled))
 
@@ -289,22 +382,21 @@ func (l *Loader) loadScope(fsys fs.FS, dir string, scripts []string, parent *sco
 			contributions[source] = contribution
 		}
 
-		if fn, ok := lv.(*glua.LFunction); ok {
-			goFn := wrapTemplateFunc(scope, source, name, fn)
-			own[name] = binding{kind: bindingFunc, source: source, luaFn: fn, owner: scope}
+		if _, ok := lv.(*glua.LFunction); ok {
+			own[name] = binding{kind: bindingFunc, source: source, owner: scope}
 
 			if contribution.funcs == nil {
 				contribution.funcs = template.FuncMap{}
 			}
 
-			contribution.funcs[name] = goFn
+			contribution.funcs[name] = wrapTemplateFunc(scope, source, name)
 
 			continue
 		}
 
-		value, err := conv.ToGo(lv)
+		value, err := toGoValue(lv)
 		if err != nil {
-			return nil, fmt.Errorf("view/lua: %s: export %q: %w", source, name, err)
+			return nil, nil, fmt.Errorf("view/lua: %s: export %q: %w", source, name, err)
 		}
 
 		own[name] = binding{kind: bindingData, source: source, value: value}
@@ -316,20 +408,62 @@ func (l *Loader) loadScope(fsys fs.FS, dir string, scripts []string, parent *sco
 		contribution.data[name] = value
 	}
 
+	return own, contributions, nil
+}
+
+func addScopeContributions(tree *view.ScopeTree, dir string, compiled []compiledScript, contributions map[string]*scriptContribution) error {
 	for _, cs := range compiled {
 		contribution := contributions[cs.path]
-		if err := l.tree.Add(dir, cs.path, contribution.funcs, contribution.data); err != nil {
-			return nil, fmt.Errorf("view/lua: load %s: %w", cs.path, err)
+		if err := tree.Add(dir, cs.path, contribution.funcs, contribution.data); err != nil {
+			return fmt.Errorf("view/lua: load %s: %w", cs.path, err)
 		}
 	}
 
-	if parent != nil {
-		maps.Copy(scope.effective, parent.effective)
+	return nil
+}
+
+// newState builds a fresh Lua state for a scope pool by reusing the cached
+// compiled script chunks and installing inherited parent bindings first. It is
+// called when concurrent calls outgrow the idle states; scripts are not
+// compiled or executed per render once a state is warm.
+func (s *scopeEnv) newState() (*hexlua.Environment, error) {
+	env := hexlua.New()
+	ok := false
+
+	defer func() {
+		if !ok {
+			_ = env.Close()
+		}
+	}()
+
+	restrictEnvironment(env)
+	installSafeHTML(env.L)
+
+	if s.parent != nil {
+		names := make([]string, 0, len(s.parent.effective))
+		for name := range s.parent.effective {
+			names = append(names, name)
+		}
+
+		sort.Strings(names)
+
+		for _, name := range names {
+			b := s.parent.effective[name]
+			if err := installInheritedGlobal(env, name, b); err != nil {
+				return nil, fmt.Errorf("inherit %q from %s: %w", name, b.source, err)
+			}
+		}
 	}
 
-	maps.Copy(scope.effective, own)
+	for _, cs := range s.scripts {
+		if err := env.Exec(cs.script); err != nil {
+			return nil, fmt.Errorf("exec %s: %w", cs.path, err)
+		}
+	}
 
-	return scope, nil
+	ok = true
+
+	return env, nil
 }
 
 // execScript executes one compiled script with a proxy global table that
@@ -356,28 +490,6 @@ func execScript(env *hexlua.Environment, script *hexlua.Script) (map[string]stru
 	defer func() { env.L.Env = backing }()
 
 	return written, env.Exec(script)
-}
-
-func installInherited(scope *scopeEnv, name string, b binding) error {
-	switch b.kind {
-	case bindingFunc:
-		label := b.source + ": " + name
-		fn := wrapInheritedFunc(scope, b.owner, b.luaFn, label)
-		scope.env.L.SetGlobal(name, fn)
-
-		return nil
-	case bindingData:
-		lv, err := conv.ToLua(scope.env.L, b.value)
-		if err != nil {
-			return err
-		}
-
-		scope.env.L.SetGlobal(name, lv)
-
-		return nil
-	default:
-		return fmt.Errorf("unknown binding kind %d", b.kind)
-	}
 }
 
 // restrictEnvironment removes OS, IO, module-loading, and compiler-internal

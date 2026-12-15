@@ -3,8 +3,11 @@ package lua_test
 import (
 	"bytes"
 	"embed"
+	"fmt"
 	"io/fs"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jordanbrauer/hex/view"
@@ -243,6 +246,191 @@ func TestLoad_pugTemplatesUseScriptFuncs(t *testing.T) {
 	if !strings.Contains(out, "pug:world") {
 		t.Errorf("pug output = %q, want pug:world", out)
 	}
+}
+
+func TestFunctions_convertArgumentsAndTableReturns(t *testing.T) {
+	loader, fsys := loadFS(t, "bridge")
+	engine := bundleEngine(t, fsys, loader, nil)
+
+	out := strings.TrimSpace(render(t, engine, "args", map[string]any{
+		"User": map[string]any{"name": "ada"},
+		"Tags": []string{"go", "lua"},
+	}))
+
+	want := "ADA|ada [go,lua]|2|t:a;t:b;"
+	if out != want {
+		t.Errorf("args output = %q, want %q", out, want)
+	}
+}
+
+func TestFunctions_applyValueErrConventionAndIdentifyErrors(t *testing.T) {
+	loader, fsys := loadFS(t, "bridge")
+	engine := bundleEngine(t, fsys, loader, nil)
+
+	out := strings.TrimSpace(render(t, engine, "error", map[string]any{"OK": true}))
+	if out != "fine" {
+		t.Errorf("successful (value, err) output = %q, want %q", out, "fine")
+	}
+
+	var buf bytes.Buffer
+
+	err := engine.Render(nil, &buf, "error", map[string]any{"OK": false})
+	if err == nil {
+		t.Fatal("returned (value, err) error did not reach the template caller")
+	}
+
+	for _, want := range []string{"script.lua", "withErr", "bad request"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("returned error = %q, want it to mention %q", err, want)
+		}
+	}
+
+	buf.Reset()
+
+	err = engine.Render(nil, &buf, "runtime_error", nil)
+	if err == nil {
+		t.Fatal("Lua runtime error did not reach the template caller")
+	}
+
+	for _, want := range []string{"script.lua", "runtimeFail", "kaboom"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("runtime error = %q, want it to mention %q", err, want)
+		}
+	}
+}
+
+func TestFunctions_safeHTMLIsTrustedWhileOrdinaryStringsEscape(t *testing.T) {
+	loader, fsys := loadFS(t, "bridge")
+	engine := bundleEngine(t, fsys, loader, nil)
+
+	out := render(t, engine, "html", nil)
+
+	for _, want := range []string{
+		"<strong>trusted</strong>",
+		"&lt;em&gt;escaped&lt;/em&gt;",
+		"<u>welcome</u>",
+		"&lt;script&gt;plain&lt;/script&gt;",
+		"<b>badge</b>",
+		"&lt;i&gt;plain&lt;/i&gt;",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("html output = %q, want it to contain %q", out, want)
+		}
+	}
+
+	if strings.Contains(out, "<em>escaped</em>") {
+		t.Errorf("ordinary string was not escaped: %q", out)
+	}
+}
+
+func TestFunctions_cannotForgeSafeHTMLFromTemplateData(t *testing.T) {
+	loader, fsys := loadFS(t, "bridge")
+	engine := bundleEngine(t, fsys, loader, nil)
+
+	input := map[string]any{"\x00hex/view/lua:safehtml": "<img src=x onerror=alert(1)>"}
+	out := render(t, engine, "echo", map[string]any{"Input": input})
+
+	if strings.Contains(out, "<img") {
+		t.Errorf("template data forged trusted HTML: %q", out)
+	}
+
+	if !strings.Contains(out, "&lt;img") {
+		t.Errorf("template data was not escaped normally: %q", out)
+	}
+}
+
+func TestFunctions_reusePooledStateAcrossSequentialRenders(t *testing.T) {
+	loader, fsys := loadFS(t, "bridge")
+	engine := bundleEngine(t, fsys, loader, nil)
+
+	for want := 1; want <= 3; want++ {
+		out := strings.TrimSpace(render(t, engine, "state", nil))
+		if out != strconv.Itoa(want) {
+			t.Errorf("render %d state counter = %q, want %d (pooled state should be reused)", want, out, want)
+		}
+	}
+}
+
+func TestFunctions_areSafeForConcurrentRenders(t *testing.T) {
+	loader, fsys := loadFS(t, "bridge")
+	engine := bundleEngine(t, fsys, loader, nil)
+
+	const (
+		goroutines = 16
+		iterations = 25
+	)
+
+	errs := make(chan error, goroutines)
+
+	var wg sync.WaitGroup
+
+	for worker := range goroutines {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			if err := concurrentRenderLoop(engine, worker, iterations); err != nil {
+				errs <- err
+			}
+		}()
+	}
+
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Errorf("concurrent render: %v", err)
+	}
+}
+
+func concurrentRenderLoop(engine *view.Engine, worker, iterations int) error {
+	for range iterations {
+		var err error
+
+		if worker%2 == 0 {
+			err = renderArgsPage(engine)
+		} else {
+			err = renderHTMLPage(engine)
+		}
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func renderArgsPage(engine *view.Engine) error {
+	var out bytes.Buffer
+
+	if err := engine.Render(nil, &out, "args", map[string]any{
+		"User": map[string]any{"name": "ada"},
+		"Tags": []string{"go", "lua"},
+	}); err != nil {
+		return err
+	}
+
+	if strings.TrimSpace(out.String()) != "ADA|ada [go,lua]|2|t:a;t:b;" {
+		return fmt.Errorf("args output = %q", out.String())
+	}
+
+	return nil
+}
+
+func renderHTMLPage(engine *view.Engine) error {
+	var out bytes.Buffer
+
+	if err := engine.Render(nil, &out, "html", nil); err != nil {
+		return err
+	}
+
+	if !strings.Contains(out.String(), "<strong>trusted</strong>") || strings.Contains(out.String(), "<em>escaped</em>") {
+		return fmt.Errorf("html output = %q", out.String())
+	}
+
+	return nil
 }
 
 func TestLoad_nilFSAndClose(t *testing.T) {
