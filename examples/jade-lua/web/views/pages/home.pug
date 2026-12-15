@@ -13,11 +13,11 @@ block content
       button.btn(type="button" @click="open = !open") Toggle line
     p.toggle(x-show="open") This line is toggled by Alpine.
 
-    div#greeting
-      +greeting(greeting_for(name))
-    button.btn(
-      type="button"
-      hx-get="/greeting?name=hex"
-      hx-target="#greeting"
-      hx-swap="innerHTML"
-    ) Load greeting with HTMX
+    div.demo-row
+      span#time= Time
+      button.btn(
+        type="button"
+        hx-get="/time"
+        hx-target="#time"
+        hx-swap="innerHTML"
+      ) Refresh time with HTMX

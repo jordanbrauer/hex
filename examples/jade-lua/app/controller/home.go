@@ -1,8 +1,9 @@
-// Package controller serves the hello-world page and its HTMX greeting.
+// Package controller serves the hello-world page and the HTMX time endpoint.
 package controller
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/labstack/echo/v5"
 )
@@ -13,18 +14,15 @@ type Home struct{}
 // NewHome constructs a Home controller.
 func NewHome() *Home { return &Home{} }
 
-// Index renders the Pug page. The root Lua scope supplies the greeting data.
+// Index renders the Pug page with the current time; the greeting comes from
+// the root Lua scope.
 func (c *Home) Index(ctx *echo.Context) error {
-	return ctx.Render(http.StatusOK, "pages/home", map[string]any{})
+	return ctx.Render(http.StatusOK, "pages/home", map[string]any{
+		"Time": time.Now().Format(time.Kitchen),
+	})
 }
 
-// Greeting renders the greeting mixin for HTMX. A name query parameter
-// overrides the Lua default; no query falls back to the script value.
-func (c *Home) Greeting(ctx *echo.Context) error {
-	data := map[string]any{}
-	if name := ctx.QueryParam("name"); name != "" {
-		data["name"] = name
-	}
-
-	return ctx.Render(http.StatusOK, "components/greeting/response", data)
+// Time returns the current server time for the HTMX refresh button.
+func (c *Home) Time(ctx *echo.Context) error {
+	return ctx.String(http.StatusOK, time.Now().Format(time.Kitchen))
 }

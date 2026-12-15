@@ -10,7 +10,7 @@ import (
 	"github.com/jordanbrauer/hex/examples/jade-lua/app"
 )
 
-// TestApp boots the example and exercises the hello-world page and greeting.
+// TestApp boots the example and exercises the hello-world page and time route.
 func TestApp(t *testing.T) {
 	kernel := hex.New()
 	if err := app.Boot(kernel); err != nil {
@@ -31,24 +31,17 @@ func TestApp(t *testing.T) {
 			StatusIs(200).
 			See("Jade and Lua").
 			See("Hello, world!").
-			See("Hello, friend!").
 			See(`x-data="{ count: 0, open: true }"`).
 			See(`@click="count++"`).
 			See(`@click="open = !open"`).
 			See(`x-show="open"`).
-			See(`hx-get="/greeting?name=hex"`).
-			See(`hx-target="#greeting"`).
+			See(`hx-get="/time"`).
+			See(`hx-target="#time"`).
 			See(`href="/assets/css/app.css"`).
 			See(`src="/assets/js/app.js"`)
 	})
 
-	t.Run("greeting uses Lua defaults and query overrides", func(t *testing.T) {
-		client.Get("/greeting").
-			StatusIs(200).
-			See("Hello, friend!")
-
-		client.Get("/greeting?name=hex").
-			StatusIs(200).
-			See("Hello, hex!")
+	t.Run("htmx time endpoint returns the current time", func(t *testing.T) {
+		client.Get("/time").StatusIs(200).See(":")
 	})
 }

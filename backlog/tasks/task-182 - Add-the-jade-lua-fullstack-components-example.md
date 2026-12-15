@@ -4,7 +4,7 @@ title: Add the jade-lua fullstack components example
 status: Done
 assignee: []
 created_date: '2026-12-15T22:55:00Z'
-updated_date: '2026-12-15T23:38:00Z'
+updated_date: '2026-12-15T23:39:00Z'
 labels:
   - examples
   - jade
@@ -45,6 +45,8 @@ Simplified the example to a hello-world shape: one Pug layout/page + greeting mi
 Cleaned example structure: removed empty fragments/partials dirs, moved HTMX fragment to web/views/greeting.pug and route /greeting, and consolidated the basic HTMX+Alpine demo into one section on home.pug (Alpine counter/toggle + HTMX greeting swap).
 
 Grouped the greeting component files under web/views/components/greeting/: component.pug (mixin) + response.pug (HTMX response); controller renders components/greeting/response.
+
+Made the greeting synchronous server-rendered via mixin; removed /greeting and response.pug. HTMX now refreshes current server time via /time; Alpine counter/toggle remains.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

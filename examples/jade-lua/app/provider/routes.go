@@ -13,7 +13,7 @@ type Routes struct {
 	provider.Base
 }
 
-// Register attaches the page and HTMX greeting routes.
+// Register attaches the page and HTMX time routes.
 func (p *Routes) Register(app provider.Application) error {
 	server, err := container.Make[*web.Server](app, "http")
 	if err != nil {
@@ -24,7 +24,7 @@ func (p *Routes) Register(app provider.Application) error {
 	e := server.Echo()
 
 	e.GET("/", home.Index)
-	e.GET("/greeting", home.Greeting)
+	e.GET("/time", home.Time)
 
 	return nil
 }
