@@ -3,14 +3,7 @@ id: doc-11
 title: Lua template scripts and directory scopes
 type: specification
 created_date: '2026-12-15T17:11:00Z'
-updated_date: '2026-12-15T17:15:00Z'
----
----
-id: doc-11
-title: Lua template scripts and directory scopes
-type: specification
-created_date: '2026-12-15T17:11:00Z'
-updated_date: '2026-12-15T17:11:00Z'
+updated_date: '2026-12-15T17:43:00Z'
 ---
 # Lua template scripts and directory scopes
 
@@ -251,4 +244,6 @@ Jade integration is captured by TASK-61's adoption AC: scoped script funcs
 merge alongside `jade.RuntimeFuncMap()` and Pug calls are covered by integration
 tests.
 
-`m-13` component registry is tabled and not part of this plan.
+A component registry is tabled and not part of this plan. The separate unified
+view/docs pipeline refactor is tracked as **m-13** and should land before m-12
+implementation; m-12 remains the Lua template script workstream.
