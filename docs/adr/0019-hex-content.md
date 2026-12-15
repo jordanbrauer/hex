@@ -1,9 +1,16 @@
 # ADR 0019 — hex/content: markdown content loading with frontmatter
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0028](0028-unified-view-docs-pipeline.md)
 - **Provenance:** drafted in the `wiki` repo's engine plan; moved here on acceptance (Track-1 plan material now lives only in this repo). Implementation spec: `backlog/docs/zine/doc-8 - hex-content-Loader-Spec.md`.
 - **Package:** `github.com/jordanbrauer/hex/content`
 - **Supersedes:** —
+
+> **Superseded (ADR-0028, TASK-176):** the Page model, frontmatter parser,
+> and goldmark builder moved to `hex/view`; `hex/content` remains only as an
+> opinion-free compatibility facade over the view page loader. This record is
+> kept for history — the split into two pipelines and the rule that
+> frontmatter parsing lives in `content` rather than `view` are no longer the
+> contract.
 
 ## Decision
 

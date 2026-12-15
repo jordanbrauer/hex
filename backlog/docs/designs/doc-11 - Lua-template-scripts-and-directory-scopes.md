@@ -3,7 +3,7 @@ id: doc-11
 title: Lua template scripts and directory scopes
 type: specification
 created_date: '2026-12-15T17:11:00Z'
-updated_date: '2026-12-15T17:43:00Z'
+updated_date: '2026-12-15T18:00:00Z'
 ---
 # Lua template scripts and directory scopes
 
@@ -24,7 +24,9 @@ merged with script data.
 ## 1. Principles
 
 - Scripts are server-side view logic, like templates; they belong in the
-  template filesystem and template embed.
+  template filesystem and template embed. Markdown content pages handled by
+  the view Page pipeline are not Lua script scopes; directory scopes apply to
+  the view/theme template filesystem.
 - There is no component registry and no `component()` helper. Directory scopes
   plus ordinary templates/includes/mixins are the primitives; server-side
   "components" are a convention users build from them.
@@ -147,10 +149,12 @@ context or a function. There is no reflection conversion, struct rewriting, or
 method-preserving bridge. If a template wants bare script values, it uses a map
 root.
 
-The site renderer currently passes typed view-model structs. Those templates
-continue to work. To use bare script values in site themes, `site/render` can
-pass map view models at the render boundary (its view models are field-only and
-have no methods); this is an integration decision, not a new data model.
+The unified view/docs pipeline contract ([`ADR-0028`](../../../docs/adr/0028-unified-view-docs-pipeline.md),
+TASK-176) settled the site renderer's integration: `site/render` passes an
+explicitly constructed `map[string]any` root whose keys mirror the existing
+view-model fields (no reflection; nested values remain typed). Existing theme
+templates keep field access such as `.Entry.Title`, and script values can
+merge into the root when m-12 lands.
 
 ## 5. Per-directory scopes
 
@@ -200,8 +204,11 @@ Scripts are part of the template embed because they are server-side view logic.
   `layouts`/`pages`.
 - `site/theme` templates FS carries theme scripts; overlays resolve the merged
   FS before script loading.
+- ADR-0028 unified engine/theme-bundle construction in `hex/view`; both
+  `hex/view/provider` and `site/render` use that seam, so m-12 adds the scoped
+  loader to one construction path rather than a parallel `view.New` setup.
 - `hex/view/provider` and `site/render` construct the scoped loader before
-  template parsing.
+  template parsing, with no hard-coded `docs/` layout in the pipeline.
 - `hex make frontend` / `hex make docs` templates and docs examples must reflect
   the new embed shape.
 
@@ -244,6 +251,12 @@ Jade integration is captured by TASK-61's adoption AC: scoped script funcs
 merge alongside `jade.RuntimeFuncMap()` and Pug calls are covered by integration
 tests.
 
-A component registry is tabled and not part of this plan. The separate unified
-view/docs pipeline refactor is tracked as **m-13** and should land before m-12
-implementation; m-12 remains the Lua template script workstream.
+A component registry is tabled and not part of this plan. The unified view/docs
+pipeline is **m-13** ([`ADR-0028`](../../../docs/adr/0028-unified-view-docs-pipeline.md),
+[`doc-10`](doc-10%20-%20Frontend-and-docs-artifact-pipeline.md)) and lands before
+m-12 implementation. m-13 owns the Page model, Markdown/frontmatter/bundle
+pipeline, the `.md` template-expression opt-in (literal `{{` stays literal by
+default), map-root render data, hook/block stages, and export/preview parity.
+m-12 remains only the directory-scoped Lua template-script workstream
+(TASK-171…175) and wires into the view bundle seam; it adds no content-page
+scopes, no path-specific exceptions, and no hard-coded `docs/` layout.

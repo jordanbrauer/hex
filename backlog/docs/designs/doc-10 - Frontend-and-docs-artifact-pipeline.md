@@ -145,6 +145,48 @@ do not authorize implementation or settle the remaining site-binding/Jade work.
   `hex site` commands. The `hex/site` library and provider remain.
 - `hex site serve`/`hex site build` are retired as a generic CLI surface.
 
+## 4.2 Unified view/docs pipeline (ADR-0028, 2026-12-15)
+
+The page, Markdown, frontmatter, theme-bundle, and docs-export contract was
+settled in [`ADR-0028`](../../../docs/adr/0028-unified-view-docs-pipeline.md)
+(TASK-176), which supersedes ADR-0019:
+
+- `hex/view` owns the one `Page` model, the two-phase page loader, the one
+  strict frontmatter parser and goldmark builder, `.md` as a first-class page,
+  and the single template/theme-bundle construction seam. `hex/view/md` and
+  `hex/content` become compatibility facades over it.
+- `hex/site` is the docs profile over view pages: sections, entries, wikilinks,
+  callouts, backlinks, tags, lexicon, stats, graph, search, redirects, theme
+  rendering, the decision-14 hook catalogue, and Lua `:::block` extensions,
+  all mapped onto the view page stages. `gen docs` defaults are CLI
+  convenience, never pipeline layout rules; the pipeline contains no `docs/`
+  special cases and `docs/man` remains `gen man` output only.
+- `.md` pages do not evaluate `html/template` actions by default, so literal
+  `{{` in Markdown code and examples stays literal. App `.md` pages opt into
+  template expressions explicitly at engine/loader level; the docs profile
+  never opts in, and legacy `view/md.Preprocess` remains an action-evaluating
+  compatibility adapter.
+- Frontmatter is strictly parsed when present (unterminated fence, malformed
+  YAML, or non-mapping root is a scan error naming the file) while unknown
+  keys remain untyped `Meta`/`Extra`. Shared Markdown defaults are GFM,
+  footnotes, typographer, linkify, class-based chroma highlighting, and auto
+  heading IDs on; `Unsafe` and `WithAttribute` off unless opted in.
+- Template data stays `any` at `view.Render`/`Partial` with no reflection.
+  Script values merge only into `map[string]any` roots; the site renderer
+  builds that map root explicitly with keys mirroring its existing view-model
+  fields so theme templates stay field-compatible.
+- Themes are view bundles over the merged overlay FS; `site/theme` supplies
+  the site tokens and standard page names. `hex/asset` owns asset URLs and the
+  default prefix; providers/export resolve asset precedence once and inject
+  the `asset` func into the bundle.
+- Hooks and blocks run in the same ordered stages for served, previewed, and
+  exported builds. `gen docs` static export and `--serve` preview share one
+  docs-profile builder (including `site.toml` markdown/search overrides and
+  script-loaded hooks/blocks), so served and exported output cannot drift.
+- m-13 implements this sequence (TASK-177 → 178/179 → 180 → 181) before m-12.
+  m-12 remains directory-scoped Lua template scripts only and wires into the
+  view bundle seam later; see [`doc-11`](doc-11%20-%20Lua-template-scripts-and-directory-scopes.md).
+
 ---
 
 ## 5. Ownership model
@@ -202,14 +244,19 @@ What is missing is app-owned docs source plus the derived-reference pipeline.
 
 ## 6. Target contracts
 
+Updated by [`ADR-0028`](../../../docs/adr/0028-unified-view-docs-pipeline.md): the
+page and docs pipeline is unified, and `content` is only a compatibility
+facade rather than a second pipeline owner.
+
 | Contract | Owns | Does not own |
 |---|---|---|
 | `web` | HTTP transport, middleware, mounting the configured asset set, arbitrary static/SPA files | asset source/storage, docs, templates |
-| `asset` | built frontend `Source` (disk or FS), URL resolution, manifest, cache, MIME | template rendering, content, disk configuration |
-| `view` | template sets, extensions/preprocessors, funcs, template scripts, Render/Partial | HTTP, asset serving, site content |
-| `site` | content sources, generated entries, special pages, indexes, graph/search/lexicon, renderer | app views, framework themes, frontend build |
-| `theme` | a site view bundle: templates, theme assets, tokens, funcs | content, frontend build |
-| `gen` | derived artifacts from app surface | serving, rendering, theme |
+| `asset` | built frontend `Source` (disk or FS), URL resolution, default prefix, manifest, cache, MIME | template rendering, content, disk configuration |
+| `view` | Page model and page loader, Markdown/frontmatter pipeline and goldmark builder, template sets/bundle construction, extensions/preprocessors, funcs, template scripts/scopes (m-12), Render/Partial | HTTP, asset storage/serving, docs semantics and indexes |
+| `content` | opinion-free compatibility facade over the view page loader; `Unmarshal` | an independent Markdown or frontmatter pipeline |
+| `site` | docs profile over view pages: sections/entries, wikilinks/callouts, decision-14 hook catalogue and Lua blocks on view page stages, indexes/graph/search/lexicon/stats/redirects, theme renderer, static export/preview | the view page/Markdown/frontmatter pipeline, framework themes, frontend build |
+| `theme` | a site theme definition (templates, theme assets, tokens, funcs) adapted into a view bundle | content, frontend build, engine construction |
+| `gen` | derived artifacts from app surface; `gen docs` CLI defaults are convenience only | serving, rendering, theme, pipeline layout rules |
 | `cmd/hex` | hex's own app: commands, embedded intros | framework mechanism, docs source |
 
 ### 6.1 Container bindings
@@ -223,14 +270,19 @@ A shared binding story makes an app and a docs site composable:
 "site"     *site.Site
 ```
 
-`web/provider` owns mounting the `"assets"` binding. Whether `site/provider`
-requires an explicit `Assets` field, resolves `"assets"`, or both (explicit
-wins) is deferred until the theme-union design.
+`web/provider` owns mounting the `"assets"` binding. Per ADR-0027 and
+ADR-0028, `site/provider` and docs export resolve the asset set once: explicit
+`Assets`/`AssetsDir` first, then the shared `"assets"` binding or configured
+assets directory, then theme assets alone, with project files overriding
+same-named theme files. The resolved set's prefix (else an explicit prefix,
+else `asset.DefaultPrefix`) feeds the shared view bundle; `site/render` no
+longer hard-codes an `/assets/` fallback. Both `view/provider` and
+`site/render` construct the view engine through the one bundle seam.
 
 ### 6.2 Site sources
 
-`site` currently takes one `Source fs.FS` of Markdown. Decision-22 needs one
-of:
+`site` consumes view pages loaded from one `Source fs.FS` (view owns the
+Markdown/frontmatter pipeline, ADR-0028). Decision-22 needs one of:
 
 - **merged source FS first:** generated Markdown is merged with hand-written
   content before `site.Build`; normal entries, search/graph/lexicon all work;
@@ -279,6 +331,8 @@ calling `os.DirFS`.
 ## 7. Agreed layout and URLs
 
 These are owner-aligned planning choices, not implementation authorization.
+They are project source/output conventions, not pipeline requirements
+(ADR-0028): the docs pipeline accepts any directory or FS.
 
 ### 7.1 App
 
@@ -443,13 +497,16 @@ Hex-side implications:
 - `view/jade` remains a thin adapter; expose an FS-aware constructor such as
   `viewjade.New(fsys)` and keep the package-level `Preprocess` for callers
   without includes.
-- `site/render` constructs the compiler over `theme.Templates()` so theme
-  overlays resolve includes consistently.
+- `site/render` consumes the theme as a view bundle over the merged overlay
+  FS so theme overlays resolve includes and scripts consistently through the
+  one engine construction path shared with `view/provider` (ADR-0028).
 - If `view.Preprocessor` is insufficient, prefer an FS-aware constructor or a
   small `Loader` option in `hex/view`, not a fork-specific hack.
-- `view` owns template discovery, caching, funcs, and template scripts
-  (any `.lua`/`.tl`/`.fnl`; top-level globals exposed, `local` private); the
-  fork owns Pug parsing/emission.
+- `view` owns template discovery, caching, funcs, bundle construction, and
+  template scripts (any `.lua`/`.tl`/`.fnl`; top-level globals exposed,
+  `local` private); the fork owns Pug parsing/emission.
+- `.md` pages are content pages by default: literal `{{` remains literal and
+  template expressions require the explicit view opt-in settled in ADR-0028.
 - `html/template` stays the default (decision-9). Jade remains opt-in until
   loops, includes, and theme tests pass.
 - The generator gains `--templating jade` only after the fork's compiler and
@@ -625,6 +682,21 @@ Created as **m-11 — Frontend assets & docs pipeline**:
 | TASK-165 | `site/provider`: resolve `"assets"` and union theme assets with consistent precedence | TASK-158, TASK-159 |
 | TASK-166 | `hex make docs`: scaffold the consumer docs source layout | TASK-161 |
 
+The unified view/docs pipeline is **m-13**, governed by
+[`ADR-0028`](../../../docs/adr/0028-unified-view-docs-pipeline.md):
+
+| Task | Scope | Depends on |
+|---|---|---|
+| TASK-176 | Record the unified view/docs pipeline contract (ADR-0028, doc-10/doc-11) | — |
+| TASK-177 | `view`: first-class Markdown pages, Page model, shared frontmatter/Markdown pipeline | TASK-176 |
+| TASK-178 | `content`/`site`: docs corpus from view pages, hooks/blocks on unified stages | TASK-177 |
+| TASK-179 | `site`: themes and renderer as a view bundle, asset ownership, map-root data | TASK-177 |
+| TASK-180 | `cli`/`docs`: `gen docs`, export, preview on the unified docs profile | TASK-178, TASK-179 |
+| TASK-181 | docs: references, guides, CONTEXT/README, scaffolds | TASK-180 |
+
+m-12 (Lua template scripts, doc-11) remains a separate workstream for
+directory-scoped Lua scripts and lands after m-13.
+
 Still later:
 
 - `gen docs` reference entries from introspection (decision-22; CLI/Lua/OpenAPI
@@ -709,8 +781,10 @@ for grooming:
 
 ### ADRs
 
-- ADR-0022 — site engine in the framework.
+- ADR-0019 — `hex/content` markdown loading (superseded by ADR-0028).
+- ADR-0022 — site engine in the framework (amended by ADR-0028).
 - ADR-0023 — frontend is generator scaffolding; `hex/asset` is thin.
+- ADR-0028 — unified view/docs pipeline: view owns pages, site is a docs profile.
 
 ### Tasks
 
@@ -722,13 +796,15 @@ for grooming:
 - TASK-119/129 — `hex/gen` library and consumer catalogue.
 - TASK-89/90/154 — site feeds/sitemap, request hooks, redirects.
 - TASK-158…166 — frontend assets and docs artifact pipeline.
+- TASK-176…181 — unified view/docs pipeline (m-13).
 
 ### Plans
 
 - `../jade/PLAN.md` — Pug/Jade compiler plan, FS-aware compiler, template
   scripts, expression language, Lua staging.
 - [`doc-11`](doc-11 - Lua-template-scripts-and-directory-scopes.md) — Lua
-  template scripts, directory scopes, map-first data, component conventions.
+  template scripts, directory scopes, map-first data, component conventions;
+  updated with the ADR-0028 contract and the m-12 boundary.
 - `backlog/docs/doc-1 - Hex-Framework-Plan.md` — framework scope/package
   roster.
 - `backlog/docs/doc-2 - Follow-ups-and-Ideas.md` — deferred items.
