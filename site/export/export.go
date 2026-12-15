@@ -7,10 +7,10 @@
 //
 // It is the reusable static half of the docs tooling. `hex gen docs` is the
 // app-facing entry point; both it and the live preview (`hex gen docs --serve`,
-// via hex/site/preview) compose site.Build and site/render, so the artifact
-// cannot drift from what a served site returns. There is no second docs
-// pipeline: config resolution comes from hex/site/sitecfg, so a project that
-// previews correctly also exports correctly.
+// via hex/site/preview) resolve the one unified docs profile through
+// hex/site/sitecfg and compose site.Build and site/render, so Markdown,
+// frontmatter, theme, assets, site config, hooks, and Lua blocks cannot drift
+// between served and exported output.
 //
 // Export renders into a staging tree beside the output directory and swaps it
 // in only after a successful build. A failed build leaves the previous
@@ -34,18 +34,22 @@ import (
 
 	"github.com/yuin/goldmark"
 
-	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/site"
+	"github.com/jordanbrauer/hex/site/hooks"
+	"github.com/jordanbrauer/hex/site/lua"
 	"github.com/jordanbrauer/hex/site/render"
 	"github.com/jordanbrauer/hex/site/sitecfg"
-	"github.com/jordanbrauer/hex/site/theme"
-	"github.com/jordanbrauer/hex/view"
 )
 
 // Options configures Export.
 type Options struct {
 	// Dir is the content tree.
 	Dir string
+
+	// Source, when set, is the content filesystem Export reads pages and
+	// site.toml from instead of os.DirFS(Dir). Dir may still anchor relative
+	// layout paths.
+	Source fs.FS
 
 	// Out is the output directory. It is replaced only after a successful
 	// build: pages render into a staging tree beside it, an existing
@@ -84,57 +88,53 @@ type Options struct {
 	Redirects []site.Redirect
 
 	// Extensions are extra goldmark extensions applied after the site's
-	// pipeline (for example the Lua :::block extension). They feed the same
-	// shared view Markdown builder the served site uses, so exported pages
-	// render blocks and other extenders through one pipeline.
+	// pipeline (for example the Lua :::block extension). The profile already
+	// attaches the Lua block extension when scripts register blocks or Blocks
+	// is supplied; Extensions appends caller extenders after it.
 	Extensions []goldmark.Extender
+
+	// Hooks is the optional hook registry the profile builds through. Nil
+	// creates a fresh registry populated by scripts from Scripts.
+	Hooks *hooks.Registry
+
+	// Blocks is the optional Lua block registry. Nil creates a fresh registry
+	// populated by scripts from Scripts.
+	Blocks *lua.Blocks
+
+	// Scripts is the Lua script source loaded into the profile. Nil defaults
+	// to the content source FS (same-Source convention), so scripts placed in
+	// the docs source apply to static and served builds alike.
+	Scripts fs.FS
 }
 
-// Export renders opts.Dir's site into opts.Out. It runs the same site.Build +
-// render.Renderer path a served site uses, so pages cannot drift between the
-// served and exported forms; the static export carries no hook registry,
-// though — hooks are app-kernel state, so they apply to in-process builds
-// only.
+// Export renders opts.Dir's site into opts.Out through the same unified docs
+// profile (content source, site.toml config, theme, assets, Markdown,
+// hooks, and Lua blocks) the live preview uses, so served and exported output
+// cannot drift.
 func Export(ctx context.Context, opts Options) error {
 	in, err := resolveExportInputs(opts)
 	if err != nil {
 		return err
 	}
 
+	defer func() { _ = in.profile.Close() }()
+
 	if err := safeOutputDir(opts.Out); err != nil {
 		return err
 	}
 
-	if err := checkFrontendLocation(in.layout.Assets, opts.Out, in.assetDir()); err != nil {
+	if err := checkFrontendLocation(in.profile.Layout.Assets, opts.Out, in.assetDir()); err != nil {
 		return err
 	}
 
-	redirects := make([]site.Redirect, 0, len(in.redirects)+len(opts.Redirects))
-	redirects = append(redirects, in.redirects...)
-	redirects = append(redirects, opts.Redirects...)
-
-	built, err := site.Build(ctx, site.Options{
-		Source:      in.source,
-		Sections:    in.sections,
-		Info:        site.SiteInfo{Title: in.title},
-		Mark:        in.mark,
-		Extensions:  opts.Extensions,
-		Redirects:   redirects,
-		AssetPrefix: in.assetPrefix,
-	})
+	built, err := site.Build(ctx, in.profile.SiteOptions())
 	if err != nil {
 		return fmt.Errorf("site export: %w", err)
 	}
 
 	defer func() { _ = built.Close() }()
 
-	r, err := render.New(built, render.Options{
-		Theme:       in.brand,
-		Asset:       asset.URLFunc(nil, in.assetPrefix),
-		AssetPrefix: in.assetPrefix,
-		StaticURLs:  true, // exported pages live at <slug>/index.html
-		IndexBudget: in.indexBudget,
-	})
+	r, err := render.New(built, in.profile.RenderOptions(true))
 	if err != nil {
 		return fmt.Errorf("site export: %w", err)
 	}
@@ -215,7 +215,7 @@ func writeArtifacts(write writeFunc, built *site.Site, r *render.Renderer, in *e
 	}
 
 	if err := write("search/index.html", func(w io.Writer) error {
-		return staticSearchPage(w, in.title)
+		return staticSearchPage(w, in.profile.Info.Title)
 	}); err != nil {
 		return err
 	}
@@ -226,83 +226,39 @@ func writeArtifacts(write writeFunc, built *site.Site, r *render.Renderer, in *e
 // writeFunc writes one rendered artifact to rel under the output directory.
 type writeFunc func(rel string, fn func(io.Writer) error) error
 
-// exportInputs is the resolved site description Export renders from.
+// exportInputs is the resolved unified docs profile Export renders from.
 type exportInputs struct {
-	source      fs.FS
-	title       string
-	sections    []site.Section
-	brand       theme.Theme
-	layout      sitecfg.Layout
-	mark        view.Markdown
-	redirects   []site.Redirect
-	assetPrefix string
-	indexBudget int
+	profile *sitecfg.Profile
 }
 
 // assetDir returns the on-disk output directory the asset prefix maps to
 // inside the artifact ("assets" for the default /assets/).
 func (in *exportInputs) assetDir() string {
-	return filepath.FromSlash(strings.Trim(in.assetPrefix, "/"))
+	return filepath.FromSlash(strings.Trim(in.profile.AssetPrefix, "/"))
 }
 
-// resolveExportInputs loads site.toml, sections, theme and layout, and fills
-// in the defaults a flagless build relies on.
+// resolveExportInputs resolves the unified docs profile, so export reads
+// site.toml, theme, assets, Markdown options, hooks and scripts exactly like
+// the live preview.
 func resolveExportInputs(opts Options) (*exportInputs, error) {
-	dir := opts.Dir
-
-	source := os.DirFS(dir)
-
-	if _, err := os.Stat(dir); err != nil {
-		return nil, fmt.Errorf("site export: content directory %q: %w", dir, err)
-	}
-
-	siteFile, err := sitecfg.LoadSiteFile(dir)
+	prof, err := sitecfg.ResolveProfile(sitecfg.ProfileOptions{
+		Dir:         opts.Dir,
+		Source:      opts.Source,
+		Title:       opts.Title,
+		ThemeDir:    opts.ThemeDir,
+		AssetsDir:   opts.AssetsDir,
+		AssetPrefix: opts.AssetPrefix,
+		Redirects:   opts.Redirects,
+		Hooks:       opts.Hooks,
+		Blocks:      opts.Blocks,
+		Scripts:     opts.Scripts,
+		Extensions:  opts.Extensions,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("site export: %w", err)
 	}
 
-	assetPrefix := sitecfg.ResolveAssetPrefix(siteFile, opts.AssetPrefix)
-	if err := sitecfg.ValidateAssetPrefix(assetPrefix); err != nil {
-		return nil, fmt.Errorf("site export: %w", err)
-	}
-
-	title := opts.Title
-	if title == "" && siteFile != nil {
-		title = siteFile.Title
-	}
-
-	if title == "" {
-		title = sitecfg.Humanize(filepath.Base(filepath.Clean(dir)))
-	}
-
-	sections, err := sitecfg.ResolveSections(siteFile, source)
-	if err != nil {
-		return nil, fmt.Errorf("site export: scan %q: %w", dir, err)
-	}
-
-	layout := sitecfg.ResolveLayout(dir, siteFile, opts.ThemeDir, opts.AssetsDir)
-
-	brand, err := sitecfg.LoadTheme(layout.Theme)
-	if err != nil {
-		return nil, fmt.Errorf("site export: %w", err)
-	}
-
-	in := &exportInputs{
-		source:      source,
-		title:       title,
-		sections:    sections,
-		brand:       brand,
-		layout:      layout,
-		mark:        sitecfg.MarkdownPipeline(siteFile),
-		redirects:   sitecfg.ResolveRedirects(siteFile),
-		assetPrefix: assetPrefix,
-	}
-
-	if siteFile != nil {
-		in.indexBudget = siteFile.Search.IndexBudget
-	}
-
-	return in, nil
+	return &exportInputs{profile: prof}, nil
 }
 
 // writeEntries writes one index.html per entry page.
@@ -443,24 +399,24 @@ func writeAssets(out string, in *exportInputs) error {
 	// highlighting styles). A project's built frontend is copied alongside
 	// them — resolved from site.toml or the sibling public/ dir — since hex
 	// builds no frontend itself.
-	if themeAssets := in.brand.Assets(); themeAssets != nil {
+	if themeAssets := in.profile.Theme.Assets(); themeAssets != nil {
 		if err := copyFS(themeAssets, filepath.Join(out, assetDir)); err != nil {
 			return err
 		}
 	}
 
-	if in.layout.Assets != "" {
-		info, err := os.Stat(in.layout.Assets)
+	if frontend := in.profile.Layout.Assets; frontend != "" {
+		info, err := os.Stat(frontend)
 		if err != nil {
-			return fmt.Errorf("site export: project frontend %q: %w", in.layout.Assets, err)
+			return fmt.Errorf("site export: project frontend %q: %w", frontend, err)
 		}
 
 		if !info.IsDir() {
-			return fmt.Errorf("site export: project frontend %q: not a directory", in.layout.Assets)
+			return fmt.Errorf("site export: project frontend %q: not a directory", frontend)
 		}
 
-		if err := copyFS(os.DirFS(in.layout.Assets), filepath.Join(out, assetDir)); err != nil {
-			return fmt.Errorf("site export: copy project frontend %q: %w", in.layout.Assets, err)
+		if err := copyFS(os.DirFS(frontend), filepath.Join(out, assetDir)); err != nil {
+			return fmt.Errorf("site export: copy project frontend %q: %w", frontend, err)
 		}
 	}
 

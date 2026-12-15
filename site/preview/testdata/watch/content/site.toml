@@ -1,0 +1,11 @@
+title = "Watch Docs"
+theme = "../theme"
+assets = "../assets"
+
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Guides"
+
+[markdown]
+unsafe = false

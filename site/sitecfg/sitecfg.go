@@ -1,7 +1,10 @@
 // Package sitecfg holds the config shared by the docs pipeline: section
 // discovery from a content tree, the theme/assets layout and asset URL prefix
 // resolution, the generated site/server TOML namespaces, and display-name
-// humanization.
+// humanization. ResolveProfile builds the complete unified docs profile —
+// content source, site.toml overrides, theme, assets, Markdown options, hook
+// registry and Lua blocks/scripts — so static export, live preview, and the
+// CLI cannot drift.
 //
 // It is the one place `hex gen docs` (the static artifact) and
 // `hex gen docs --serve` (the live preview) resolve a documentation project's
@@ -168,18 +171,45 @@ type SiteFile struct {
 // LoadSiteFile reads <dir>/site.toml when present. A missing file is not an
 // error: discovery defaults apply.
 func LoadSiteFile(dir string) (*SiteFile, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "site.toml")) //nolint:gosec // G304: dir is the caller-provided site content directory
+	path := filepath.Join(dir, "site.toml")
+
+	data, err := os.ReadFile(path) //nolint:gosec // G304: dir is the caller-provided site content directory
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil //nolint:nilerr // optional file
 		}
 
-		return nil, fmt.Errorf("site: read %s: %w", filepath.Join(dir, "site.toml"), err)
+		return nil, fmt.Errorf("site: read %s: %w", path, err)
 	}
 
+	return parseSiteFile(data, path)
+}
+
+// LoadSiteFileFS reads an optional site.toml from source. It is the fs.FS
+// equivalent of LoadSiteFile for profile callers that supply an embedded or
+// virtual content tree; a missing file is not an error.
+func LoadSiteFileFS(source fs.FS) (*SiteFile, error) {
+	if source == nil {
+		return nil, nil
+	}
+
+	data, err := fs.ReadFile(source, "site.toml")
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil //nolint:nilerr // optional file
+		}
+
+		return nil, fmt.Errorf("site: read site.toml: %w", err)
+	}
+
+	return parseSiteFile(data, "site.toml")
+}
+
+// parseSiteFile decodes one site.toml body, naming path in errors.
+func parseSiteFile(data []byte, path string) (*SiteFile, error) {
 	var sf SiteFile
 	if err := toml.Unmarshal(data, &sf); err != nil {
-		return nil, fmt.Errorf("site: parse %s: %w", filepath.Join(dir, "site.toml"), err)
+		return nil, fmt.Errorf("site: parse %s: %w", path, err)
 	}
 
 	return &sf, nil

@@ -2,10 +2,13 @@ package gen
 
 import (
 	"fmt"
+	"io/fs"
 
 	"github.com/spf13/cobra"
 
 	"github.com/jordanbrauer/hex/site/export"
+	"github.com/jordanbrauer/hex/site/hooks"
+	"github.com/jordanbrauer/hex/site/lua"
 	"github.com/jordanbrauer/hex/site/preview"
 )
 
@@ -54,16 +57,32 @@ type DocsOptions struct {
 	// Empty means DefaultDocsOut ("dist/wiki"). Ignored by the live
 	// preview, which writes no artifact.
 	Out string
+
+	// Source, when set, is the content filesystem to build or preview
+	// instead of os.DirFS(Dir). Dir may still resolve relative layout paths.
+	Source fs.FS
+
+	// Hooks is the optional hook registry the docs profile builds through.
+	// Nil creates a fresh registry populated by scripts from Scripts.
+	Hooks *hooks.Registry
+
+	// Blocks is the optional Lua block registry. Nil creates a fresh registry
+	// populated by scripts from Scripts.
+	Blocks *lua.Blocks
+
+	// Scripts is the Lua script source loaded into the docs profile. Nil
+	// defaults to the content source FS (same-Source convention).
+	Scripts fs.FS
 }
 
 // newDocsCommand builds the `docs` subcommand: it renders the application's
 // docs source into the complete static site artifact through hex/site/export,
 // or serves the same source live through hex/site/preview when --serve is set.
-// Both share hex/site/sitecfg's layout resolution and the same renderer; the
-// preview follows the provider's config defaults, while the static exporter
-// also applies the content tree's site.toml markdown and search overrides.
+// Both resolve the one unified docs profile through hex/site/sitecfg, so
+// Markdown options, frontmatter, theme, assets, site.toml markdown/search
+// overrides, hooks and Lua blocks agree across static and served output.
 func newDocsCommand(o Options) *cobra.Command {
-	flags := &docsFlags{}
+	flags := &docsFlags{docs: o.Docs}
 
 	defaultDir := o.Docs.Dir
 	if defaultDir == "" {
@@ -101,7 +120,7 @@ func newDocsCommand(o Options) *cobra.Command {
 			"the rendered site on --addr instead of writing OUT. A route retired through an\n" +
 			"entry's redirect_from frontmatter or a site.toml [[redirects]] declaration\n" +
 			"answers 301 to the page that replaced it.\n" +
-			"--watch rebuilds on content changes, swapping the new site in behind the\n" +
+			"--watch rebuilds on source changes, swapping the new site in behind the\n" +
 			"running routes; a broken edit is reported at info level and the previous site\n" +
 			"keeps serving. --dev turns watching on unless --watch=false is passed; assets\n" +
 			"are always served revalidating. --mcp additionally exposes the site's\n" +
@@ -138,6 +157,7 @@ func newDocsCommand(o Options) *cobra.Command {
 
 // docsFlags holds one `gen docs` invocation's resolved flag values.
 type docsFlags struct {
+	docs      *DocsOptions
 	dir       string
 	out       string
 	title     string
@@ -166,6 +186,10 @@ func (f *docsFlags) run(cmd *cobra.Command) error {
 			Title:     f.title,
 			ThemeDir:  f.themeDir,
 			AssetsDir: f.assetsDir,
+			Source:    f.docs.Source,
+			Hooks:     f.docs.Hooks,
+			Blocks:    f.docs.Blocks,
+			Scripts:   f.docs.Scripts,
 		}); err != nil {
 			return fmt.Errorf("gen docs: %w", err)
 		}
@@ -189,6 +213,10 @@ func (f *docsFlags) run(cmd *cobra.Command) error {
 		Dev:       f.dev,
 		Watch:     f.watch,
 		MCP:       f.withMCP,
+		Source:    f.docs.Source,
+		Hooks:     f.docs.Hooks,
+		Blocks:    f.docs.Blocks,
+		Scripts:   f.docs.Scripts,
 	}); err != nil {
 		return fmt.Errorf("gen docs: %w", err)
 	}

@@ -1,0 +1,9 @@
+{{define "entry"}}<!doctype html>
+<html lang="en">
+<head><title>{{.Entry.Title}} · {{.Site.Title}}</title><style>{{.Tokens}}</style></head>
+<body>
+<h1>{{.Entry.Title}}</h1>
+<p id="theme-v2">Theme v2</p>
+<div class="content">{{.Entry.HTML}}</div>
+</body>
+</html>{{end}}

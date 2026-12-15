@@ -1,0 +1,16 @@
+title = "Profile Fixture"
+description = "Profile fixture description."
+github_url = "https://example.com/profile"
+asset_prefix = "/static/"
+
+[markdown]
+gfm = false
+footnotes = false
+definition_list = true
+typographer = false
+linkify = false
+highlight = false
+unsafe = true
+
+[search]
+index_budget = 512

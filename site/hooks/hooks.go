@@ -250,6 +250,38 @@ func New() *Registry {
 	}
 }
 
+// Clone returns an independent, writable copy of the registry with the same
+// filters and actions in the same priority and registration order. The copy is
+// never frozen, even when the receiver is frozen, so a profile reload can keep
+// caller-supplied Go hooks while fresh scripts register into a new registry.
+func (r *Registry) Clone() *Registry {
+	if r == nil {
+		return nil
+	}
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	out := &Registry{
+		filters: make(map[string][]filterEntry, len(r.filters)),
+		actions: make(map[string][]actionEntry, len(r.actions)),
+	}
+
+	for name, list := range r.filters {
+		copyList := make([]filterEntry, len(list))
+		copy(copyList, list)
+		out.filters[name] = copyList
+	}
+
+	for name, list := range r.actions {
+		copyList := make([]actionEntry, len(list))
+		copy(copyList, list)
+		out.actions[name] = copyList
+	}
+
+	return out
+}
+
 // RegisterFilter adds a dynamic filter for a catalogue hook. Lower priorities
 // run first; equal priorities run in registration order.
 func (r *Registry) RegisterFilter(name string, priority int, fn ValueFunc) error {

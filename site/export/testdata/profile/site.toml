@@ -1,0 +1,14 @@
+title = "Profile Docs"
+description = "Profile parity description"
+github_url = "https://example.com/profile"
+
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Guides"
+
+[markdown]
+unsafe = true
+
+[search]
+index_budget = 1

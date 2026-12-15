@@ -2,16 +2,16 @@ package preview
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"path/filepath"
-	"strings"
 	"time"
 
 	hexlog "github.com/jordanbrauer/hex/log"
 )
 
 const (
-	// watchInterval is how often the watcher scans the content tree's
+	// watchInterval is how often the watcher scans the profile source roots'
 	// modification times.
 	watchInterval = 500 * time.Millisecond
 
@@ -32,17 +32,18 @@ type fileState struct {
 	size int64
 }
 
-// watch polls the markdown tree under dir and calls reload whenever a file's
+// watch polls the profile source roots and calls reload whenever a file's
 // mtime or size changes, debouncing editor save bursts into one rebuild. It
 // blocks until ctx is cancelled.
 //
-// reload returns the rebuilt site's entry count for logging. A failed reload
-// is logged and the previous site keeps serving; the watcher stays alive and
-// retries on the next change.
-func watch(ctx context.Context, dir string, reload func(context.Context) (int, error)) {
-	prev, err := scanContent(dir)
+// roots is read on every poll so a reload that changes the profile's theme or
+// assets layout updates what is watched. reload returns the rebuilt site's
+// entry count for logging. A failed reload is logged and the previous site
+// keeps serving; the watcher stays alive and retries on the next change.
+func watch(ctx context.Context, roots func() []string, reload func(context.Context) (int, error)) {
+	prev, err := scanSources(roots())
 	if err != nil {
-		hexlog.Warn("site: watch scan", "dir", dir, "error", err)
+		hexlog.Warn("site: watch scan", "dirs", roots(), "error", err)
 	}
 
 	ticker := time.NewTicker(watchInterval)
@@ -55,9 +56,9 @@ func watch(ctx context.Context, dir string, reload func(context.Context) (int, e
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			cur, err := scanContent(dir)
+			cur, err := scanSources(roots())
 			if err != nil {
-				hexlog.Error("site: watch scan", "dir", dir, "error", err)
+				hexlog.Error("site: watch scan", "dirs", roots(), "error", err)
 
 				continue
 			}
@@ -132,35 +133,44 @@ func (w *watcher) take() int {
 	return files
 }
 
-// scanContent fingerprints every markdown file under dir, matching the set
-// site.Build reads.
-func scanContent(dir string) (map[string]fileState, error) {
+// scanSources fingerprints every file under the profile's source roots
+// (content pages, site.toml, scripts, theme templates/assets, and the
+// project frontend), matching the inputs profile resolution and site.Build
+// read. A missing root is skipped so an unbuilt frontend does not break the
+// watcher.
+func scanSources(roots []string) (map[string]fileState, error) {
 	files := map[string]fileState{}
 
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	for _, root := range roots {
+		if root == "" {
+			continue
 		}
 
-		if d.IsDir() {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
+
+				return err
+			}
+
+			if d.IsDir() {
+				return nil
+			}
+
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+
+			files[path] = fileState{mod: info.ModTime(), size: info.Size()}
+
 			return nil
-		}
-
-		if !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
-			return nil
-		}
-
-		info, err := d.Info()
+		})
 		if err != nil {
-			return err
+			return nil, err
 		}
-
-		files[path] = fileState{mod: info.ModTime(), size: info.Size()}
-
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
 
 	return files, nil

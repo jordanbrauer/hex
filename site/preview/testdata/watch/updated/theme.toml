@@ -1,0 +1,5 @@
+[theme]
+name = "watch-brand"
+
+[tokens]
+color-accent = "#123456"

@@ -41,6 +41,25 @@ func NewBlocks() *Blocks {
 	return &Blocks{handlers: map[string]BlockFunc{}}
 }
 
+// Clone returns an independent registry with the same block handlers. A
+// profile reload can preserve explicit Go handlers while scripts re-register
+// into a fresh registry instead of mutating the caller's set.
+func (b *Blocks) Clone() *Blocks {
+	if b == nil {
+		return nil
+	}
+
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+
+	out := NewBlocks()
+	for name, fn := range b.handlers {
+		out.handlers[name] = fn
+	}
+
+	return out
+}
+
 // Register adds (or replaces) a handler.
 func (b *Blocks) Register(name string, fn BlockFunc) {
 	b.mu.Lock()

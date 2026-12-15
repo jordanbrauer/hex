@@ -161,12 +161,22 @@ type Provider struct {
 	// section landing page.
 	Redirects []site.Redirect
 
+	// Profile, when set, makes the provider resolve a fresh standalone docs
+	// profile on Boot and every Reload instead of using the app's Source,
+	// Theme, config namespace and asset wiring. hex/site/preview uses it to
+	// boot the same docs-profile construction path static export uses, with
+	// content, site.toml markdown/search overrides, theme, assets, hooks and
+	// Lua scripts resolving through one builder. The provider still mounts
+	// the same routes, MCP tools and error handling.
+	Profile func(context.Context) (*sitecfg.Profile, error)
+
 	mu         sync.RWMutex
 	current    *snapshot
 	registry   *hooks.Registry
 	siteOpts   site.Options
 	renderOpts render.Options
 	assets     *asset.Assets
+	app        provider.Application
 }
 
 // snapshot is one immutable build of the site plus its renderer. A reload
@@ -175,6 +185,8 @@ type Provider struct {
 type snapshot struct {
 	site     *site.Site
 	renderer *render.Renderer
+	assets   *asset.Assets
+	profile  *sitecfg.Profile
 }
 
 // siteConfig mirrors the site config namespace. Identity fields sit at the
@@ -213,6 +225,10 @@ type siteConfig struct {
 
 // Register builds the site and renderer, then binds them.
 func (p *Provider) Register(app provider.Application) error {
+	if p.Profile != nil {
+		return p.registerProfile(app)
+	}
+
 	if p.Source == nil {
 		return errors.New("site/provider: Source is required (supply your content FS)")
 	}
@@ -293,6 +309,15 @@ func (p *Provider) Register(app provider.Application) error {
 	p.siteOpts = opts
 	p.renderOpts = renderOpts
 
+	p.bindSite(app)
+
+	return nil
+}
+
+// bindSite binds the site and renderer factories under the provider's
+// configured binding names. Both app and profile boots expose the same
+// contract.
+func (p *Provider) bindSite(app provider.Application) {
 	binding := p.Binding
 	if binding == "" {
 		binding = "site"
@@ -316,6 +341,24 @@ func (p *Provider) Register(app provider.Application) error {
 
 		return snap.renderer, nil
 	})
+}
+
+// registerProfile wires the provider's bindings for a profile-backed boot.
+// The hook registry is resolved from the latest built profile, and the site
+// and renderer bindings mirror the app-kernel bindings so callers see one
+// contract.
+func (p *Provider) registerProfile(app provider.Application) error {
+	p.app = app
+	p.registry = hooks.New()
+
+	app.Bind("site.hooks", func(*container.Container) (any, error) {
+		p.mu.RLock()
+		defer p.mu.RUnlock()
+
+		return p.registry, nil
+	})
+
+	p.bindSite(app)
 
 	return nil
 }
@@ -335,7 +378,42 @@ func (p *Provider) newSnapshot(ctx context.Context) (*snapshot, error) {
 		return nil, err
 	}
 
-	return &snapshot{site: built, renderer: renderer}, nil
+	return &snapshot{site: built, renderer: renderer, assets: p.assets}, nil
+}
+
+// newProfileSnapshot freezes the profile's hook registry and builds the site
+// and renderer from its resolved config, theme, assets, hooks and Markdown
+// extensions. It takes no lock: the caller publishes the result.
+func (p *Provider) newProfileSnapshot(ctx context.Context, prof *sitecfg.Profile) (*snapshot, error) {
+	if prof.Hooks == nil {
+		prof.Hooks = hooks.New()
+	}
+
+	prof.Hooks.Freeze()
+
+	opts := prof.SiteOptions()
+
+	// Soft dependency: reuse the app kernel's bound search opener when one
+	// exists, matching the app-kernel provider path.
+	if p.app != nil {
+		if opener, err := container.Make[search.Opener](p.app, "search"); err == nil {
+			opts.Search = opener
+		}
+	}
+
+	built, err := site.Build(ctx, opts)
+	if err != nil {
+		return nil, fmt.Errorf("build site: %w", err)
+	}
+
+	renderer, err := render.New(built, prof.RenderOptions(false))
+	if err != nil {
+		_ = built.Close()
+
+		return nil, err
+	}
+
+	return &snapshot{site: built, renderer: renderer, assets: prof.Assets, profile: prof}, nil
 }
 
 // Reload rebuilds the site and renderer from the provider's source tree and
@@ -351,6 +429,10 @@ func (p *Provider) newSnapshot(ctx context.Context) (*snapshot, error) {
 // acquired the old snapshot have released it, so in-flight responses keep
 // working.
 func (p *Provider) Reload(ctx context.Context) error {
+	if p.Profile != nil {
+		return p.reloadProfile(ctx)
+	}
+
 	next, err := p.newSnapshot(ctx)
 	if err != nil {
 		return fmt.Errorf("site/provider: reload: %w", err)
@@ -367,6 +449,45 @@ func (p *Provider) Reload(ctx context.Context) error {
 
 	if p.registry.HasActions(hooks.SiteReloaded) {
 		hooks.Perform(p.registry, hooks.SiteReloaded, next.site.HookContext())
+	}
+
+	return nil
+}
+
+// reloadProfile resolves a fresh docs profile and swaps the rebuilt site,
+// renderer and asset set in atomically. On error the previous snapshot stays
+// active; scripts, site.toml, theme and content edits all go through the same
+// profile builder as static export.
+func (p *Provider) reloadProfile(ctx context.Context) error {
+	prof, err := p.Profile(ctx)
+	if err != nil {
+		return fmt.Errorf("site/provider: reload: %w", err)
+	}
+
+	next, err := p.newProfileSnapshot(ctx, prof)
+	if err != nil {
+		_ = prof.Close()
+
+		return fmt.Errorf("site/provider: reload: %w", err)
+	}
+
+	p.mu.Lock()
+	prev := p.current
+	p.current = next
+	p.registry = prof.Hooks
+	p.assets = prof.Assets
+	p.mu.Unlock()
+
+	if prev != nil {
+		_ = prev.site.Close()
+
+		if prev.profile != nil && prev.profile != prof {
+			_ = prev.profile.Close()
+		}
+	}
+
+	if prof.Hooks.HasActions(hooks.SiteReloaded) {
+		hooks.Perform(prof.Hooks, hooks.SiteReloaded, next.site.HookContext())
 	}
 
 	return nil
@@ -422,6 +543,10 @@ func (p *Provider) resolveAssets(app provider.Application) (*asset.Assets, strin
 // registered after site/provider add Go filters before the first build sees
 // them; the freeze makes the set immutable once serving starts.
 func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
+	if p.Profile != nil {
+		return p.bootProfile(ctx, app)
+	}
+
 	if p.registry == nil {
 		p.registry = hooks.New()
 	}
@@ -456,6 +581,38 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 	p.current = snap
 	p.mu.Unlock()
 
+	return p.serveBoot(ctx, app, snap, p.registry)
+}
+
+// bootProfile resolves the standalone docs profile, freezes its hook registry,
+// builds the first snapshot and mounts the site routes.
+func (p *Provider) bootProfile(ctx context.Context, app provider.Application) error {
+	p.app = app
+
+	prof, err := p.Profile(ctx)
+	if err != nil {
+		return fmt.Errorf("site/provider: resolve docs profile: %w", err)
+	}
+
+	snap, err := p.newProfileSnapshot(ctx, prof)
+	if err != nil {
+		_ = prof.Close()
+
+		return err
+	}
+
+	p.mu.Lock()
+	p.current = snap
+	p.registry = prof.Hooks
+	p.assets = prof.Assets
+	p.mu.Unlock()
+
+	return p.serveBoot(ctx, app, snap, prof.Hooks)
+}
+
+// serveBoot mounts the site's routes and MCP tools on the kernel, installs
+// the themed error handler, and runs the serve.started action.
+func (p *Provider) serveBoot(ctx context.Context, app provider.Application, snap *snapshot, registry *hooks.Registry) error {
 	httpBinding := p.HTTPBinding
 	if httpBinding == "" {
 		httpBinding = "http"
@@ -474,8 +631,8 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 
 	p.registerMCPTools(app)
 
-	if p.registry.HasActions(hooks.ServeStarted) {
-		hooks.Perform(p.registry, hooks.ServeStarted, snap.site.HookContext())
+	if registry.HasActions(hooks.ServeStarted) {
+		hooks.Perform(registry, hooks.ServeStarted, snap.site.HookContext())
 	}
 
 	return nil
@@ -680,10 +837,15 @@ func (p *Provider) Shutdown(ctx context.Context, app provider.Application) error
 		return nil
 	}
 
-	site := p.current.site
+	built := p.current.site
+	prof := p.current.profile
 	p.current = nil
 
-	return site.Close()
+	if prof != nil {
+		_ = prof.Close()
+	}
+
+	return built.Close()
 }
 
 // Site returns the currently served site (tests, advanced wiring). It is nil
@@ -725,7 +887,9 @@ func (p *Provider) mount(srv *web.Server) {
 
 	p.mountJSONRoutes(e)
 
-	if p.assets != nil {
+	if p.Profile != nil {
+		e.Use(p.snapshotAssetMiddleware())
+	} else if p.assets != nil {
 		e.GET(p.assets.Prefix()+"*", echo.WrapHandler(p.assets.Handler()))
 		e.HEAD(p.assets.Prefix()+"*", echo.WrapHandler(p.assets.Handler()))
 	}
@@ -734,6 +898,36 @@ func (p *Provider) mount(srv *web.Server) {
 	// resolve against the live snapshot, not the boot-time list, so an edit
 	// lands without a restart. Exact routes above win over the wildcard.
 	e.GET("/*", html(catchAllHandler))
+}
+
+// snapshotAssetMiddleware serves the current snapshot's asset set, so a
+// profile reload that changes theme assets, the project frontend, or the
+// configured asset prefix swaps the asset route along with the pages. Only
+// GET and HEAD under the active prefix are intercepted; everything else falls
+// through to the site's routes.
+func (p *Provider) snapshotAssetMiddleware() echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			req := c.Request()
+			if req.Method != http.MethodGet && req.Method != http.MethodHead {
+				return next(c)
+			}
+
+			snap, release, err := p.acquire()
+			if err != nil {
+				return next(c)
+			}
+			defer release()
+
+			if snap.assets == nil || !strings.HasPrefix(req.URL.Path, snap.assets.Prefix()) {
+				return next(c)
+			}
+
+			snap.assets.Handler().ServeHTTP(c.Response(), req)
+
+			return nil
+		}
+	}
 }
 
 // htmlHandler wraps a snapshot-scoped handler with the per-request acquire /

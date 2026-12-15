@@ -3,6 +3,7 @@ package gen_test
 import (
 	"bytes"
 	"context"
+	"embed"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -30,6 +31,9 @@ const docsFixture = "testdata/app"
 func docsContent() string {
 	return filepath.Join(docsFixture, "docs", "wiki", "content")
 }
+
+//go:embed testdata/profile
+var docsProfileFixture embed.FS
 
 // execute runs group with args, the way a mounted command runs, and returns
 // its stdout.
@@ -564,6 +568,48 @@ func TestDocsCommand_serveWatchFalseDisablesWatching(t *testing.T) {
 
 	if err := stop(); err != nil {
 		t.Errorf("gen docs --serve --dev --watch=false returned error: %v", err)
+	}
+}
+
+// TestDocsCommand_appliesProfileScriptsFromTheDocsSource proves the CLI path
+// constructs the same unified docs profile as library export: Lua blocks and
+// filters in the content tree shape the artifact with no extra flags.
+func TestDocsCommand_appliesProfileScriptsFromTheDocsSource(t *testing.T) {
+	app := t.TempDir()
+	copyTree(t, docsFixture, app)
+	t.Chdir(app)
+
+	content := filepath.Join(app, "docs", "wiki", "content")
+
+	for fixture, target := range map[string]string{
+		"testdata/profile/apply.lua": filepath.Join(content, "scripts", "apply.lua"),
+		"testdata/profile/extra.md":  filepath.Join(content, "guides", "extra.md"),
+	} {
+		data, err := docsProfileFixture.ReadFile(fixture)
+		if err != nil {
+			t.Fatalf("read fixture %s: %v", fixture, err)
+		}
+
+		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+			t.Fatalf("mkdir %s: %v", filepath.Dir(target), err)
+		}
+
+		if err := os.WriteFile(target, data, 0o600); err != nil { //nolint:gosec // G306: scratch fixture copy, not served
+			t.Fatalf("write %s: %v", target, err)
+		}
+	}
+
+	group := gen.New(gen.Options{Docs: &gen.DocsOptions{}})
+	execute(t, group, "docs")
+
+	page := readFile(t, filepath.Join(app, "dist", "wiki"), filepath.Join("guides", "extra", "index.html"))
+	for _, want := range []string{
+		`<aside class="cli-note">cli args</aside>`,
+		`<p id="cli-filter">/guides/extra</p>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("gen docs artifact missing %q: %.400q", want, page)
+		}
 	}
 }
 

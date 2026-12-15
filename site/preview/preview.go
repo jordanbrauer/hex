@@ -1,15 +1,16 @@
 // Package preview serves a documentation site for development: it boots a
 // complete hex application in-process around a markdown content tree and serves
-// the rendered site in the foreground, rebuilding it when the content changes.
+// the rendered site in the foreground, rebuilding it when the profile's source
+// files change.
 //
 // It is the live half of the site tooling. `hex gen docs --serve` is the
 // app-facing entry point, and `hex gen docs --serve --watch` rebuilds on
-// content edits; both reuse the same sitecfg layout resolution and
-// site/provider snapshot swap as the static artifact, so a project that
-// previews correctly also exports correctly. The preview boots the site
-// through site/provider's config namespace, forwarding the content tree's
-// site.toml redirects; the static exporter additionally applies the content
-// tree's site.toml markdown and search overrides.
+// source edits; both resolve the unified docs profile (content, site.toml
+// markdown/search overrides, theme, assets, hooks and Lua blocks) through
+// sitecfg.ResolveProfile, the same construction path static export uses, so a
+// project that previews correctly also exports correctly. Every reload runs
+// through that profile builder, and the watcher fingerprints the content tree,
+// site.toml, theme templates/assets, project frontend, and script source.
 //
 // The kernel is dedicated to the preview: config, search, optional MCP, site,
 // and web providers, in that order. The CLI that mounts the command keeps its
@@ -28,7 +29,6 @@ import (
 	"time"
 
 	"github.com/jordanbrauer/hex"
-	"github.com/jordanbrauer/hex/asset"
 	configprovider "github.com/jordanbrauer/hex/config/provider"
 	"github.com/jordanbrauer/hex/container"
 	hexlog "github.com/jordanbrauer/hex/log"
@@ -36,10 +36,10 @@ import (
 	mcpprovider "github.com/jordanbrauer/hex/mcp/provider"
 	hexprovider "github.com/jordanbrauer/hex/provider"
 	searchprovider "github.com/jordanbrauer/hex/search/provider"
-	"github.com/jordanbrauer/hex/site"
+	"github.com/jordanbrauer/hex/site/hooks"
+	"github.com/jordanbrauer/hex/site/lua"
 	siteprovider "github.com/jordanbrauer/hex/site/provider"
 	"github.com/jordanbrauer/hex/site/sitecfg"
-	"github.com/jordanbrauer/hex/site/theme"
 	webprovider "github.com/jordanbrauer/hex/web/provider"
 )
 
@@ -47,6 +47,11 @@ import (
 type Options struct {
 	// Dir is the content tree.
 	Dir string
+
+	// Source, when set, is the content filesystem preview serves instead of
+	// os.DirFS(Dir). Dir may still anchor relative layout paths and the
+	// watcher roots.
+	Source fs.FS
 
 	// Addr is the listen address.
 	Addr string
@@ -76,7 +81,7 @@ type Options struct {
 	// yet), so the command layer uses Dev to turn watching on by default.
 	Dev bool
 
-	// Watch rebuilds the site when content files change.
+	// Watch rebuilds the site when the profile's source files change.
 	Watch bool
 
 	// MCP exposes the site's read-only MCP tools (search_wiki, get_entry,
@@ -84,27 +89,49 @@ type Options struct {
 	// kernel. Off by default: serving a site opens no MCP endpoint unless
 	// asked.
 	MCP bool
+
+	// Hooks is the optional hook registry the preview profile builds through.
+	// Nil creates a fresh registry populated by scripts from Scripts.
+	Hooks *hooks.Registry
+
+	// Blocks is the optional Lua block registry. Nil creates a fresh registry
+	// populated by scripts from Scripts.
+	Blocks *lua.Blocks
+
+	// Scripts is the Lua script source loaded into the profile. Nil defaults
+	// to the content source FS, matching site/export's same-Source
+	// convention.
+	Scripts fs.FS
 }
 
 // Serve boots the site application described by opts and blocks until ctx is
 // cancelled or the process receives SIGINT or SIGTERM, then shuts the kernel
 // down.
 func Serve(ctx context.Context, opts Options) error {
-	in, err := resolveInputs(opts)
-	if err != nil {
-		return err
+	profileOpts := sitecfg.ProfileOptions{
+		Dir:         opts.Dir,
+		Source:      opts.Source,
+		Title:       opts.Title,
+		ThemeDir:    opts.ThemeDir,
+		AssetsDir:   opts.AssetsDir,
+		AssetPrefix: opts.AssetPrefix,
+		Hooks:       opts.Hooks,
+		Blocks:      opts.Blocks,
+		Scripts:     opts.Scripts,
 	}
 
-	siteProvider := &siteprovider.Provider{
-		Source:      in.source,
-		Theme:       in.brand,
-		Assets:      in.assets,
-		AssetPrefix: in.assetPrefix,
-		Redirects:   in.redirects,
+	initial, err := sitecfg.ResolveProfile(cloneProfileRegistries(profileOpts))
+	if err != nil {
+		return fmt.Errorf("site preview: %w", err)
 	}
 
-	kernel, err := boot(ctx, opts, in, siteProvider)
+	builder := newProfileBuilder(profileOpts, initial)
+	siteProvider := &siteprovider.Provider{Profile: builder.Resolve}
+
+	kernel, err := boot(ctx, opts, initial, siteProvider)
 	if err != nil {
+		_ = initial.Close()
+
 		return err
 	}
 
@@ -113,14 +140,14 @@ func Serve(ctx context.Context, opts Options) error {
 	sig, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	logServing(opts, in)
+	logServing(opts, initial)
 
 	if err := logMCP(kernel, opts); err != nil {
 		return err
 	}
 
 	if opts.Watch {
-		defer startWatcher(sig, opts.Dir, siteProvider)()
+		defer startWatcher(sig, builder.Roots, siteProvider)()
 	}
 
 	<-sig.Done()
@@ -129,85 +156,114 @@ func Serve(ctx context.Context, opts Options) error {
 	return nil
 }
 
-// inputs is the resolved site description the kernel is booted from.
-type inputs struct {
-	source      fs.FS
-	title       string
-	sections    []site.Section
-	redirects   []site.Redirect
-	assetPrefix string
-	layout      sitecfg.Layout
-	brand       theme.Theme
-	assets      *asset.Assets
+// profileBuilder resolves the preview's unified docs profile for boot and
+// every reload, reusing the initial resolution and exposing the current
+// watcher roots as the profile's layout changes.
+type profileBuilder struct {
+	mu      sync.Mutex
+	opts    sitecfg.ProfileOptions
+	initial *sitecfg.Profile
+	roots   []string
+	dir     string
 }
 
-// resolveInputs loads site.toml, sections, theme, assets and layout, and fills
-// in the defaults a flagless preview relies on.
-func resolveInputs(opts Options) (*inputs, error) {
-	dir := opts.Dir
+// newProfileBuilder returns a builder that hands initial to the first Resolve
+// call and resolves fresh profiles from opts afterwards.
+func newProfileBuilder(opts sitecfg.ProfileOptions, initial *sitecfg.Profile) *profileBuilder {
+	b := &profileBuilder{opts: opts, initial: initial, dir: opts.Dir}
+	b.setRoots(initial)
 
-	source := os.DirFS(dir)
+	return b
+}
 
-	if _, err := fs.Stat(source, "."); err != nil {
-		return nil, fmt.Errorf("site preview: content directory %q: %w", dir, err)
+// Resolve returns the initial profile once, then resolves a fresh profile
+// through sitecfg.ResolveProfile on each reload.
+func (b *profileBuilder) Resolve(context.Context) (*sitecfg.Profile, error) {
+	b.mu.Lock()
+	if b.initial != nil {
+		prof := b.initial
+		b.initial = nil
+		b.mu.Unlock()
+
+		return prof, nil
 	}
+	b.mu.Unlock()
 
-	siteFile, err := sitecfg.LoadSiteFile(dir)
+	prof, err := sitecfg.ResolveProfile(cloneProfileRegistries(b.opts))
 	if err != nil {
-		return nil, fmt.Errorf("site preview: %w", err)
+		return nil, err
 	}
 
-	title := opts.Title
-	if title == "" && siteFile != nil {
-		title = siteFile.Title
+	b.setRoots(prof)
+
+	return prof, nil
+}
+
+// cloneProfileRegistries gives each resolve its own registry and block set
+// cloned from caller-supplied ones, so a reload can re-register scripts into a
+// fresh writable registry while preserving caller Go hooks and handlers.
+func cloneProfileRegistries(opts sitecfg.ProfileOptions) sitecfg.ProfileOptions {
+	if opts.Hooks != nil {
+		opts.Hooks = opts.Hooks.Clone()
 	}
 
-	if title == "" {
-		title = sitecfg.Humanize(filepath.Base(filepath.Clean(dir)))
+	if opts.Blocks != nil {
+		opts.Blocks = opts.Blocks.Clone()
 	}
 
-	sections, err := sitecfg.ResolveSections(siteFile, source)
-	if err != nil {
-		return nil, fmt.Errorf("site preview: scan %q: %w", dir, err)
+	return opts
+}
+
+// setRoots records the content, theme, and built-frontend paths the watcher
+// fingerprints.
+func (b *profileBuilder) setRoots(prof *sitecfg.Profile) {
+	candidates := make([]string, 0, 3)
+	if b.dir != "" {
+		candidates = append(candidates, b.dir)
 	}
 
-	layout := sitecfg.ResolveLayout(dir, siteFile, opts.ThemeDir, opts.AssetsDir)
+	if prof != nil {
+		if prof.Layout.Theme != "" {
+			candidates = append(candidates, prof.Layout.Theme)
+		}
 
-	brand, err := sitecfg.LoadTheme(layout.Theme)
-	if err != nil {
-		return nil, fmt.Errorf("site preview: %w", err)
+		if prof.Layout.Assets != "" {
+			candidates = append(candidates, prof.Layout.Assets)
+		}
 	}
 
-	// Serve the theme's static assets plus the project's built frontend
-	// when it has one (dev mode is no-cache). The resolved prefix also
-	// feeds redirect validation, even when no asset set exists.
-	assetPrefix := sitecfg.ResolveAssetPrefix(siteFile, opts.AssetPrefix)
-	if err := sitecfg.ValidateAssetPrefix(assetPrefix); err != nil {
-		return nil, fmt.Errorf("site preview: %w", err)
+	seen := make(map[string]struct{}, len(candidates))
+	roots := make([]string, 0, len(candidates))
+
+	for _, root := range candidates {
+		clean := filepath.Clean(root)
+		if _, ok := seen[clean]; ok {
+			continue
+		}
+
+		seen[clean] = struct{}{}
+
+		roots = append(roots, clean)
 	}
 
-	assets, err := sitecfg.LoadAssets(brand, opts.Dev, layout.Assets, assetPrefix)
-	if err != nil {
-		return nil, fmt.Errorf("site preview: %w", err)
-	}
+	b.mu.Lock()
+	b.roots = roots
+	b.mu.Unlock()
+}
 
-	return &inputs{
-		source:      source,
-		title:       title,
-		sections:    sections,
-		redirects:   sitecfg.ResolveRedirects(siteFile),
-		assetPrefix: assetPrefix,
-		layout:      layout,
-		brand:       brand,
-		assets:      assets,
-	}, nil
+// Roots returns a copy of the current watcher root directories.
+func (b *profileBuilder) Roots() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return append([]string(nil), b.roots...)
 }
 
 // boot registers and bootstraps the in-process site kernel: config, search,
 // optional mcp, site, web — in that order.
-func boot(ctx context.Context, opts Options, in *inputs, siteProvider *siteprovider.Provider) (*hex.App, error) {
+func boot(ctx context.Context, opts Options, prof *sitecfg.Profile, siteProvider *siteprovider.Provider) (*hex.App, error) {
 	cfg := memFS{
-		"site.toml":   []byte(sitecfg.SiteConfig(in.title, opts.Dev, in.sections)),
+		"site.toml":   []byte(sitecfg.SiteConfig(prof.Info.Title, opts.Dev, prof.Sections)),
 		"server.toml": []byte(sitecfg.ServerConfig(opts.Addr)),
 	}
 
@@ -258,13 +314,13 @@ func boot(ctx context.Context, opts Options, in *inputs, siteProvider *siteprovi
 }
 
 // logServing records the resolved site description.
-func logServing(opts Options, in *inputs) {
+func logServing(opts Options, prof *sitecfg.Profile) {
 	logArgs := []any{
-		"dir", opts.Dir, "addr", opts.Addr, "title", in.title, "sections", len(in.sections), "theme", in.layout.Theme,
+		"dir", opts.Dir, "addr", opts.Addr, "title", prof.Info.Title, "sections", len(prof.Sections), "theme", prof.Layout.Theme,
 	}
 
-	if in.layout.Assets != "" {
-		logArgs = append(logArgs, "assets", in.layout.Assets)
+	if prof.Layout.Assets != "" {
+		logArgs = append(logArgs, "assets", prof.Layout.Assets)
 	}
 
 	hexlog.Info("site: serving", logArgs...)
@@ -287,20 +343,20 @@ func logMCP(kernel *hex.App, opts Options) error {
 	return nil
 }
 
-// startWatcher runs the content watcher until sig is cancelled. The returned
-// function waits for the watcher goroutine to exit.
-func startWatcher(sig context.Context, dir string, siteProvider *siteprovider.Provider) func() {
+// startWatcher runs the profile-source watcher until sig is cancelled. The
+// returned function waits for the watcher goroutine to exit.
+func startWatcher(sig context.Context, roots func() []string, siteProvider *siteprovider.Provider) func() {
 	var wg sync.WaitGroup
 
 	hexlog.Info("site: watching for content changes",
-		"dir", dir, "interval", watchInterval, "debounce", watchDebounce)
+		"dirs", roots(), "interval", watchInterval, "debounce", watchDebounce)
 
 	wg.Add(1)
 
 	go func() {
 		defer wg.Done()
 
-		watch(sig, dir, func(ctx context.Context) (int, error) {
+		watch(sig, roots, func(ctx context.Context) (int, error) {
 			if err := siteProvider.Reload(ctx); err != nil {
 				return 0, err
 			}
