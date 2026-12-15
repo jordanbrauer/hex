@@ -150,6 +150,55 @@ func TestNormalizePrefix_canonicalizesTheURLPrefix(t *testing.T) {
 	}
 }
 
+func TestResolvePrefix_prefersTheSetThenExplicitThenDefault(t *testing.T) {
+	set, err := asset.New(asset.Options{Source: distSource(t), Prefix: "/set/"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	cases := []struct {
+		name     string
+		set      *asset.Assets
+		explicit string
+		want     string
+	}{
+		{name: "set wins", set: set, explicit: "/explicit/", want: "/set/"},
+		{name: "explicit wins", explicit: "explicit", want: "/explicit/"},
+		{name: "default", want: asset.DefaultPrefix},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := asset.ResolvePrefix(tc.set, tc.explicit); got != tc.want {
+				t.Errorf("ResolvePrefix = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestURLFunc_usesTheSetManifestOrTheResolvedPrefix(t *testing.T) {
+	set, err := asset.New(asset.Options{
+		Source:       distSource(t),
+		ManifestPath: "manifest.json",
+		Prefix:       "/set/",
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	if got := asset.URLFunc(set, "/ignored/")("src/app.js"); got != "/set/assets/app-4f2c1a.js" {
+		t.Errorf("URLFunc(set) = %q, want manifest resolution under the set prefix", got)
+	}
+
+	if got := asset.URLFunc(nil, "/static/")("/css/app.css"); got != "/static/css/app.css" {
+		t.Errorf("URLFunc(nil, explicit) = %q, want /static/css/app.css", got)
+	}
+
+	if got := asset.URLFunc(nil, "")("css/app.css"); got != "/assets/css/app.css" {
+		t.Errorf("URLFunc(nil, default) = %q, want /assets/css/app.css", got)
+	}
+}
+
 func TestURL_resolvesViteManifestEntries(t *testing.T) {
 	a, err := asset.New(asset.Options{Source: distSource(t), ManifestPath: "manifest.json"})
 	if err != nil {

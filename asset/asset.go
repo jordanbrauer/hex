@@ -54,6 +54,35 @@ func NormalizePrefix(prefix string) string {
 	return prefix
 }
 
+// ResolvePrefix returns the effective URL prefix for a resolved asset set: the
+// set's own prefix wins over an explicit prefix, which wins over DefaultPrefix.
+// It is the one precedence rule site wiring uses, so the served route, redirect
+// validation, export directory, and template asset() agree.
+func ResolvePrefix(set *Assets, explicit string) string {
+	if set != nil {
+		return set.Prefix()
+	}
+
+	return NormalizePrefix(explicit)
+}
+
+// URLFunc returns the template asset URL resolver for a resolved set and
+// prefix: the set's manifest-aware URL method when a set exists, otherwise a
+// plain resolver under ResolvePrefix(nil, explicit). Callers that do not build
+// a full set (for example a static export) still get the URL convention owned
+// by asset.
+func URLFunc(set *Assets, explicit string) func(string) string {
+	if set != nil {
+		return set.URL
+	}
+
+	prefix := ResolvePrefix(nil, explicit)
+
+	return func(name string) string {
+		return prefix + strings.TrimPrefix(name, "/")
+	}
+}
+
 // Source is the narrow read surface asset needs from a built-output tree.
 // Both hex/disk.Disk and the adapter returned by FromFS satisfy it. Paths are
 // forward-slash-separated, relative to the source root, and never start with

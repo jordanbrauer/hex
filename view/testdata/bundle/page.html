@@ -1,0 +1,2 @@
+{{define "page"}}{{upper .Title}}|{{rootType .}}|<link rel="stylesheet" href="{{asset "css/app.css"}}">|{{template "partial" .}}{{end}}
+{{define "partial"}}<p>{{.Title}}</p>{{end}}

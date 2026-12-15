@@ -19,14 +19,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/site"
 	"github.com/jordanbrauer/hex/site/theme"
 	"github.com/jordanbrauer/hex/view"
-	viewjade "github.com/jordanbrauer/hex/view/jade"
 )
-
-// assetPrefix is the URL prefix theme assets are served under.
-const assetPrefix = "/assets/"
 
 // StatsPage is the theme template that renders the provider-owned stats page.
 const StatsPage = "stats"
@@ -48,10 +45,16 @@ type Options struct {
 	Theme theme.Theme
 
 	// Asset resolves a template asset reference (e.g. "css/app.css") to a
-	// URL. The application supplies it — typically hex/asset's URL
-	// method over its built frontend and theme files. Nil falls back to
-	// "/assets/<name>".
+	// URL. The application supplies it — typically hex/asset's URL method
+	// over its built frontend and theme files. Nil resolves names through
+	// asset.URLFunc(nil, AssetPrefix), so the asset package owns the URL
+	// convention and default prefix.
 	Asset func(string) string
+
+	// AssetPrefix is the URL prefix used when Asset is nil. The resolved
+	// asset set's prefix wins over AssetPrefix, which wins over
+	// asset.DefaultPrefix. Empty uses asset.DefaultPrefix.
+	AssetPrefix string
 
 	// Now overrides the clock used for freshness pills; nil uses
 	// time.Now.
@@ -98,7 +101,7 @@ func New(s *site.Site, opts Options) (*Renderer, error) {
 	}
 
 	if r.asset == nil {
-		r.asset = func(name string) string { return "/assets/" + strings.TrimPrefix(name, "/") }
+		r.asset = asset.URLFunc(nil, opts.AssetPrefix)
 	}
 
 	if r.indexBudget <= 0 {
@@ -120,10 +123,11 @@ func New(s *site.Site, opts Options) (*Renderer, error) {
 	return r, nil
 }
 
-// funcs builds the template function map (site- and theme-aware).
+// funcsBuild builds the site-level template function map. Theme funcs are
+// merged over it so a theme may override any renderer helper; the asset
+// resolver is injected through the view bundle's Asset field instead.
 func (r *Renderer) funcsBuild() template.FuncMap {
 	f := template.FuncMap{
-		"asset":             r.asset,
 		"slugify":           site.Slugify,
 		"verificationLabel": verificationLabel,
 		"sectionURL": func(name string) string {
@@ -142,20 +146,19 @@ func (r *Renderer) funcsBuild() template.FuncMap {
 	return f
 }
 
-// parseTemplates loads every template in the theme through hex/view, the
-// framework's template seam. Plain html/template files (.html/.gotmpl) and
-// Jade/Pug sources (.jade/.pug, transpiled by hex/view/jade) coexist; a
-// theme overrides a page by shipping the same base name in either syntax.
+// parseTemplates builds the theme's view bundle over its merged overlay
+// template filesystem and constructs the engine through view.NewBundle, the
+// framework's single template seam. Plain html/template files (.html/.gotmpl)
+// and opt-in Jade/Pug sources (.jade/.pug) coexist; a theme overrides a page
+// by shipping the same base name in either syntax.
 func (r *Renderer) parseTemplates() error {
 	r.funcs = r.funcsBuild()
 
-	engine, err := view.New(r.theme.Templates(),
-		view.WithFuncs(r.funcs),
-		view.WithExtension(".html"),
-		view.WithExtension(".gotmpl"),
-		view.WithPreprocessor(".jade", viewjade.Preprocess),
-		view.WithPreprocessor(".pug", viewjade.Preprocess),
-	)
+	bundle := theme.ViewBundle(r.theme)
+	bundle.Funcs = r.funcs
+	bundle.Asset = r.asset
+
+	engine, err := view.NewBundle(bundle)
 	if err != nil {
 		return fmt.Errorf("render: parse templates: %w", err)
 	}
@@ -167,7 +170,10 @@ func (r *Renderer) parseTemplates() error {
 
 // --- view models ---------------------------------------------------------
 
-// BaseView is embedded in every page view.
+// BaseView documents the root fields every theme page can access. The
+// renderer passes an explicitly constructed map root with these keys (no
+// reflection), so themes keep field access such as .Title/.Site while future
+// script values can merge into the root map.
 type BaseView struct {
 	Title       string
 	Site        site.SiteInfo
@@ -175,11 +181,30 @@ type BaseView struct {
 	NavSections []site.Section
 }
 
+// data returns the explicit map root for the common view fields.
+func (v BaseView) data() map[string]any {
+	return map[string]any{
+		"Title":       v.Title,
+		"Site":        v.Site,
+		"Tokens":      v.Tokens,
+		"NavSections": v.NavSections,
+	}
+}
+
 // IndexView renders the site landing page.
 type IndexView struct {
 	BaseView
 	Stats    site.Stats
 	Sections []SectionView
+}
+
+// data returns the explicit map root for the index page.
+func (v IndexView) data() map[string]any {
+	m := v.BaseView.data()
+	m["Stats"] = v.Stats
+	m["Sections"] = v.Sections
+
+	return m
 }
 
 // SectionView is one section block on the index page.
@@ -195,11 +220,29 @@ type EntryView struct {
 	Verification site.Verification
 }
 
+// data returns the explicit map root for an entry page.
+func (v EntryView) data() map[string]any {
+	m := v.BaseView.data()
+	m["Entry"] = v.Entry
+	m["Verification"] = v.Verification
+
+	return m
+}
+
 // SectionPageView renders one section's page.
 type SectionPageView struct {
 	BaseView
 	Section site.Section
 	Entries []*site.Entry
+}
+
+// data returns the explicit map root for a section page.
+func (v SectionPageView) data() map[string]any {
+	m := v.BaseView.data()
+	m["Section"] = v.Section
+	m["Entries"] = v.Entries
+
+	return m
 }
 
 // TagPageView renders one tag's page.
@@ -209,10 +252,27 @@ type TagPageView struct {
 	Entries []*site.Entry
 }
 
+// data returns the explicit map root for a tag page.
+func (v TagPageView) data() map[string]any {
+	m := v.BaseView.data()
+	m["Tag"] = v.Tag
+	m["Entries"] = v.Entries
+
+	return m
+}
+
 // TagsPageView renders the tag cloud.
 type TagsPageView struct {
 	BaseView
 	Tags []site.TagSummary
+}
+
+// data returns the explicit map root for the tag cloud page.
+func (v TagsPageView) data() map[string]any {
+	m := v.BaseView.data()
+	m["Tags"] = v.Tags
+
+	return m
 }
 
 // StatsPageView renders the provider-owned stats page. Stats is the complete
@@ -225,10 +285,27 @@ type StatsPageView struct {
 	Freshness site.FreshnessBar
 }
 
+// data returns the explicit map root for the stats page.
+func (v StatsPageView) data() map[string]any {
+	m := v.BaseView.data()
+	m["Stats"] = v.Stats
+	m["Freshness"] = v.Freshness
+
+	return m
+}
+
 // LexiconPageView renders the A-Z index.
 type LexiconPageView struct {
 	BaseView
 	Lexicon site.LexiconIndex
+}
+
+// data returns the explicit map root for the lexicon page.
+func (v LexiconPageView) data() map[string]any {
+	m := v.BaseView.data()
+	m["Lexicon"] = v.Lexicon
+
+	return m
 }
 
 // SearchPageView renders search results.
@@ -238,10 +315,27 @@ type SearchPageView struct {
 	Hits  []site.Hit
 }
 
+// data returns the explicit map root for search and its results fragment.
+func (v SearchPageView) data() map[string]any {
+	m := v.BaseView.data()
+	m["Query"] = v.Query
+	m["Hits"] = v.Hits
+
+	return m
+}
+
 // ServerErrorView renders the themed 5xx page.
 type ServerErrorView struct {
 	BaseView
 	Status int
+}
+
+// data returns the explicit map root for the themed server-error page.
+func (v ServerErrorView) data() map[string]any {
+	m := v.BaseView.data()
+	m["Status"] = v.Status
+
+	return m
 }
 
 // base assembles the common view state.
@@ -256,7 +350,7 @@ func (r *Renderer) base(title string) BaseView {
 
 // --- page rendering ------------------------------------------------------
 
-func (r *Renderer) execute(w io.Writer, name string, data any) error {
+func (r *Renderer) execute(w io.Writer, name string, data map[string]any) error {
 	if err := r.engine.Render(nil, w, name, data); err != nil {
 		return fmt.Errorf("render: execute %s: %w", name, err)
 	}
@@ -266,52 +360,56 @@ func (r *Renderer) execute(w io.Writer, name string, data any) error {
 
 // Index renders the landing page.
 func (r *Renderer) Index(w io.Writer) error {
-	view := IndexView{BaseView: r.base(""), Stats: r.site.Stats()}
+	vm := IndexView{BaseView: r.base(""), Stats: r.site.Stats()}
 
 	for _, sec := range r.site.Sections() {
-		view.Sections = append(view.Sections, SectionView{Section: sec, Entries: r.site.EntriesInSection(sec.Name)})
+		vm.Sections = append(vm.Sections, SectionView{Section: sec, Entries: r.site.EntriesInSection(sec.Name)})
 	}
 
-	return r.execute(w, "index", view)
+	return r.execute(w, "index", vm.data())
 }
 
 // Entry renders one entry page.
 func (r *Renderer) Entry(w io.Writer, e *site.Entry) error {
-	view := EntryView{
+	vm := EntryView{
 		BaseView:     r.base(e.Title),
 		Entry:        e,
 		Verification: r.site.EntryVerification(e, r.now()),
 	}
 
-	return r.execute(w, "entry", view)
+	return r.execute(w, "entry", vm.data())
 }
 
 // Section renders one section page.
 func (r *Renderer) Section(w io.Writer, sec site.Section) error {
-	view := SectionPageView{
+	vm := SectionPageView{
 		BaseView: r.base(sec.Title),
 		Section:  sec,
 		Entries:  r.site.EntriesInSection(sec.Name),
 	}
 
-	return r.execute(w, "section", view)
+	return r.execute(w, "section", vm.data())
 }
 
 // Tag renders one tag page.
 func (r *Renderer) Tag(w io.Writer, t site.Tag) error {
-	view := TagPageView{BaseView: r.base("Tag: " + t.Display), Tag: t, Entries: r.site.TagEntries(t.Slug)}
+	vm := TagPageView{BaseView: r.base("Tag: " + t.Display), Tag: t, Entries: r.site.TagEntries(t.Slug)}
 
-	return r.execute(w, "tag", view)
+	return r.execute(w, "tag", vm.data())
 }
 
 // Tags renders the tag cloud.
 func (r *Renderer) Tags(w io.Writer) error {
-	return r.execute(w, "tags", TagsPageView{BaseView: r.base("Tags"), Tags: r.site.Tags()})
+	vm := TagsPageView{BaseView: r.base("Tags"), Tags: r.site.Tags()}
+
+	return r.execute(w, "tags", vm.data())
 }
 
 // Lexicon renders the A-Z index.
 func (r *Renderer) Lexicon(w io.Writer) error {
-	return r.execute(w, "lexicon", LexiconPageView{BaseView: r.base("All pages"), Lexicon: r.site.Lexicon()})
+	vm := LexiconPageView{BaseView: r.base("All pages"), Lexicon: r.site.Lexicon()}
+
+	return r.execute(w, "lexicon", vm.data())
 }
 
 // Stats renders the provider-owned stats page: the complete site.Stats with
@@ -321,33 +419,33 @@ func (r *Renderer) Lexicon(w io.Writer) error {
 func (r *Renderer) Stats(w io.Writer) error {
 	stats := r.site.Stats()
 
-	view := StatsPageView{
+	vm := StatsPageView{
 		BaseView:  r.base(statsTitle),
 		Stats:     stats,
 		Freshness: stats.MakeFreshnessBar(freshnessBarWidth),
 	}
 
-	return r.execute(w, StatsPage, view)
+	return r.execute(w, StatsPage, vm.data())
 }
 
 // Search renders search results for query.
 func (r *Renderer) Search(w io.Writer, query string, hits []site.Hit) error {
-	view := SearchPageView{BaseView: r.base("Search"), Query: query, Hits: hits}
+	vm := SearchPageView{BaseView: r.base("Search"), Query: query, Hits: hits}
 
-	return r.execute(w, "search", view)
+	return r.execute(w, "search", vm.data())
 }
 
 // SearchFragment renders only the results list for an htmx request (the
 // /search page's hx-get target).
 func (r *Renderer) SearchFragment(w io.Writer, query string, hits []site.Hit) error {
-	view := SearchPageView{BaseView: r.base("Search"), Query: query, Hits: hits}
+	vm := SearchPageView{BaseView: r.base("Search"), Query: query, Hits: hits}
 
-	return r.execute(w, "partials/search-results", view)
+	return r.execute(w, "partials/search-results", vm.data())
 }
 
 // NotFound renders the 404 page.
 func (r *Renderer) NotFound(w io.Writer) error {
-	return r.execute(w, "notfound", r.base("Not found"))
+	return r.execute(w, "notfound", r.base("Not found").data())
 }
 
 // ServerError renders the theme's "500" page for a server error, with the
@@ -355,9 +453,9 @@ func (r *Renderer) NotFound(w io.Writer) error {
 // true; a theme without the page makes it return an error, and the serving
 // layer should keep its default error handling instead.
 func (r *Renderer) ServerError(w io.Writer, status int) error {
-	view := ServerErrorView{BaseView: r.base("Internal server error"), Status: status}
+	vm := ServerErrorView{BaseView: r.base("Internal server error"), Status: status}
 
-	return r.execute(w, "500", view)
+	return r.execute(w, "500", vm.data())
 }
 
 // HasPage reports whether the theme defines the named page template (index,

@@ -480,6 +480,63 @@ func TestProvider_prefersExplicitAssetsOverTheBinding(t *testing.T) {
 	}
 }
 
+func TestProvider_resolvedAssetSetPrefixWinsOverExplicitPrefix(t *testing.T) {
+	explicit, err := asset.New(asset.Options{
+		Source: asset.FromFS(fstest.MapFS{"css/app.css": {Data: []byte("/* explicit */")}}),
+		Prefix: "/static/",
+	})
+	if err != nil {
+		t.Fatalf("asset.New: %v", err)
+	}
+
+	stub, _, _ := boot(t, false, false, func(p *provider.Provider) {
+		p.Assets = explicit
+		p.AssetPrefix = "/other/"
+	})
+
+	page := get(t, stub, "/").Body.String()
+	if !strings.Contains(page, `href="/static/chroma.css"`) || strings.Contains(page, `href="/other/chroma.css"`) {
+		t.Errorf("page did not use the resolved set prefix over explicit prefix: %.400q", page)
+	}
+
+	if rec := get(t, stub, "/static/chroma.css"); rec.Code != http.StatusOK {
+		t.Errorf("GET resolved-prefix asset = %d, want 200", rec.Code)
+	}
+
+	if rec := get(t, stub, "/other/chroma.css"); rec.Code != http.StatusNotFound {
+		t.Errorf("GET explicit-prefix asset = %d, want 404", rec.Code)
+	}
+}
+
+func TestProvider_explicitAssetPrefixAppliesWithoutAnAssetSet(t *testing.T) {
+	th, err := theme.FromDirectory(os.DirFS("testdata/theme-no-assets"))
+	if err != nil {
+		t.Fatalf("no-assets theme: %v", err)
+	}
+
+	stub, _, _ := boot(t, false, false, func(p *provider.Provider) {
+		p.Theme = th
+		p.Assets = nil
+		p.AssetPrefix = "/media/"
+		p.Redirects = []site.Redirect{{From: "/assets/legacy", To: "/guides/"}}
+	})
+
+	rec := get(t, stub, "/nope")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET /nope = %d, want 404", rec.Code)
+	}
+
+	if body := rec.Body.String(); !strings.Contains(body, `href="/media/app.css"`) {
+		t.Errorf("explicit prefix did not reach templates without an asset set: %.300q", body)
+	}
+
+	// Redirect validation reserves the same resolved prefix, so /assets/ is an
+	// ordinary redirect route here.
+	if rec := get(t, stub, "/assets/legacy"); rec.Code != http.StatusMovedPermanently {
+		t.Errorf("GET /assets/legacy = %d, want 301 outside the resolved prefix", rec.Code)
+	}
+}
+
 func TestProvider_servesThemeAssetsWhenNoAssetSetExists(t *testing.T) {
 	// No explicit set and no "assets" binding: the theme's own files are
 	// still served, so a theme-only site is not silently blank.

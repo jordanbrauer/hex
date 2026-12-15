@@ -22,7 +22,6 @@ package provider
 import (
 	"errors"
 	"fmt"
-	"html/template"
 	"io/fs"
 
 	"github.com/jordanbrauer/hex/asset"
@@ -57,9 +56,10 @@ type Provider struct {
 	// root.
 	Dir string
 
-	// Options are passed to view.New after the provider's injected funcs. A
-	// consumer func with the same name wins over the injected asset func();
-	// WithFuncs accumulates, so unrelated consumer funcs remain registered.
+	// Options are applied last to the view bundle, after the provider's Dir
+	// and injected asset func. A consumer func with the same name wins over
+	// the injected asset func(); WithFuncs accumulates, so unrelated consumer
+	// funcs remain registered.
 	Options []view.Option
 
 	engine *view.Engine
@@ -81,22 +81,19 @@ func (p *Provider) Register(app provider.Application) error {
 		return errors.New("view/provider: FS is nil")
 	}
 
-	opts := make([]view.Option, 0, len(p.Options)+2)
-	if p.Dir != "" {
-		opts = append(opts, view.WithDir(p.Dir))
+	bundle := view.Bundle{
+		Templates: p.FS,
+		Dir:       p.Dir,
+		Options:   p.Options,
 	}
 
 	// Optional dependency: a built frontend. Its absence is the normal case
 	// for an app that serves only hand-authored files.
 	if assets, err := container.Make[*asset.Assets](app, assetsBinding); err == nil {
-		opts = append(opts, view.WithFuncs(template.FuncMap{"asset": assets.URL}))
+		bundle.Asset = assets.URL
 	}
 
-	// Consumer options come last so an app func with the same name wins;
-	// view.WithFuncs merges, so the injected asset() survives either way.
-	opts = append(opts, p.Options...)
-
-	engine, err := view.New(p.FS, opts...)
+	engine, err := view.NewBundle(bundle)
 	if err != nil {
 		return fmt.Errorf("view/provider: build engine: %w", err)
 	}

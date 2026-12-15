@@ -34,6 +34,7 @@ import (
 
 	"github.com/yuin/goldmark"
 
+	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/site"
 	"github.com/jordanbrauer/hex/site/render"
 	"github.com/jordanbrauer/hex/site/sitecfg"
@@ -129,7 +130,8 @@ func Export(ctx context.Context, opts Options) error {
 
 	r, err := render.New(built, render.Options{
 		Theme:       in.brand,
-		Asset:       assetURL(in.assetPrefix),
+		Asset:       asset.URLFunc(nil, in.assetPrefix),
+		AssetPrefix: in.assetPrefix,
 		StaticURLs:  true, // exported pages live at <slug>/index.html
 		IndexBudget: in.indexBudget,
 	})
@@ -241,14 +243,6 @@ type exportInputs struct {
 // inside the artifact ("assets" for the default /assets/).
 func (in *exportInputs) assetDir() string {
 	return filepath.FromSlash(strings.Trim(in.assetPrefix, "/"))
-}
-
-// assetURL returns the template asset resolver for a normalized prefix, so
-// exported pages reference the configured prefix rather than the default.
-func assetURL(prefix string) func(string) string {
-	return func(name string) string {
-		return prefix + strings.TrimPrefix(name, "/")
-	}
 }
 
 // resolveExportInputs loads site.toml, sections, theme and layout, and fills

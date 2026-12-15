@@ -219,17 +219,17 @@ func ResolveRedirects(sf *SiteFile) []site.Redirect {
 
 // ResolveAssetPrefix returns the normalized asset URL prefix from the explicit
 // override when set, else the content site.toml's asset_prefix key, else
-// asset.DefaultPrefix ("/assets/").
+// asset.DefaultPrefix ("/assets/"). Prefix normalization and the default stay
+// owned by hex/asset.
 func ResolveAssetPrefix(sf *SiteFile, override string) string {
-	if override != "" {
-		return asset.NormalizePrefix(override)
+	switch {
+	case override != "":
+		return asset.ResolvePrefix(nil, override)
+	case sf != nil && sf.AssetPrefix != "":
+		return asset.ResolvePrefix(nil, sf.AssetPrefix)
+	default:
+		return asset.ResolvePrefix(nil, "")
 	}
-
-	if sf != nil && sf.AssetPrefix != "" {
-		return asset.NormalizePrefix(sf.AssetPrefix)
-	}
-
-	return asset.DefaultPrefix
 }
 
 // ValidateAssetPrefix rejects an asset URL prefix that cannot be mapped safely
@@ -364,17 +364,30 @@ func LoadTheme(dir string) (theme.Theme, error) {
 	return th, nil
 }
 
-// LoadAssets wraps the theme's static assets, plus an optional project
-// frontend build directory (see ResolveLayout), in a hex/asset set for
-// serving under assetPrefix (normalized; empty uses asset.DefaultPrefix). The
-// project frontend is the primary layer and the theme's files are the
-// fallback, so a project build overrides a same-named theme asset — the same
-// precedence the static export copies with. Returns nil when neither exists
-// (no handler mounted).
-func LoadAssets(th theme.Theme, dev bool, frontendDir, assetPrefix string) (*asset.Assets, error) {
-	frontend, err := frontendSource(frontendDir)
-	if err != nil {
-		return nil, err
+// ResolveAssets resolves the effective asset set and URL prefix in precedence
+// order: an explicit set (or a project frontend directory when explicit is
+// nil), then the theme's own assets as the fallback layer, so a project file
+// overrides a same-named theme asset. The resolved set's prefix wins over
+// explicitPrefix, which wins over asset.DefaultPrefix. A nil set means neither
+// layer exists. A frontend directory is ignored when an explicit set is
+// already supplied, because the explicit set is authoritative.
+func ResolveAssets(th theme.Theme, explicit *asset.Assets, frontendDir, explicitPrefix string) (*asset.Assets, string, error) {
+	set := explicit
+
+	if set == nil && frontendDir != "" {
+		frontend, err := frontendSource(frontendDir)
+		if err != nil {
+			return nil, "", err
+		}
+
+		if frontend != nil {
+			built, err := asset.New(asset.Options{Source: frontend, Prefix: asset.ResolvePrefix(nil, explicitPrefix)})
+			if err != nil {
+				return nil, "", err
+			}
+
+			set = built
+		}
 	}
 
 	var themeAssets fs.FS
@@ -382,30 +395,39 @@ func LoadAssets(th theme.Theme, dev bool, frontendDir, assetPrefix string) (*ass
 		themeAssets = th.Assets()
 	}
 
-	if frontend == nil && themeAssets == nil {
-		return nil, nil
+	if themeAssets != nil {
+		fallback := asset.FromFS(themeAssets)
+
+		if set == nil {
+			built, err := asset.New(asset.Options{Source: fallback, Prefix: asset.ResolvePrefix(nil, explicitPrefix)})
+			if err != nil {
+				return nil, "", fmt.Errorf("theme assets: %w", err)
+			}
+
+			set = built
+		} else {
+			set = set.WithFallback(fallback)
+		}
 	}
 
-	// Theme and built-frontend files are served under their plain names
-	// today (no content hash), so they must always revalidate — an immutable
+	return set, asset.ResolvePrefix(set, explicitPrefix), nil
+}
+
+// LoadAssets wraps the theme's static assets, plus an optional project
+// frontend build directory (see ResolveLayout), in a hex/asset set for
+// serving under assetPrefix (normalized; empty uses asset.DefaultPrefix). It is
+// the declared-directory half of ResolveAssets and returns nil when neither
+// layer exists (no handler mounted).
+func LoadAssets(th theme.Theme, dev bool, frontendDir, assetPrefix string) (*asset.Assets, error) {
+	// Theme and built-frontend files are served under their plain names today
+	// (no content hash), so they must always revalidate — an immutable
 	// year-long cache would pin a stale stylesheet after any edit. Immutable
 	// caching belongs to hashed filenames; that is tracked separately.
 	_ = dev
 
-	if frontend == nil {
-		return asset.New(asset.Options{Source: asset.FromFS(themeAssets), Prefix: assetPrefix})
-	}
+	set, _, err := ResolveAssets(th, nil, frontendDir, assetPrefix)
 
-	assets, err := asset.New(asset.Options{Source: frontend, Prefix: assetPrefix})
-	if err != nil {
-		return nil, err
-	}
-
-	if themeAssets == nil {
-		return assets, nil
-	}
-
-	return assets.WithFallback(asset.FromFS(themeAssets)), nil
+	return set, err
 }
 
 // frontendSource adapts a project frontend directory to an asset Source. An

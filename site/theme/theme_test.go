@@ -3,6 +3,7 @@ package theme_test
 import (
 	"html/template"
 	"io/fs"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -123,5 +124,87 @@ func TestOverlay_readDirSeesAllLayers(t *testing.T) {
 
 	if len(entries) != 2 {
 		t.Errorf("ReadDir = %d entries, want 2 (union of layers)", len(entries))
+	}
+}
+
+func TestViewBundle_adaptsTheMergedOverlayFSAndThemeFuncs(t *testing.T) {
+	base, err := theme.FromDirectory(os.DirFS("testdata/viewbundle/base"))
+	if err != nil {
+		t.Fatalf("base theme: %v", err)
+	}
+
+	brand, err := theme.FromDirectory(os.DirFS("testdata/viewbundle/brand"))
+	if err != nil {
+		t.Fatalf("brand theme: %v", err)
+	}
+
+	// Overlay returns a merged theme; ViewBundle must adapt its merged
+	// template FS and funcs, not just the top layer.
+	baseWithFuncs := theme.FromFS(
+		base.Templates(),
+		base.Assets(),
+		theme.WithName("base"),
+		theme.WithFuncs(template.FuncMap{"fromBase": func() string { return "base" }}),
+	)
+	brandWithFuncs := theme.FromFS(
+		brand.Templates(),
+		brand.Assets(),
+		theme.WithName("brand"),
+		theme.WithFuncs(template.FuncMap{"fromBrand": func() string { return "brand" }}),
+	)
+	merged := theme.Overlay(baseWithFuncs, brandWithFuncs)
+
+	bundle := theme.ViewBundle(merged)
+
+	if bundle.Templates == nil {
+		t.Fatal("ViewBundle Templates = nil")
+	}
+
+	read := func(name string) string {
+		t.Helper()
+
+		data, err := fs.ReadFile(bundle.Templates, name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+
+		return string(data)
+	}
+
+	if got := read("page.html"); !strings.Contains(got, "brand page") {
+		t.Errorf("page.html = %q, want the brand override", got)
+	}
+
+	if got := read("shared.html"); !strings.Contains(got, "base shared") {
+		t.Errorf("shared.html = %q, want the base fallback", got)
+	}
+
+	if got := read("brand.html"); !strings.Contains(got, "brand only") {
+		t.Errorf("brand.html = %q, want the brand-only template", got)
+	}
+
+	for _, ext := range []string{".html", ".gotmpl"} {
+		found := false
+		for _, got := range bundle.Extensions {
+			if got == ext {
+				found = true
+			}
+		}
+
+		if !found {
+			t.Errorf("ViewBundle Extensions = %v, want %q", bundle.Extensions, ext)
+		}
+	}
+
+	for _, ext := range []string{".jade", ".pug"} {
+		if _, ok := bundle.Preprocessors[ext]; !ok {
+			t.Errorf("ViewBundle Preprocessors = %v, want %q", bundle.Preprocessors, ext)
+		}
+	}
+
+	for _, name := range []string{"fromBase", "fromBrand"} {
+		if _, ok := bundle.Funcs[name]; !ok {
+			t.Errorf("ViewBundle Funcs missing %q", name)
+		}
 	}
 }

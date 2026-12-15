@@ -5,6 +5,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"html/template"
 	"io"
 	"io/fs"
 	"net/http"
@@ -593,6 +594,175 @@ func TestRenderer_loadsJadeTemplatesThroughTheViewEngine(t *testing.T) {
 
 	if !strings.Contains(html, "Not found in jade") {
 		t.Errorf("jade override not rendered: %.300q", html)
+	}
+}
+
+func TestRenderer_themeOverlayMergesTemplatesTokensAndFuncs(t *testing.T) {
+	templates, err := fs.Sub(testdataFS, "testdata/theme-brand-overlay/templates")
+	if err != nil {
+		t.Fatalf("sub overlay template fixture: %v", err)
+	}
+
+	brand := theme.FromFS(
+		templates,
+		nil,
+		theme.WithName("brand"),
+		theme.WithTokens(theme.Tokens{ColorBackground: "#101010"}),
+		theme.WithFuncs(template.FuncMap{
+			"brandify": func(s string) string { return "BRAND " + s },
+		}),
+	)
+
+	r, err := render.New(newSite(t), render.Options{Theme: theme.Overlay(mustTheme(t), brand)})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	html := renderString(t, r.NotFound)
+
+	for _, want := range []string{"<h1>BRAND Not found</h1>", "<p>Docs</p>", "--hex-color-bg:#101010;"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("overlay output missing %q: %.400q", want, html)
+		}
+	}
+
+	// The base theme's other pages remain available under the merged FS.
+	if !r.HasPage("index") {
+		t.Error(`HasPage("index") = false, want the base theme page`)
+	}
+}
+
+func TestRenderer_pageNamesAndHasPageContract(t *testing.T) {
+	pages := []string{
+		"index", "entry", "section", "tag", "tags", "lexicon", "stats",
+		"search", "notfound", "500", "partials/search-results",
+	}
+
+	complete, err := render.New(newSite(t), render.Options{Theme: theme.Overlay(mustTheme(t), mustErrorTheme(t))})
+	if err != nil {
+		t.Fatalf("render.New complete theme: %v", err)
+	}
+
+	for _, page := range pages {
+		if !complete.HasPage(page) {
+			t.Errorf("HasPage(%q) = false for the complete fixture theme", page)
+		}
+	}
+
+	bare := theme.FromFS(fstest.MapFS{}, nil, theme.WithName("bare"))
+
+	r, err := render.New(newSite(t), render.Options{Theme: bare})
+	if err != nil {
+		t.Fatalf("render.New bare theme: %v", err)
+	}
+
+	for _, page := range pages {
+		if r.HasPage(page) {
+			t.Errorf("HasPage(%q) = true for a theme without templates", page)
+		}
+	}
+
+	if r.HasPage("unknown") {
+		t.Error(`HasPage("unknown") = true, want false`)
+	}
+}
+
+func TestRenderer_searchFragmentRendersOnlyResults(t *testing.T) {
+	s := newSite(t)
+
+	r, err := render.New(s, render.Options{Theme: mustTheme(t)})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	hits, err := s.Search(context.Background(), "connection", 5)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+
+	frag := renderString(t, func(w io.Writer) error { return r.SearchFragment(w, "connection", hits) })
+
+	for _, want := range []string{`class="entry-list search-results"`, "Connection Account"} {
+		if !strings.Contains(frag, want) {
+			t.Errorf("search fragment missing %q: %.300q", want, frag)
+		}
+	}
+
+	for _, unwanted := range []string{"<!doctype html", "<h1>Search</h1>", "site-header"} {
+		if strings.Contains(frag, unwanted) {
+			t.Errorf("search fragment rendered page chrome %q: %.300q", unwanted, frag)
+		}
+	}
+
+	empty := renderString(t, func(w io.Writer) error { return r.SearchFragment(w, "zzz", nil) })
+	if !strings.Contains(empty, "No results for") {
+		t.Errorf("empty search fragment missing its empty state: %.200q", empty)
+	}
+}
+
+func TestRenderer_rootDataIsAnExplicitMapWithoutReflection(t *testing.T) {
+	templates, err := fs.Sub(testdataFS, "testdata/theme-root-kind/templates")
+	if err != nil {
+		t.Fatalf("sub root-kind fixture: %v", err)
+	}
+
+	brand := theme.FromFS(
+		templates,
+		nil,
+		theme.WithName("root-kind"),
+		theme.WithFuncs(template.FuncMap{
+			"rootKind": func(v any) string {
+				if _, ok := v.(map[string]any); ok {
+					return "map"
+				}
+
+				return "other"
+			},
+		}),
+	)
+
+	r, err := render.New(newSite(t), render.Options{Theme: theme.Overlay(mustTheme(t), brand)})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	html := renderString(t, r.NotFound)
+	if !strings.HasPrefix(html, "map|Not found|Docs") {
+		t.Errorf("root data = %.120q, want an explicit map root with view-model keys", html)
+	}
+}
+
+func TestRenderer_assetResolutionUsesResolvedPrefixWithoutHardcodedFallback(t *testing.T) {
+	explicit, err := render.New(newSite(t), render.Options{Theme: mustTheme(t), AssetPrefix: "/static/"})
+	if err != nil {
+		t.Fatalf("render.New explicit prefix: %v", err)
+	}
+
+	html := renderString(t, explicit.NotFound)
+	if !strings.Contains(html, `href="/static/wiki.css"`) || strings.Contains(html, `href="/assets/wiki.css"`) {
+		t.Errorf("AssetPrefix /static/ did not reach templates: %.400q", html)
+	}
+
+	defaults, err := render.New(newSite(t), render.Options{Theme: mustTheme(t)})
+	if err != nil {
+		t.Fatalf("render.New default prefix: %v", err)
+	}
+
+	if got := renderString(t, defaults.NotFound); !strings.Contains(got, `href="/assets/wiki.css"`) {
+		t.Errorf("default asset URL did not use asset.DefaultPrefix: %.300q", got)
+	}
+
+	funcOverrides, err := render.New(newSite(t), render.Options{
+		Theme:       mustTheme(t),
+		AssetPrefix: "/static/",
+		Asset:       func(name string) string { return "/cdn/" + strings.TrimPrefix(name, "/") },
+	})
+	if err != nil {
+		t.Fatalf("render.New explicit Asset: %v", err)
+	}
+
+	if got := renderString(t, funcOverrides.NotFound); !strings.Contains(got, `href="/cdn/wiki.css"`) {
+		t.Errorf("explicit Asset func did not win over AssetPrefix: %.300q", got)
 	}
 }
 

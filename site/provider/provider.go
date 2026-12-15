@@ -89,6 +89,7 @@ import (
 	"github.com/jordanbrauer/hex/site/hooks"
 	"github.com/jordanbrauer/hex/site/lua"
 	"github.com/jordanbrauer/hex/site/render"
+	"github.com/jordanbrauer/hex/site/sitecfg"
 	"github.com/jordanbrauer/hex/site/theme"
 	"github.com/jordanbrauer/hex/view"
 	"github.com/jordanbrauer/hex/web"
@@ -128,11 +129,11 @@ type Provider struct {
 	// bound, or the theme's own assets alone when neither exists.
 	Assets *asset.Assets
 
-	// AssetPrefix is the URL prefix redirect validation reserves when no
-	// asset set resolves (no Assets field, no bound "assets" binding, and no
-	// theme assets). When an asset set exists, its Prefix() wins because that
-	// is the route the provider mounts. Empty falls back to
-	// asset.DefaultPrefix ("/assets/").
+	// AssetPrefix is the fallback URL prefix when no asset set supplies one
+	// (no Assets field, no bound "assets" binding, and no theme assets). The
+	// resolved asset set's Prefix() always wins over it, and an empty value
+	// falls back to asset.DefaultPrefix ("/assets/"). The resolved prefix
+	// feeds templates, the mounted asset route, and redirect validation.
 	AssetPrefix string
 
 	// Binding is the container name for the *site.Site. Defaults to
@@ -390,53 +391,29 @@ func (p *Provider) acquire() (*snapshot, func(), error) {
 // frontend under. Its absence is not an error.
 const assetsBinding = "assets"
 
-// resolveAssets picks the asset set to serve, in precedence order: the
-// explicit Assets field, the shared "assets" binding, theme assets alone. The
-// theme's static files are always the fallback layer, so a project frontend
-// overrides a same-named theme file. A nil result means the site has no assets
-// at all and mounts no asset route.
-func (p *Provider) resolveAssets(app provider.Application) (*asset.Assets, error) {
-	assets := p.Assets
+// resolveAssets picks the asset set and prefix to serve, in precedence order:
+// the explicit Assets field, the shared "assets" binding, the theme's own
+// files as fallback; a project frontend overrides a same-named theme file.
+// The resolved set's prefix wins over AssetPrefix, which wins over
+// asset.DefaultPrefix. A nil set means the site has no assets at all and
+// mounts no asset route.
+func (p *Provider) resolveAssets(app provider.Application) (*asset.Assets, string, error) {
+	primary := p.Assets
 
-	if assets == nil {
+	if primary == nil {
 		// Soft dependency: web/provider binds the app's built frontend. A
 		// missing binding simply means the app has none; a malformed or
 		// failing factory degrades the same way, matching the search and
 		// site.blocks soft dependencies.
 		if bound, err := container.Make[*asset.Assets](app, assetsBinding); err == nil {
-			assets = bound
+			primary = bound
 		}
-	}
-
-	if p.Theme == nil || p.Theme.Assets() == nil {
-		return assets, nil
-	}
-
-	themeAssets := asset.FromFS(p.Theme.Assets())
-
-	if assets == nil {
-		built, err := asset.New(asset.Options{Source: themeAssets})
-		if err != nil {
-			return nil, fmt.Errorf("theme assets: %w", err)
-		}
-
-		return built, nil
 	}
 
 	// The explicit set may already carry theme files (sitecfg.LoadAssets
 	// builds it that way); layering the theme again is harmless and keeps the
 	// provider correct for a bare frontend set.
-	return assets.WithFallback(themeAssets), nil
-}
-
-// assetURL returns the template asset resolver for a set, or nil when the
-// site serves no assets (the renderer then falls back to plain /assets/ URLs).
-func assetURL(assets *asset.Assets) func(string) string {
-	if assets == nil {
-		return nil
-	}
-
-	return assets.URL
+	return sitecfg.ResolveAssets(p.Theme, primary, "", p.AssetPrefix)
 }
 
 // Boot freezes the hook registry, resolves the asset set, builds the first
@@ -460,21 +437,15 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 		p.siteOpts.Extensions = append(p.siteOpts.Extensions, blocks.Extension())
 	}
 
-	assets, err := p.resolveAssets(app)
+	assets, prefix, err := p.resolveAssets(app)
 	if err != nil {
 		return fmt.Errorf("site/provider: %w", err)
 	}
 
 	p.assets = assets
-
-	switch {
-	case assets != nil:
-		p.siteOpts.AssetPrefix = assets.Prefix()
-	case p.AssetPrefix != "":
-		p.siteOpts.AssetPrefix = asset.NormalizePrefix(p.AssetPrefix)
-	}
-
-	p.renderOpts.Asset = assetURL(assets)
+	p.siteOpts.AssetPrefix = prefix
+	p.renderOpts.Asset = asset.URLFunc(assets, prefix)
+	p.renderOpts.AssetPrefix = prefix
 
 	snap, err := p.newSnapshot(ctx)
 	if err != nil {
