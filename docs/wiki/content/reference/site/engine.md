@@ -186,7 +186,10 @@ redirect_from: ["/install", "/guides/legacy-install"]
 
 Redirect sources are **URLs, not names**. They never enter the wikilink
 resolver and never appear in entries, tags, the lexicon, stats, the search
-index, or the link graph: a redirect is routing metadata, not content.
+index, or the link graph: a redirect is routing metadata, not content. A
+`redirect_from` list replaced by an `entry.frontmatter` or `entry.finalized`
+hook (including through the Lua `page_meta` bridge) is validated in the same
+pass; a hook that leaves the field untouched preserves the authored list.
 
 Sources and targets are normalized routes (`site.NormalizeRedirectPath`):
 whitespace trimmed, a leading `/` added, duplicate and trailing slashes cleaned

@@ -139,18 +139,23 @@ end
 --- A page's fully decoded frontmatter: the value passed to `entry.frontmatter`.
 ---
 --- `title` and `summary` are the page's display title and short description;
---- `aliases` are alternate titles wikilinks may resolve to; `tags` are the page's
---- categories; `owner` is the CODEOWNERS-style handle; `verified_until` is an
---- RFC 3339 timestamp, or `""` when the page carries no freshness deadline;
---- `infobox` is the ordered metadata card; and `extra` holds every frontmatter key
---- the engine does not interpret.
+--- `aliases` are alternate titles wikilinks may resolve to; `redirect_from` lists
+--- retired route paths that permanently redirect to this page — URLs, not
+--- wikilink names; `tags` are the page's categories; `owner` is the
+--- CODEOWNERS-style handle; `verified_until` is an RFC 3339 timestamp, or `""`
+--- when the page carries no freshness deadline; `infobox` is the ordered metadata
+--- card; and `extra` holds every frontmatter key the engine does not interpret.
 ---
 --- Mutate the table and return it. Keys you leave alone keep their incoming value,
---- and a `verified_until` you set must parse as RFC 3339.
+--- so leaving `redirect_from` out preserves the authored redirects; returning a
+--- replacement `redirect_from` list replaces it outright, and `{}` clears it. A
+--- `verified_until` you set must parse as RFC 3339. Redirect sources you set are
+--- validated like frontmatter `redirect_from` and fail the build when invalid.
 local record frontmatter
     title: string
     summary: string
     aliases: {string}
+    redirect_from: {string}
     tags: {string}
     owner: string
     verified_until: string
@@ -170,20 +175,26 @@ local record page_section
     title: string
 end
 
---- The subset of a page's frontmatter visible on its context: tags, aliases, owner,
---- freshness and the infobox.
+--- The subset of a page's frontmatter visible on its context: tags, aliases,
+--- redirects, owner, freshness and the infobox.
 ---
 --- It is the decoded frontmatter without `title` and `summary`, which the page
---- record carries at the top level (decision-14). `verified_until` is an RFC 3339
---- timestamp or `""`, `infobox` is the ordered metadata card, and `extra` holds
---- every frontmatter key the engine does not interpret — including `draft`, which
---- the flags record also exposes.
+--- record carries at the top level (decision-14). `aliases` are alternate titles
+--- wikilinks may resolve to, and `redirect_from` lists retired route paths that
+--- permanently redirect to this page — URLs, not wikilink names.
+--- `verified_until` is an RFC 3339 timestamp or `""`, `infobox` is the ordered
+--- metadata card, and `extra` holds every frontmatter key the engine does not
+--- interpret — including `draft`, which the flags record also exposes.
 ---
 --- On a page context the table is read-only by convention: return a replacement
---- from `entry.finalized` to change meta.
+--- from `entry.finalized` to change meta. Returning a replacement `redirect_from`
+--- list replaces the authored one outright, `{}` clears it, and leaving the key
+--- out preserves it. Redirect sources you set are validated like frontmatter
+--- `redirect_from` and fail the build when invalid.
 local record page_meta
     tags: {string}
     aliases: {string}
+    redirect_from: {string}
     owner: string
     verified_until: string
     infobox: {infobox_field}

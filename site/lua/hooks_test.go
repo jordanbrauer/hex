@@ -75,6 +75,18 @@ func global(t *testing.T, env *hexlua.Environment, name string) string {
 	return value.String()
 }
 
+// redirectPairs renders a site's validated redirects as "from -> to" strings in
+// the sorted order Site.Redirects returns.
+func redirectPairs(built *site.Site) []string {
+	out := make([]string, 0, len(built.Redirects()))
+
+	for _, r := range built.Redirects() {
+		out = append(out, r.From+" -> "+r.To)
+	}
+
+	return out
+}
+
 func TestFilter_luaMarkdownHTMLShapesBuildOutput(t *testing.T) {
 	built, _, registry, err := buildWithHooks(t, "content", "main")
 	if err != nil {
@@ -282,6 +294,120 @@ func TestFilter_entryHooksRewriteContentAndIndexes(t *testing.T) {
 
 	if len(hits) == 0 {
 		t.Error("search.document replacement did not reach the index")
+	}
+}
+
+func TestFilter_luaPageMetaReadsAndPreservesAuthoredRedirects(t *testing.T) {
+	built, _, _, err := buildWithHooks(t, "redirects-content", "redirects-preserve")
+	if err != nil {
+		t.Fatalf("build with redirect-preserving filters: %v", err)
+	}
+
+	defer func() { _ = built.Close() }()
+
+	want := []string{
+		"/legacy/one -> /guides/one",
+		"/old-one -> /guides/one",
+		"/old-two -> /guides/two",
+	}
+
+	got := redirectPairs(built)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("Redirects() = %v, want authored redirects preserved as %v", got, want)
+	}
+}
+
+func TestFilter_luaPageMetaReplacesAndNormalizesRedirects(t *testing.T) {
+	built, _, _, err := buildWithHooks(t, "redirects-content", "redirects-set")
+	if err != nil {
+		t.Fatalf("build with redirect-setting filters: %v", err)
+	}
+
+	defer func() { _ = built.Close() }()
+
+	want := []string{
+		"/moved/one -> /guides/one",
+		"/moved/two -> /guides/two",
+		"/old/one -> /guides/one",
+	}
+
+	got := redirectPairs(built)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("Redirects() = %v, want hook-set replacements like %v", got, want)
+	}
+
+	for _, authored := range []string{"/old-one", "/legacy/one", "/old-two"} {
+		if _, ok := built.Redirect(authored); ok {
+			t.Errorf("authored redirect %q survived a replacement list", authored)
+		}
+	}
+}
+
+func TestFilter_luaPageMetaClearsRedirects(t *testing.T) {
+	built, _, _, err := buildWithHooks(t, "redirects-content", "redirects-clear")
+	if err != nil {
+		t.Fatalf("build with redirect-clearing filters: %v", err)
+	}
+
+	defer func() { _ = built.Close() }()
+
+	if got := built.Redirects(); len(got) != 0 {
+		t.Fatalf("Redirects() = %+v, want none after hooks returned empty lists", got)
+	}
+}
+
+func TestFilter_luaPageMetaChainsRedirectReplacementsAndKeepsUntouchedLists(t *testing.T) {
+	built, _, _, err := buildWithHooks(t, "redirects-content", "redirects-merge")
+	if err != nil {
+		t.Fatalf("build with chained redirect filters: %v", err)
+	}
+
+	defer func() { _ = built.Close() }()
+
+	want := []string{
+		"/first -> /guides/one",
+		"/old-two -> /guides/two",
+		"/second -> /guides/one",
+	}
+
+	got := redirectPairs(built)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("Redirects() = %v, want chained replacements and untouched authored lists as %v", got, want)
+	}
+}
+
+func TestFilter_luaRedirectFailuresMirrorFrontmatterValidation(t *testing.T) {
+	cases := []struct {
+		script string
+		want   string
+		origin string
+	}{
+		{"redirects-invalid-reserved", "collides with the search page", "guides/one.md"},
+		{"redirects-invalid-extension", "extensionless", "guides/one.md"},
+		{"redirects-invalid-collision", "is the slug of", "guides/one.md"},
+		{"redirects-invalid-type", "meta.redirect_from: want table, got string", ""},
+		{"redirects-invalid-element", "redirect_from[2]: want string, got number", ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.script, func(t *testing.T) {
+			built, _, _, err := buildWithHooks(t, "redirects-content", tc.script)
+			if built != nil {
+				_ = built.Close()
+			}
+
+			if err == nil {
+				t.Fatalf("build accepted %s", tc.script)
+			}
+
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("build error = %v, want it to mention %q", err, tc.want)
+			}
+
+			if tc.origin != "" && !strings.Contains(err.Error(), tc.origin) {
+				t.Errorf("build error = %v, want it to name the declaring file %q", err, tc.origin)
+			}
+		})
 	}
 }
 

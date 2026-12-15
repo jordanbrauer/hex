@@ -90,10 +90,13 @@ Context tables are explicit, not reflected from Go structs: a `page` table
 (`slug`, `title`, `summary`, `source_path`, `section`, `meta`, `flags`, and
 `html`/`plaintext`/`toc` only for the hook that owns them) and a `site_context`
 table (`info`, `entries`). They are read-only by convention: a filter changes the
-corpus by returning a replacement value. The generated `site.d.tl` stub declares
-the records, so `hex(3)` documents them under **TYPES** next to the module's
-functions; the stub and the module docs (`site/lua/docs/`) are the reference for
-the exact fields.
+corpus by returning a replacement value. The `frontmatter` and `page_meta`
+records expose `redirect_from` as a string list: leaving it out preserves the
+authored redirects, a returned list replaces them, `{}` clears them, and every
+replacement goes through the same redirect validation as frontmatter. The
+generated `site.d.tl` stub declares the records, so `hex(3)` documents them under
+**TYPES** next to the module's functions; the stub and the module docs
+(`site/lua/docs/`) are the reference for the exact fields.
 
 Teal callers type the callback the way the stub declares it —
 `function(value: any, context: any): any` for a filter, `function(context: any)`

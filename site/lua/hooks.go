@@ -344,6 +344,7 @@ func metaToLua(L *glua.LState, meta hooks.Frontmatter) (*glua.LTable, error) {
 	table := L.NewTable()
 	table.RawSetString("tags", stringListToLua(L, meta.Tags))
 	table.RawSetString("aliases", stringListToLua(L, meta.Aliases))
+	table.RawSetString("redirect_from", stringListToLua(L, meta.RedirectFrom))
 	table.RawSetString("owner", glua.LString(meta.Owner))
 	table.RawSetString("verified_until", glua.LString(formatTime(meta.VerifiedUntil)))
 
@@ -404,6 +405,17 @@ func metaFromLua(table *glua.LTable, meta *hooks.Frontmatter) error {
 		}
 
 		meta.Aliases = values
+	}
+
+	if redirectFrom, ok, err := optionalTable(table, "redirect_from", "meta"); err != nil {
+		return err
+	} else if ok {
+		values, err := stringListFromTable(redirectFrom, "redirect_from")
+		if err != nil {
+			return err
+		}
+
+		meta.RedirectFrom = values
 	}
 
 	if err := readString(table, "owner", &meta.Owner); err != nil {

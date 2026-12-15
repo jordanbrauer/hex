@@ -78,6 +78,14 @@ func TestTypeStub_isValidTeal(t *testing.T) {
 	}
 }
 
+func TestTypeStub_metadataRecordsExposeRedirectFrom(t *testing.T) {
+	// Both hook metadata records carry redirect_from as a string list; the
+	// descriptor declaration and generated stub must stay in lockstep.
+	if got := strings.Count(stub(t), "redirect_from: {string}"); got != 2 {
+		t.Errorf("generated site stub declares redirect_from as {string} %d times, want 2 (frontmatter and page_meta)", got)
+	}
+}
+
 func TestTypeStub_recordsMatchDecision14Contexts(t *testing.T) {
 	// The records are the documented context shapes; the spliced fixtures below
 	// type-check them. This guard keeps the decision-14 field names visible.

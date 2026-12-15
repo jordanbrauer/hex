@@ -434,6 +434,9 @@ A table used by the `site` module.
 `aliases`
 :   `{string}`
 
+`redirect_from`
+:   `{string}`
+
 `tags`
 :   `{string}`
 
@@ -470,6 +473,9 @@ A table used by the `site` module.
 :   `{string}`
 
 `aliases`
+:   `{string}`
+
+`redirect_from`
 :   `{string}`
 
 `owner`

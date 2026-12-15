@@ -10,6 +10,7 @@ local p: page = {
     meta = {
         tags = { "alpha", "beta" },
         aliases = { "g1" },
+        redirect_from = { "/old-guide" },
         owner = "@jorb",
         verified_until = "2030-01-01T00:00:00Z",
         infobox = { { key = "related", value = "Connection Account" } },
@@ -36,6 +37,7 @@ local section_prefix: string = p.section.prefix
 local section_title: string = p.section.title
 local tags: {string} = p.meta.tags
 local aliases: {string} = p.meta.aliases
+local redirect_from: {string} = p.meta.redirect_from
 local owner: string = p.meta.owner
 local verified_until: string = p.meta.verified_until
 local infobox: {infobox_field} = p.meta.infobox
@@ -55,3 +57,18 @@ local entries: {entry_summary} = s.entries
 local first_slug: string = s.entries[1].slug
 local first_title: string = s.entries[1].title
 local first_summary: string = s.entries[1].summary
+
+-- The entry.frontmatter record exposes the same frontmatter fields, including
+-- redirect_from as a string list.
+local fm: frontmatter = {
+    title = "Guide One",
+    summary = "The first guide.",
+    aliases = { "g1" },
+    redirect_from = { "/old-guide" },
+    tags = { "alpha", "beta" },
+    owner = "@jorb",
+    verified_until = "2030-01-01T00:00:00Z",
+    infobox = { { key = "related", value = "Connection Account" } },
+    extra = { draft = false },
+}
+local fm_redirect_from: {string} = fm.redirect_from
