@@ -297,6 +297,84 @@ func TestBuild_redirectDeclarationsAreValidated(t *testing.T) {
 	}
 }
 
+func TestBuild_redirectValidationUsesTheConfiguredAssetPrefix(t *testing.T) {
+	cases := []struct {
+		name    string
+		prefix  string
+		from    string
+		wantErr string
+	}{
+		{
+			name:    "default prefix reserves the asset tree",
+			from:    "/assets/legacy",
+			wantErr: "collides with the asset tree",
+		},
+		{
+			name: "default prefix leaves another prefix free",
+			from: "/static/legacy",
+		},
+		{
+			name:    "custom prefix reserves its route tree",
+			prefix:  "/static/",
+			from:    "/static/legacy",
+			wantErr: "collides with the asset tree",
+		},
+		{
+			name:    "custom prefix reserves its bare route",
+			prefix:  "/static/",
+			from:    "/static",
+			wantErr: "collides with the asset tree",
+		},
+		{
+			name:    "custom prefix is normalized",
+			prefix:  "static",
+			from:    "/static/legacy",
+			wantErr: "collides with the asset tree",
+		},
+		{
+			name:   "custom prefix leaves the default asset path free",
+			prefix: "/static/",
+			from:   "/assets/legacy",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			built, err := site.Build(context.Background(), site.Options{
+				Source: redirectFS(t, "valid"),
+				Sections: []site.Section{
+					{Name: "guides", Prefix: "/guides/", Title: "Guides"},
+					{Name: "entries", Prefix: "/entries/", Title: "Entries"},
+				},
+				AssetPrefix: tc.prefix,
+				Redirects:   []site.Redirect{{From: tc.from, To: "/guides/install"}},
+			})
+
+			if tc.wantErr != "" {
+				if err == nil {
+					t.Fatalf("Build accepted redirect %q under asset prefix %q", tc.from, tc.prefix)
+				}
+
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Errorf("Build error = %q, want %q", err, tc.wantErr)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("Build rejected redirect %q under asset prefix %q: %v", tc.from, tc.prefix, err)
+			}
+
+			t.Cleanup(func() { _ = built.Close() })
+
+			if redirect, ok := built.Redirect(tc.from); !ok || redirect.To != "/guides/install" {
+				t.Errorf("Redirect(%q) = %+v, %t, want the declared redirect", tc.from, redirect, ok)
+			}
+		})
+	}
+}
+
 func TestBuild_redirectsMustTargetKnownRoutes(t *testing.T) {
 	cases := []struct {
 		name     string

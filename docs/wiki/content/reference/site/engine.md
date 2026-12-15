@@ -197,7 +197,8 @@ declaration when:
 extensionless route paths, and the static export writes directory-style
 artifacts);
 - the source is a reserved route the engine owns — `/`, `/search`, `/tags`,
-`/tag` and `/tag/<slug>`, `/lexicon`, `/stats`, `/assets/…` — or a route the
+`/tag` and `/tag/<slug>`, `/lexicon`, `/stats`, and the configured asset tree
+(`/assets/…` by default, or the resolved `AssetPrefix`) — or a route the
 static build writes (`/404.html`, `/graph.json`) or the server serves
 (`/search-index.json`, `/api/graph`);
 - the source equals an entry's slug or a section landing route (`/guides` for
@@ -298,7 +299,7 @@ its colour still shows.
 | `Site.Search` | `func (s *Site) Search(ctx context.Context, query string, limit int) ([]Hit, error)` | Fulltext search with `ModeAny`; hits carry display data. |
 | `Site.Stats`, `Site.Info` | `Stats`, `SiteInfo` | Corpus summary and branding. |
 | `Site.HookContext` | `func (s *Site) HookContext() hooks.SiteContext` | Site-scoped context for lifecycle actions. |
-| `Options` | `Source`, `Sections`, `Info`, `Mark`, `Extensions`, `Search`, `Now`, `Hooks`, `Redirects` | Build configuration. |
+| `Options` | `Source`, `Sections`, `Info`, `AssetPrefix`, `Mark`, `Extensions`, `Search`, `Now`, `Hooks`, `Redirects` | Build configuration. |
 | `Resolver` | `NewResolver`, `Add`, `Resolve` | Wikilink target → slug; also a `LinkResolver`. |
 | `Callouts`, `Wikilinks`, `MDLinkRewrite` | `goldmark.Extender` | The site's markdown extenders. |
 | `Slugify` | `func Slugify(s string) string` | Tag and anchor slug form. |
@@ -309,10 +310,12 @@ the Lua `:::block` extension) after them. `Options.Search` takes a
 `search.Opener`; nil uses the dependency-free memory driver. `Options.Now`
 overrides the clock used for freshness stats. `Options.Hooks` is the [[Site
 hooks]] registry; nil or empty keeps every invocation point on a
-zero-allocation fast path. `Options.Redirects` adds programmatic redirects
-alongside the per-entry `redirect_from` frontmatter and `site.toml`
-`[[redirects]]`, under the same validation (see [Redirects for moved
-pages](#redirects-for-moved-pages)).
+zero-allocation fast path. `Options.AssetPrefix` is the URL prefix the site's
+assets are served or exported under; empty defaults to `/assets/`, and redirect
+validation reserves that prefix plus its subtree. `Options.Redirects` adds
+programmatic redirects alongside the per-entry `redirect_from` frontmatter and
+`site.toml` `[[redirects]]`, under the same validation (see [Redirects for
+moved pages](#redirects-for-moved-pages)).
 
 A minimal build:
 
@@ -367,7 +370,7 @@ layers. Do not move keys between them.
 This is an optional file inside the content directory, read by the `hex gen docs`
 command (`sitecfg.LoadSiteFile`). It describes a project on disk: identity,
 sections, markdown pipeline, index budget, redirects, and the theme/assets
-layout.
+layout, including the asset URL prefix.
 
 ```toml
 title = "Docs"
@@ -376,6 +379,7 @@ github_url = "https://github.com/you/project"
 
 theme = "../theme"
 assets = "../public"
+asset_prefix = "/assets/"
 
 [[sections]]
 name = "guides"
@@ -404,13 +408,15 @@ index_budget = 0
 | `title` | humanized content directory | Site title. |
 | `description`, `github_url` | empty | Site metadata. |
 | `theme` | `<dir>/theme`, then `<dir>/../theme` | Theme directory, relative to the content directory. |
-| `assets` | `<dir>/../public`, then `<dir>/public` | Built frontend copied or served under `/assets/`. |
+| `assets` | `<dir>/../public`, then `<dir>/public` | Built frontend copied or served under the asset prefix (default `/assets/`). |
+| `asset_prefix` | `/assets/` | URL prefix theme assets and the built frontend are served and exported under; redirect validation reserves the same route tree. It must be a clean non-root URL path. |
 | `sections` | discovered first-level directories | Explicit section list; overrides discovery. |
 | `redirects` | none | Explicit `[[redirects]]` declarations with `from` and `to` route paths; same validation as frontmatter `redirect_from` and programmatic redirects. |
 | `markdown.*` | docs pipeline (see above) | `[markdown]` overrides for the `gen docs` export; the `--serve` preview follows the provider's `content` config namespace instead. |
 | `search.index_budget` | 256 KiB | Byte budget for `search-index.json` in the export. |
 
-An explicit `--theme`, `--assets`, or `--title` flag beats this file. A relative
+An explicit `--theme`, `--assets`, or `--title` flag beats this file; the asset
+prefix comes from `asset_prefix` (there is no CLI flag for it yet). A relative
 `theme` or `assets` path is resolved against the content directory, never the
 process working directory. A project with no theme anywhere is an error; a
 project with no built frontend is not.
@@ -453,6 +459,8 @@ unset index budget. This namespace has **no** `theme` or `assets` keys: the
 provider takes a `theme.Theme` as a Go field because a theme is a filesystem,
 not a configuration value, and it resolves the app's built frontend from the
 optional `"assets"` binding (or the explicit `Assets` field) instead. The
+asset set's `Prefix()` is both the served asset route and the route tree
+redirect validation reserves; there is no separate asset-prefix key here. The
 content tree's `site.toml` layout keys stay CLI-only.
 
 ## Provider wiring
@@ -538,9 +546,11 @@ driver.
 Assets resolve in this order: the explicit `Assets` field, then the `"assets"`
 binding that `hex/web/provider` owns, then the theme's own static files alone.
 A theme with no assets and no app set mounts no `/assets/` route; the provider
-still serves pages. When a set exists, the theme's files are the fallback
-layer, so the project frontend overrides a same-named theme file. That matches
-the static export's copy order.
+still serves pages. When a set exists, it mounts under its configured prefix
+(`/assets/` by default), and redirect validation reserves that same prefix.
+When a set exists, the theme's files are the fallback layer, so the project
+frontend overrides a same-named theme file. That matches the static export's
+copy order.
 
 The `site` binding follows a reload, but a previously returned `*site.Site` is
 retired once the requests holding it finish. Resolve per request (as the
@@ -560,7 +570,7 @@ A served site mounts these routes on the `hex/web` server:
 | `GET /search` | Search page; an `HX-Request` gets the results fragment only. |
 | `GET /search-index.json` | Browser search payload. |
 | `GET /api/graph` | Link graph, byte-identical to `graph.json`. |
-| `GET /assets/*` | The resolved asset set: the project frontend, with theme assets underneath. |
+| `GET <asset-prefix>*` | The resolved asset set under its configured prefix (default `/assets/*`): the project frontend, with theme assets underneath. |
 | `GET /*` | Catch-all: an entry slug, then a section landing page (its prefix), then a declared redirect (301), then the themed 404. |
 
 HTML responses carry `Cache-Control: no-cache`. Every handler reads the live
@@ -584,7 +594,7 @@ out/
   search/index.html              self-contained client-side search page
   search-index.json              browser search payload
   graph.json                     link graph (same payload as /api/graph)
-  assets/…                       theme assets, then the built frontend (project wins)
+  <asset-prefix>/…               theme assets, then the built frontend (project wins; default assets/)
 ```
 
 The static export runs the same `site.Build` + `render.Renderer` path as

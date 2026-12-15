@@ -1,6 +1,7 @@
 // Package sitecfg holds the config shared by the docs pipeline: section
-// discovery from a content tree, the theme/assets layout resolution, the
-// generated site/server TOML namespaces, and display-name humanization.
+// discovery from a content tree, the theme/assets layout and asset URL prefix
+// resolution, the generated site/server TOML namespaces, and display-name
+// humanization.
 //
 // It is the one place `hex gen docs` (the static artifact) and
 // `hex gen docs --serve` (the live preview) resolve a documentation project's
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -122,11 +124,18 @@ type SiteFile struct {
 	GitHubURL   string `toml:"github_url"`
 
 	// Theme and Assets are the directories the site renders through and
-	// serves under /assets/, relative to the content directory. They sit
-	// above the conventional sibling layout and below the --theme and
-	// --assets flags: see ResolveLayout.
+	// serves under the site's asset prefix (default /assets/), relative to
+	// the content directory. They sit above the conventional sibling layout
+	// and below the --theme and --assets flags: see ResolveLayout.
 	Theme  string `toml:"theme"`
 	Assets string `toml:"assets"`
+
+	// AssetPrefix is the URL prefix theme files and the built frontend are
+	// served and exported under. Empty defaults to asset.DefaultPrefix
+	// ("/assets/"). Serve, export, and redirect validation share it, so a
+	// custom prefix reserves the matching route tree and artifact directory.
+	// It must be a clean non-root URL path (see ValidateAssetPrefix).
+	AssetPrefix string `toml:"asset_prefix"`
 
 	Sections []struct {
 		Name   string `toml:"name"`
@@ -208,6 +217,44 @@ func ResolveRedirects(sf *SiteFile) []site.Redirect {
 	return out
 }
 
+// ResolveAssetPrefix returns the normalized asset URL prefix from the explicit
+// override when set, else the content site.toml's asset_prefix key, else
+// asset.DefaultPrefix ("/assets/").
+func ResolveAssetPrefix(sf *SiteFile, override string) string {
+	if override != "" {
+		return asset.NormalizePrefix(override)
+	}
+
+	if sf != nil && sf.AssetPrefix != "" {
+		return asset.NormalizePrefix(sf.AssetPrefix)
+	}
+
+	return asset.DefaultPrefix
+}
+
+// ValidateAssetPrefix rejects an asset URL prefix that cannot be mapped safely
+// to a directory below an export output root: the prefix must name a non-root
+// path with no empty, "." or ".." segments and no backslashes.
+func ValidateAssetPrefix(prefix string) error {
+	prefix = asset.NormalizePrefix(prefix)
+	rel := strings.TrimSuffix(strings.TrimPrefix(prefix, "/"), "/")
+
+	if rel == "" {
+		return fmt.Errorf("asset prefix %q must name a directory below the output root", prefix)
+	}
+
+	if strings.ContainsAny(rel, "\\\x00") {
+		return fmt.Errorf("asset prefix %q must be a clean URL path", prefix)
+	}
+
+	cleaned := path.Clean(rel)
+	if cleaned != rel || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+		return fmt.Errorf("asset prefix %q must be a clean URL path with no \".\" or \"..\" segments", prefix)
+	}
+
+	return nil
+}
+
 // Layout is a content tree's resolved theme and assets directories, in the
 // form the docs pipeline uses them.
 type Layout struct {
@@ -216,8 +263,8 @@ type Layout struct {
 	// so the loader's error points at it.
 	Theme string
 
-	// Assets is the built frontend directory served under /assets/, or ""
-	// when the project has none.
+	// Assets is the built frontend directory served under the site's asset
+	// prefix (default /assets/), or "" when the project has none.
 	Assets string
 }
 
@@ -319,11 +366,12 @@ func LoadTheme(dir string) (theme.Theme, error) {
 
 // LoadAssets wraps the theme's static assets, plus an optional project
 // frontend build directory (see ResolveLayout), in a hex/asset set for
-// serving. The project frontend is the primary layer and the theme's files
-// are the fallback, so a project build overrides a same-named theme asset —
-// the same precedence the static export copies with. Returns nil when neither
-// exists (no handler mounted).
-func LoadAssets(th theme.Theme, dev bool, frontendDir string) (*asset.Assets, error) {
+// serving under assetPrefix (normalized; empty uses asset.DefaultPrefix). The
+// project frontend is the primary layer and the theme's files are the
+// fallback, so a project build overrides a same-named theme asset — the same
+// precedence the static export copies with. Returns nil when neither exists
+// (no handler mounted).
+func LoadAssets(th theme.Theme, dev bool, frontendDir, assetPrefix string) (*asset.Assets, error) {
 	frontend, err := frontendSource(frontendDir)
 	if err != nil {
 		return nil, err
@@ -345,10 +393,10 @@ func LoadAssets(th theme.Theme, dev bool, frontendDir string) (*asset.Assets, er
 	_ = dev
 
 	if frontend == nil {
-		return asset.New(asset.Options{Source: asset.FromFS(themeAssets)})
+		return asset.New(asset.Options{Source: asset.FromFS(themeAssets), Prefix: assetPrefix})
 	}
 
-	assets, err := asset.New(asset.Options{Source: frontend})
+	assets, err := asset.New(asset.Options{Source: frontend, Prefix: assetPrefix})
 	if err != nil {
 		return nil, err
 	}

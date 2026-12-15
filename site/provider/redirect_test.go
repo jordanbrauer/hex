@@ -1,13 +1,20 @@
 package provider_test
 
 import (
+	"context"
 	"io/fs"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"github.com/jordanbrauer/hex"
+	"github.com/jordanbrauer/hex/asset"
+	configprovider "github.com/jordanbrauer/hex/config/provider"
 	"github.com/jordanbrauer/hex/site"
 	"github.com/jordanbrauer/hex/site/provider"
+	"github.com/jordanbrauer/hex/site/theme"
 )
 
 // redirectContentFS is the fixture tree whose entry declares redirect_from
@@ -152,6 +159,88 @@ func TestProvider_redirectsDoNotShadowPagesSectionsOrReservedRoutes(t *testing.T
 		if loc := rec.Header().Get("Location"); loc != "" {
 			t.Errorf("GET %s unexpectedly redirected to %q", path, loc)
 		}
+	}
+}
+
+func TestProvider_redirectValidationUsesTheResolvedAssetPrefix(t *testing.T) {
+	assets, err := asset.New(asset.Options{
+		Source: asset.FromFS(fstest.MapFS{
+			"css/app.css": {Data: []byte("/* custom prefix */")},
+		}),
+		Prefix: "/static/",
+	})
+	if err != nil {
+		t.Fatalf("asset.New: %v", err)
+	}
+
+	stub, p, _ := boot(t, false, false, func(prov *provider.Provider) {
+		prov.Source = redirectContentFS(t)
+		prov.Assets = assets
+		prov.Redirects = []site.Redirect{{From: "/assets/legacy", To: "/guides/"}}
+	})
+
+	if got := len(p.Site().Redirects()); got != 3 {
+		t.Fatalf("Site().Redirects() = %d, want 3", got)
+	}
+
+	// /assets/ is outside the resolved asset prefix, so it is an ordinary
+	// redirect route the catch-all answers.
+	rec := get(t, stub, "/assets/legacy")
+	if rec.Code != http.StatusMovedPermanently {
+		t.Fatalf("GET /assets/legacy = %d, want 301", rec.Code)
+	}
+
+	if loc := rec.Header().Get("Location"); loc != "/guides/" {
+		t.Errorf("GET /assets/legacy Location = %q, want /guides/", loc)
+	}
+
+	// The theme fallback is served under the resolved prefix too.
+	if rec := get(t, stub, "/static/chroma.css"); rec.Code != http.StatusOK {
+		t.Errorf("GET /static/chroma.css = %d, want 200", rec.Code)
+	}
+
+	if rec := get(t, stub, "/assets/chroma.css"); rec.Code != http.StatusNotFound {
+		t.Errorf("GET /assets/chroma.css = %d, want 404 under the custom prefix", rec.Code)
+	}
+}
+
+func TestProvider_rejectsARedirectUnderTheResolvedAssetPrefix(t *testing.T) {
+	fixture, err := theme.FromDirectory(os.DirFS("testdata/theme"))
+	if err != nil {
+		t.Fatalf("fixture theme: %v", err)
+	}
+
+	assets, err := asset.New(asset.Options{
+		Source: asset.FromFS(fstest.MapFS{
+			"css/app.css": {Data: []byte("/* custom prefix */")},
+		}),
+		Prefix: "/static/",
+	})
+	if err != nil {
+		t.Fatalf("asset.New: %v", err)
+	}
+
+	stub := &stubWeb{}
+	p := &provider.Provider{
+		Source:    redirectContentFS(t),
+		Theme:     fixture,
+		Assets:    assets,
+		Redirects: []site.Redirect{{From: "/static/legacy", To: "/guides/"}},
+	}
+
+	kernel := hex.New()
+
+	err = kernel.Register(
+		&configprovider.Provider{Sources: []fs.FS{provider.Configs(), redirectConfigFS(t)}},
+		stub, p,
+	)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	err = kernel.Bootstrap(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "collides with the asset tree") {
+		t.Fatalf("Bootstrap with a redirect under the asset prefix = %v, want an asset-tree collision", err)
 	}
 }
 

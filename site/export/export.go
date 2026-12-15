@@ -2,7 +2,8 @@
 // index, every entry, section, tag and lexicon page, the stats page when the
 // theme supplies one, a 404, one redirect artifact per declared `redirect_from`
 // or site.toml `[[redirects]]` route, search-index.json, graph.json, and the
-// theme and project frontend assets.
+// theme and project frontend assets under the configured asset prefix (default
+// /assets/).
 //
 // It is the reusable static half of the docs tooling. `hex gen docs` is the
 // app-facing entry point; both it and the live preview (`hex gen docs --serve`,
@@ -14,9 +15,9 @@
 // Export renders into a staging tree beside the output directory and swaps it
 // in only after a successful build. A failed build leaves the previous
 // artifact untouched, stale pages never survive a rebuild, and an existing
-// <out>/assets directory is preserved — the layout where a docs frontend
-// builds straight into the artifact's asset directory with no intermediate
-// output.
+// <out>/<asset-prefix> directory (default <out>/assets) is preserved — the
+// layout where a docs frontend builds straight into the artifact's asset
+// directory with no intermediate output.
 package export
 
 import (
@@ -45,8 +46,9 @@ type Options struct {
 
 	// Out is the output directory. It is replaced only after a successful
 	// build: pages render into a staging tree beside it, an existing
-	// <Out>/assets directory is carried over, and the result is swapped in.
-	// Stale pages and JSON payloads never survive; assets do.
+	// <Out>/<asset-prefix> directory (default <Out>/assets) is carried over,
+	// and the result is swapped in. Stale pages and JSON payloads never
+	// survive; assets do.
 	Out string
 
 	// Title overrides the site title (site.toml's title is the fallback,
@@ -58,10 +60,18 @@ type Options struct {
 	// <Dir>/../theme.
 	ThemeDir string
 
-	// AssetsDir, when set, is copied into <out>/assets (the project's
-	// built frontend output). Defaults through sitecfg.ResolveLayout:
-	// site.toml's assets key, then <Dir>/../public, then <Dir>/public.
+	// AssetsDir, when set, is copied into <out>/<asset-prefix> (the project's
+	// built frontend output; default <out>/assets). Defaults through
+	// sitecfg.ResolveLayout: site.toml's assets key, then <Dir>/../public,
+	// then <Dir>/public.
 	AssetsDir string
+
+	// AssetPrefix overrides the URL prefix the exported asset tree is written
+	// under and templates resolve asset URLs through. When empty, the content
+	// site.toml's asset_prefix key applies, then the default "/assets/".
+	// Redirect validation reserves the resolved prefix, matching the served
+	// site's asset route.
+	AssetPrefix string
 
 	// Redirects declares permanent redirects in code, alongside the content
 	// tree's site.toml [[redirects]] declarations and per-entry redirect_from
@@ -86,7 +96,7 @@ func Export(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	if err := checkFrontendLocation(in.layout.Assets, opts.Out); err != nil {
+	if err := checkFrontendLocation(in.layout.Assets, opts.Out, in.assetDir()); err != nil {
 		return err
 	}
 
@@ -95,11 +105,12 @@ func Export(ctx context.Context, opts Options) error {
 	redirects = append(redirects, opts.Redirects...)
 
 	built, err := site.Build(ctx, site.Options{
-		Source:    in.source,
-		Sections:  in.sections,
-		Info:      site.SiteInfo{Title: in.title},
-		Mark:      in.mark,
-		Redirects: redirects,
+		Source:      in.source,
+		Sections:    in.sections,
+		Info:        site.SiteInfo{Title: in.title},
+		Mark:        in.mark,
+		Redirects:   redirects,
+		AssetPrefix: in.assetPrefix,
 	})
 	if err != nil {
 		return fmt.Errorf("site export: %w", err)
@@ -109,6 +120,7 @@ func Export(ctx context.Context, opts Options) error {
 
 	r, err := render.New(built, render.Options{
 		Theme:       in.brand,
+		Asset:       assetURL(in.assetPrefix),
 		StaticURLs:  true, // exported pages live at <slug>/index.html
 		IndexBudget: in.indexBudget,
 	})
@@ -127,7 +139,7 @@ func Export(ctx context.Context, opts Options) error {
 
 	defer func() { _ = os.RemoveAll(staging) }()
 
-	if err := preserveOutputAssets(opts.Out, staging); err != nil {
+	if err := preserveOutputAssets(opts.Out, staging, in.assetDir()); err != nil {
 		return err
 	}
 
@@ -212,7 +224,22 @@ type exportInputs struct {
 	layout      sitecfg.Layout
 	mark        content.Markdown
 	redirects   []site.Redirect
+	assetPrefix string
 	indexBudget int
+}
+
+// assetDir returns the on-disk output directory the asset prefix maps to
+// inside the artifact ("assets" for the default /assets/).
+func (in *exportInputs) assetDir() string {
+	return filepath.FromSlash(strings.Trim(in.assetPrefix, "/"))
+}
+
+// assetURL returns the template asset resolver for a normalized prefix, so
+// exported pages reference the configured prefix rather than the default.
+func assetURL(prefix string) func(string) string {
+	return func(name string) string {
+		return prefix + strings.TrimPrefix(name, "/")
+	}
 }
 
 // resolveExportInputs loads site.toml, sections, theme and layout, and fills
@@ -228,6 +255,11 @@ func resolveExportInputs(opts Options) (*exportInputs, error) {
 
 	siteFile, err := sitecfg.LoadSiteFile(dir)
 	if err != nil {
+		return nil, fmt.Errorf("site export: %w", err)
+	}
+
+	assetPrefix := sitecfg.ResolveAssetPrefix(siteFile, opts.AssetPrefix)
+	if err := sitecfg.ValidateAssetPrefix(assetPrefix); err != nil {
 		return nil, fmt.Errorf("site export: %w", err)
 	}
 
@@ -253,13 +285,14 @@ func resolveExportInputs(opts Options) (*exportInputs, error) {
 	}
 
 	in := &exportInputs{
-		source:    source,
-		title:     title,
-		sections:  sections,
-		brand:     brand,
-		layout:    layout,
-		mark:      sitecfg.MarkdownPipeline(siteFile),
-		redirects: sitecfg.ResolveRedirects(siteFile),
+		source:      source,
+		title:       title,
+		sections:    sections,
+		brand:       brand,
+		layout:      layout,
+		mark:        sitecfg.MarkdownPipeline(siteFile),
+		redirects:   sitecfg.ResolveRedirects(siteFile),
+		assetPrefix: assetPrefix,
 	}
 
 	if siteFile != nil {
@@ -393,19 +426,22 @@ func writeJSON(write writeFunc, rel string, encode func() ([]byte, error)) error
 }
 
 // writeAssets copies the theme's static assets and the project's built
-// frontend, when it has one, into out/assets. Later layers overwrite earlier
-// ones: the previous build's assets are the base (preserveOutputAssets), this
-// run's theme assets refresh the files the theme owns, and the project
-// frontend resolved from site.toml wins over both, so the project's own
-// frontend stays authoritative over theme files — the same
-// project-frontend-over-theme precedence sitecfg.LoadAssets serves with.
+// frontend, when it has one, into out's configured asset directory (default
+// out/assets). Later layers overwrite earlier ones: the previous build's
+// assets are the base (preserveOutputAssets), this run's theme assets refresh
+// the files the theme owns, and the project frontend resolved from site.toml
+// wins over both, so the project's own frontend stays authoritative over theme
+// files — the same project-frontend-over-theme precedence
+// sitecfg.LoadAssets serves with.
 func writeAssets(out string, in *exportInputs) error {
+	assetDir := in.assetDir()
+
 	// Theme static assets (css/js the theme ships as source, e.g. code
 	// highlighting styles). A project's built frontend is copied alongside
 	// them — resolved from site.toml or the sibling public/ dir — since hex
 	// builds no frontend itself.
 	if themeAssets := in.brand.Assets(); themeAssets != nil {
-		if err := copyFS(themeAssets, filepath.Join(out, "assets")); err != nil {
+		if err := copyFS(themeAssets, filepath.Join(out, assetDir)); err != nil {
 			return err
 		}
 	}
@@ -420,7 +456,7 @@ func writeAssets(out string, in *exportInputs) error {
 			return fmt.Errorf("site export: project frontend %q: not a directory", in.layout.Assets)
 		}
 
-		if err := copyFS(os.DirFS(in.layout.Assets), filepath.Join(out, "assets")); err != nil {
+		if err := copyFS(os.DirFS(in.layout.Assets), filepath.Join(out, assetDir)); err != nil {
 			return fmt.Errorf("site export: copy project frontend %q: %w", in.layout.Assets, err)
 		}
 	}
@@ -455,10 +491,11 @@ func stageOutputDir(out string) (string, error) {
 }
 
 // checkFrontendLocation refuses a project frontend that lives inside the output
-// directory but outside its assets/ tree: the swap replaces out wholesale, so
+// directory but outside its asset tree: the swap replaces out wholesale, so
 // such a source would be deleted with it. A frontend that builds straight into
-// <out>/assets is the layout the exporter preserves.
-func checkFrontendLocation(assets, out string) error {
+// <out>/<asset-prefix> (default <out>/assets) is the layout the exporter
+// preserves.
+func checkFrontendLocation(assets, out, assetDir string) error {
 	if assets == "" {
 		return nil
 	}
@@ -478,21 +515,26 @@ func checkFrontendLocation(assets, out string) error {
 		return nil // outside the output tree
 	}
 
-	if rel == "assets" {
+	if assetDir != "" && rel == assetDir {
 		return nil // the preserved frontend output, not a source to be copied
 	}
 
 	return fmt.Errorf(
 		"site export: project frontend %q is inside the output directory %q, which the build replaces; build the frontend outside it or into %q",
-		assets, out, filepath.Join(out, "assets"),
+		assets, out, filepath.Join(out, assetDir),
 	)
 }
 
-// preserveOutputAssets carries out's existing assets/ directory into the
-// staging tree, so a docs frontend that builds straight into <out>/assets
-// (the agreed layout: no separate frontend intermediate) survives a rebuild.
-// Every other file in out is previous output and is dropped by the swap.
-func preserveOutputAssets(out, staging string) error {
+// preserveOutputAssets carries out's existing asset directory into the staging
+// tree, so a docs frontend that builds straight into <out>/<asset-prefix>
+// (default <out>/assets; the agreed layout: no separate frontend intermediate)
+// survives a rebuild. Every other file in out is previous output and is dropped
+// by the swap.
+func preserveOutputAssets(out, staging, assetDir string) error {
+	if assetDir == "" {
+		return nil // an asset prefix at the site root has no dedicated directory
+	}
+
 	outInfo, err := os.Stat(out)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil // first build
@@ -506,7 +548,7 @@ func preserveOutputAssets(out, staging string) error {
 		return nil // a previous non-directory output is replaced, not preserved
 	}
 
-	src := filepath.Join(out, "assets")
+	src := filepath.Join(out, assetDir)
 
 	info, err := os.Stat(src)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -521,7 +563,7 @@ func preserveOutputAssets(out, staging string) error {
 		return nil
 	}
 
-	if err := copyFS(os.DirFS(src), filepath.Join(staging, "assets")); err != nil {
+	if err := copyFS(os.DirFS(src), filepath.Join(staging, assetDir)); err != nil {
 		return fmt.Errorf("site export: preserve %q: %w", src, err)
 	}
 

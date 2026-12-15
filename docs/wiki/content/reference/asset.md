@@ -46,7 +46,9 @@ asset is the frontend build output.
   configured disk with revalidation.
 - A site or theme project needs one handler for theme files plus built frontend
   output; the site assets loader builds a set over the project frontend and
-  puts the theme's files underneath with `WithFallback`.
+  puts the theme's files underneath with `WithFallback`. The site's
+  `asset_prefix` (default `/assets/`) feeds `Prefix`, and redirect validation
+  reserves that same route tree.
 
 Do not use it for assets that need an SPA fallback or range requests — use
 `Server.Static` from [[HTTP server|hex/web]] for those. Do not use it as a build
@@ -109,6 +111,7 @@ immutable cache stays stale until the URL changes.
 | `Source` | `type Source interface` | The narrow read surface: `Get`, `Reader`, `Size`, `LastModified`. Satisfied by `disk.Disk` and `FromFS`. |
 | `FromFS` | `func FromFS(fsys fs.FS) Source` | Adapts an embedded, theme, or union-of-filesystems `fs.FS` to a `Source`; a nil FS yields a nil `Source`. |
 | `New` | `func New(opts Options) (*Assets, error)` | Validates `Source`, normalises the prefix, loads and parses the manifest when configured. |
+| `NormalizePrefix` | `func NormalizePrefix(prefix string) string` | Canonicalises a prefix: empty becomes `DefaultPrefix`, a leading slash is added when missing, and a trailing slash is ensured. |
 | `URL` | `func (a *Assets) URL(name string) string` | Resolves a template asset reference to a served URL. |
 | `Prefix` | `func (a *Assets) Prefix() string` | The normalised prefix, with leading and trailing slashes. |
 | `WithFallback` | `func (a *Assets) WithFallback(fallback Source) *Assets` | Returns a copy that serves this set first and `fallback` for names it lacks, keeping the prefix, URL base, cache mode, and manifest. A nil fallback returns the receiver. |

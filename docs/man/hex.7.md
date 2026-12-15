@@ -84,8 +84,9 @@ Build the artifact with **hex gen docs** (defaults: `docs/wiki/content` to
 `dist/wiki`). Preview it on `:8080` with **hex gen docs --serve**; `--watch`
 rebuilds on content changes, and `--dev` watches by default. Assets are always
 served revalidating, so theme edits show up on reload. The artifact preserves
-an existing `dist/wiki/assets`, so the frontend build and the site build do not
-overwrite each other. The retired **hex site build** and **hex site serve**
+an existing asset directory (`dist/wiki/assets` by default, or the content
+`site.toml` `asset_prefix` subtree), so the frontend build and the site build
+do not overwrite each other. The retired **hex site build** and **hex site serve**
 commands map onto **gen docs** with no alias; the `hex/site` packages remain the
 library and provider behind the command.
 

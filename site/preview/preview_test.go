@@ -201,6 +201,120 @@ func TestServe_configRedirectsAnswerPermanentRedirects(t *testing.T) {
 	}
 }
 
+func TestServe_honoursTheConfiguredAssetPrefix(t *testing.T) {
+	content := t.TempDir()
+
+	if err := copyTree(filepath.Join("..", "export", "testdata", "redirect-content"), content); err != nil {
+		t.Fatalf("copy fixture: %v", err)
+	}
+
+	writeSiteToml(t, content, filepath.Join("..", "export", "testdata", "site-redirects", "custom-asset-prefix.toml"))
+
+	base, stop := startServe(t, preview.Options{Dir: content, Addr: freePort(t), ThemeDir: fixtureTheme})
+
+	if css := getPage(t, base+"/static/chroma.css"); !strings.Contains(css, ".chroma") {
+		t.Errorf("GET /static/chroma.css = %.80q, want the theme stylesheet", css)
+	}
+
+	if status := statusOf(t, base+"/assets/chroma.css"); status != http.StatusNotFound {
+		t.Errorf("GET /assets/chroma.css = %d, want 404 under the custom prefix", status)
+	}
+
+	if page := getPage(t, base+"/"); !strings.Contains(page, `href="/static/chroma.css"`) {
+		t.Errorf("index page did not resolve asset URLs under /static/: %.300q", page)
+	}
+
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	resp, err := client.Get(base + "/assets/legacy")
+	if err != nil {
+		t.Fatalf("GET /assets/legacy: %v", err)
+	}
+
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusMovedPermanently || resp.Header.Get("Location") != "/guides/install" {
+		t.Errorf("GET /assets/legacy = %d %q, want 301 /guides/install", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
+	}
+}
+
+func TestServe_assetPrefixOptionOverridesTheDefault(t *testing.T) {
+	dir := writeContent(t)
+	base, stop := startServe(t, preview.Options{Dir: dir, Addr: freePort(t), AssetPrefix: "/static/"})
+
+	if css := getPage(t, base+"/static/chroma.css"); !strings.Contains(css, ".chroma") {
+		t.Errorf("GET /static/chroma.css = %.80q, want the theme stylesheet", css)
+	}
+
+	if status := statusOf(t, base+"/assets/chroma.css"); status != http.StatusNotFound {
+		t.Errorf("GET /assets/chroma.css = %d, want 404 under the custom prefix", status)
+	}
+
+	if page := getPage(t, base+"/"); !strings.Contains(page, `href="/static/chroma.css"`) {
+		t.Errorf("index page did not resolve asset URLs under /static/: %.300q", page)
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
+	}
+}
+
+func TestServe_rejectsARedirectUnderTheConfiguredAssetPrefix(t *testing.T) {
+	content := t.TempDir()
+
+	if err := copyTree(filepath.Join("..", "export", "testdata", "redirect-content"), content); err != nil {
+		t.Fatalf("copy fixture: %v", err)
+	}
+
+	writeSiteToml(t, content, filepath.Join("..", "export", "testdata", "site-redirects", "custom-asset-prefix-collision.toml"))
+
+	err := preview.Serve(context.Background(), preview.Options{Dir: content, Addr: freePort(t), ThemeDir: fixtureTheme})
+	if err == nil || !strings.Contains(err.Error(), "collides with the asset tree") {
+		t.Fatalf("Serve with a redirect under the asset prefix = %v, want an asset-tree collision", err)
+	}
+}
+
+func TestServe_rejectsARedirectUnderTheConfiguredAssetPrefixWithoutAssets(t *testing.T) {
+	content := t.TempDir()
+
+	if err := copyTree(filepath.Join("..", "export", "testdata", "redirect-content"), content); err != nil {
+		t.Fatalf("copy fixture: %v", err)
+	}
+
+	writeSiteToml(t, content, filepath.Join("..", "export", "testdata", "site-redirects", "custom-asset-prefix-collision.toml"))
+
+	// A theme with no assets resolves no asset set, but the configured prefix
+	// still reaches redirect validation.
+	err := preview.Serve(context.Background(), preview.Options{
+		Dir:      content,
+		Addr:     freePort(t),
+		ThemeDir: filepath.Join("..", "provider", "testdata", "theme-bare"),
+	})
+	if err == nil || !strings.Contains(err.Error(), "collides with the asset tree") {
+		t.Fatalf("Serve without assets and a redirect under the asset prefix = %v, want an asset-tree collision", err)
+	}
+}
+
+func TestServe_rejectsUnsafeAssetPrefix(t *testing.T) {
+	err := preview.Serve(context.Background(), preview.Options{
+		Dir:         writeContent(t),
+		Addr:        freePort(t),
+		AssetPrefix: "../outside/",
+	})
+	if err == nil || !strings.Contains(err.Error(), "asset prefix") {
+		t.Fatalf("Serve with unsafe asset prefix = %v, want an asset-prefix error", err)
+	}
+}
+
 func TestServe_rejectsMissingContentDirectory(t *testing.T) {
 	err := preview.Serve(context.Background(), preview.Options{Dir: filepath.Join(os.TempDir(), "definitely-not-here-wiki"), Addr: freePort(t)})
 	if err == nil || !strings.Contains(err.Error(), "content directory") {

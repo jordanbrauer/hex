@@ -24,9 +24,11 @@
 // Assets: an explicit Assets field wins over the container's "assets"
 // binding (bound by hex/web/provider); when neither supplies a set, the
 // theme's own static files are served alone, and a theme with no assets mounts
-// no /assets/ route at all. Either way the theme's files are the fallback
+// no asset route at all. Either way the theme's files are the fallback
 // layer, so a project frontend overrides a same-named theme asset. This
-// matches the static export's copy order.
+// matches the static export's copy order. The resolved set's prefix is also
+// the route tree redirect validation reserves, so a custom asset prefix never
+// needs a separate config key.
 //
 // Provider order: register site/provider **before** hex/site/lua/provider.
 // This provider's Register binds "site.hooks"; the Lua provider's Register
@@ -120,11 +122,18 @@ type Provider struct {
 
 	// Assets, when set, is the application's built frontend. It wins over
 	// the container's "assets" binding (bound by hex/web/provider) and is
-	// served under its prefix. Theme assets are always unioned underneath,
-	// so a project file overrides a same-named theme file. Leave nil to use
-	// the binding when one is bound, or the theme's own assets alone when
-	// neither exists.
+	// served under its prefix, which redirect validation also reserves.
+	// Theme assets are always unioned underneath, so a project file overrides
+	// a same-named theme file. Leave nil to use the binding when one is
+	// bound, or the theme's own assets alone when neither exists.
 	Assets *asset.Assets
+
+	// AssetPrefix is the URL prefix redirect validation reserves when no
+	// asset set resolves (no Assets field, no bound "assets" binding, and no
+	// theme assets). When an asset set exists, its Prefix() wins because that
+	// is the route the provider mounts. Empty falls back to
+	// asset.DefaultPrefix ("/assets/").
+	AssetPrefix string
 
 	// Binding is the container name for the *site.Site. Defaults to
 	// "site". The binding resolves per call and follows a Reload, but a
@@ -385,7 +394,7 @@ const assetsBinding = "assets"
 // explicit Assets field, the shared "assets" binding, theme assets alone. The
 // theme's static files are always the fallback layer, so a project frontend
 // overrides a same-named theme file. A nil result means the site has no assets
-// at all and mounts no /assets/ route.
+// at all and mounts no asset route.
 func (p *Provider) resolveAssets(app provider.Application) (*asset.Assets, error) {
 	assets := p.Assets
 
@@ -457,6 +466,14 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 	}
 
 	p.assets = assets
+
+	switch {
+	case assets != nil:
+		p.siteOpts.AssetPrefix = assets.Prefix()
+	case p.AssetPrefix != "":
+		p.siteOpts.AssetPrefix = asset.NormalizePrefix(p.AssetPrefix)
+	}
+
 	p.renderOpts.Asset = assetURL(assets)
 
 	snap, err := p.newSnapshot(ctx)

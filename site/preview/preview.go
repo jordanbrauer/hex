@@ -66,6 +66,11 @@ type Options struct {
 	// then <Dir>/public.
 	AssetsDir string
 
+	// AssetPrefix overrides the URL prefix assets are served under. When
+	// empty, the content site.toml's asset_prefix key applies, then the
+	// default "/assets/". Redirect validation reserves the resolved prefix.
+	AssetPrefix string
+
 	// Dev marks the preview as a development session. The site's assets
 	// are always served revalidating (their URLs are not content-hashed
 	// yet), so the command layer uses Dev to turn watching on by default.
@@ -91,10 +96,11 @@ func Serve(ctx context.Context, opts Options) error {
 	}
 
 	siteProvider := &siteprovider.Provider{
-		Source:    in.source,
-		Theme:     in.brand,
-		Assets:    in.assets,
-		Redirects: in.redirects,
+		Source:      in.source,
+		Theme:       in.brand,
+		Assets:      in.assets,
+		AssetPrefix: in.assetPrefix,
+		Redirects:   in.redirects,
 	}
 
 	kernel, err := boot(ctx, opts, in, siteProvider)
@@ -125,13 +131,14 @@ func Serve(ctx context.Context, opts Options) error {
 
 // inputs is the resolved site description the kernel is booted from.
 type inputs struct {
-	source    fs.FS
-	title     string
-	sections  []site.Section
-	redirects []site.Redirect
-	layout    sitecfg.Layout
-	brand     theme.Theme
-	assets    *asset.Assets
+	source      fs.FS
+	title       string
+	sections    []site.Section
+	redirects   []site.Redirect
+	assetPrefix string
+	layout      sitecfg.Layout
+	brand       theme.Theme
+	assets      *asset.Assets
 }
 
 // resolveInputs loads site.toml, sections, theme, assets and layout, and fills
@@ -172,20 +179,27 @@ func resolveInputs(opts Options) (*inputs, error) {
 	}
 
 	// Serve the theme's static assets plus the project's built frontend
-	// when it has one (dev mode is no-cache).
-	assets, err := sitecfg.LoadAssets(brand, opts.Dev, layout.Assets)
+	// when it has one (dev mode is no-cache). The resolved prefix also
+	// feeds redirect validation, even when no asset set exists.
+	assetPrefix := sitecfg.ResolveAssetPrefix(siteFile, opts.AssetPrefix)
+	if err := sitecfg.ValidateAssetPrefix(assetPrefix); err != nil {
+		return nil, fmt.Errorf("site preview: %w", err)
+	}
+
+	assets, err := sitecfg.LoadAssets(brand, opts.Dev, layout.Assets, assetPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("site preview: %w", err)
 	}
 
 	return &inputs{
-		source:    source,
-		title:     title,
-		sections:  sections,
-		redirects: sitecfg.ResolveRedirects(siteFile),
-		layout:    layout,
-		brand:     brand,
-		assets:    assets,
+		source:      source,
+		title:       title,
+		sections:    sections,
+		redirects:   sitecfg.ResolveRedirects(siteFile),
+		assetPrefix: assetPrefix,
+		layout:      layout,
+		brand:       brand,
+		assets:      assets,
 	}, nil
 }
 

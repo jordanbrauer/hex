@@ -49,6 +49,12 @@ type Options struct {
 	// Info is the site's branding/meta.
 	Info SiteInfo
 
+	// AssetPrefix is the URL prefix the site's assets are served or exported
+	// under. Redirect validation reserves this prefix (and its subtree) so a
+	// redirect cannot shadow an asset route. Empty defaults to
+	// asset.DefaultPrefix ("/assets/").
+	AssetPrefix string
+
 	// Mark configures the markdown pipeline. The site's wikilink and callout
 	// extenders are always added; Extensions appends caller extenders
 	// after them.

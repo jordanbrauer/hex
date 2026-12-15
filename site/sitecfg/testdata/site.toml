@@ -6,6 +6,10 @@ title = "Layout Fixture"
 theme = "../brand"
 assets = "../bundle"
 
+# Assets are served and exported under /static/ instead of the default
+# /assets/, so redirect validation reserves /static/ instead.
+asset_prefix = "/static/"
+
 # Explicit redirects that cannot live on a target entry's frontmatter.
 [[redirects]]
 from = "/old-guides"

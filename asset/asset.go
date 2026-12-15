@@ -35,6 +35,25 @@ import (
 // DefaultPrefix is the URL prefix assets are served under.
 const DefaultPrefix = "/assets/"
 
+// NormalizePrefix canonicalizes an asset URL prefix: an empty prefix becomes
+// DefaultPrefix, a leading slash is added when missing, and a trailing slash
+// is ensured.
+func NormalizePrefix(prefix string) string {
+	if prefix == "" {
+		prefix = DefaultPrefix
+	}
+
+	if !strings.HasPrefix(prefix, "/") {
+		prefix = "/" + prefix
+	}
+
+	if !strings.HasSuffix(prefix, "/") {
+		prefix += "/"
+	}
+
+	return prefix
+}
+
 // Source is the narrow read surface asset needs from a built-output tree.
 // Both hex/disk.Disk and the adapter returned by FromFS satisfy it. Paths are
 // forward-slash-separated, relative to the source root, and never start with
@@ -176,22 +195,9 @@ func New(opts Options) (*Assets, error) {
 		return nil, errors.New("asset: Options.Source is required")
 	}
 
-	prefix := opts.Prefix
-	if prefix == "" {
-		prefix = DefaultPrefix
-	}
-
-	if !strings.HasPrefix(prefix, "/") {
-		prefix = "/" + prefix
-	}
-
-	if !strings.HasSuffix(prefix, "/") {
-		prefix += "/"
-	}
-
 	a := &Assets{
 		source:    opts.Source,
-		prefix:    prefix,
+		prefix:    NormalizePrefix(opts.Prefix),
 		urlBase:   strings.TrimRight(opts.URLBase, "/"),
 		immutable: opts.Immutable,
 	}

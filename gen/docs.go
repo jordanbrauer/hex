@@ -45,9 +45,9 @@ type DocsOptions struct {
 	// theme key, then <Dir>/theme, then <Dir>/../theme.
 	ThemeDir string
 
-	// AssetsDir is the built frontend directory copied into
-	// <out>/assets. Empty resolves through site.toml's assets key, then
-	// the sibling public directories.
+	// AssetsDir is the built frontend directory copied into the configured
+	// asset prefix directory (default <out>/assets). Empty resolves through
+	// site.toml's assets key, then the sibling public directories.
 	AssetsDir string
 
 	// Out is the default output directory; the --out flag overrides it.
@@ -92,10 +92,11 @@ func newDocsCommand(o Options) *cobra.Command {
 			"404, a redirect stub at each retired route, search-index.json, graph.json, and\n" +
 			"the theme and project frontend assets.\n\n" +
 			"The output directory is replaced only after a successful build, and an\n" +
-			"existing OUT/assets directory is preserved, so a docs frontend can build\n" +
-			"straight into it with no intermediate output; stale pages from an earlier\n" +
-			"run never survive. Pages use root-relative links, so host the artifact at\n" +
-			"the domain root.\n\n" +
+			"existing asset directory (OUT/assets by default, or the content site.toml\n" +
+			"asset_prefix subtree) is preserved, so a docs frontend can build straight\n" +
+			"into it with no intermediate output; stale pages from an earlier run never\n" +
+			"survive. Pages use root-relative links, so host the artifact at the domain\n" +
+			"root.\n\n" +
 			"With --serve the same source boots an in-process site application and serves\n" +
 			"the rendered site on --addr instead of writing OUT. A route retired through an\n" +
 			"entry's redirect_from frontmatter or a site.toml [[redirects]] declaration\n" +

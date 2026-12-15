@@ -5,6 +5,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/jordanbrauer/hex/asset"
 )
 
 // NormalizeRedirectPath canonicalizes a route path used as a redirect source or
@@ -39,19 +41,23 @@ var redirectReservedRoutes = map[string]string{
 	"/tags":              "the tag index",
 }
 
-// redirectReservedPrefixes are the route trees the engine owns. The bare
-// prefix ("/tag") is reserved too: a static host serves <prefix>/index.html
+// redirectReservedPrefixes are the route trees the engine owns besides the
+// asset tree, which is reserved under the site's configured asset prefix. The
+// bare prefix ("/tag") is reserved too: a static host serves <prefix>/index.html
 // there, so it is already a route in the exported artifact.
 var redirectReservedPrefixes = map[string]string{
-	"/assets/": "the asset tree",
-	"/tag/":    "a tag page",
+	"/tag/": "a tag page",
 }
 
 // reservedRedirectRoute reports whether p is a route the engine serves, and
-// names it for the build error.
-func reservedRedirectRoute(p string) (string, bool) {
+// names it for the build error. assetPrefix is already normalized.
+func reservedRedirectRoute(p, assetPrefix string) (string, bool) {
 	if what, ok := redirectReservedRoutes[p]; ok {
 		return what, true
+	}
+
+	if p == strings.TrimSuffix(assetPrefix, "/") || strings.HasPrefix(p, assetPrefix) {
+		return "the asset tree", true
 	}
 
 	for prefix, what := range redirectReservedPrefixes {
@@ -74,6 +80,7 @@ type pendingRedirect struct {
 // redirectValidator holds the corpus-wide facts a redirect source must not
 // collide with and the sources already claimed.
 type redirectValidator struct {
+	assetPrefix   string
 	bySlug        map[string]*Entry
 	sectionRoutes map[string]string // normalized source -> canonical prefix
 	byFrom        map[string]pendingRedirect
@@ -96,7 +103,7 @@ func (v *redirectValidator) add(origin, rawFrom, rawTo string) (Redirect, error)
 		return Redirect{}, fmt.Errorf("site: %s: redirect source %q must be a plain path with no query or fragment", origin, from)
 	}
 
-	if what, reserved := reservedRedirectRoute(from); reserved {
+	if what, reserved := reservedRedirectRoute(from, v.assetPrefix); reserved {
 		return Redirect{}, fmt.Errorf("site: %s: redirect source %q collides with %s", origin, from, what)
 	}
 
@@ -155,12 +162,15 @@ func (v *redirectValidator) target(to string) (string, bool) {
 // site serves.
 //
 // A source must be an extensionless route path after normalization and must
-// not be the site root, a reserved route, a section landing route, any entry's
-// slug, its own target, or another redirect's source. A target must resolve to
-// a published entry or a configured section. The build fails with the
-// declaring file's path otherwise.
-func collectRedirects(entries []*Entry, sections []Section, declared []Redirect) ([]Redirect, error) {
+// not be the site root, a reserved route (including the configured asset
+// prefix), a section landing route, any entry's slug, its own target, or
+// another redirect's source. A target must resolve to a published entry or a
+// configured section. The build fails with the declaring file's path otherwise.
+// assetPrefix is normalized here; an empty value reserves the default
+// "/assets/" tree.
+func collectRedirects(entries []*Entry, sections []Section, declared []Redirect, assetPrefix string) ([]Redirect, error) {
 	v := &redirectValidator{
+		assetPrefix:   asset.NormalizePrefix(assetPrefix),
 		bySlug:        make(map[string]*Entry, len(entries)),
 		sectionRoutes: make(map[string]string, len(sections)),
 		byFrom:        make(map[string]pendingRedirect, len(entries)+len(declared)),

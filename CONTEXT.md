@@ -176,7 +176,7 @@ One rendered page in a Site, carrying its frontmatter, HTML, plaintext, TOC, out
 _Avoid_: Page (reserved for `hex/content`'s raw loaded page), document
 
 **Redirect** (site):
-A retired URL route declared with an entry's `redirect_from` frontmatter, a `site.toml` `[[redirects]]` declaration (content tree or app `site` config namespace), or `site.Options.Redirects`, permanently pointing at a published entry or section. Routing metadata, not content: it never enters entries, search, the graph, lexicon, or stats, and it never resolves a wikilink — that is what `aliases` are for.
+A retired URL route declared with an entry's `redirect_from` frontmatter, a `site.toml` `[[redirects]]` declaration (content tree or app `site` config namespace), or `site.Options.Redirects`, permanently pointing at a published entry or section. Routing metadata, not content: it never enters entries, search, the graph, lexicon, or stats, and it never resolves a wikilink — that is what `aliases` are for. A redirect source may not collide with content, another redirect, or the site's configured asset prefix (`asset.DefaultPrefix` unless overridden).
 _Avoid_: Alias (a wikilink/search name, not a route), rewrite (that is the markdown link fixer)
 
 **Page** (content):
@@ -184,11 +184,11 @@ One markdown file loaded by `hex/content` — path, slug, untyped frontmatter pl
 _Avoid_: Entry
 
 **Asset**:
-A built frontend file (JS/CSS/image) served through `hex/asset` from an application-supplied `asset.Source` — a `hex/disk` disk or an `fs.FS` adapter — with `asset()` resolution for templates. `hex/web/provider` mounts the configured set under its prefix and binds it as `"assets"`; `hex/view/provider` injects `asset()` from that binding, and `hex/site/provider` serves its docs site from it (explicit `Assets` first, then the binding, then the theme's files alone), layering theme assets underneath so the project frontend wins. `web.Static` is the separate hand-authored public-files and SPA path. The generated scaffold builds to `dist/web` (the app-owned `disk.web` disk) and serves hand-authored `web/public` files at `/`; nothing under `dist/` is committed.
+A built frontend file (JS/CSS/image) served through `hex/asset` from an application-supplied `asset.Source` — a `hex/disk` disk or an `fs.FS` adapter — with `asset()` resolution for templates. `hex/web/provider` mounts the configured set under its prefix and binds it as `"assets"`; `hex/view/provider` injects `asset()` from that binding, and `hex/site/provider` serves its docs site from it (explicit `Assets` first, then the binding, then the theme's files alone), layering theme assets underneath so the project frontend wins. A docs project's `asset_prefix` (content `site.toml`, default `/assets/`) is the same URL prefix its static export writes under and redirect validation reserves. `web.Static` is the separate hand-authored public-files and SPA path. The generated scaffold builds to `dist/web` (the app-owned `disk.web` disk) and serves hand-authored `web/public` files at `/`; nothing under `dist/` is committed.
 _Avoid_: Static file, resource
 
 **Layout** (site):
-A content tree's resolved theme and built-frontend (assets) directories. One resolution — `--theme`/`--assets` flag, then the content `site.toml`'s `theme`/`assets` keys, then the conventional sibling dirs — feeds `hex gen docs --serve` and `hex gen docs`.
+A content tree's resolved theme and built-frontend (assets) directories. One resolution — `--theme`/`--assets` flag, then the content `site.toml`'s `theme`/`assets` keys, then the conventional sibling dirs — feeds `hex gen docs --serve` and `hex gen docs`. The content `site.toml`'s `asset_prefix` sets the shared URL prefix assets are served and exported under (default `/assets/`).
 _Avoid_: Config (the Layout is resolved paths, not the file), theme dir / assets dir (those are its parts)
 
 **Hook** (site):

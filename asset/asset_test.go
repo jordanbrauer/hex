@@ -133,6 +133,23 @@ func TestSource_diskBackedServesManifestAndFiles(t *testing.T) {
 	}
 }
 
+func TestNormalizePrefix_canonicalizesTheURLPrefix(t *testing.T) {
+	cases := map[string]string{
+		"":            "/assets/",
+		"static":      "/static/",
+		"/static":     "/static/",
+		"static/":     "/static/",
+		"/static/":    "/static/",
+		"/static/app": "/static/app/",
+	}
+
+	for input, want := range cases {
+		if got := asset.NormalizePrefix(input); got != want {
+			t.Errorf("NormalizePrefix(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestURL_resolvesViteManifestEntries(t *testing.T) {
 	a, err := asset.New(asset.Options{Source: distSource(t), ManifestPath: "manifest.json"})
 	if err != nil {

@@ -1,0 +1,12 @@
+title = "Custom Asset Prefix Docs"
+
+# Assets live under /static/, so /assets/ is an ordinary route again.
+asset_prefix = "/static/"
+
+[[redirects]]
+from = "/old-guides"
+to = "/guides/"
+
+[[redirects]]
+from = "/assets/legacy"
+to = "/guides/install"

@@ -1,0 +1,7 @@
+title = "Invalid Custom Asset Prefix Docs"
+
+asset_prefix = "/static/"
+
+[[redirects]]
+from = "/static/legacy"
+to = "/guides/"

@@ -96,7 +96,7 @@ The keys that matter for the workflow:
 | Key | Effect |
 |---|---|
 | `title` | `<title>`, the index heading, and `Site.Title` in templates. |
-| `theme`, `assets` | Directories resolved relative to the content directory. A `--theme`/`--assets` flag beats them. |
+| `theme`, `assets` | Directories resolved relative to the content directory. A `--theme`/`--assets` flag beats them. `asset_prefix` sets the URL prefix assets are served and exported under (default `/assets/`). |
 | `[[sections]]` | Explicit section list; drop the block to discover one section per first-level directory. |
 | `[[redirects]]` | Explicit `from` → `to` permanent redirects for moves that cannot live on the target page, e.g. section landings or generated pages. |
 | `[markdown]` | Overrides the docs pipeline: GFM, footnotes, typographer, linkify, and class-based highlighting are on by default; `unsafe` and definition lists are off. |
@@ -231,8 +231,8 @@ EOF
 ````
 
 The header partial inlines `{{.Tokens}}` and loads the theme's stylesheet
-through `asset`, which resolves names under `/assets/`. The footer closes the
-document:
+through `asset`, which resolves names under `/assets/` (or the configured
+`asset_prefix`). The footer closes the document:
 
 ````bash
 cat > theme/templates/partials/header.html <<'EOF'
@@ -370,7 +370,8 @@ EOF
 ````
 
 Finally, the stylesheet reads the generated custom properties. `theme/assets/`
-is copied into the exported `assets/` directory and served under `/assets/` by
+is copied into the exported `assets/` directory (or the `asset_prefix`
+directory) and served under `/assets/` (or that prefix) by
 `hex gen docs --serve`:
 
 ````bash
@@ -399,9 +400,9 @@ that template file defines two names.
 
 Export the site. `--out` is replaced only after a successful build — pages are
 rendered into a temporary tree and swapped in, and an existing `assets/`
-directory is kept — so stale pages never survive while a frontend build that
-writes straight into `dist/assets` does. This guide exports to `dist`
-(the `gen docs` default is `dist/wiki`):
+directory (or `asset_prefix` directory) is kept — so stale pages never survive
+while a frontend build that writes straight into `dist/assets` does. This
+guide exports to `dist` (the `gen docs` default is `dist/wiki`):
 
 ```bash
 hex gen docs --dir content --out dist
@@ -663,7 +664,9 @@ The example project mirrors this with `dist/wiki-example/assets`.
   otherwise the conventional sibling `public/` is the fallback.
 - Both are copied into `dist/assets/` by a build and served under `/assets/` by
   a serve. A project build overrides a same-named theme file in both the export
-  and a live site.
+  and a live site. Set `asset_prefix` in `site.toml` to serve and export both
+  under a custom prefix (for example `/static/`); the same prefix is reserved
+  against redirect sources in serve and static builds alike.
 - An unbuilt frontend is **not** an error. hex copies what the theme ships and
   leaves the missing frontend files missing; only URLs that name them 404.
 - Embedding is the application's choice: `//go:embed all:public` and pass the
@@ -828,9 +831,9 @@ to = "/guides/"
 
 Both frontmatter `redirect_from` and `[[redirects]]` are validated at build
 time. A source cannot be empty, the site root, a reserved route (`/search`,
-`/tags`, `/stats`, `/assets/…`, a tag page), an entry or section route,
-declared twice, or its own target; a target must be a published page or a
-configured section. Redirects are routing metadata, never content: they stay
+`/tags`, `/stats`, the configured asset tree — `/assets/…` by default — or a
+tag page), an entry or section route, declared twice, or its own target; a
+target must be a published page or a configured section. Redirects are routing metadata, never content: they stay
 out of search, the graph, the lexicon, and stats, and they cannot shadow a
 wikilink. Serve (`hex gen docs --serve`) and the static export use the same
 validated mappings: serve answers `301` for both config and frontmatter sources,

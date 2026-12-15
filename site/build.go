@@ -102,7 +102,7 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 
 	// Redirects resolve against the final published corpus, so a page a
 	// hook suppressed cannot leave a dangling redirect behind.
-	redirects, err := collectRedirects(entries, opts.Sections, opts.Redirects)
+	redirects, err := collectRedirects(entries, opts.Sections, opts.Redirects, opts.AssetPrefix)
 	if err != nil {
 		return nil, err
 	}

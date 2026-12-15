@@ -215,8 +215,20 @@ func TestLoadSiteFile_readsTheLayoutKeys(t *testing.T) {
 		t.Fatalf("LoadSiteFile: %v", err)
 	}
 
-	if sf == nil || sf.Theme != "../brand" || sf.Assets != "../bundle" {
-		t.Fatalf("site.toml layout keys = %+v, want theme ../brand and assets ../bundle", sf)
+	if sf == nil || sf.Theme != "../brand" || sf.Assets != "../bundle" || sf.AssetPrefix != "/static/" {
+		t.Fatalf("site.toml layout keys = %+v, want theme ../brand, assets ../bundle, asset_prefix /static/", sf)
+	}
+
+	if got := sitecfg.ResolveAssetPrefix(sf, ""); got != "/static/" {
+		t.Errorf("ResolveAssetPrefix(site.toml) = %q, want /static/", got)
+	}
+
+	if got := sitecfg.ResolveAssetPrefix(sf, "media"); got != "/media/" {
+		t.Errorf("ResolveAssetPrefix(override) = %q, want /media/", got)
+	}
+
+	if got := sitecfg.ResolveAssetPrefix(nil, ""); got != asset.DefaultPrefix {
+		t.Errorf("ResolveAssetPrefix(nil) = %q, want %q", got, asset.DefaultPrefix)
 	}
 
 	redirects := sitecfg.ResolveRedirects(sf)
@@ -252,6 +264,30 @@ func TestLoadSiteFile_readsTheLayoutKeys(t *testing.T) {
 	}
 }
 
+func TestValidateAssetPrefix_acceptsCleanPathsAndRejectsUnsafeOnes(t *testing.T) {
+	cases := []struct {
+		prefix string
+		ok     bool
+	}{
+		{"/assets/", true},
+		{"static", true},
+		{"/static/v1/", true},
+		{"/", false},
+		{"../outside/", false},
+		{"/../outside/", false},
+		{"/a/../b/", false},
+		{"/a//b/", false},
+		{`/a\b/`, false},
+	}
+
+	for _, tc := range cases {
+		err := sitecfg.ValidateAssetPrefix(tc.prefix)
+		if (err == nil) != tc.ok {
+			t.Errorf("ValidateAssetPrefix(%q) err = %v, want ok=%t", tc.prefix, err, tc.ok)
+		}
+	}
+}
+
 func TestLoadAssets_prefersTheProjectFrontendOverThemeAssets(t *testing.T) {
 	frontend := t.TempDir()
 
@@ -269,7 +305,7 @@ func TestLoadAssets_prefersTheProjectFrontendOverThemeAssets(t *testing.T) {
 		"theme.css":  {Data: []byte("/* theme only */")},
 	})
 
-	assets, err := sitecfg.LoadAssets(brand, false, frontend)
+	assets, err := sitecfg.LoadAssets(brand, false, frontend, "")
 	if err != nil {
 		t.Fatalf("LoadAssets: %v", err)
 	}
@@ -294,7 +330,7 @@ func TestLoadAssets_servesTheThemeAloneWhenTheProjectHasNoFrontend(t *testing.T)
 		"theme.css": {Data: []byte("/* theme only */")},
 	})
 
-	assets, err := sitecfg.LoadAssets(brand, false, "")
+	assets, err := sitecfg.LoadAssets(brand, false, "", "")
 	if err != nil {
 		t.Fatalf("LoadAssets: %v", err)
 	}
@@ -304,8 +340,27 @@ func TestLoadAssets_servesTheThemeAloneWhenTheProjectHasNoFrontend(t *testing.T)
 	}
 }
 
+func TestLoadAssets_servesUnderTheConfiguredPrefix(t *testing.T) {
+	brand := theme.FromFS(fstest.MapFS{}, fstest.MapFS{
+		"theme.css": {Data: []byte("/* theme only */")},
+	})
+
+	assets, err := sitecfg.LoadAssets(brand, false, "", "/static/")
+	if err != nil {
+		t.Fatalf("LoadAssets: %v", err)
+	}
+
+	if got := getAsset(t, assets, "/static/theme.css"); got != "/* theme only */" {
+		t.Errorf("GET /static/theme.css = %q, want the theme copy", got)
+	}
+
+	if assets.Prefix() != "/static/" {
+		t.Errorf("Prefix() = %q, want /static/", assets.Prefix())
+	}
+}
+
 func TestLoadAssets_returnsNilWhenNeitherLayerExists(t *testing.T) {
-	assets, err := sitecfg.LoadAssets(theme.FromFS(fstest.MapFS{}, nil), false, "")
+	assets, err := sitecfg.LoadAssets(theme.FromFS(fstest.MapFS{}, nil), false, "", "")
 	if err != nil {
 		t.Fatalf("LoadAssets: %v", err)
 	}
@@ -336,7 +391,7 @@ func TestLoadAssets_rejectsAPathThatIsNotADirectory(t *testing.T) {
 		t.Fatalf("write app.css: %v", err)
 	}
 
-	if _, err := sitecfg.LoadAssets(nil, false, file); err == nil || !strings.Contains(err.Error(), "frontend directory") {
+	if _, err := sitecfg.LoadAssets(nil, false, file, ""); err == nil || !strings.Contains(err.Error(), "frontend directory") {
 		t.Fatalf("LoadAssets(%q) = %v, want a not-a-directory error", file, err)
 	}
 }

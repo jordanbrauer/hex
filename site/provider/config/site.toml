@@ -10,13 +10,16 @@ description = ""
 #
 #   theme = "../theme"
 #   assets = "../public"
+#   asset_prefix = "/assets/"
 #
 # Paths there are relative to the content directory. It is deliberately not
 # part of this namespace: `theme` here is a table of theme settings (the CLI
 # generates `[theme] dev`), and the provider is handed the loaded theme. The
 # provider takes the frontend from its explicit Assets field or the app's
 # "assets" binding (bound by hex/web/provider), with the theme's own assets as
-# the fallback layer.
+# the fallback layer. Assets are served under that set's configured prefix
+# (default /assets/), and redirect validation reserves the same route tree,
+# so there is no separate asset-prefix key here.
 
 # Sections group entries by slug prefix:
 #

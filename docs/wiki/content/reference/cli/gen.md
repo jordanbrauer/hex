@@ -144,9 +144,10 @@ hex gen docs
 
 Unlike `man` and `lua`, this artifact is never committed: it is build output
 under the app's `dist/` tree. The directory is replaced only after a successful
-build, an existing `dist/wiki/assets` is preserved, and stale pages from an
-earlier run never survive. See [[Build and style a docs site]] for the source
-and frontend layout; `hex make docs` scaffolds that source tree and the
+build, an existing asset directory (`dist/wiki/assets` by default, or the
+content `site.toml` `asset_prefix` subtree) is preserved, and stale pages from
+an earlier run never survive. See [[Build and style a docs site]] for the
+source and frontend layout; `hex make docs` scaffolds that source tree and the
 `just docs-*` recipes.
 
 With `--serve` the same source boots a dedicated site application — config,
