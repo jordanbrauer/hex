@@ -25,6 +25,14 @@ description = ""
 # prefix = "/guides/"
 # title = "Guides"
 
+# Redirects keep retired URLs working. Use [[redirects]] for a move that
+# cannot live on the target entry's redirect_from frontmatter, such as a
+# section landing or generated page:
+#
+# [[redirects]]
+# from = "/old-guides"
+# to = "/guides/"
+
 [markdown]
 gfm = true
 footnotes = true

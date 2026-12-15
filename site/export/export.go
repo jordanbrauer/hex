@@ -1,8 +1,8 @@
 // Package export renders a documentation site to a static artifact: the
 // index, every entry, section, tag and lexicon page, the stats page when the
 // theme supplies one, a 404, one redirect artifact per declared `redirect_from`
-// route, search-index.json, graph.json, and the theme and project frontend
-// assets.
+// or site.toml `[[redirects]]` route, search-index.json, graph.json, and the
+// theme and project frontend assets.
 //
 // It is the reusable static half of the docs tooling. `hex gen docs` is the
 // app-facing entry point; both it and the live preview (`hex gen docs --serve`,
@@ -64,9 +64,10 @@ type Options struct {
 	AssetsDir string
 
 	// Redirects declares permanent redirects in code, alongside the content
-	// tree's per-entry redirect_from frontmatter. It is the programmatic form
-	// for a redirect whose target is a section landing page; sources and
-	// targets follow site.Options.Redirects's validation.
+	// tree's site.toml [[redirects]] declarations and per-entry redirect_from
+	// frontmatter. It is the programmatic form for a redirect whose target is
+	// a section landing page; sources and targets follow
+	// site.Options.Redirects's validation.
 	Redirects []site.Redirect
 }
 
@@ -89,12 +90,16 @@ func Export(ctx context.Context, opts Options) error {
 		return err
 	}
 
+	redirects := make([]site.Redirect, 0, len(in.redirects)+len(opts.Redirects))
+	redirects = append(redirects, in.redirects...)
+	redirects = append(redirects, opts.Redirects...)
+
 	built, err := site.Build(ctx, site.Options{
 		Source:    in.source,
 		Sections:  in.sections,
 		Info:      site.SiteInfo{Title: in.title},
 		Mark:      in.mark,
-		Redirects: opts.Redirects,
+		Redirects: redirects,
 	})
 	if err != nil {
 		return fmt.Errorf("site export: %w", err)
@@ -206,6 +211,7 @@ type exportInputs struct {
 	brand       theme.Theme
 	layout      sitecfg.Layout
 	mark        content.Markdown
+	redirects   []site.Redirect
 	indexBudget int
 }
 
@@ -247,12 +253,13 @@ func resolveExportInputs(opts Options) (*exportInputs, error) {
 	}
 
 	in := &exportInputs{
-		source:   source,
-		title:    title,
-		sections: sections,
-		brand:    brand,
-		layout:   layout,
-		mark:     sitecfg.MarkdownPipeline(siteFile),
+		source:    source,
+		title:     title,
+		sections:  sections,
+		brand:     brand,
+		layout:    layout,
+		mark:      sitecfg.MarkdownPipeline(siteFile),
+		redirects: sitecfg.ResolveRedirects(siteFile),
 	}
 
 	if siteFile != nil {

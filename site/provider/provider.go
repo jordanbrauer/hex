@@ -14,8 +14,9 @@
 // render through their "stats" template, the search index, the link graph
 // (GET /api/graph, the same payload `hex gen docs` writes as graph.json),
 // and the resolved asset set on the hex/web server ("http"). A retired route
-// declared through an entry's redirect_from frontmatter (or the provider's
-// Redirects field) answers 301 to the page that replaced it. 5xx responses
+// declared through an entry's redirect_from frontmatter, a site config
+// [[redirects]] declaration, or the provider's Redirects field answers 301 to
+// the page that replaced it. 5xx responses
 // render the theme's "500" page when the theme ships one, and fall back to
 // echo's default error response when it does not. Shutdown closes the site's
 // search index.
@@ -142,11 +143,12 @@ type Provider struct {
 	// Defaults to "site".
 	Namespace string
 
-	// Redirects declares permanent redirects in code, alongside the
-	// per-entry redirect_from frontmatter. Sources and targets are route
-	// paths; a target must resolve to a published entry or a configured
-	// section. Use it for a redirect the app derives at runtime, or one that
-	// points at a section landing page.
+	// Redirects declares permanent redirects in code, alongside the site
+	// config namespace's [[redirects]] declarations and the per-entry
+	// redirect_from frontmatter. Sources and targets are route paths; a
+	// target must resolve to a published entry or a configured section. Use
+	// it for a redirect the app derives at runtime, or one that points at a
+	// section landing page.
 	Redirects []site.Redirect
 
 	mu         sync.RWMutex
@@ -178,6 +180,11 @@ type siteConfig struct {
 		Prefix string `mapstructure:"prefix"`
 		Title  string `mapstructure:"title"`
 	} `mapstructure:"sections"`
+
+	Redirects []struct {
+		From string `mapstructure:"from"`
+		To   string `mapstructure:"to"`
+	} `mapstructure:"redirects"`
 
 	Markdown struct {
 		GFM            bool `mapstructure:"gfm"`
@@ -215,6 +222,13 @@ func (p *Provider) Register(app provider.Application) error {
 		return fmt.Errorf("site/provider: decode namespace %q: %w", ns, err)
 	}
 
+	redirects := make([]site.Redirect, 0, len(wc.Redirects)+len(p.Redirects))
+	for _, r := range wc.Redirects {
+		redirects = append(redirects, site.Redirect{From: r.From, To: r.To})
+	}
+
+	redirects = append(redirects, p.Redirects...)
+
 	opts := site.Options{
 		Source: p.Source,
 		Mark: content.Markdown{
@@ -231,7 +245,7 @@ func (p *Provider) Register(app provider.Application) error {
 			Description: wc.Description,
 			GitHubURL:   wc.GitHubURL,
 		},
-		Redirects: p.Redirects,
+		Redirects: redirects,
 	}
 
 	for _, s := range wc.Sections {

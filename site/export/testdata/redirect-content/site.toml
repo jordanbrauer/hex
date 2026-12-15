@@ -1,0 +1,11 @@
+# Redirect declarations that cannot live on a target entry: a section landing
+# and a generated/retired route. Normalization and validation run in site.Build.
+title = "Redirect Docs"
+
+[[redirects]]
+from = "/old-guides/"
+to = "/guides/"
+
+[[redirects]]
+from = "legacy/install/"
+to = "/guides/install"

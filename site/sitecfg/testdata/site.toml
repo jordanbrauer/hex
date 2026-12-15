@@ -5,3 +5,12 @@ title = "Layout Fixture"
 
 theme = "../brand"
 assets = "../bundle"
+
+# Explicit redirects that cannot live on a target entry's frontmatter.
+[[redirects]]
+from = "/old-guides"
+to = "/guides/"
+
+[[redirects]]
+from = "/legacy/install"
+to = "/guides/install"

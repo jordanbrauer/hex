@@ -158,6 +158,49 @@ func TestServe_rendersTheContentTree(t *testing.T) {
 	}
 }
 
+func TestServe_configRedirectsAnswerPermanentRedirects(t *testing.T) {
+	base, stop := startServe(t, preview.Options{
+		Dir:      filepath.Join("..", "export", "testdata", "redirect-content"),
+		Addr:     freePort(t),
+		ThemeDir: fixtureTheme,
+	})
+
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	cases := map[string]string{
+		"/old-guides":     "/guides/",
+		"/legacy/install": "/guides/install",
+		"/install":        "/guides/install",
+	}
+
+	for path, want := range cases {
+		resp, err := client.Get(base + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != http.StatusMovedPermanently {
+			t.Errorf("GET %s = %d, want 301", path, resp.StatusCode)
+			continue
+		}
+
+		if loc := resp.Header.Get("Location"); loc != want {
+			t.Errorf("GET %s Location = %q, want %q", path, loc, want)
+		}
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
+	}
+}
+
 func TestServe_rejectsMissingContentDirectory(t *testing.T) {
 	err := preview.Serve(context.Background(), preview.Options{Dir: filepath.Join(os.TempDir(), "definitely-not-here-wiki"), Addr: freePort(t)})
 	if err == nil || !strings.Contains(err.Error(), "content directory") {

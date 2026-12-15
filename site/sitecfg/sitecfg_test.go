@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 
 	"github.com/jordanbrauer/hex/asset"
+	"github.com/jordanbrauer/hex/site"
 	"github.com/jordanbrauer/hex/site/sitecfg"
 	"github.com/jordanbrauer/hex/site/theme"
 )
@@ -216,6 +217,21 @@ func TestLoadSiteFile_readsTheLayoutKeys(t *testing.T) {
 
 	if sf == nil || sf.Theme != "../brand" || sf.Assets != "../bundle" {
 		t.Fatalf("site.toml layout keys = %+v, want theme ../brand and assets ../bundle", sf)
+	}
+
+	redirects := sitecfg.ResolveRedirects(sf)
+	wantRedirects := []site.Redirect{
+		{From: "/old-guides", To: "/guides/"},
+		{From: "/legacy/install", To: "/guides/install"},
+	}
+	if len(redirects) != len(wantRedirects) {
+		t.Fatalf("ResolveRedirects = %+v, want %+v", redirects, wantRedirects)
+	}
+
+	for i := range wantRedirects {
+		if redirects[i] != wantRedirects[i] {
+			t.Errorf("ResolveRedirects[%d] = %+v, want %+v", i, redirects[i], wantRedirects[i])
+		}
 	}
 
 	// Paths in site.toml are relative to the content directory, so they

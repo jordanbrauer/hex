@@ -98,7 +98,8 @@ func newDocsCommand(o Options) *cobra.Command {
 			"the domain root.\n\n" +
 			"With --serve the same source boots an in-process site application and serves\n" +
 			"the rendered site on --addr instead of writing OUT. A route retired through an\n" +
-			"entry's redirect_from frontmatter answers 301 to the page that replaced it.\n" +
+			"entry's redirect_from frontmatter or a site.toml [[redirects]] declaration\n" +
+			"answers 301 to the page that replaced it.\n" +
 			"--watch rebuilds on content changes, swapping the new site in behind the\n" +
 			"running routes; a broken edit is reported at info level and the previous site\n" +
 			"keeps serving. --dev turns watching on unless --watch=false is passed; assets\n" +

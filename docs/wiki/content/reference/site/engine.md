@@ -206,9 +206,27 @@ the `/guides/` section);
 - the source is its own target (a self-redirect);
 - the target is not a published entry or a configured section.
 
-The target is normally the declaring entry's own slug. For a redirect that
-points somewhere else — typically a section landing page — declare it in code
-with `Options.Redirects`:
+The target is normally the declaring entry's own slug. For a move that cannot
+live on the target entry — typically a section landing page or a generated
+page — declare it in `site.toml` with `[[redirects]]`:
+
+```toml
+[[redirects]]
+from = "/install"
+to = "/guides/install"
+
+[[redirects]]
+from = "/old-guides"
+to = "/guides/"
+```
+
+Both `from` and `to` are route paths; configuration declarations go through the
+same normalization, collision, reserved-route, and target checks as frontmatter
+`redirect_from`. The content tree's `site.toml` feeds `hex gen docs` and
+`hex gen docs --serve`; the `site` config namespace's `[[redirects]]` feeds
+`hex/site/provider`. In code, `Options.Redirects` (and the provider/export
+pass-throughs, `Provider.Redirects` and `Options.Redirects`) declares the same
+mappings:
 
 ```go
 built, err := site.Build(ctx, site.Options{
@@ -221,8 +239,10 @@ built, err := site.Build(ctx, site.Options{
 `Site.Redirect("/install/")` resolves one (normalizing the request first).
 Because a target must resolve to a route the site serves, a redirect can never
 point off-site. The same declarations drive serving and export for an app that
-builds the site in code: `site/provider.Provider.Redirects` feeds the served
-routes, and `site/export.Options.Redirects` feeds the static artifact.
+builds the site in code: `site/provider.Provider.Redirects` and the provider's
+`[[redirects]]` config feed the served routes, while
+`site/export.Options.Redirects` and the content tree's `[[redirects]]` feed the
+static artifact.
 
 - **Serve**: a request for a source that no page or section owns answers
 `301 Moved Permanently` with the target in `Location` (a section target keeps
@@ -290,8 +310,9 @@ the Lua `:::block` extension) after them. `Options.Search` takes a
 overrides the clock used for freshness stats. `Options.Hooks` is the [[Site
 hooks]] registry; nil or empty keeps every invocation point on a
 zero-allocation fast path. `Options.Redirects` adds programmatic redirects
-alongside the per-entry `redirect_from` frontmatter, under the same validation
-(see [Redirects for moved pages](#redirects-for-moved-pages)).
+alongside the per-entry `redirect_from` frontmatter and `site.toml`
+`[[redirects]]`, under the same validation (see [Redirects for moved
+pages](#redirects-for-moved-pages)).
 
 A minimal build:
 
@@ -345,7 +366,8 @@ layers. Do not move keys between them.
 
 This is an optional file inside the content directory, read by the `hex gen docs`
 command (`sitecfg.LoadSiteFile`). It describes a project on disk: identity,
-sections, markdown pipeline, index budget, and the theme/assets layout.
+sections, markdown pipeline, index budget, redirects, and the theme/assets
+layout.
 
 ```toml
 title = "Docs"
@@ -359,6 +381,10 @@ assets = "../public"
 name = "guides"
 prefix = "/guides/"
 title = "Guides"
+
+[[redirects]]
+from = "/old-guides"
+to = "/guides/"
 
 [markdown]
 gfm = true
@@ -380,6 +406,7 @@ index_budget = 0
 | `theme` | `<dir>/theme`, then `<dir>/../theme` | Theme directory, relative to the content directory. |
 | `assets` | `<dir>/../public`, then `<dir>/public` | Built frontend copied or served under `/assets/`. |
 | `sections` | discovered first-level directories | Explicit section list; overrides discovery. |
+| `redirects` | none | Explicit `[[redirects]]` declarations with `from` and `to` route paths; same validation as frontmatter `redirect_from` and programmatic redirects. |
 | `markdown.*` | docs pipeline (see above) | `[markdown]` overrides for the `gen docs` export; the `--serve` preview follows the provider's `content` config namespace instead. |
 | `search.index_budget` | 256 KiB | Byte budget for `search-index.json` in the export. |
 
@@ -403,6 +430,10 @@ github_url = "https://github.com/you/project"
 name = "guides"
 prefix = "/guides/"
 title = "Guides"
+
+[[redirects]]
+from = "/old-guides"
+to = "/guides/"
 
 [markdown]
 gfm = true
@@ -545,7 +576,7 @@ out/
   404.html                       not found
   <slug>/index.html              one per entry
   <section-prefix>/index.html    one per section landing page
-  <retired-route>/index.html     one per redirect_from source: meta-refresh + canonical, noindex
+  <retired-route>/index.html     one per redirect_from or [[redirects]] source: meta-refresh + canonical, noindex
   tags/index.html                tag cloud
   tag/<tag-slug>/index.html      one per tag
   lexicon/index.html             A–Z index
@@ -573,9 +604,9 @@ document (see [[Site rendering and themes]]).
 | Malformed YAML frontmatter | build error naming the source path |
 | A filter returns the wrong type or an error | build fails, wrapped with the hook name |
 | `entry.include` returns false | the page is dropped before rendering; any redirects it declared are dropped with it |
-| A redirect source is empty, the root, reserved, extension-bearing, an entry/section route, or declared twice | build error naming the declaring file |
+| A redirect source is empty, the root, reserved, extension-bearing, an entry/section route, or declared twice | build error naming the declaring file or redirect declaration |
 | A redirect source is its own target | build error |
-| A redirect target names no published entry or section | build error naming the declaring file |
+| A redirect target names no published entry or section | build error naming the declaring file or redirect declaration |
 | A wikilink target matches nothing | muted span, recorded in `Missing`; build continues |
 | `search.document` changes the document ID | build error |
 | `site.entries` names an unknown or duplicate slug | build error |

@@ -7,8 +7,9 @@
 // content edits; both reuse the same sitecfg layout resolution and
 // site/provider snapshot swap as the static artifact, so a project that
 // previews correctly also exports correctly. The preview boots the site
-// through site/provider's config namespace; the static exporter additionally
-// applies the content tree's site.toml markdown and search overrides.
+// through site/provider's config namespace, forwarding the content tree's
+// site.toml redirects; the static exporter additionally applies the content
+// tree's site.toml markdown and search overrides.
 //
 // The kernel is dedicated to the preview: config, search, optional MCP, site,
 // and web providers, in that order. The CLI that mounts the command keeps its
@@ -89,7 +90,12 @@ func Serve(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	siteProvider := &siteprovider.Provider{Source: in.source, Theme: in.brand, Assets: in.assets}
+	siteProvider := &siteprovider.Provider{
+		Source:    in.source,
+		Theme:     in.brand,
+		Assets:    in.assets,
+		Redirects: in.redirects,
+	}
 
 	kernel, err := boot(ctx, opts, in, siteProvider)
 	if err != nil {
@@ -119,12 +125,13 @@ func Serve(ctx context.Context, opts Options) error {
 
 // inputs is the resolved site description the kernel is booted from.
 type inputs struct {
-	source   fs.FS
-	title    string
-	sections []site.Section
-	layout   sitecfg.Layout
-	brand    theme.Theme
-	assets   *asset.Assets
+	source    fs.FS
+	title     string
+	sections  []site.Section
+	redirects []site.Redirect
+	layout    sitecfg.Layout
+	brand     theme.Theme
+	assets    *asset.Assets
 }
 
 // resolveInputs loads site.toml, sections, theme, assets and layout, and fills
@@ -172,12 +179,13 @@ func resolveInputs(opts Options) (*inputs, error) {
 	}
 
 	return &inputs{
-		source:   source,
-		title:    title,
-		sections: sections,
-		layout:   layout,
-		brand:    brand,
-		assets:   assets,
+		source:    source,
+		title:     title,
+		sections:  sections,
+		redirects: sitecfg.ResolveRedirects(siteFile),
+		layout:    layout,
+		brand:     brand,
+		assets:    assets,
 	}, nil
 }
 

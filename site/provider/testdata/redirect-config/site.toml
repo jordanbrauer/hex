@@ -1,0 +1,14 @@
+title = "Redirect Config Docs"
+
+[[sections]]
+name = "guides"
+prefix = "/guides/"
+title = "Guides"
+
+[[redirects]]
+from = "/old-guides/"
+to = "/guides/"
+
+[[redirects]]
+from = "/legacy/install"
+to = "/guides/install"

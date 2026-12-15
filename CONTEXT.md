@@ -176,7 +176,7 @@ One rendered page in a Site, carrying its frontmatter, HTML, plaintext, TOC, out
 _Avoid_: Page (reserved for `hex/content`'s raw loaded page), document
 
 **Redirect** (site):
-A retired URL route declared with an entry's `redirect_from` frontmatter (or `site.Options.Redirects`), permanently pointing at a published entry or section. Routing metadata, not content: it never enters entries, search, the graph, lexicon, or stats, and it never resolves a wikilink — that is what `aliases` are for.
+A retired URL route declared with an entry's `redirect_from` frontmatter, a `site.toml` `[[redirects]]` declaration (content tree or app `site` config namespace), or `site.Options.Redirects`, permanently pointing at a published entry or section. Routing metadata, not content: it never enters entries, search, the graph, lexicon, or stats, and it never resolves a wikilink — that is what `aliases` are for.
 _Avoid_: Alias (a wikilink/search name, not a route), rewrite (that is the markdown link fixer)
 
 **Page** (content):

@@ -71,6 +71,13 @@ name = "reference"
 prefix = "/reference/"
 title = "Reference"
 
+# Retired URLs that cannot live on a target page's redirect_from frontmatter
+# (for a section landing or generated page), declared explicitly:
+#
+# [[redirects]]
+# from = "/old-guides"
+# to = "/guides/"
+
 [markdown]
 gfm = true
 footnotes = true
@@ -91,6 +98,7 @@ The keys that matter for the workflow:
 | `title` | `<title>`, the index heading, and `Site.Title` in templates. |
 | `theme`, `assets` | Directories resolved relative to the content directory. A `--theme`/`--assets` flag beats them. |
 | `[[sections]]` | Explicit section list; drop the block to discover one section per first-level directory. |
+| `[[redirects]]` | Explicit `from` → `to` permanent redirects for moves that cannot live on the target page, e.g. section landings or generated pages. |
 | `[markdown]` | Overrides the docs pipeline: GFM, footnotes, typographer, linkify, and class-based highlighting are on by default; `unsafe` and definition lists are off. |
 | `[search] index_budget` | Byte budget for `search-index.json`. `0` uses the 256 KiB default. |
 
@@ -809,13 +817,25 @@ Each stub carries a meta refresh and a canonical link to
 same tree (`hex gen docs --serve`) answers `301 Moved Permanently` for both
 paths and keeps the query string.
 
-The engine validates the declaration at build time. A source cannot be empty,
-the site root, a reserved route (`/search`, `/tags`, `/stats`, `/assets/…`, a
-tag page), an entry or section route, declared twice, or its own target; a
-target must be a published page or a configured section. Redirects are routing
-metadata, never content: they stay out of search, the graph, the lexicon, and
-stats, and they cannot shadow a wikilink. See [[Site engine]] for the full rule
-list.
+For a move that cannot live on the target entry — a section landing page or a
+generated page — declare it explicitly in `content/site.toml`:
+
+```toml
+[[redirects]]
+from = "/old-guides"
+to = "/guides/"
+```
+
+Both frontmatter `redirect_from` and `[[redirects]]` are validated at build
+time. A source cannot be empty, the site root, a reserved route (`/search`,
+`/tags`, `/stats`, `/assets/…`, a tag page), an entry or section route,
+declared twice, or its own target; a target must be a published page or a
+configured section. Redirects are routing metadata, never content: they stay
+out of search, the graph, the lexicon, and stats, and they cannot shadow a
+wikilink. Serve (`hex gen docs --serve`) and the static export use the same
+validated mappings: serve answers `301` for both config and frontmatter sources,
+and the export writes the same standalone stubs at each retired route. See
+[[Site engine]] for the full rule list.
 
 ### Search has a byte budget
 

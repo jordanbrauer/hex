@@ -23,6 +23,18 @@ func redirectContentFS(t *testing.T) fs.FS {
 	return sub
 }
 
+// redirectConfigFS is the site config fixture declaring [[redirects]].
+func redirectConfigFS(t *testing.T) fs.FS {
+	t.Helper()
+
+	sub, err := fs.Sub(testdataFS, "testdata/redirect-config")
+	if err != nil {
+		t.Fatalf("sub testdata/redirect-config: %v", err)
+	}
+
+	return sub
+}
+
 func TestProvider_servesPermanentRedirectsForRetiredRoutes(t *testing.T) {
 	stub, p, _ := boot(t, false, false, func(prov *provider.Provider) {
 		prov.Source = redirectContentFS(t)
@@ -60,6 +72,40 @@ func TestProvider_redirectPreservesTheQueryString(t *testing.T) {
 
 	if loc := rec.Header().Get("Location"); loc != "/guides/install?from=old&step=2" {
 		t.Errorf("Location = %q, want the query string preserved", loc)
+	}
+}
+
+func TestProvider_servesSiteTomlRedirectDeclarations(t *testing.T) {
+	stub, p, _ := bootWithConfig(t, redirectConfigFS(t), false, false, nil, func(prov *provider.Provider) {
+		prov.Source = redirectContentFS(t)
+	})
+
+	if got := len(p.Site().Redirects()); got != 4 {
+		t.Fatalf("Site().Redirects() = %d, want 4 (frontmatter + site.toml)", got)
+	}
+
+	if got := p.Site().Stats().Entries; got != 2 {
+		t.Errorf("Stats().Entries = %d, want 2 content entries (redirects excluded)", got)
+	}
+
+	cases := map[string]string{
+		"/old-guides":     "/guides/",
+		"/old-guides/":    "/guides/",
+		"/legacy/install": "/guides/install",
+		"/install":        "/guides/install",
+	}
+
+	for path, want := range cases {
+		rec := get(t, stub, path)
+
+		if rec.Code != http.StatusMovedPermanently {
+			t.Errorf("GET %s = %d, want 301", path, rec.Code)
+			continue
+		}
+
+		if loc := rec.Header().Get("Location"); loc != want {
+			t.Errorf("GET %s Location = %q, want %q", path, loc, want)
+		}
 	}
 }
 

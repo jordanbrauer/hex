@@ -46,3 +46,11 @@ title = "Reference"
 name = "operations"
 prefix = "/operations/"
 title = "Operations"
+
+# Redirects keep retired URLs working when a move cannot live on a target
+# page's redirect_from frontmatter (for example a section landing or generated
+# page):
+#
+# [[redirects]]
+# from = "/old-guides"
+# to = "/guides/"

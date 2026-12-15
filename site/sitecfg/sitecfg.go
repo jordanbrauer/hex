@@ -134,6 +134,13 @@ type SiteFile struct {
 		Title  string `toml:"title"`
 	} `toml:"sections"`
 
+	// Redirects are explicit permanent redirects for moves that cannot live
+	// on the target entry, such as a section landing or generated page.
+	Redirects []struct {
+		From string `toml:"from"`
+		To   string `toml:"to"`
+	} `toml:"redirects"`
+
 	Search struct {
 		IndexBudget int `toml:"index_budget"`
 	} `toml:"search"`
@@ -182,6 +189,23 @@ func ResolveSections(sf *SiteFile, source fs.FS) ([]site.Section, error) {
 	}
 
 	return DiscoverSections(source)
+}
+
+// ResolveRedirects converts the file's [[redirects]] declarations into the
+// engine's site.Redirect form. Validation and normalization happen in
+// site.Build, so configured redirects go through the same checks as frontmatter
+// and programmatic declarations.
+func ResolveRedirects(sf *SiteFile) []site.Redirect {
+	if sf == nil || len(sf.Redirects) == 0 {
+		return nil
+	}
+
+	out := make([]site.Redirect, 0, len(sf.Redirects))
+	for _, r := range sf.Redirects {
+		out = append(out, site.Redirect{From: r.From, To: r.To})
+	}
+
+	return out
 }
 
 // Layout is a content tree's resolved theme and assets directories, in the

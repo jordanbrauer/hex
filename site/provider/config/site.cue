@@ -10,6 +10,11 @@ sections?: [...{
 	title:  string
 }]
 
+redirects?: [...{
+	from: string
+	to:   string
+}]
+
 markdown?: {
 	gfm?:             bool
 	footnotes?:       bool

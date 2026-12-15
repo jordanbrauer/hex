@@ -12,3 +12,7 @@ assets = "../../../dist/wiki/assets"
 name = "guides"
 prefix = "/guides/"
 title = "Guides"
+
+[[redirects]]
+from = "/old-guides"
+to = "/guides/"

@@ -2,6 +2,7 @@ package export_test
 
 import (
 	"context"
+	"embed"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,9 @@ import (
 	"github.com/jordanbrauer/hex/site"
 	"github.com/jordanbrauer/hex/site/export"
 )
+
+//go:embed testdata/site-redirects
+var redirectConfigFixtures embed.FS
 
 // exportRedirectFixture exports the redirect content fixture and returns the
 // output directory plus a reader for its files.
@@ -78,20 +82,91 @@ func TestExport_writesStaticRedirectArtifactsForMovedPages(t *testing.T) {
 	}
 }
 
+func TestExport_writesStaticRedirectArtifactsForSiteTomlDeclarations(t *testing.T) {
+	_, read := exportRedirectFixture(t)
+
+	cases := map[string]string{
+		"old-guides/index.html":     "/guides/",
+		"legacy/install/index.html": "/guides/install/",
+	}
+
+	for rel, target := range cases {
+		body := read(rel)
+
+		for _, want := range []string{
+			`<meta http-equiv="refresh" content="0; url=` + target + `">`,
+			`<link rel="canonical" href="` + target + `">`,
+			`<meta name="robots" content="noindex">`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s missing %q: %.400q", rel, want, body)
+			}
+		}
+	}
+}
+
 func TestExport_redirectArtifactsFollowProgrammaticSectionTargets(t *testing.T) {
 	_, read := exportRedirectFixture(t, func(opts *export.Options) {
-		opts.Redirects = []site.Redirect{{From: "/old-guides", To: "/guides/"}}
+		opts.Redirects = []site.Redirect{{From: "/from-code", To: "/guides/"}}
 	})
 
-	body := read("old-guides/index.html")
+	body := read("from-code/index.html")
 
 	for _, want := range []string{
 		`<meta http-equiv="refresh" content="0; url=/guides/">`,
 		`<link rel="canonical" href="/guides/">`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("old-guides/index.html missing %q: %.400q", want, body)
+			t.Errorf("from-code/index.html missing %q: %.400q", want, body)
 		}
+	}
+}
+
+func TestExport_rejectsInvalidSiteTomlRedirects(t *testing.T) {
+	cases := []struct {
+		fixture string
+		want    string
+	}{
+		{"duplicate.toml", "already declared"},
+		{"frontmatter-collision.toml", "already declared"},
+		{"collision.toml", "is the slug of"},
+		{"section-collision.toml", "section landing"},
+		{"missing-target.toml", "targets unknown route"},
+		{"reserved.toml", "collides with the search page"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.fixture, func(t *testing.T) {
+			content := filepath.Join(t.TempDir(), "content")
+
+			if err := copyTree("testdata/redirect-content", content); err != nil {
+				t.Fatalf("copy fixture: %v", err)
+			}
+
+			body, err := redirectConfigFixtures.ReadFile("testdata/site-redirects/" + tc.fixture)
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+
+			if err := os.WriteFile(filepath.Join(content, "site.toml"), body, 0o600); err != nil {
+				t.Fatalf("write site.toml: %v", err)
+			}
+
+			out := filepath.Join(t.TempDir(), "dist")
+
+			err = export.Export(context.Background(), export.Options{Dir: content, Out: out, ThemeDir: fixtureTheme})
+			if err == nil {
+				t.Fatalf("Export accepted invalid site.toml redirects (%s)", tc.fixture)
+			}
+
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Export error = %q, want %q", err, tc.want)
+			}
+
+			if _, statErr := os.Stat(out); !os.IsNotExist(statErr) {
+				t.Errorf("failed Export left an artifact behind (stat err = %v)", statErr)
+			}
+		})
 	}
 }
 
@@ -99,7 +174,9 @@ func TestExport_redirectSourcesStayOutOfTheContentPayloads(t *testing.T) {
 	_, read := exportRedirectFixture(t)
 
 	index := read("search-index.json")
-	if strings.Contains(index, `"id":"/install"`) || strings.Contains(index, "legacy-install") {
+	if strings.Contains(index, `"id":"/install"`) || strings.Contains(index, "legacy-install") ||
+		strings.Contains(index, `"id":"/old-guides"`) || strings.Contains(index, `"url":"/old-guides/"`) ||
+		strings.Contains(index, `"id":"/legacy/install"`) {
 		t.Errorf("search-index.json contains a redirect source: %.400q", index)
 	}
 
@@ -108,12 +185,20 @@ func TestExport_redirectSourcesStayOutOfTheContentPayloads(t *testing.T) {
 	}
 
 	graph := read("graph.json")
-	if strings.Contains(graph, "legacy-install") || strings.Contains(graph, `"slug":"/install"`) {
+	if strings.Contains(graph, "legacy-install") || strings.Contains(graph, `"slug":"/install"`) ||
+		strings.Contains(graph, `"slug":"/old-guides"`) || strings.Contains(graph, `"slug":"/legacy/install"`) {
 		t.Errorf("graph.json contains a redirect source: %.400q", graph)
 	}
 
 	// No tag or lexicon entry was invented for a redirect.
-	if lex := read("lexicon/index.html"); strings.Contains(lex, "legacy-install") {
+	if lex := read("lexicon/index.html"); strings.Contains(lex, "legacy-install") || strings.Contains(lex, "old-guides") {
 		t.Errorf("lexicon lists a redirect source: %.400q", lex)
+	}
+
+	// A redirect source is a URL, not a name: a wikilink to it stays a
+	// missing link instead of resolving.
+	home := read("index/index.html")
+	if !strings.Contains(home, "wikilink--missing") || strings.Contains(home, `href="/old-guides"`) {
+		t.Errorf("config redirect source resolved as a wikilink: %.400q", home)
 	}
 }

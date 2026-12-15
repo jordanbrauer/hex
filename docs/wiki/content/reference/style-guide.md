@@ -75,7 +75,9 @@ The engine interprets these keys:
   (`redirect_from: [/install, /quickstart]`). Sources are routes, not names: they
   must not collide with a page, section, or reserved route, and they never
   resolve a `[[wikilink]]`. Serving answers 301; the static build writes a
-  meta-refresh stub at each old path. See [[Site engine]].
+  meta-refresh stub at each old path. Use `site.toml` `[[redirects]]` when a
+  move cannot live on the target entry, such as a section landing or generated
+  page. See [[Site engine]].
 - **`tags`** — cross-cutting labels. Author casing is preserved; the URL is
   slugified (`/tag/operations`). Prefer the section name as one tag plus a
   small set of topic tags; a tag with one page is usually a missing section.

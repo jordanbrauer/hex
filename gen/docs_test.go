@@ -111,6 +111,7 @@ func TestDocsCommand_buildsTheCompleteArtifact(t *testing.T) {
 		"404.html",
 		"guides/index.html",
 		"guides/getting-started/index.html",
+		"old-guides/index.html",
 		"tags/index.html",
 		"tag/intro/index.html",
 		"lexicon/index.html",
@@ -130,6 +131,7 @@ func TestDocsCommand_buildsTheCompleteArtifact(t *testing.T) {
 		"index.html":                        {"Fixture docs", "Guides"},
 		"guides/getting-started/index.html": {"Getting Started", "Install the fixture"},
 		"guides/index.html":                 {"Getting Started"},
+		"old-guides/index.html":             {"url=/guides/", "noindex"},
 		"tag/intro/index.html":              {"Getting Started"},
 		"stats/index.html":                  {"2 entries", "1 tags"},
 	} {

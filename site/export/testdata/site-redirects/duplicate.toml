@@ -1,0 +1,9 @@
+title = "Invalid Redirect Docs"
+
+[[redirects]]
+from = "/old"
+to = "/guides/install"
+
+[[redirects]]
+from = "old/"
+to = "/guides/install"

@@ -82,6 +82,26 @@ func bootWith(
 ) (*stubWeb, *provider.Provider, *hex.App) {
 	t.Helper()
 
+	appCfg, err := fs.Sub(testdataFS, "testdata/config")
+	if err != nil {
+		t.Fatalf("sub testdata/config: %v", err)
+	}
+
+	return bootWithConfig(t, appCfg, withSearch, withMCP, extra, opts...)
+}
+
+// bootWithConfig is bootWith with an explicit app-level config source, so a
+// test can exercise a site.toml that differs from the shared fixture.
+func bootWithConfig(
+	t *testing.T,
+	appCfg fs.FS,
+	withSearch bool,
+	withMCP bool,
+	extra []hexprovider.Service,
+	opts ...func(*provider.Provider),
+) (*stubWeb, *provider.Provider, *hex.App) {
+	t.Helper()
+
 	fixture, err := theme.FromDirectory(os.DirFS("testdata/theme"))
 	if err != nil {
 		t.Fatalf("fixture theme: %v", err)
@@ -103,11 +123,6 @@ func bootWith(
 
 	// App-level config (sections, site identity) layers over the
 	// embedded defaults.
-	appCfg, err := fs.Sub(testdataFS, "testdata/config")
-	if err != nil {
-		t.Fatalf("sub testdata/config: %v", err)
-	}
-
 	sources = append(sources, appCfg)
 
 	if withSearch {
