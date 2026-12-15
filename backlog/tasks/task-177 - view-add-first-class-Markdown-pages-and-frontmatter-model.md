@@ -4,6 +4,7 @@ title: 'view: add first-class Markdown pages and frontmatter model'
 status: To Do
 assignee: []
 created_date: '2026-12-15T17:43:00Z'
+updated_date: '2026-12-15T17:52:00Z'
 labels:
   - view
   - feature
@@ -24,7 +25,7 @@ Move page loading and Markdown/frontmatter compilation into hex/view. A .md page
 <!-- AC:BEGIN -->
 - [ ] #1 view exposes a Page/page-loader seam carrying frontmatter, HTML, TOC, plaintext, path and slug; .md is a first-class page type alongside .gotmpl/.pug.
 - [ ] #2 There is one frontmatter parser and one goldmark builder shared with content/site (no duplicate view/md vs content markdown implementations).
-- [ ] #3 Markdown output preserves the settled template-expression rule and docs/wiki literal {{ content; malformed/unterminated frontmatter errors are enforced consistently.
+- [ ] #3 Markdown output preserves the settled template-expression rule and literal {{ examples; malformed/unterminated frontmatter errors are enforced consistently.
 - [ ] #4 Existing view.New/Render/Partial and view/md.Preprocess/New APIs remain compatible or have a documented migration; tests cover frontmatter, invalid frontmatter, TOC/plaintext, mixed .gotmpl/.md/.pug, and literal {{.
 - [ ] #5 gofmt, vet, build and race tests pass; view/content fixtures are updated.
 <!-- AC:END -->
