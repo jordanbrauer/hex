@@ -50,6 +50,7 @@ func bundleEngine(t *testing.T, fsys fs.FS, loader *lua.Loader, preprocessors ma
 	engine, err := view.NewBundle(view.Bundle{
 		Templates:     fsys,
 		Preprocessors: preprocessors,
+		Funcs:         jade.RuntimeFuncMap(),
 		Scopes:        loader.Scopes(),
 	})
 	if err != nil {
@@ -236,15 +237,17 @@ func TestLoad_errorsIdentifyScriptPath(t *testing.T) {
 	}
 }
 
-func TestLoad_pugTemplatesUseScriptFuncs(t *testing.T) {
+func TestLoad_pugTemplatesUseScriptFuncsAndRuntimeFuncs(t *testing.T) {
 	loader, fsys := loadFS(t, "pug")
 	engine := bundleEngine(t, fsys, loader, map[string]view.Preprocessor{
 		".pug": jade.Preprocess,
 	})
 
-	out := render(t, engine, "page", nil)
-	if !strings.Contains(out, "pug:world") {
-		t.Errorf("pug output = %q, want pug:world", out)
+	out := render(t, engine, "page", map[string]any{"Trusted": "<strong>safe</strong>"})
+	for _, want := range []string{"pug:world", "<p>3</p>", "<strong>safe</strong>"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("pug output = %q, want %q", out, want)
+		}
 	}
 }
 

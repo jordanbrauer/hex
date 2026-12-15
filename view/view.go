@@ -116,7 +116,7 @@ func WithExtension(ext string) Option {
 // WithPreprocessor registers a Preprocessor for files matching ext.
 // The preprocessor's output is fed to html/template. Useful for:
 //
-//   - Jade/Pug (github.com/Joker/jade) via hex/view/jade
+//   - Jade/Pug (github.com/jordanbrauer/jade) via hex/view/jade
 //   - Markdown via any markdown-to-html transformer
 //   - Mustache-like DSLs that need translation
 //

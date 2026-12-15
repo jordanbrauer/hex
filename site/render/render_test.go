@@ -573,29 +573,73 @@ func TestNew_requiresATheme(t *testing.T) {
 	}
 }
 
-func TestRenderer_loadsJadeTemplatesThroughTheViewEngine(t *testing.T) {
-	// A brand theme may ship Jade sources; hex/view transpiles them through
-	// its preprocessor seam. (Jade's upstream `each` is broken in v1.1.3,
-	// so loop-bearing templates stay html/template for now.)
-	brand := theme.FromFS(
-		fstest.MapFS{
-			"notfound.jade": {Data: []byte("h1 Not found in jade\np Try the search page.\n")},
-		},
-		nil,
-		theme.WithName("jade-brand"),
-	)
-
-	site := newSite(t)
-
-	r, err := render.New(site, render.Options{Theme: theme.Overlay(mustTheme(t), brand)})
+func TestRenderer_loadsJadeAliasTemplatesThroughTheViewEngine(t *testing.T) {
+	// .jade remains a compatibility alias: a brand theme may ship .jade
+	// pages and include .jade partials through the FS-aware compiler.
+	r, err := render.New(newSite(t), render.Options{Theme: scriptTheme(t, "testdata/theme-jade-alias")})
 	if err != nil {
 		t.Fatalf("render.New: %v", err)
 	}
 
 	html := renderString(t, r.NotFound)
 
-	if !strings.Contains(html, "Not found in jade") {
-		t.Errorf("jade override not rendered: %.300q", html)
+	for _, want := range []string{"Not found in jade", "Jade alias include."} {
+		if !strings.Contains(html, want) {
+			t.Errorf("jade alias output missing %q: %.300q", want, html)
+		}
+	}
+}
+
+func TestRenderer_compilesPugTemplatesOverMergedThemeOverlayFS(t *testing.T) {
+	// The base layer supplies the Pug layout and a base footer partial; the
+	// brand layer supplies a loop-bearing index page that extends the base
+	// layout and overrides the footer. Both are only reachable if the
+	// compiler resolves include/extends through the merged theme overlay FS.
+	base := scriptTheme(t, "testdata/theme-pug-base")
+	brand := scriptTheme(t, "testdata/theme-pug-brand")
+
+	built, err := site.Build(context.Background(), site.Options{
+		Source: contentFS(t),
+		Sections: []site.Section{
+			{Name: "guides", Prefix: "/guides/", Title: "Guides"},
+			{Name: "entries", Prefix: "/entries/", Title: "Entries"},
+		},
+		Info: site.SiteInfo{Title: "Docs", Description: "Everything"},
+		Now:  func() time.Time { return time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC) },
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	t.Cleanup(func() { _ = built.Close() })
+
+	r, err := render.New(built, render.Options{Theme: theme.Overlay(base, brand)})
+	if err != nil {
+		t.Fatalf("render.New overlay: %v", err)
+	}
+
+	html := renderString(t, r.Index)
+
+	for _, want := range []string{
+		"<!DOCTYPE html>",
+		"<title>Docs</title>",
+		"Shell layout",
+		"Brand footer",
+		`<li class="section" data-name="guides">`,
+		`<li class="section" data-name="entries">`,
+		"<h2>Guides</h2>",
+		"<h2>Entries</h2>",
+		`<li class="entry">Getting Started</li>`,
+		`<li class="entry">Connection Account</li>`,
+		`<li class="entry">Red Link</li>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("overlay pug index missing %q: %.800q", want, html)
+		}
+	}
+
+	if strings.Contains(html, "Base footer") {
+		t.Errorf("base footer rendered instead of the brand overlay: %.400q", html)
 	}
 }
 
@@ -873,7 +917,7 @@ func TestRenderer_pugTemplatesCallThemeScriptFuncsAndData(t *testing.T) {
 	t.Cleanup(func() { _ = r.Close() })
 
 	out := renderString(t, r.NotFound)
-	for _, want := range []string{"Not found", "pug-script:world", "PugBrand"} {
+	for _, want := range []string{"Not found", "pug-script:world", "PugBrand", "<p>3</p>"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("pug output missing %q: %.400q", want, out)
 		}

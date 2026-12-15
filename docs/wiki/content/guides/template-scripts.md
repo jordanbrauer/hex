@@ -160,16 +160,18 @@ in a `.pug` template in the same scope:
 ```pug
 //- web/views/pages/promo.pug
 main
-  h1= greeting .Name
-  p= page_badge .Heading
-  p= .brand
+  h1= greeting(Name)
+  p= page_badge(Heading)
+  p= brand
 ```
 
 Template names come from the file path with the extension stripped, so ship one
 file per name: `home.gotmpl` and `home.pug` would collide, while `promo.pug` is
-its own template. If you register `.pug` (or `.jade`) as a preprocessor, both
-the Go template and the Pug template use this scope's FuncMap. Jade runtime
-helpers are merged through `jade.RuntimeFuncMap()`/`jade.MergeFuncs`; see
+its own template. Register `.pug` (canonical) or `.jade` (alias) with an
+FS-aware compiler (`viewjade.New(fsys).Preprocess`) so Pug `include` and
+`extends` resolve through the same view or merged theme filesystem. The Go
+template and the Pug template use this scope's FuncMap, and Pug runtime helpers
+are merged through `jade.RuntimeFuncMap()`/`jade.MergeFuncs`; see
 [[Lua template scripts]].
 
 ## Make a component-style directory
@@ -192,7 +194,7 @@ default_variant = "primary"
 
 ```pug
 //- web/views/components/button/component.pug
-button(class="{{ button_class .variant .size }}")= .label
+button(class=button_class(variant, size))= label
 ```
 
 Render the component template directly so its directory scope applies:

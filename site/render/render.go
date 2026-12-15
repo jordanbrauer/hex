@@ -151,7 +151,9 @@ func (r *Renderer) funcsBuild() template.FuncMap {
 // builds the view bundle through view.NewBundle, the framework's single
 // template seam. Plain html/template files (.html/.gotmpl) and opt-in
 // Jade/Pug sources (.jade/.pug) coexist; a theme overrides a page by shipping
-// the same base name in either syntax.
+// the same base name in either syntax. The Pug/Jade preprocessors are bound to
+// an FS-aware compiler over the theme's merged overlay filesystem, so include
+// and extends directives resolve through the same overlay as page templates.
 func (r *Renderer) parseTemplates() error {
 	scripts, err := lua.Load(r.theme.Templates())
 	if err != nil {

@@ -25,8 +25,13 @@ documented in an ADR:
 | `hex/config` | `spf13/viper` + `cuelang.org/go` | 0005 |
 | `hex/validate` | `Oudwins/zog` | — |
 | `hex/view/md` | `yuin/goldmark` (compatibility adapter over `hex/view`) | 0028 |
-| `hex/view/jade` | `Joker/jade` | — |
+| `hex/view/jade` | `github.com/jordanbrauer/jade` v0.2.0 (maintained fork of `Joker/jade`) | decision-9 |
 | `hex/lua/fennel` | vendored `fennel-1.6.1.lua` | — |
+
+`hex/view/jade` pins `github.com/jordanbrauer/jade` v0.2.0 under decision-9
+(TASK-61): the maintained fork replaces `Joker/jade`, whose loop emission was
+unusable, and supplies working `each`, FS-aware includes/extends, retained
+HTMX/Alpine/Tailwind attributes, and `RuntimeFuncMap()` runtime helpers.
 
 ## Wrapper philosophy
 

@@ -17,6 +17,16 @@
 // Any provider that wants to reach the engine directly (rare —
 // usually you use c.Render on *echo.Context) resolves *view.Engine
 // from the container under "view".
+//
+// Pug/Jade templates remain opt-in through Options. When registering ".pug"
+// or ".jade", bind the preprocessor to an FS-aware compiler over the
+// provider's filesystem and scan root so include/extends resolve through the
+// embedded or directory FS:
+//
+//	compiler := viewjade.New(p.FS, viewjade.WithDir(p.Dir))
+//	Options: []view.Option{
+//	    view.WithPreprocessor(".pug", compiler.Preprocess),
+//	}
 package provider
 
 import (

@@ -5,7 +5,6 @@ go 1.26.11
 require (
 	charm.land/fantasy v0.35.2
 	cuelang.org/go v0.17.0
-	github.com/Joker/jade v1.1.3
 	github.com/Oudwins/zog v0.22.2
 	github.com/PuerkitoBio/goquery v1.12.0
 	github.com/alecthomas/chroma/v2 v2.27.0
@@ -22,6 +21,7 @@ require (
 	github.com/golang-migrate/migrate/v4 v4.19.1
 	github.com/google/uuid v1.6.0
 	github.com/joho/godotenv v1.5.1
+	github.com/jordanbrauer/jade v0.2.0
 	github.com/labstack/echo/v5 v5.5.0
 	github.com/leonelquinteros/gotext v1.7.2
 	github.com/lib/pq v1.10.9
@@ -39,7 +39,7 @@ require (
 	github.com/spf13/viper v1.21.0
 	github.com/thomaspoignant/go-feature-flag v1.55.0
 	github.com/thomaspoignant/go-feature-flag/modules/core v0.7.2
-	github.com/yuin/goldmark v1.8.2
+	github.com/yuin/goldmark v1.8.7
 	github.com/yuin/goldmark-highlighting/v2 v2.0.0-20230729083705-37449abec8cc
 	github.com/yuin/gopher-lua v1.1.2
 	go.opentelemetry.io/otel v1.47.0

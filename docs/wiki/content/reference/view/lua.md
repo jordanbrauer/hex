@@ -78,8 +78,8 @@ A script's export surface is its top-level globals:
 
 | Top-level declaration | Becomes |
 |---|---|
-| Global function | `template.FuncMap` entry, callable as `{{ name ... }}` or `= name ...` in Pug. |
-| Global non-function value | Root `map[string]any` data default, read as `{{ .name }}` or `.name`. |
+| Global function | `template.FuncMap` entry, callable as `{{ name ... }}` or `= name(...)` in Pug. |
+| Global non-function value | Root `map[string]any` data default, read as `{{ .name }}` or `name` in Pug. |
 | `local` function or value | Private to that script; never reaches templates. |
 
 Returned values and returned tables are **not** an export mechanism. A script
@@ -113,8 +113,8 @@ root map data default. In a Go template:
 In Pug:
 
 ```pug
-p= greet "Ada"
-p= .brand
+p= greet("Ada")
+p= brand
 ```
 
 ## Directory scopes
@@ -324,32 +324,38 @@ does not become a template func:
 Top-level globals from all three languages are collected the same way:
 functions go to the FuncMap, non-function values to root map data.
 
-## Jade/Pug and `RuntimeFuncMap`
+## Pug/Jade and `RuntimeFuncMap`
 
 Pug/Jade sources compile to ordinary `html/template` source through
-`hex/view/jade.Preprocess`, so a `.pug` template uses the same scope FuncMap
-and map data as `.gotmpl` and opted-in Markdown templates:
+`hex/view/jade`. Bind the compiler to the template filesystem with
+`viewjade.New(fsys)` so `include` and `extends` resolve through the same embed,
+directory, or merged theme overlay FS; `.pug` is canonical and `.jade` is an
+alias. A `.pug` template uses the same scope FuncMap and map data as `.gotmpl`
+and opted-in Markdown templates:
 
 ```pug
-h1= greeting .Name
-p= .brand
+h1= greeting(Name)
+p= brand
 ```
 
-`hex/view/jade.RuntimeFuncMap()` returns the template funcs the Jade compiler
-needs at render time. In the current Joker/jade release it is an empty
-non-nil map; it exists so a compiler that emits runtime helpers can supply
-them without changing how an engine is constructed. Use
+`hex/view/jade.RuntimeFuncMap()` returns the compiler helpers emitted source
+relies on: `safeHTML` for explicit unescaped output, arithmetic and ternary
+helpers, `list` for rest mixin parameters, `spreadAttrs` for `&attributes`
+maps, and `xmlText`/`xmlAttr` for XML output mode. Use
 `jade.MergeFuncs(layers...)` to combine the runtime helpers with app or theme
 funcs; later layers win on a name collision, and the runtime map is never
 mutated.
 
 `hex/view/provider` seeds its bundle `Funcs` with `jade.RuntimeFuncMap()`, and
-`hex/site/theme.ViewBundle` merges theme funcs with `jade.MergeFuncs` before
-`site/render` adds its site funcs and the script scope tree. The runtime and
-app/theme funcs form the root baseline and override a same-named root-scope
-export; a child directory scope can shadow an inherited name. Script funcs from
-the scope tree are then available to `.gotmpl`, `.html`, `.pug`/`.jade`, and
-opted-in Markdown templates alike.
+`hex/site/theme.ViewBundle` binds the preprocessors to the FS-aware compiler
+over the theme's merged overlay filesystem and merges theme funcs with
+`jade.MergeFuncs` before `site/render` adds its site funcs and the script scope
+tree. The runtime and app/theme funcs form the root baseline and override a
+same-named root-scope export; a child directory scope can shadow an inherited
+name. Script funcs from the scope tree are then available to `.gotmpl`,
+`.html`, `.pug`/`.jade`, and opted-in Markdown templates alike, so Pug
+templates can call scoped script functions alongside the compiler runtime
+helpers.
 
 ## Embedding and wiring
 
@@ -404,10 +410,16 @@ if err != nil {
 }
 defer func() { _ = scripts.Close() }()
 
+compiler := jade.New(views.FS)
+
 engine, err := view.NewBundle(view.Bundle{
 	Templates: views.FS,
-	Funcs:     jade.RuntimeFuncMap(),
-	Scopes:    scripts.Scopes(),
+	Preprocessors: map[string]view.Preprocessor{
+		".pug":  compiler.Preprocess,
+		".jade": compiler.Preprocess,
+	},
+	Funcs:  jade.RuntimeFuncMap(),
+	Scopes: scripts.Scopes(),
 })
 ```
 

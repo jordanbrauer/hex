@@ -156,7 +156,7 @@ and preprocessor errors both fail `New` with the file path in the message.
 | `Templates fs.FS` | Template filesystem, required; may be an overlay. |
 | `Dir string` | Subdirectory to scan; empty scans the root. |
 | `Extensions []string` | Raw `html/template` extensions, e.g. `.html`, `.gotmpl`. |
-| `Preprocessors map[string]Preprocessor` | Extension → source translator, e.g. `.jade` → `hex/view/jade.Preprocess`. |
+| `Preprocessors map[string]Preprocessor` | Extension → source translator, e.g. `.pug`/`.jade` → `hex/view/jade.New(fsys).Preprocess` for FS-aware includes/extends. |
 | `Funcs template.FuncMap` | Template funcs available to every template; root baseline that overrides a same-named root scope entry and may be shadowed by a child scope. |
 | `Asset func(string) string` | Registers the `asset` func when non-nil; `Funcs` wins if both define `asset`. |
 | `Scopes *ScopeTree` | Lexical directory scope tree, typically filled by the `view/lua` loader; nil keeps the single root-scope behavior. |
@@ -499,28 +499,46 @@ plus page-specific keys such as `Entry`, `Verification`, `Section`, `Entries`,
 merge into the same root map. See [[Site rendering and themes]] and
 [[Lua template scripts]].
 
-## Jade templates
+## Pug/Jade templates
 
-`hex/view/jade` wraps [Joker/jade](https://github.com/Joker/jade) as a
-`Preprocessor`. Jade source is indentation-based; `jade.Parse` transpiles it to
-`html/template` source, so the rest of the engine is unchanged.
+`hex/view/jade` wraps the maintained fork
+[jordanbrauer/jade](https://github.com/jordanbrauer/jade) v0.2.0 as a
+`Preprocessor`. Pug source (`.pug` canonical, `.jade` compatibility alias) is
+indentation-based; the compiler transpiles it to `html/template` source, so the
+rest of the engine is unchanged.
+
+Build an FS-aware compiler so `include` and `extends` directives resolve
+through the same `fs.FS` (embed, directory, or merged theme overlay) as the
+page templates:
 
 ```go
+compiler := viewjade.New(views.FS)
 engine, err := view.New(views.FS,
-	view.WithExtension(".gotmpl"),             // keep plain templates
-	view.WithPreprocessor(".jade", viewjade.Preprocess),
-	view.WithPreprocessor(".pug", viewjade.Preprocess),
+	view.WithExtension(".gotmpl"),                       // keep plain templates
+	view.WithPreprocessor(".pug", compiler.Preprocess),
+	view.WithPreprocessor(".jade", compiler.Preprocess), // compatibility alias
 )
 ```
 
-Both `.jade` and `.pug` are accepted when both are registered. Because the
-extension is stripped, `pages/home.jade` and `pages/home.gotmpl` share the name
-`pages/home`; ship one of them, not both. Expressions survive transpilation
-(`p= .Message` becomes `<p>{{ .Message }}</p>`), which is what lets a Jade page
-call a layout, read the render data, or call directory-scope script funcs.
-`jade.RuntimeFuncMap()` supplies compiler runtime helpers and
-`jade.MergeFuncs(layers...)` merges them with app and theme funcs; see
-[[Lua template scripts]] for the script side of that seam.
+Package-level `viewjade.Preprocess` remains compatible with the preprocessor
+shape and resolves includes against the OS filesystem, matching upstream
+`jade.Parse`. Use `viewjade.WithDir` to scope an FS-aware compiler to the same
+subdirectory as `view.WithDir`.
+
+Both `.pug` and `.jade` are accepted when both are registered. Because the
+extension is stripped, `pages/home.pug` and `pages/home.gotmpl` share the name
+`pages/home`; ship one of them, not both. Pug uses one Go-expression subset:
+bare identifiers resolve to the render root and function calls use parentheses
+(`p= Message` becomes `<p>{{ .Message }}</p>`, and `p= greet(Name)` calls a
+template func), which is what lets a Pug page extend a layout, read render
+data, or call directory-scope script funcs. `jade.RuntimeFuncMap()` supplies
+compiler runtime helpers (such as `safeHTML`, arithmetic helpers, `list`, and
+`spreadAttrs`), and `jade.MergeFuncs(layers...)` merges them with app and theme
+funcs; see [[Lua template scripts]] for the script side of that seam.
+
+HTMX, Alpine, and Tailwind attribute names and quoted values pass through the
+compiler verbatim; only explicit `#{...}`/`!{...}` interpolation or expression
+attributes become template actions.
 
 ## Example
 
@@ -561,9 +579,10 @@ func main() {
 		},
 	}
 
+	compiler := viewjade.New(views)
 	engine, err := view.New(views,
 		view.WithExtension(".gotmpl"),
-		view.WithPreprocessor(".jade", viewjade.Preprocess),
+		view.WithPreprocessor(".jade", compiler.Preprocess),
 	)
 	if err != nil {
 		panic(err)
@@ -592,7 +611,7 @@ func main() {
 
 	fmt.Println()
 
-	html, err := viewjade.Preprocess("pages/home.jade", []byte("p= .Message\n"))
+	html, err := viewjade.Preprocess("pages/home.jade", []byte("p= Message\n"))
 	if err != nil {
 		panic(err)
 	}
@@ -668,7 +687,7 @@ because the engine's own order is unspecified. The Markdown page keeps
   template bundle seam.
 - Upstream: [html/template](https://pkg.go.dev/html/template),
   [goldmark](https://github.com/yuin/goldmark),
-  [Joker/jade](https://github.com/Joker/jade)
+  [jordanbrauer/jade](https://github.com/jordanbrauer/jade)
 - decision-9 — theme rendering goes through this engine rather than a bespoke
   renderer; the site's renderer is built through `view.NewBundle`.
 - Tests: `view/view_test.go`, `view/loader_test.go`, `view/markdown_test.go`,

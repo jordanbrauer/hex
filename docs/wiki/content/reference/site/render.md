@@ -177,9 +177,10 @@ func main() {
 
 The renderer merges its own functions with the theme's. A theme may override any
 of them by declaring the same key in `WithFuncs` or its `Funcs()`.
-`jade.RuntimeFuncMap()` sits under those layers through `jade.MergeFuncs`, and
-the theme's directory-scope template scripts overlay the root FuncMap and map
-data through the same `view.Bundle`; see [[Lua template scripts]].
+`jade.RuntimeFuncMap()` supplies the Pug/Jade compiler helpers and sits under
+those layers through `jade.MergeFuncs`, and the theme's directory-scope
+template scripts overlay the root FuncMap and map data through the same
+`view.Bundle`; see [[Lua template scripts]].
 
 | Function | Signature | Meaning |
 |---|---|---|
@@ -246,9 +247,12 @@ stats node to the link graph. The page is the theme's to supply; the route is
 the provider's.
 
 Templates are parsed through [[Views]]'s `view.NewBundle` over the theme's
-merged overlay FS, with `.html` and `.gotmpl` extensions plus `.jade`/`.pug`
-preprocessors (`theme.ViewBundle` supplies them). A theme overrides a page by
-shipping the same base name in either syntax. Before parsing, the renderer loads
+merged overlay FS, with `.html` and `.gotmpl` extensions plus `.pug` (canonical)
+and `.jade` (alias) preprocessors (`theme.ViewBundle` supplies them). Those
+preprocessors are bound to an FS-aware jade compiler over the same merged
+overlay, so Pug/Jade `include` and `extends` resolve through the theme's
+overlay precedence. A theme overrides a page by shipping the same base name in
+either syntax. Before parsing, the renderer loads
 any `.lua`, `.tl`, or `.fnl` template scripts from that same merged overlay FS
 through `hex/view/lua`; a brand overlay can override or shadow a script just
 like a template, and the renderer closes its pooled Lua states on reload or

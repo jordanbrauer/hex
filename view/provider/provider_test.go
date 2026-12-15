@@ -199,7 +199,7 @@ func TestProvider_sharesScriptFuncsAcrossGotmplMarkdownAndPug(t *testing.T) {
 		"root":          {"hello:go", "teal:tl", "fennel:fnl", "RootBrand"},
 		"pages/page":    {"hello:go", "page:x", "teal:p", "PagesBrand"},
 		"markdown/page": {"hello:markdown", "teal:m", "fennel:m", "HandlerBrand"},
-		"pug/page":      {"pug:world"},
+		"pug/page":      {"pug:world", "<p>3</p>"},
 	} {
 		var data any
 		if name == "markdown/page" {

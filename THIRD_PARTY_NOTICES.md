@@ -40,7 +40,7 @@ wrapping it. Notable direct dependencies include (non-exhaustive):
 - [`charmbracelet/bubbletea`](https://github.com/charmbracelet/bubbletea) — MIT
 - [`yuin/gopher-lua`](https://github.com/yuin/gopher-lua) — MIT
 - [`yuin/goldmark`](https://github.com/yuin/goldmark) — MIT
-- [`Joker/jade`](https://github.com/Joker/jade) — MIT
+- [`jordanbrauer/jade`](https://github.com/jordanbrauer/jade) v0.2.0 — MIT (maintained Pug/Jade compiler fork of Joker/jade)
 - [`casbin/casbin`](https://github.com/casbin/casbin) — Apache-2.0
 - [`leonelquinteros/gotext`](https://github.com/leonelquinteros/gotext) — MIT
 - [`thomaspoignant/go-feature-flag`](https://github.com/thomaspoignant/go-feature-flag) — MIT

@@ -1,0 +1,25 @@
+doctype html
+html(lang="en")
+  head
+    title Attribute interop
+  body
+    div#htmx(
+      hx-get="/contacts"
+      hx-post="/contacts"
+      hx-target="#result"
+      hx-swap="outerHTML settle:50ms"
+      hx-trigger="every 2s [document.visibilityState === 'visible']"
+      hx-vals='{"page": 1, "tags": ["a", "b"]}'
+      hx-on::after-request="if (event.detail.successful) { console.log('saved') }"
+    )
+    div#alpine(
+      x-data="{ open: false, count: 0 }"
+      @click.stop.prevent="count += 1"
+      :class="open ? 'is-open' : 'is-closed'"
+      x-on:custom-event="count = $event.detail.count"
+      x-cloak
+    )
+    div#tailwind(
+      class="hover:bg-red-500 sm:p-4 group-data-[state=open]:block bg-[url('/img/hero.png')] w-[calc(100%-2rem)] after:content-['*']"
+    )
+    a#expression(href=URL class=Class) link

@@ -550,15 +550,16 @@ logged while the previous site keeps serving.
 
 ## Style the site
 
-The theme is plain `html/template` (Jade/Pug sources are also accepted through
-[[Views]]). Styling happens at three levels:
+The theme is plain `html/template` (Pug/Jade sources are also accepted through
+[[Views]]; `.pug` is canonical and `.jade` an alias). Styling happens at three
+levels:
 
 - **Tokens** in `theme.toml` become CSS custom properties, inlined as
   `:root{--hex-color-accent:#0f766e;…}` in every page. Set a token once, use
   `var(--hex-…)` in the stylesheet. An unrecognised token key becomes
   `--hex-custom-<key>`.
 - **Templates and partials** decide structure. Overriding a page means shipping
-  the same base name (`entry.html`, or `entry.jade`); a `partials/` directory is
+  the same base name (`entry.html`, or `entry.pug`/`entry.jade`); a `partials/` directory is
   a convention the theme and its pages share.
 - **Per-section layouts** are a template branch, not an engine feature. The
   `entry.html` above sets `data-entry-layout="guide"` for guides and

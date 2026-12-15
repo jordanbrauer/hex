@@ -271,7 +271,8 @@ func TestEngine_rootOnlyScopesPreserveSingleScopeBehavior(t *testing.T) {
 }
 
 func TestEngine_pugIncludeAndExtendsUseCallerScope(t *testing.T) {
-	t.Chdir("testdata/scopes/pug")
+	fsys := scopeFS(t, "pug")
+	compiler := jade.New(fsys)
 
 	tree := view.NewScopeTree()
 	addScope(t, tree, "", "root.go", template.FuncMap{
@@ -285,9 +286,9 @@ func TestEngine_pugIncludeAndExtendsUseCallerScope(t *testing.T) {
 	}, nil)
 
 	engine, err := view.NewBundle(view.Bundle{
-		Templates: scopeFS(t, "pug"),
+		Templates: fsys,
 		Preprocessors: map[string]view.Preprocessor{
-			".pug": jade.Preprocess,
+			".pug": compiler.Preprocess,
 		},
 		Scopes: tree,
 	})

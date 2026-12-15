@@ -95,8 +95,8 @@ script funcs and data like any other template:
 
 ```pug
 aside(data-script-demo="pug")
-  p= pugGreeting "world"
-  p= .site_edition
+  p= pugGreeting("world")
+  p= site_edition
 ```
 
 `local` definitions such as `trim` never reach a template. A handler or theme
