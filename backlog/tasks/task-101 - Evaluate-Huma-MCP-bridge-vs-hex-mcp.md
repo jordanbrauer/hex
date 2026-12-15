@@ -4,6 +4,7 @@ title: Evaluate Huma MCP bridge vs hex/mcp
 status: To Do
 assignee: []
 created_date: '2026-12-07T00:12:00Z'
+updated_date: '2026-12-15T22:17:00Z'
 labels:
   - mcp
   - needs-decision
@@ -25,3 +26,9 @@ Decision-17 open item: huma/mcp (v2.41+) turns selected Huma operations into MCP
 - [ ] #2 Comparison against hex/mcp covers tool naming, transports, auth, non-REST tools, and operational cost.
 - [ ] #3 A decision records run-both vs bridge vs defer; no production dependency is added before that decision.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Related design context: decision-28. Current recorded stance remains hex/mcp stays; evaluate whether operation catalog feeds hex/mcp rather than assuming huma/mcp replaces it.
+<!-- SECTION:NOTES:END -->

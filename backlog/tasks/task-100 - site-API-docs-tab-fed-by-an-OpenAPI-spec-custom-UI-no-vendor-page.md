@@ -4,6 +4,7 @@ title: 'site: API-docs tab fed by an OpenAPI spec (custom UI, no vendor page)'
 status: To Do
 assignee: []
 created_date: '2026-12-07T00:12:00Z'
+updated_date: '2026-12-15T22:17:00Z'
 labels:
   - site
   - frontend
@@ -29,3 +30,9 @@ Scope: a site config key naming the spec source (local file/URL, e.g. site.toml 
 - [ ] #4 Frontend build (npm) regenerates CSS/JS including any new renderer assets; no committed public/ output.
 - [ ] #5 Tests/build evidence: configured spec renders, unconfigured tab absent, static build contains the spec and page.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Related design context: decision-28 (operations/controllers across surfaces). Renderer choice and docs/wiki dogfood remain separate open items.
+<!-- SECTION:NOTES:END -->

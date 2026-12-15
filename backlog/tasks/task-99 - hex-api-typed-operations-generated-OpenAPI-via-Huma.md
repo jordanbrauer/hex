@@ -4,6 +4,7 @@ title: 'hex/api: typed operations + generated OpenAPI via Huma'
 status: To Do
 assignee: []
 created_date: '2026-12-07T00:12:00Z'
+updated_date: '2026-12-15T22:17:00Z'
 labels:
   - web
   - openapi
@@ -29,3 +30,9 @@ Surface: construct from *web.Server; a registration helper (operation metadata +
 - [ ] #4 Black-box tests: spec shape (paths/components/params), validation failure, error response, coexistence with a raw echo route.
 - [ ] #5 ADR records the Huma wrap (dependency justification, version pin, migration of make controller guidance) and wrapped-libraries/AGENTS are updated.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Paused pending decision-28 (transport-neutral operations across Go/Lua/HTTP/OpenAPI/MCP/REPL/CLI/templates). Agreed so far: hex/api package-only, Huma docs UI never exposed, /openapi.json default, no auth layer; settle holistic controller/Lua model before implementation.
+<!-- SECTION:NOTES:END -->
