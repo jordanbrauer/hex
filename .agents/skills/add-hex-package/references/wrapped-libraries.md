@@ -17,13 +17,14 @@ documented in an ADR:
 | `hex/telemetry` | OpenTelemetry SDK | 0014 |
 | `hex/bdd` | `go-bdd/gobdd` | 0015 |
 | `hex/ai` | `charm.land/fantasy` | 0025 |
-| `hex/content` | `yuin/goldmark` (+ highlighting/chroma, `yaml.v3`) | 0019 |
+| `hex/view` | `yuin/goldmark` (+ highlighting/chroma, `yaml.v3`) | 0028 |
+| `hex/content` | `yuin/goldmark` (through `hex/view`; `yaml.v3` for `Unmarshal`) | 0028 |
 | `hex/search` | `modernc.org/sqlite` FTS5 (sqlite driver; memory driver is bespoke) | 0020 |
 | `hex/mcp` | `mark3labs/mcp-go` | 0021 |
-| `hex/site` | `yuin/goldmark` (through `hex/content`) | 0022 |
+| `hex/site` | `yuin/goldmark` (through `hex/view`) | 0022/0028 |
 | `hex/config` | `spf13/viper` + `cuelang.org/go` | 0005 |
 | `hex/validate` | `Oudwins/zog` | — |
-| `hex/view/md` | `yuin/goldmark` | — |
+| `hex/view/md` | `yuin/goldmark` (compatibility adapter over `hex/view`) | 0028 |
 | `hex/view/jade` | `Joker/jade` | — |
 | `hex/lua/fennel` | vendored `fennel-1.6.1.lua` | — |
 

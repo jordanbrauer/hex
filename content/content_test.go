@@ -218,12 +218,16 @@ func TestLoader_duplicateSlugsAreAnError(t *testing.T) {
 	}
 }
 
-func TestLoader_unterminatedFrontmatterNamesTheFile(t *testing.T) {
-	ld := content.Loader{Source: sub(t, "badfm")}
+func TestLoader_strictFrontmatterErrorsNameTheFile(t *testing.T) {
+	for _, dir := range []string{"badfm", "badyaml", "badshape"} {
+		t.Run(dir, func(t *testing.T) {
+			ld := content.Loader{Source: sub(t, dir)}
 
-	_, err := ld.Scan(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "broken.md") {
-		t.Fatalf("Scan with unterminated fence = %v, want error naming broken.md", err)
+			_, err := ld.Scan(context.Background())
+			if err == nil || !strings.Contains(err.Error(), "broken.md") {
+				t.Fatalf("Scan with malformed frontmatter = %v, want error naming broken.md", err)
+			}
+		})
 	}
 }
 

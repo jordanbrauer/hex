@@ -1,4 +1,4 @@
-package content
+package view
 
 import (
 	"bytes"
@@ -16,47 +16,49 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
-// Loader reads markdown content files from an fs.FS. The zero value is
-// unusable; Source is required.
+// Loader reads markdown pages from an fs.FS. The zero value is unusable;
+// Source is required.
 type Loader struct {
 	// Source is the filesystem the content tree lives in — typically an
 	// embed.FS or os.DirFS supplied by the consumer. Required.
 	Source fs.FS
 
-	// Include filters which paths load. Nil means every .md file in
-	// Source. It is a plain path predicate — content has no section
-	// concept; grouping is the caller's opinion.
+	// Include filters which paths load. Nil means every .md file in Source.
+	// It is a plain path predicate — view has no section concept; grouping is
+	// the caller's opinion.
 	Include func(path string) bool
 
-	// Slug derives a page's slug from its path. Nil uses defaultSlug
-	// (path minus extension, lowercased, spaces to hyphens, "/"-rooted).
+	// Slug derives a page's slug from its path. Nil uses defaultSlug (path
+	// minus extension, lowercased, spaces to hyphens, "/"-rooted).
 	Slug func(path string) string
 
-	// Mark configures the markdown pipeline.
+	// Mark configures the markdown pipeline. The zero value is a minimal,
+	// safe CommonMark pipeline; DefaultMarkdown returns the settled hex
+	// defaults.
 	Mark Markdown
 
-	// BodyTransform, when set, rewrites a page's post-frontmatter
-	// markdown before Render parses it. It runs once per page per Render
-	// call; returning an error aborts the render. Nil leaves bodies
-	// untouched. Site hooks (markdown.source) plug in here.
+	// BodyTransform, when set, rewrites a page's post-frontmatter markdown
+	// before Render parses it. It runs once per page per Render call;
+	// returning an error aborts the render. Nil leaves bodies untouched.
+	// Pipeline hooks (markdown.source) plug in here.
 	BodyTransform func(p Page, body []byte) ([]byte, error)
 
 	md goldmark.Markdown // built lazily by Scan, reused by Render
 }
 
 // Scan walks Source and returns one Page per included .md file with
-// frontmatter parsed but bodies unrendered (HTML, PlainText, and TOC are
-// empty; the post-frontmatter markdown is retained internally for
-// Render). Pages are sorted by slug, and duplicate slugs are an error.
+// frontmatter parsed but bodies unrendered (HTML, PlainText, and TOC are empty;
+// the post-frontmatter markdown is retained internally for Render). Pages are
+// sorted by slug, and duplicate slugs are an error.
 //
 // Use the Scan → build resolver → Render sequence when rendering needs a
 // cross-file index (e.g. wikilinks resolving against every title).
 func (l *Loader) Scan(ctx context.Context) ([]Page, error) {
 	if l.Source == nil {
-		return nil, fmt.Errorf("content: Loader.Source is required")
+		return nil, fmt.Errorf("view: Loader.Source is required")
 	}
 
-	l.md = l.Mark.build()
+	l.md = l.Mark.Build()
 
 	var pages []Page
 
@@ -79,12 +81,12 @@ func (l *Loader) Scan(ctx context.Context) ([]Page, error) {
 
 		raw, err := fs.ReadFile(l.Source, p)
 		if err != nil {
-			return fmt.Errorf("content: read %s: %w", p, err)
+			return fmt.Errorf("view: read %s: %w", p, err)
 		}
 
-		meta, fmRaw, body, err := splitFrontmatter(raw)
+		meta, fmRaw, body, err := ParseFrontmatter(raw)
 		if err != nil {
-			return fmt.Errorf("content: %s: %w", p, err)
+			return fmt.Errorf("view: %s: %w", p, err)
 		}
 
 		slug := defaultSlug(p)
@@ -117,7 +119,7 @@ func (l *Loader) Scan(ctx context.Context) ([]Page, error) {
 	seen := make(map[string]string, len(pages))
 	for _, p := range pages {
 		if first, dup := seen[p.Slug]; dup {
-			return nil, fmt.Errorf("content: duplicate slug %q (%s and %s)", p.Slug, first, p.Path)
+			return nil, fmt.Errorf("view: duplicate slug %q (%s and %s)", p.Slug, first, p.Path)
 		}
 
 		seen[p.Slug] = p.Path
@@ -126,12 +128,12 @@ func (l *Loader) Scan(ctx context.Context) ([]Page, error) {
 	return pages, nil
 }
 
-// Render fills HTML, PlainText, and TOC on pages previously returned by
-// Scan. Rendering between Scan and Render is the caller's window to seed
-// cross-file context into its goldmark extensions.
+// Render fills HTML, PlainText, and TOC on pages previously returned by Scan.
+// Rendering between Scan and Render is the caller's window to seed cross-file
+// context into its goldmark extensions.
 func (l *Loader) Render(ctx context.Context, pages []Page) ([]Page, error) {
 	if l.md == nil {
-		return nil, fmt.Errorf("content: Render called before Scan")
+		return nil, fmt.Errorf("view: Render called before Scan")
 	}
 
 	for i := range pages {
@@ -142,7 +144,7 @@ func (l *Loader) Render(ctx context.Context, pages []Page) ([]Page, error) {
 		if l.BodyTransform != nil {
 			body, err := l.BodyTransform(pages[i], pages[i].body)
 			if err != nil {
-				return nil, fmt.Errorf("content: transform %s: %w", pages[i].Path, err)
+				return nil, fmt.Errorf("view: transform %s: %w", pages[i].Path, err)
 			}
 
 			pages[i].body = body
@@ -156,8 +158,8 @@ func (l *Loader) Render(ctx context.Context, pages []Page) ([]Page, error) {
 	return pages, nil
 }
 
-// Load is Scan followed by Render — the one-shot convenience for content
-// that needs no cross-file render context.
+// Load is Scan followed by Render — the one-shot convenience for content that
+// needs no cross-file render context.
 func (l *Loader) Load(ctx context.Context) ([]Page, error) {
 	pages, err := l.Scan(ctx)
 	if err != nil {
@@ -167,13 +169,13 @@ func (l *Loader) Load(ctx context.Context) ([]Page, error) {
 	return l.Render(ctx, pages)
 }
 
-// RenderInline renders a snippet of markdown (typically a frontmatter
-// value such as an infobox entry) through the loader's pipeline and
-// returns the HTML with the surrounding paragraph wrapper removed.
-// Call it after Scan, which builds the pipeline.
+// RenderInline renders a snippet of markdown (typically a frontmatter value
+// such as an infobox entry) through the loader's pipeline and returns the HTML
+// with the surrounding paragraph wrapper removed. Call it after Scan, which
+// builds the pipeline.
 func (l *Loader) RenderInline(source string) (template.HTML, error) {
 	if l.md == nil {
-		return "", fmt.Errorf("content: RenderInline called before Scan")
+		return "", fmt.Errorf("view: RenderInline called before Scan")
 	}
 
 	src := []byte(source)
@@ -181,7 +183,7 @@ func (l *Loader) RenderInline(source string) (template.HTML, error) {
 
 	var buf bytes.Buffer
 	if err := l.md.Renderer().Render(&buf, src, doc); err != nil {
-		return "", fmt.Errorf("content: render inline: %w", err)
+		return "", fmt.Errorf("view: render inline: %w", err)
 	}
 
 	out := strings.TrimSpace(buf.String())
@@ -190,13 +192,13 @@ func (l *Loader) RenderInline(source string) (template.HTML, error) {
 	return template.HTML(out), nil //nolint:gosec // G203: rendered markdown is author-supplied content, escaped unless Markdown.Unsafe is set
 }
 
-// ContextPath is the parser.Context key under which Render stores the
-// current page's source path. Extensions that need per-page context (for
-// example rewriting relative links) read it with PagePath.
+// ContextPath is the parser.Context key under which Render stores the current
+// page's source path. Extensions that need per-page context (for example
+// rewriting relative links) read it with PagePath.
 var ContextPath = parser.NewContextKey()
 
-// PagePath returns the source path of the page currently being rendered
-// from a parser context, or "" outside a page render.
+// PagePath returns the source path of the page currently being rendered from a
+// parser context, or "" outside a page render.
 func PagePath(pc parser.Context) string {
 	v, ok := pc.Get(ContextPath).(string)
 	if !ok {
@@ -206,28 +208,39 @@ func PagePath(pc parser.Context) string {
 	return v
 }
 
-// renderPage parses the page body once and derives HTML, TOC, and
-// plaintext from the single AST.
+// renderPage parses the page body once and derives HTML, TOC, and plaintext
+// from the single AST.
 func renderPage(md goldmark.Markdown, p *Page) error {
-	pc := parser.NewContext()
-	pc.Set(ContextPath, p.Path)
-
-	doc := md.Parser().Parse(text.NewReader(p.body), parser.WithContext(pc))
-
-	var buf bytes.Buffer
-	if err := md.Renderer().Render(&buf, p.body, doc); err != nil {
-		return fmt.Errorf("content: render %s: %w", p.Path, err)
+	html, toc, plain, err := renderMarkdownBody(md, p.Path, p.body)
+	if err != nil {
+		return err
 	}
 
-	p.HTML = template.HTML(buf.String()) //nolint:gosec // G203: rendered markdown is author-supplied content, escaped unless Markdown.Unsafe is set
-	p.TOC = collectTOC(doc, p.body)
-	p.PlainText = collectText(doc, p.body)
+	p.HTML = html
+	p.TOC = toc
+	p.PlainText = plain
 
 	return nil
 }
 
-// collectTOC walks the AST for headings. Auto-heading-IDs are assigned
-// at parse time, so the ids read here match the rendered HTML anchors.
+// renderMarkdownBody parses body once and derives HTML, TOC, and plaintext
+// from the single AST. pagePath is exposed to extensions via PagePath.
+func renderMarkdownBody(md goldmark.Markdown, pagePath string, body []byte) (template.HTML, []Heading, string, error) {
+	pc := parser.NewContext()
+	pc.Set(ContextPath, pagePath)
+
+	doc := md.Parser().Parse(text.NewReader(body), parser.WithContext(pc))
+
+	var buf bytes.Buffer
+	if err := md.Renderer().Render(&buf, body, doc); err != nil {
+		return "", nil, "", fmt.Errorf("view: render %s: %w", pagePath, err)
+	}
+
+	return template.HTML(buf.String()), collectTOC(doc, body), collectText(doc, body), nil //nolint:gosec // G203: rendered markdown is author-supplied content, escaped unless Markdown.Unsafe is set
+}
+
+// collectTOC walks the AST for headings. Auto-heading-IDs are assigned at
+// parse time, so the IDs read here match the rendered HTML anchors.
 func collectTOC(doc ast.Node, src []byte) []Heading {
 	var out []Heading
 
@@ -256,10 +269,10 @@ func collectTOC(doc ast.Node, src []byte) []Heading {
 	return out
 }
 
-// collectText extracts the body as plain text for search indexing and
-// content tools: text segments (with line breaks preserved), string
-// nodes, code spans, and code block lines. Block boundaries become
-// newlines so words from adjacent blocks don't fuse.
+// collectText extracts the body as plain text for search indexing and content
+// tools: text segments (with line breaks preserved), string nodes, code spans,
+// and code block lines. Block boundaries become newlines so words from
+// adjacent blocks don't fuse.
 func collectText(doc ast.Node, src []byte) string {
 	var b strings.Builder
 
@@ -308,8 +321,8 @@ func collectText(doc ast.Node, src []byte) string {
 	return strings.TrimSpace(b.String())
 }
 
-// writeBlockLines appends a code block's raw lines. Code blocks store
-// their content as line segments, not child text nodes.
+// writeBlockLines appends a code block's raw lines. Code blocks store their
+// content as line segments, not child text nodes.
 func writeBlockLines(b *strings.Builder, n ast.Node, src []byte) {
 	b.WriteByte('\n')
 
@@ -322,8 +335,7 @@ func writeBlockLines(b *strings.Builder, n ast.Node, src []byte) {
 	b.WriteByte('\n')
 }
 
-// nodeText concatenates the text of a node's children (headings, code
-// spans).
+// nodeText concatenates the text of a node's children (headings, code spans).
 func nodeText(n ast.Node, src []byte) string {
 	var b strings.Builder
 
