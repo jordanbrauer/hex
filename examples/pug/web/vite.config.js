@@ -9,7 +9,7 @@ export default defineConfig({
         emptyOutDir: true,
         manifest: false,
         rollupOptions: {
-            input: "resources/js/app.js",
+            input: "resources/js/app.ts",
             output: {
                 entryFileNames: "js/app.js",
                 chunkFileNames: "js/[name].js",

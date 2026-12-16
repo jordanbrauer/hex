@@ -6,16 +6,23 @@ class HelloDemo {
   count = 0;
   open = true;
 
-  increment() {
+  increment(): void {
     this.count += 1;
   }
 
-  toggle() {
+  toggle(): void {
     this.open = !this.open;
   }
 }
 
 Alpine.data("helloDemo", () => new HelloDemo());
+
+declare global {
+  interface Window {
+    Alpine: typeof Alpine;
+    htmx: typeof htmx;
+  }
+}
 
 window.Alpine = Alpine;
 window.htmx = htmx;

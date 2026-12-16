@@ -4,7 +4,7 @@ title: Add the pug HTMX + Alpine hello-world example
 status: Done
 assignee: []
 created_date: '2026-12-16T00:04:00Z'
-updated_date: '2026-12-16T00:06:00Z'
+updated_date: '2026-12-16T00:07:00Z'
 labels:
   - examples
   - pug
@@ -43,6 +43,8 @@ Added examples/pug: Pug layout/page, feature mixin, self-updating time component
 Moved Alpine state/methods into Alpine.data("helloDemo", ...) in web/resources/js/app.js; Pug references x-data="helloDemo" and @click methods increment/toggle.
 
 Switched the Alpine demo from an object literal to a HelloDemo class instance returned by Alpine.data("helloDemo", () => new HelloDemo()); public fields stay reactive and methods live on the prototype.
+
+Converted the pug example frontend to TypeScript: resources/js/app.ts, tsconfig.json, typescript + @types/alpinejs dev deps, typed HelloDemo class; Vite input updated; pnpm typecheck/build and frozen lockfile pass.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
