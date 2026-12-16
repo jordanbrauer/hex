@@ -288,6 +288,10 @@ man:
         echo "→ man/$base"; \
     done
 
+# Print internal coupling metrics and enforce package boundary rules.
+arch:
+    go test -v -run '^TestArchitecture_' ./
+
 # Full pre-commit gate: lint (fmt-check + lua-check + man-check + golangci-lint), vet, race tests and examples.
 check: lint vet race examples
 

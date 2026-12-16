@@ -6,8 +6,8 @@ created_date: '2026-12-16T19:13:00Z'
 ---
 # Architecture coupling checks and capability inventory
 
-**Status:** agreed direction — planning only. No architecture check or resource
-model is implemented by this document.
+**Status:** agreed direction — baseline architecture check implemented in
+`architecture_test.go`; resource/model design follows separately in doc-13.
 
 **Date:** 2026-12-16
 
@@ -158,6 +158,26 @@ is already good:
 This baseline is directional evidence, not a mandate to preserve aggregate
 numbers. The per-package role manifest and fitness gates are the durable
 artifacts.
+
+### 2.6 Implemented baseline check
+
+The first baseline fitness gate lives in `architecture_test.go` at the repo
+root and runs automatically under `go test ./...`; `just arch` runs it verbosely
+to print the current fan-in/fan-out metrics. It enforces the direction rules
+against the internal import graph (`go list -json ./...`):
+
+- core packages must not import transport/UI/tooling packages (`web`, `mcp`,
+  `cli`, `tui`, `gen`, `cmd`) or provider glue (`*/provider`/`provider`);
+- non-Lua packages must not import the Lua runtime/bindings;
+- `view` core has no internal imports; `content` only imports `view`;
+- provider glue, `site` profiles, generators, `cmd`, examples, and test harnesses
+  are exempt from the core-direction rule;
+- one explicit exception is recorded with a reason:
+  `lua/repl -> tui/components/repl` (REPL presentation uses the TUI component).
+
+The check reports the coupling baseline but does not enforce aggregate numeric
+thresholds yet; thresholds should be derived from benchmarks/architecture
+review, not hard-coded prematurely.
 
 ## 3. Capability inventory
 
