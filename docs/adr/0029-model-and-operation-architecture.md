@@ -15,13 +15,19 @@ Hex adopted a **model-first** application architecture:
   hooks, and a repository port. The public term is **Model**; “resource” is not
   used to avoid colliding with frontend `web/resources/` vocabulary.
 - **Actions** are operations over a model. Laravel resource names
-  (`index`, `show`, `store`, `update`, `destroy`) are generated defaults but are
-  not enforced. Custom actions are Go-first; Lua-defined actions are deferred.
-- **Struct tags and cached reflection** define the shared schema. Tags use
-  `model` for model semantics plus standard `json`/`lua`/`db`/`validate` tags;
-  existing `lua/conv` tag behavior is preserved. Reflection follows standard
-  `reflect` practices, runs once at registration into an immutable schema, and
-  does not introduce runtime code generation or unsafe behavior.
+  (`index`, `show`, `store`, `update`, `destroy`) are generated defaults by
+  `model.Define[T]()` but are not enforced; options can whitelist/disable/rename
+  defaults and add custom actions. Custom actions are Go-first; Lua-defined
+  actions are deferred.
+- **Struct tags and cached reflection** define the shared schema. `model` holds
+  model semantics (`primary`, `readonly`, `transient`, relations), `httpx`
+  holds HTTP/OpenAPI names/visibility, `lua`/`cli`/`db` hold surface mappings,
+  and `validate` holds rules parsed into `hex/validate`/zog. Generic
+  `json`/`yaml`/`toml` tags are left untouched and never read by models.
+  Reflection follows standard `reflect` practices, runs once at registration
+  into an immutable schema, and does not introduce runtime code generation or
+  unsafe behavior. IDs are declarative via `model:"primary"`; naming follows
+  Laravel plural/singular conventions via `hex/str`/inflection.
 - **No required model descriptor**: `app/provider/models.go` registers
   `model.Define[T]()` definitions (reflected from the struct/tags). An optional
   definition/options value exists only for customization beyond tags.

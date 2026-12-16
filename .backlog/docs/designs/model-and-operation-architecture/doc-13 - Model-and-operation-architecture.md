@@ -72,7 +72,6 @@ app/
 │   └── adapters.go               # optional adapter providers (sql, http, lua, ...)
 ├── controller/                   # generated/manual HTTP controllers (thin)
 ├── command/                      # Cobra tree + generated model commands
-├── model/                        # optional model-level customization only
 ├── ...
 domain/
 └── widget/
@@ -115,39 +114,61 @@ Existing app code using `domain/` + `infrastructure/` stays valid.
 
 ### 3.1 Tags
 
-The struct is the source of field data; tags carry naming and metadata:
+The struct is the source of field data; tags carry naming and metadata. Model
+tags are deliberately separate from generic `json`/`yaml`/`toml` serialization
+tags, which hex never reads or writes:
 
 ```go
 type Widget struct {
-    ID         string    `model:"id,primary" json:"id" lua:"id" db:"id"`
-    Name       string    `model:"name" json:"name" lua:"name" db:"name" validate:"required,min=2"`
-    PriceCents int       `model:"price_cents" json:"price_cents" lua:"price_cents" db:"price_cents" validate:"min=0"`
-    Status     string    `model:"status" json:"status" lua:"status" db:"status" validate:"oneof=draft published"`
-    CustomerID string    `model:"customer_id" json:"customer_id" lua:"customer_id" db:"customer_id"`
-    Customer   *Customer `model:"customer,belongs_to=customer_id" json:"customer,omitempty" lua:"customer"`
-    Items      []Item    `model:"items,has_many=widget_id" json:"items,omitempty" lua:"items"`
-    CreatedAt  time.Time `model:"created_at,readonly" json:"created_at" lua:"created_at" db:"created_at"`
-    UpdatedAt  time.Time `model:"updated_at,readonly" json:"updated_at" lua:"updated_at" db:"updated_at"`
+    ID          string    `model:"primary" httpx:"id" lua:"id"`
+    Name        string    `httpx:"name" lua:"name" validate:"required,min=2"`
+    PriceCents  int       `validate:"min=0"`
+    Status      string    `validate:"oneof=draft published"`
+    Secret      string    `httpx:"-" lua:"-"`                    // persisted, hidden from HTTP/Lua
+    Computed    string    `model:"transient" httpx:"computed"`   // model/HTTP, not persisted
+    CustomerID  string
+    Customer    *Customer `model:"belongs_to=customer_id" httpx:"customer"`
+    Items       []Item    `model:"has_many=widget_id" httpx:"items"`
+    CreatedAt   time.Time `model:"readonly" httpx:"created_at"`
+    UpdatedAt   time.Time `model:"readonly" httpx:"updated_at"`
+    DisplayName string    `db:"display_name"`                    // SQL column override only
 }
 ```
 
 Tag responsibilities:
 
-- `model:"..."` — model semantics only: `primary`/`id`, `readonly`/`immutable`,
-  relation kind and key mapping (`belongs_to=...`, `has_many=...`), skip
-  (`model:"-"`), and minimal model flags such as defaults where unavoidable.
-- Standard `json`, `lua`, `db` tags — per-surface names. Existing `lua/conv`
-  already honors `lua:"name"` and `lua:"-"`; keep that contract. `db` maps to SQL
-  columns; `json` maps to HTTP/JSON/OpenAPI.
-- `validate:"..."` — validation rules, parsed into the existing
-  `validate`/zog schema or custom validators. Validation runs before any write
-  transaction opens.
-- Optional `cli:"..."` (or `model:"-"`/`json:"-"`) can hide/rename CLI flags
-  where the default snake_case flag name is not appropriate.
-- Missing tags default to snake_case of the Go field name (shared naming helper
-  backed by `github.com/jinzhu/inflection` for model plural/table/route names).
-- `model:"-"` hides a field from the model layer; surface-specific `-` hides it
-  only from that surface.
+- `model:"..."` — model semantics only: `primary` (exactly one ID field per
+  model), `readonly`/`immutable`, `transient` (model/surface output but not
+  persisted), relation kind/key mapping (`belongs_to=...`, `has_many=...`,
+  `many_to_many=...`), and skip (`model:"-"`, hidden from the model entirely).
+- `httpx:"..."` — hex HTTP/JSON/OpenAPI surface name, visibility (`-`), and
+  optional output flags. `json`, `yaml`, and `toml` tags are left untouched for
+  the user's own serializers and are never consulted by model adapters.
+- `lua:"..."` — Lua surface name/visibility; existing `lua/conv` honors
+  `lua:"name"` and `lua:"-"`.
+- `cli:"..."` — optional CLI flag/argument naming/visibility.
+- `db:"..."` — SQL adapter column mapping/visibility (`db:"-"` skips only the
+  SQL adapter; prefer `model:"transient"` for storage-agnostic non-persistence).
+- `validate:"..."` — validation rules parsed into `hex/validate`/zog;
+  custom validators are Go callbacks (Laravel-style). Validation runs before any
+  write transaction opens.
+- Missing tags default to snake_case of the Go field name via `hex/str`
+  (backed by `github.com/jinzhu/inflection`). Clarified surface tags override
+  per surface; `model:"-"` hides from all surfaces.
+
+IDs are declarative: a model must explicitly mark exactly one field with
+`model:"primary"`; there is no implicit ID field or auto-generation sugar yet.
+Supported v1 persisted field kinds are basic scalars, `time.Time`, `[]byte`, and
+nullable pointers; named string/int types work as enums with `validate` rules
+for now. Slices are persisted only when tagged as relations; ephemeral slices/
+maps must be marked `model:"transient"` (or `db:"-"` for SQL-only exclusion).
+Unsupported kinds fail schema registration with a clear field error.
+
+Naming follows Laravel conventions via `hex/str` + inflection: plural snake_case
+tables/collections (`Widget` -> `widgets`, `BlogPost` -> `blog_posts`); singular
+snake_case foreign keys (`widget_id`); singular alphabetical pivot tables
+(`role_user`, `post_tag`), with explicit overrides available on model/relation
+options.
 
 No required per-model descriptor file exists. The default definition comes from
 reflection:
@@ -189,7 +210,7 @@ Reflection is a boundary concern; it must stay boring and predictable:
   fresh reflection discovery per request. Existing `lua/conv` remains the Lua
   conversion path; model core does not import Lua or HTTP adapters.
 - Adapter field metadata is shared; `model` semantics are not inferred from
-  `json`/`lua` tags (and vice versa).
+  `httpx`/`lua`/`db`/`json` tags (and vice versa).
 - Do not use reflection for view template data (ADR-0028’s map-root rule stays
   intact); model schemas feed adapters, not arbitrary template reflection.
 
@@ -209,6 +230,15 @@ These are defaults, not a required interface: a model may omit, rename, or
 replace any action, and custom actions are first-class. Go repository methods
 stay idiomatic (`List/Get/Create/Update/Delete`); HTTP/Lua/CLI action names use
 the conventional vocabulary unless overridden.
+
+`model.Define[T]()` with no options registers all five default CRUD actions. No
+model descriptor is required. Options are used only to change defaults:
+`OnlyActions(...)` whitelists, `DisableActions(...)` removes named defaults,
+`WithoutDefaultActions()`/`WithoutCRUD()` disables all defaults, `WithAction(...)`
+adds/replaces a custom action, and `WithTable(...)` / naming options override
+defaults. Adapters may further filter which enabled actions are exposed on a
+surface. Default actions call the repository port methods; if a port cannot
+satisfy an enabled action, model registration fails fast.
 
 Each action has:
 
@@ -279,8 +309,8 @@ Persistence adapter code:
 - `hex make model widget --adapter sqlite|postgres` (or the existing
   `hex make adapter widget --dialect ...`) emits
   `infrastructure/<dialect>/widget_repository.go` with basic CRUD queries.
-- No SQL adapter lives in `domain/widget/` or `app/model/`; domain only owns the
-  port. Basic generated queries map columns from `db` tags; no query DSL,
+- No SQL adapter lives in `domain/widget/`; domain only owns the port. Basic
+  generated queries map columns from `db` tags; no query DSL,
   filtering/pagination framework, or relation-loading DSL in the first slice.
 - Migrations are raw SQL artifacts generated from the field/relation metadata at
   scaffold time; runtime never reflects models to run migrations.
@@ -458,11 +488,10 @@ Recommended order (the first two prerequisites are now implemented):
 
 Open follow-ups:
 
-- Finalize exact Go API for `model.Define[T]`/customization options and the
-  `model`/surface tag parser (including validation tag integration). Inputs
-  still needed from the owner: ID type/generation, supported Go field types,
-  validation tag syntax/rules, relation tag syntax, surface hiding/CLI naming,
-  and default table/plural overrides.
+- Finalize the exact Go API names for `model.Define[T]` options and custom
+  action descriptors; the tag contract (ID declared via `model:"primary"`,
+  `httpx`/`lua`/`cli`/`db`/`validate`, relations, transient fields, naming,
+  validation callbacks) is settled.
 - Pick the first vertical slice as **framework infrastructure + consumer
   example**, not a framework-owned model: build the minimal `hex/model`
   runtime/provider/adapters/generator, then add an example app whose own
