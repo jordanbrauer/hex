@@ -1,0 +1,121 @@
+{
+  "groups": {
+    "customers": {
+      "actions": {
+        "destroy": {
+          "flags": [],
+          "use": "destroy <id>"
+        },
+        "index": {
+          "flags": [
+            "limit",
+            "offset"
+          ],
+          "use": "index"
+        },
+        "show": {
+          "flags": [],
+          "use": "show <id>"
+        },
+        "store": {
+          "flags": [
+            "id",
+            "name"
+          ],
+          "use": "store"
+        },
+        "update": {
+          "flags": [
+            "name"
+          ],
+          "use": "update <id>"
+        }
+      },
+      "order": [
+        "destroy",
+        "index",
+        "show",
+        "store",
+        "update"
+      ],
+      "short": "Run Customer model actions."
+    },
+    "widgets": {
+      "actions": {
+        "destroy": {
+          "flags": [],
+          "use": "destroy <widget_id>"
+        },
+        "echo": {
+          "flags": [],
+          "use": "echo <value>"
+        },
+        "index": {
+          "flags": [
+            "limit",
+            "offset"
+          ],
+          "use": "index"
+        },
+        "ping": {
+          "flags": [],
+          "use": "ping"
+        },
+        "publish": {
+          "flags": [
+            "id",
+            "channel",
+            "request_id",
+            "dry_run",
+            "labels",
+            "scheduled_at",
+            "toggles"
+          ],
+          "use": "publish"
+        },
+        "show": {
+          "flags": [],
+          "use": "show <widget_id>"
+        },
+        "store": {
+          "flags": [
+            "widget_id",
+            "name",
+            "price_cents",
+            "status",
+            "customer_id",
+            "label",
+            "blob",
+            "note",
+            "priority"
+          ],
+          "use": "store"
+        },
+        "update": {
+          "flags": [
+            "name",
+            "price_cents",
+            "status",
+            "customer_id",
+            "label",
+            "blob",
+            "note",
+            "priority"
+          ],
+          "use": "update <widget_id>"
+        }
+      },
+      "order": [
+        "destroy",
+        "echo",
+        "index",
+        "ping",
+        "publish",
+        "show",
+        "store",
+        "update"
+      ],
+      "short": "Run Widget model actions."
+    }
+  }
+}

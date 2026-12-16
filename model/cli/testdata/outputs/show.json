@@ -1,0 +1,15 @@
+{
+  "blob": "aGk=",
+  "computed": "server-computed",
+  "created_at": "2026-01-02T03:04:05Z",
+  "customer": {"id": "c1", "name": "Customer"},
+  "customer_id": "c1",
+  "items": [{"id": "i1", "widget_id": "w1"}],
+  "label": "Sprocket Display",
+  "name": "Sprocket",
+  "note": "memo",
+  "price_cents": 1200,
+  "priority": 2,
+  "status": "draft",
+  "widget_id": "w1"
+}

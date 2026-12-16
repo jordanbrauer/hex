@@ -1,7 +1,7 @@
 # ADR 0029 — Model-first domain and operation architecture
 
 - **Status:** Accepted
-- **Packages:** `hex/model`, `hex/model/provider`, `hex/model/http`, `hex/model/openapi`, `hex/model/mcp`, `hex/model/lua`, `hex/model/lua/provider`, `hex/view`, `hex/lua`, `hex/cli`, `hex/web`, `hex/mcp`, `hex/asset`, `cmd/hex`
+- **Packages:** `hex/model`, `hex/model/provider`, `hex/model/http`, `hex/model/openapi`, `hex/model/mcp`, `hex/model/lua`, `hex/model/lua/provider`, `hex/model/cli`, `hex/view`, `hex/lua`, `hex/cli`, `hex/web`, `hex/mcp`, `hex/asset`, `cmd/hex`
 - **Supersedes:** decision-17 (Huma adoption removed) and decision-28's open operation/controller framing (the operation catalog is now the model action catalog)
 - **Design:** [`doc-13`](../../.backlog/docs/designs/model-and-operation-architecture/doc-13%20-%20Model-and-operation-architecture.md)
 - **Tracker:** planning only — implementation is tracked separately

@@ -1,0 +1,16 @@
+{
+  "channel": "email",
+  "dry_run": true,
+  "id": "w1",
+  "labels": [
+    "alpha",
+    "beta"
+  ],
+  "published": true,
+  "request_id": "req-1",
+  "scheduled_at": "2026-02-03T04:05:06Z",
+  "toggles": [
+    true,
+    false
+  ]
+}
