@@ -5,4 +5,4 @@ title: "HTTP API & OpenAPI"
 
 ## Description
 
-Typed HTTP operations, generated OpenAPI 3.1, and an API-docs surface in hex sites. Prerequisite: upgrade hex/web to Echo v5 (Huma v2.39+ adapters target v5). Then a thin hex/api wrapper over Huma, a custom API-docs page/tab in site themes, and a decision on Huma's MCP bridge vs hex/mcp.
+Model-first HTTP/OpenAPI projection: an Echo v5 adapter over model actions with schema-driven binding/validation and programmatic OpenAPI 3.1 generation (no Huma), an API-docs page/tab in site themes consuming the spec, and a model-action projection into hex/mcp. Echo v5 prerequisite is complete (TASK-98).

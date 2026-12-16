@@ -18,8 +18,10 @@ We rejected the "thin" alternative because every hex service needs the same midd
 
 ### Echo v5
 
-TASK-98 upgraded the wrapper from Echo v4 to Echo v5 as the prerequisite for
-Huma and `hex/api` (decision-17). Echo v5 changes `Context` from an interface
+TASK-98 upgraded the wrapper from Echo v4 to Echo v5. Huma and the original
+`hex/api` Huma-wrapper plan (decision-17) were later superseded by the
+model-first HTTP/OpenAPI adapter in ADR-0029; Echo v5 remains the HTTP server
+baseline. Echo v5 changes `Context` from an interface
 to a concrete struct and reshapes several middleware and response contracts, so
 this is a breaking change for hex consumers and scaffolded apps. There is no
 alias or compatibility layer: `Server.Echo()` returns the v5 `*echo.Echo`, and
@@ -57,11 +59,12 @@ the scaffolded templates and examples emit v5 handlers.
 
 The framework needs one place that owns the HTTP server, the shared middleware
 stack, health probes, and the graceful drain, without dictating app layout.
-The Echo v5 upgrade keeps that scope unchanged while aligning the wrapper with
-the adapter target Huma requires (decision-17). Echo v5's simplified server
-lifecycle moved startup configuration out of the `Echo` struct into
-`StartConfig`; `hex/web` retains its own `Start`/`Shutdown` surface by owning
-the `*http.Server`, preserving the provider lifecycle contract.
+The Echo v5 upgrade keeps that scope unchanged; Huma was originally expected to
+use the v5 adapter but was later dropped from the model HTTP/OpenAPI direction
+(ADR-0029). Echo v5's simplified server lifecycle moved startup configuration
+out of the `Echo` struct into `StartConfig`; `hex/web` retains its own
+`Start`/`Shutdown` surface by owning the `*http.Server`, preserving the
+provider lifecycle contract.
 
 ## Consequences
 
@@ -74,4 +77,5 @@ the `*http.Server`, preserving the provider lifecycle contract.
 - The wrapper stays thin: `Echo()` remains the escape hatch, `Options` owns the
   hex-standard middleware order, and `hex/web/provider` still wires startup and
   shutdown through the `Shutdowner` lifecycle.
-- Huma and `hex/api` work (TASK-99) can now target the Echo v5 adapter.
+- The model HTTP/OpenAPI adapter (TASK-99) targets Echo v5 directly; Huma is
+  no longer a framework dependency or direction.

@@ -455,7 +455,7 @@ adds code reference later.
 
 - CLI: Cobra command tree, flags, args, examples, hidden/internal filtering.
 - Lua: module descriptors, params/returns, records, LuaDoc.
-- OpenAPI: after m-7 (Echo v5/Huma), operations and schemas.
+- OpenAPI: after the model HTTP adapter (Echo v5 + programmatic OpenAPI 3.1), operations and schemas.
 - Code: later, via Go packages/types/doc analysis.
 
 ### 9.2 Generated entries
@@ -775,7 +775,7 @@ for grooming:
 - decision-9 — theme rendering via `hex/view`; default theme stays
   html/template; Jade supported.
 - decision-11 — frontend is generator scaffolding; hex embeds nothing.
-- decision-17 — Huma/OpenAPI; custom API docs tab.
+- decision-17 — superseded: programmatic OpenAPI 3.1 over model actions; custom API docs tab.
 - decision-22 — generated reference docs from introspection (proposed).
 - decision-23 — code reference/intelligence (proposed).
 
@@ -791,7 +791,7 @@ for grooming:
 - TASK-68/69/79 — docs/wiki project, CI, release artifact.
 - TASK-64/65/66 — asset, frontend generator, init frontend.
 - TASK-85 — generator option matrix (Jade icebox).
-- TASK-98/99/100 — Echo v5, Huma/OpenAPI, API tab.
+- TASK-98/99/100 — Echo v5, model HTTP/OpenAPI adapter, API tab.
 - TASK-114/61 — Jade fork and hex adoption.
 - TASK-119/129 — `hex/gen` library and consumer catalogue.
 - TASK-89/90/154 — site feeds/sitemap, request hooks, redirects.

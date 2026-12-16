@@ -16,7 +16,7 @@ ordinal: 110000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Milestone "Lua API parity" catch-all. These packages have Go providers but their Lua surface is questionable: web (server lifecycle vs script control), view (template rendering from Lua?), content (loader vs site engine already exposes pages), mcp (server/tool registration; Huma-MCP bridge in TASK-101 may change the story), telemetry (tracing/metrics from scripts?). One assessment ticket: for each, decide ship/never/needs-demand with a one-paragraph rationale, and split concrete tickets for the ones worth doing. Do not build bindings under this ticket.
+Milestone "Lua API parity" catch-all. These packages have Go providers but their Lua surface is questionable: web (server lifecycle vs script control), view (template rendering from Lua?), content (loader vs site engine already exposes pages), mcp (server/tool registration; TASK-101 model-action MCP adapter shapes the story), telemetry (tracing/metrics from scripts?). One assessment ticket: for each, decide ship/never/needs-demand with a one-paragraph rationale, and split concrete tickets for the ones worth doing. Do not build bindings under this ticket.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

@@ -47,7 +47,7 @@ Four layers, with authorization enforced at the framework's edges:
    default deny and resource-scoped ownership/ABAC checks. Keep Casbin as
    the engine (ADR-0011) until a second engine is justified; do not invent a
    policy DSL yet.
-4. **Boundary adapters.** Every transport maps to `(action, HRN)`: HTTP/Huma
+4. **Boundary adapters.** Every transport maps to `(action, HRN)`: HTTP
    operations, CLI commands, Lua module functions (descriptor metadata),
    MCP tools, and actors (`tell`/`request`/`stop`/`inspect` against an actor
    HRN). CLI/REPL run as a system principal by default; HTTP needs a real
@@ -64,7 +64,7 @@ policy model, but authorization must not depend on the actor runtime.
 2. `hex/authz` + `hex/resource`: principal context, HRN type, registry,
    Casbin facade, system principal; one real resource kind and one enforced
    transport as the proof.
-3. Adapters: HTTP/Huma operations, CLI commands, Lua descriptor metadata,
+3. Adapters: HTTP/model actions, CLI commands, Lua descriptor metadata,
    MCP tools; actor HRNs when decision-20 lands.
 4. Introspection integration: decision-22/23 manifests include resources,
    actions and HRNs so generated docs show and link them.

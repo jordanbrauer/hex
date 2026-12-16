@@ -19,7 +19,7 @@ The framework increasingly exposes its own surface as data:
 - **Site:** `site.Site` carries entries, sections, tags, lexicon, graph,
   stats and the search index; wikilinks, aliases, backlinks and dead-link
   detection already work.
-- **HTTP API:** OpenAPI 3.1 via typed Huma operations is planned
+- **HTTP API:** OpenAPI 3.1 via the model HTTP adapter (programmatic schema generation) is planned
   (decision-17, milestone m-7, TASK-98/99) but not built yet.
 
 Today these are separate generators and there is no unified app manifest.
@@ -88,7 +88,7 @@ directions.
   generated entries?
 - **Scope/filtering:** hidden CLI commands, internal flags, deprecated Lua
   functions, non-public API operations; per-app opt-in vs framework-only.
-- **Ordering/dependency:** OpenAPI is gated on m-7 (Echo v5/Huma); Lua is
+- **Ordering/dependency:** OpenAPI is gated on m-7 (Echo v5/model adapter); Lua is
   complete only after TASK-104/124/125/112. Should the first version ship
   CLI+Lua and add API later?
 - **Drift/versioning:** build-time generation in CI vs committed artifacts;

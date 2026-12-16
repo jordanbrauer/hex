@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Packages:** `hex/model`, `hex/model/provider`, `hex/view`, `hex/lua`, `hex/cli`, `hex/web`, `hex/mcp`, `hex/asset`, `cmd/hex`
-- **Supersedes:** decision-28's open operation/controller framing (the operation catalog is now the model action catalog)
+- **Supersedes:** decision-17 (Huma adoption removed) and decision-28's open operation/controller framing (the operation catalog is now the model action catalog)
 - **Design:** [`doc-13`](../../.backlog/docs/designs/model-and-operation-architecture/doc-13%20-%20Model-and-operation-architecture.md)
 - **Tracker:** planning only — implementation is tracked separately
 
@@ -39,15 +39,16 @@ Hex adopted a **model-first** application architecture:
   plugin/domain packages may contribute models/adapters through the same
   registration seam. Surface adapters are providers and resolve the catalog.
 - **Surfaces are projections**: HTTP, Lua/REPL, CLI, MCP, and TUI/views call the
-  same action dispatcher. HTTP uses a thin `hex/api` wrapper over Huma on Echo
-  v5 for OpenAPI 3.1 (no Huma docs UI; configurable `/openapi.json`), with raw
-  Echo controllers as the escape hatch. Lua model adapters programmatically
-  build existing `lua.Module` descriptors and use `lua/provider`, `lua/conv`,
-  and `hex/gen` Teal stubs; CLI adapters programmatically build Cobra commands
-  using the existing `cli`/plugin command patterns. MCP registers selected
-  model actions on `hex/mcp` directly (no `huma/mcp` bridge) alongside custom
-  tools. Hand-written descriptors/commands remain supported alongside generated
-  ones.
+  same action dispatcher. HTTP is an Echo v5 adapter over model actions that
+  binds/validates input from `httpx` tags and programmatically generates
+  OpenAPI 3.1 at `/openapi.json` (no external API/DTO framework, no Go-codegen
+  component in the model path), with raw Echo controllers as the escape hatch.
+  Lua model adapters programmatically build existing `lua.Module` descriptors
+  and use `lua/provider`, `lua/conv`, and `hex/gen` Teal stubs; CLI adapters
+  programmatically build Cobra commands using the existing `cli`/plugin command
+  patterns. MCP registers selected model actions on `hex/mcp` directly
+  alongside custom tools. Hand-written descriptors/commands remain supported
+  alongside generated ones.
 - **Code generation remains code-over-configuration** (Laravel/Rails/Phoenix
   style), with `github.com/jinzhu/inflection` backing pluralization/naming.
   Generated code is owned, editable application source.
@@ -85,10 +86,11 @@ architecture diagrams.
   default, avoiding provider boilerplate while retaining plugin contribution.
 - The first implementation is a vertical slice with two halves: framework
   `hex/model` infrastructure/generators plus an example consumer app owning its
-  own model, port, SQL adapter, migration, provider registration, HTTP/OpenAPI
-  (Huma projection) and Lua/REPL projections. No application model type ships
-  in the framework; CLI/MCP/TUI/view projections follow. Transaction performance
-  under load is to be benchmarked and documented with per-action opt-outs.
+  own model, port, SQL adapter, migration, provider registration, Echo
+  HTTP/OpenAPI projection (programmatic OpenAPI 3.1) and Lua/REPL projections.
+  No application model type ships in the framework; CLI/MCP/TUI/view projections
+  follow. Transaction performance under load is to be benchmarked and documented
+  with per-action opt-outs.
 - A non-SQL storage adapter and multiple backend/connection support are future
   validation topics; raw SQL migrations remain a SQL-adapter concern and do not
   define the repository contract.

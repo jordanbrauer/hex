@@ -349,18 +349,19 @@ The model infrastructure follows the existing utility/subsystem taxonomy
   using the existing `cli`/`lua/plugin` command-building conventions; handlers
   call the same dispatcher and format results/errors. Users can still hand-write
   Cobra commands and Lua CLI plugins; generated and manual commands coexist.
-- **HTTP/OpenAPI:** the HTTP projection uses a thin `hex/api` wrapper over Huma
-  on Echo v5. Model actions are the operation contract; Huma derives OpenAPI
-  3.1 from the generated/typed action input/output structs and runs on the same
-  Echo middleware stack. Huma's docs UI/renderer is never exposed; the spec is
-  at a configurable `/openapi.json`. Raw Echo controllers remain the escape
-  hatch/generated code-first option. Huma is an adapter, not the operation
-  model. The site API-docs tab consumes this spec.
+- **HTTP/OpenAPI:** the HTTP projection is an adapter over model actions on
+  Echo v5. The adapter binds path/query/header/body fields using `httpx` tags,
+  validates through `hex/validate`, maps errors to RFC 9457 `problem+json`, and
+  programmatically generates OpenAPI 3.1 from the cached model/action schema at
+  a configurable `/openapi.json`. There is no external operation/DTO framework
+  and no Go-codegen component in the model path. Raw Echo controllers remain the
+  escape hatch/generated code-first option. The site API-docs tab consumes this
+  spec.
 - **MCP:** `hex/mcp` remains the general MCP server (`mcp-go` provider at
   `/mcp`, custom tools/resources supported). A model/MCP adapter registers
   selected model actions as MCP tools from the cached schema/action catalog and
   executes the same Go action dispatcher directly — no internal HTTP round trip
-  and no `huma/mcp` dependency. Existing site/custom tools coexist.
+  and no external MCP bridge dependency. Existing site/custom tools coexist.
 - **CLI/MCP/TUI sequencing:** CLI uses Cobra builders over the same dispatcher;
   MCP registers model actions on `hex/mcp`; TUI/views are later renderers.
 - **Lua vs JS:** Lua is a server-side adapter/caller; Alpine/HTMX remain browser
@@ -450,9 +451,9 @@ Recommended order (the first two prerequisites are now implemented):
    validation/errors, hooks/transactions.
 3. `hex make model` generator templates + a consumer example app owning its
    model/port/SQLite adapter/raw migration/provider wiring.
-4. HTTP/OpenAPI projection via `hex/api` + Huma and Lua/REPL projection via
-   `lua.Module` + generated Teal stubs; CLI Cobra projection; MCP adapter on
-   `hex/mcp`; TUI/views afterwards.
+4. HTTP/OpenAPI projection on Echo 5 with programmatic OpenAPI 3.1 (no Huma),
+   and Lua/REPL projection via `lua.Module` + generated Teal stubs; CLI Cobra
+   projection; MCP adapter on `hex/mcp`; TUI/views afterwards.
 5. Non-SQL adapter / multiple backend experiment.
 
 Open follow-ups:
@@ -481,6 +482,6 @@ Open follow-ups:
 - Decide how actions/errors/policies map into the future authz/principal model
   (decision-24).
 - Update the old m-7 tickets to the model projection story: TASK-99 is the
-  Huma HTTP/OpenAPI adapter over model actions, TASK-100 is the API-docs tab
-  consuming the spec, and TASK-101's `huma/mcp` evaluation is superseded by
-  `hex/mcp` model-action projection.
+  Echo HTTP/OpenAPI adapter over model actions (programmatic OpenAPI 3.1),
+  TASK-100 is the API-docs tab consuming the spec, and TASK-101 is the model
+  action → `hex/mcp` adapter (no external MCP bridge).
