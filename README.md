@@ -170,10 +170,13 @@ Runnable example apps under [`examples/`](./examples):
   app gets for free.
 - [`examples/swapi`](./examples/swapi) — a Star Wars API demo, scaffolded
   via `hex init`, serving the classic SWAPI dataset out of a SQLite file.
-- [`examples/jade-lua`](./examples/jade-lua) — a minimal fullstack Jade/Pug +
-  Lua demo: a Pug layout/page and greeting mixin, a root `.lua` data file, an
-  Alpine counter/toggle, an HTMX server-time refresh, and a Vite-bundled
-  frontend. A hello-world version of the Jade+Lua workflow.
+- [`examples/pug`](./examples/pug) — the Pug + HTMX + Alpine hello world: a
+  server-rendered Pug page, a feature mixin, an Alpine counter/toggle, and a
+  self-updating HTMX time component rendered from its own Pug template, with a
+  Vite-bundled frontend. No Lua template scripts.
+- [`examples/jade-lua`](./examples/jade-lua) — the same hello-world shape with
+  a root `.lua` data file driving the greeting, for when template data/functions
+  belong in Lua rather than Go.
 - [`examples/wiki`](./examples/wiki) — a complete documentation site
   (content + brand theme, no Go code) built and previewed by `hex gen docs`:
   frontmatter structure, wikilinks, callouts, infoboxes, freshness,

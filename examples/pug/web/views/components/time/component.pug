@@ -1,0 +1,9 @@
+div#time-component.time-component
+  span Server time:
+  strong#time= Time
+  button.btn(
+    type="button"
+    hx-get="/time"
+    hx-target="#time-component"
+    hx-swap="outerHTML"
+  ) Refresh

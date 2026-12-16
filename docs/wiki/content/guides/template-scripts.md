@@ -20,7 +20,8 @@ The mechanics are in [[Lua template scripts]]; the engine API is in [[Views]].
 The runnable [`examples/jade-lua`](https://github.com/jordanbrauer/hex/tree/main/examples/jade-lua)
 app is a minimal hello-world fullstack demo: a Pug layout/page with a greeting
 mixin, a root Lua data file, an Alpine counter/toggle, and an HTMX server-time
-refresh.
+refresh. [`examples/pug`](https://github.com/jordanbrauer/hex/tree/main/examples/pug)
+is the same shape without Lua template scripts, for comparison.
 
 ## Before you start
 

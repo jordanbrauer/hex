@@ -1,0 +1,18 @@
+{
+    "name": "pug-web",
+    "private": true,
+    "type": "module",
+    "packageManager": "pnpm@9.15.0",
+    "description": "Frontend for the pug example: Vite bundles Alpine + htmx into dist/web; CSS and JS source live under resources/.",
+    "scripts": {
+        "build": "vite build",
+        "dev": "vite build --watch"
+    },
+    "dependencies": {
+        "alpinejs": "^3.14.9",
+        "htmx.org": "^2.0.4"
+    },
+    "devDependencies": {
+        "vite": "^6.0.0"
+    }
+}

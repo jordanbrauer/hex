@@ -698,8 +698,9 @@ because the engine's own order is unspecified. The Markdown page keeps
   `view/md/md_test.go`, `view/md/adapter_test.go`, `view/jade/jade_test.go`
 - Example: `examples/swapi/app/provider/view.go` embeds views and installs the
   provider; `examples/swapi/app/controller/controllers.go` renders pages;
-  `examples/wiki/` demonstrates theme template scripts; `examples/jade-lua/`
-  shows a minimal Pug layout/page + greeting mixin with root Lua data, Alpine
-  state, and an HTMX server-time refresh.
+  `examples/wiki/` demonstrates theme template scripts; `examples/pug/` shows a
+  minimal Pug layout/page + feature mixin with an HTMX time component template
+  and Alpine state; `examples/jade-lua/` adds a root Lua data file to the same
+  hello-world shape.
 - Related: [[Lua template scripts]], [[Template scripts]], [[Content]],
   [[HTTP server]], [[Providers]], [[Container]], [[Site rendering and themes]]
