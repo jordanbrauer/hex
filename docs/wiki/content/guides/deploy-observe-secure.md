@@ -22,7 +22,7 @@ the framework's own release pipeline is in [[Releasing hex]].
 
 ## Before you start
 
-- Go 1.26.11 or newer and a checkout of this repository.
+- Go 1.26.12 or newer and a checkout of this repository.
 - The repo CLI built with `just bin` (it writes `./hex`). Do not use a
   Homebrew-installed `hex`, which may be an older release.
 - `curl` for the probe checks, and an empty temp directory for the scratch app.

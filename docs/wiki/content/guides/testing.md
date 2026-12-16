@@ -28,7 +28,7 @@ depends on a published release.
 
 ## Before you start
 
-- Go 1.26.11 or newer. The toolchain is the only hard requirement; the scratch
+- Go 1.26.12 or newer. The toolchain is the only hard requirement; the scratch
   app has no CLI and no frontend build.
 - A checkout of this repository. The example's `replace` points at it; change
   the path to yours.
