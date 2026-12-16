@@ -7,7 +7,9 @@ template scripts, no component registry, no wrapper response templates.
 - **HTMX**: the time component is a normal Pug template included on the page
   and rendered directly by `GET /time`; its button targets itself with
   `hx-swap="outerHTML"` so it updates its own HTML
-- **Alpine**: counter and toggle state live entirely in the browser
+- **Alpine**: counter/toggle state and methods are defined in
+  `web/resources/js/app.js` with `Alpine.data("helloDemo", ...)`; the Pug markup
+  references it with `x-data="helloDemo"` instead of inline state
 - **Vite**: bundles `htmx.org`, `alpinejs`, and CSS into `dist/web`, mounted
   under `/assets` and referenced through `asset()`
 

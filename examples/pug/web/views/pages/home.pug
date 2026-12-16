@@ -11,12 +11,12 @@ block content
     +feature("HTMX", "The time component asks the server for fresh HTML and swaps itself.")
     +feature("Alpine", "The counter and toggle stay local in the browser.")
 
-  section.demo(x-data="{ count: 0, open: true }")
+  section.demo(x-data="helloDemo")
     h2 HTMX and Alpine
     div.demo-row
-      button.btn(type="button" @click="count++") Alpine count
+      button.btn(type="button" @click="increment") Alpine count
       span.count(x-text="count") 0
-      button.btn(type="button" @click="open = !open") Toggle line
+      button.btn(type="button" @click="toggle") Toggle line
     p.toggle(x-show="open") This line is toggled by Alpine.
 
     include ../components/time/component.pug

@@ -26,15 +26,15 @@ func TestApp(t *testing.T) {
 
 	client := webtest.New(t, kernel)
 
-	t.Run("home renders Pug layout, mixin, HTMX time component, and Alpine state", func(t *testing.T) {
+	t.Run("home renders Pug layout, mixin, HTMX time component, and Alpine data reference", func(t *testing.T) {
 		client.Get("/").
 			StatusIs(200).
 			See("Pug with HTMX and Alpine").
 			See("Server-rendered templates with layouts, includes, and mixins.").
 			See("The time component asks the server for fresh HTML").
-			See(`x-data="{ count: 0, open: true }"`).
-			See(`@click="count++"`).
-			See(`@click="open = !open"`).
+			See(`x-data="helloDemo"`).
+			See(`@click="increment"`).
+			See(`@click="toggle"`).
 			See(`x-show="open"`).
 			See(`id="time-component"`).
 			See(`hx-get="/time"`).

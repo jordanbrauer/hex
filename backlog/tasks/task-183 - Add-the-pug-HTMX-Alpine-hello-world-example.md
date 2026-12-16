@@ -4,7 +4,7 @@ title: Add the pug HTMX + Alpine hello-world example
 status: Done
 assignee: []
 created_date: '2026-12-16T00:04:00Z'
-updated_date: '2026-12-16T00:04:00Z'
+updated_date: '2026-12-16T00:06:00Z'
 labels:
   - examples
   - pug
@@ -39,6 +39,8 @@ Create examples/pug module with providers, Pug layout/page, feature mixin, routa
 
 <!-- SECTION:NOTES:BEGIN -->
 Added examples/pug: Pug layout/page, feature mixin, self-updating time component template rendered by /time, Alpine counter/toggle, Vite htmx/alpine/CSS frontend; README and docs links. Verified go test, example lint, pnpm frozen-lockfile/build, just examples, docs-site.
+
+Moved Alpine state/methods into Alpine.data("helloDemo", ...) in web/resources/js/app.js; Pug references x-data="helloDemo" and @click methods increment/toggle.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
