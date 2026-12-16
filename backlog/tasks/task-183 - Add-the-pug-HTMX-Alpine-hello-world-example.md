@@ -41,6 +41,8 @@ Create examples/pug module with providers, Pug layout/page, feature mixin, routa
 Added examples/pug: Pug layout/page, feature mixin, self-updating time component template rendered by /time, Alpine counter/toggle, Vite htmx/alpine/CSS frontend; README and docs links. Verified go test, example lint, pnpm frozen-lockfile/build, just examples, docs-site.
 
 Moved Alpine state/methods into Alpine.data("helloDemo", ...) in web/resources/js/app.js; Pug references x-data="helloDemo" and @click methods increment/toggle.
+
+Switched the Alpine demo from an object literal to a HelloDemo class instance returned by Alpine.data("helloDemo", () => new HelloDemo()); public fields stay reactive and methods live on the prototype.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
