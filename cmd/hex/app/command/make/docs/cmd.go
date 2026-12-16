@@ -20,12 +20,12 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
+	"github.com/jordanbrauer/hex/str"
 )
 
 //go:embed long.md
@@ -136,16 +136,7 @@ func moduleName(modulePath string) string {
 // humanize turns a project directory name into a display title: separators
 // become spaces and each word is capitalized.
 func humanize(name string) string {
-	words := strings.FieldsFunc(name, func(r rune) bool {
-		return r == '-' || r == '_' || r == '.' || r == ' '
-	})
-
-	for i, word := range words {
-		r, size := utf8.DecodeRuneInString(word)
-		words[i] = string(unicode.ToUpper(r)) + word[size:]
-	}
-
-	return strings.Join(words, " ")
+	return str.TitleCase(name)
 }
 
 // validateQuoted rejects a value the scaffold writes into a quoted TOML, JSON,

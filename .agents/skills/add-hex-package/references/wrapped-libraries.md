@@ -24,6 +24,7 @@ documented in an ADR:
 | `hex/site` | `yuin/goldmark` (through `hex/view`) | 0022/0028 |
 | `hex/config` | `spf13/viper` + `cuelang.org/go` | 0005 |
 | `hex/validate` | `Oudwins/zog` | — |
+| `hex/str` | `github.com/jinzhu/inflection` v1.0.0 (English singular/plural; frozen upstream, stable grammar) | decision-27 (proposed) |
 | `hex/view/md` | `yuin/goldmark` (compatibility adapter over `hex/view`) | 0028 |
 | `hex/view/jade` | `github.com/jordanbrauer/jade` v0.2.0 (maintained fork of `Joker/jade`) | decision-9 |
 | `hex/lua/fennel` | vendored `fennel-1.6.1.lua` | — |
