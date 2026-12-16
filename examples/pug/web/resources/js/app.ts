@@ -2,18 +2,7 @@ import "../css/app.css";
 import Alpine from "alpinejs";
 import htmx from "htmx.org";
 
-class HelloDemo {
-  count = 0;
-  open = true;
-
-  increment(): void {
-    this.count += 1;
-  }
-
-  toggle(): void {
-    this.open = !this.open;
-  }
-}
+import { HelloDemo } from "./hello-demo";
 
 Alpine.data("helloDemo", () => new HelloDemo());
 

@@ -7,9 +7,10 @@ template scripts, no component registry, no wrapper response templates.
 - **HTMX**: the time component is a normal Pug template included on the page
   and rendered directly by `GET /time`; its button targets itself with
   `hx-swap="outerHTML"` so it updates its own HTML
-- **Alpine**: `web/resources/js/app.ts` defines a typed `HelloDemo` class and registers
-  an instance with `Alpine.data("helloDemo", () => new HelloDemo())`; the Pug
-  markup references it with `x-data="helloDemo"` instead of inline state
+- **Alpine**: `web/resources/js/hello-demo.ts` exports the typed `HelloDemo`
+  class; `web/resources/js/app.ts` imports it and registers an instance with
+  `Alpine.data("helloDemo", () => new HelloDemo())`. The Pug markup references
+  it with `x-data="helloDemo"` instead of inline state
 - **Vite**: bundles `htmx.org`, `alpinejs`, and CSS into `dist/web`, mounted
   under `/assets` and referenced through `asset()`
 
