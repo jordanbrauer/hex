@@ -9,6 +9,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/yuin/goldmark"
 )
 
 // ScopeTree describes the lexical per-directory template scopes used to build
@@ -196,9 +198,14 @@ type templateUnit struct {
 // A view with no child scopes produces a single template set with the root
 // scope, preserving the original engine behavior.
 func buildEngineScopes(fsys fs.FS, scanDir string, cfg config) (*engineScopes, map[string]string, error) {
-	md := cfg.markdown.Build()
-	pages := map[string]string{}
-	units := make([]templateUnit, 0)
+	collector := &scopeSourceCollector{
+		cfg:     cfg,
+		md:      cfg.markdown.Build(),
+		fsys:    fsys,
+		scanDir: scanDir,
+		pages:   map[string]string{},
+		units:   make([]templateUnit, 0),
+	}
 
 	err := fs.WalkDir(fsys, scanDir, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -209,89 +216,113 @@ func buildEngineScopes(fsys fs.FS, scanDir string, cfg config) (*engineScopes, m
 			return nil
 		}
 
-		if ext, preprocessor, ok := matchExtension(p, cfg.exts); ok {
-			data, err := fs.ReadFile(fsys, p)
-			if err != nil {
-				return fmt.Errorf("view: read %s: %w", p, err)
-			}
-
-			name := templateName(p, scanDir, ext)
-			source := string(data)
-
-			if preprocessor != nil {
-				converted, ppErr := preprocessor(name, data)
-				if ppErr != nil {
-					return fmt.Errorf("view: preprocess %s: %w", p, ppErr)
-				}
-
-				if converted == "" {
-					return nil
-				}
-
-				source = converted
-			}
-
-			units = append(units, templateUnit{
-				name:   name,
-				path:   p,
-				dir:    templateDir(name),
-				source: source,
-			})
-
-			return nil
-		}
-
-		ext, ok := markdownExtension(p)
-		if !ok {
-			return nil
-		}
-
-		data, err := fs.ReadFile(fsys, p)
-		if err != nil {
-			return fmt.Errorf("view: read %s: %w", p, err)
-		}
-
-		_, _, body, err := ParseFrontmatter(data)
-		if err != nil {
-			return fmt.Errorf("view: %s: %w", p, err)
-		}
-
-		html, _, _, err := renderMarkdownBody(md, p, body)
-		if err != nil {
-			return err
-		}
-
-		name := templateName(p, scanDir, ext)
-
-		if cfg.markdownTemplates {
-			units = append(units, templateUnit{
-				name:   name,
-				path:   p,
-				dir:    templateDir(name),
-				source: string(html),
-			})
-
-			return nil
-		}
-
-		pages[name] = string(html)
-
-		return nil
+		return collector.collect(p)
 	})
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
 	}
 
-	sort.SliceStable(units, func(i, j int) bool {
-		return units[i].path < units[j].path
+	sort.SliceStable(collector.units, func(i, j int) bool {
+		return collector.units[i].path < collector.units[j].path
 	})
 
-	scopes, err := resolveEngineScopes(units, pages, cfg)
+	scopes, err := resolveEngineScopes(collector.units, collector.pages, cfg)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return scopes, pages, nil
+	return scopes, collector.pages, nil
+}
+
+// scopeSourceCollector accumulates template units and markdown pages while
+// walking the template filesystem.
+type scopeSourceCollector struct {
+	cfg     config
+	md      goldmark.Markdown
+	fsys    fs.FS
+	scanDir string
+	pages   map[string]string
+	units   []templateUnit
+}
+
+// collect loads one walked file as a template source or markdown page.
+func (c *scopeSourceCollector) collect(p string) error {
+	if ext, preprocessor, ok := matchExtension(p, c.cfg.exts); ok {
+		return c.collectTemplate(p, ext, preprocessor)
+	}
+
+	ext, ok := markdownExtension(p)
+	if !ok {
+		return nil
+	}
+
+	return c.collectMarkdown(p, ext)
+}
+
+func (c *scopeSourceCollector) collectTemplate(p, ext string, preprocessor Preprocessor) error {
+	data, err := fs.ReadFile(c.fsys, p)
+	if err != nil {
+		return fmt.Errorf("view: read %s: %w", p, err)
+	}
+
+	name := templateName(p, c.scanDir, ext)
+	source := string(data)
+
+	if preprocessor != nil {
+		converted, ppErr := preprocessor(name, data)
+		if ppErr != nil {
+			return fmt.Errorf("view: preprocess %s: %w", p, ppErr)
+		}
+
+		if converted == "" {
+			return nil
+		}
+
+		source = converted
+	}
+
+	c.units = append(c.units, templateUnit{
+		name:   name,
+		path:   p,
+		dir:    templateDir(name),
+		source: source,
+	})
+
+	return nil
+}
+
+func (c *scopeSourceCollector) collectMarkdown(p, ext string) error {
+	data, err := fs.ReadFile(c.fsys, p)
+	if err != nil {
+		return fmt.Errorf("view: read %s: %w", p, err)
+	}
+
+	_, _, body, err := ParseFrontmatter(data)
+	if err != nil {
+		return fmt.Errorf("view: %s: %w", p, err)
+	}
+
+	html, _, _, err := renderMarkdownBody(c.md, p, body)
+	if err != nil {
+		return err
+	}
+
+	name := templateName(p, c.scanDir, ext)
+
+	if c.cfg.markdownTemplates {
+		c.units = append(c.units, templateUnit{
+			name:   name,
+			path:   p,
+			dir:    templateDir(name),
+			source: string(html),
+		})
+
+		return nil
+	}
+
+	c.pages[name] = string(html)
+
+	return nil
 }
 
 func templateDir(name string) string {
@@ -305,34 +336,57 @@ func templateDir(name string) string {
 
 func resolveEngineScopes(units []templateUnit, pages map[string]string, cfg config) (*engineScopes, error) {
 	nodes := map[string]*dirNode{}
+	ensureDirNode(nodes, "")
+	seedScopeNodes(nodes, units, pages, cfg)
 
-	var ensure func(dir string) *dirNode
+	branches, rootBr := buildScopeBranches(orderedScopeNodes(nodes), cfg)
+	unitsByBranch := groupUnitsByBranch(units, nodes)
+	owners := map[string]*scopeBranch{}
 
-	ensure = func(dir string) *dirNode {
-		if n, ok := nodes[dir]; ok {
-			return n
+	for _, br := range branches {
+		if err := populateBranchTemplate(br, unitsByBranch[br], owners); err != nil {
+			return nil, err
 		}
+	}
 
-		n := &dirNode{
-			dir:   dir,
-			local: map[string]scopeEntry{},
-		}
+	if rootBr == nil {
+		return nil, errors.New("view: engine has no root template scope")
+	}
 
-		if dir != "" {
-			parentDir := templateDir(dir)
-			n.parent = ensure(parentDir)
-		}
+	return &engineScopes{
+		root:   rootBr,
+		dirs:   nodes,
+		owners: owners,
+	}, nil
+}
 
-		nodes[dir] = n
-
+// ensureDirNode returns the directory node for dir, creating it and any
+// missing ancestors on demand.
+func ensureDirNode(nodes map[string]*dirNode, dir string) *dirNode {
+	if n, ok := nodes[dir]; ok {
 		return n
 	}
 
-	ensure("")
+	n := &dirNode{
+		dir:   dir,
+		local: map[string]scopeEntry{},
+	}
 
+	if dir != "" {
+		n.parent = ensureDirNode(nodes, templateDir(dir))
+	}
+
+	nodes[dir] = n
+
+	return n
+}
+
+// seedScopeNodes creates nodes for configured scopes, template units, and
+// markdown pages, copying configured entries into their local scope.
+func seedScopeNodes(nodes map[string]*dirNode, units []templateUnit, pages map[string]string, cfg config) {
 	if cfg.scopes != nil {
 		for dir, entries := range cfg.scopes.dirs {
-			n := ensure(dir)
+			n := ensureDirNode(nodes, dir)
 			for name, entry := range entries {
 				n.local[name] = entry
 			}
@@ -340,13 +394,17 @@ func resolveEngineScopes(units []templateUnit, pages map[string]string, cfg conf
 	}
 
 	for _, unit := range units {
-		ensure(unit.dir)
+		ensureDirNode(nodes, unit.dir)
 	}
 
 	for name := range pages {
-		ensure(templateDir(name))
+		ensureDirNode(nodes, templateDir(name))
 	}
+}
 
+// orderedScopeNodes returns the nodes sorted parent-first by depth and then
+// directory path.
+func orderedScopeNodes(nodes map[string]*dirNode) []*dirNode {
 	ordered := make([]*dirNode, 0, len(nodes))
 	for _, n := range nodes {
 		ordered = append(ordered, n)
@@ -361,6 +419,12 @@ func resolveEngineScopes(units []templateUnit, pages map[string]string, cfg conf
 		return ordered[i].dir < ordered[j].dir
 	})
 
+	return ordered
+}
+
+// buildScopeBranches creates a template scope branch for each root or
+// locally-scoped directory, sharing the parent branch otherwise.
+func buildScopeBranches(ordered []*dirNode, cfg config) ([]*scopeBranch, *scopeBranch) {
 	var (
 		branches []*scopeBranch
 		rootBr   *scopeBranch
@@ -368,15 +432,7 @@ func resolveEngineScopes(units []templateUnit, pages map[string]string, cfg conf
 
 	for _, n := range ordered {
 		if n.dir == "" {
-			effective := cloneEntries(n.local)
-
-			// Bundle/option funcs are the root baseline and override a
-			// same-named root scope func; child scopes still shadow them.
-			for name, fn := range cfg.funcs {
-				effective[name] = scopeEntry{kind: scopeFunc, source: "view funcs", fn: fn}
-			}
-
-			br := newScopeBranch(n.dir, nil, effective)
+			br := buildRootBranch(n, cfg.funcs)
 			n.branch = br
 			rootBr = br
 			branches = append(branches, br)
@@ -389,62 +445,86 @@ func resolveEngineScopes(units []templateUnit, pages map[string]string, cfg conf
 			continue
 		}
 
-		effective := cloneEntries(n.parent.branch.effective)
-		for name, entry := range n.local {
-			effective[name] = entry
-		}
-
-		br := newScopeBranch(n.dir, n.parent.branch, effective)
+		br := buildChildBranch(n)
 		n.branch = br
 		branches = append(branches, br)
 	}
 
+	return branches, rootBr
+}
+
+func buildRootBranch(n *dirNode, funcs template.FuncMap) *scopeBranch {
+	effective := cloneEntries(n.local)
+
+	// Bundle/option funcs are the root baseline and override a
+	// same-named root scope func; child scopes still shadow them.
+	for name, fn := range funcs {
+		effective[name] = scopeEntry{kind: scopeFunc, source: "view funcs", fn: fn}
+	}
+
+	return newScopeBranch(n.dir, nil, effective)
+}
+
+func buildChildBranch(n *dirNode) *scopeBranch {
+	effective := cloneEntries(n.parent.branch.effective)
+	for name, entry := range n.local {
+		effective[name] = entry
+	}
+
+	return newScopeBranch(n.dir, n.parent.branch, effective)
+}
+
+// groupUnitsByBranch maps each template unit to the branch that owns it.
+func groupUnitsByBranch(units []templateUnit, nodes map[string]*dirNode) map[*scopeBranch][]templateUnit {
 	unitsByBranch := map[*scopeBranch][]templateUnit{}
 
 	for _, unit := range units {
-		n := ensure(unit.dir)
+		n := ensureDirNode(nodes, unit.dir)
 		unitsByBranch[n.branch] = append(unitsByBranch[n.branch], unit)
 	}
 
-	owners := map[string]*scopeBranch{}
+	return unitsByBranch
+}
 
-	for _, br := range branches {
-		tmpl, err := newBranchTemplate(br.funcs)
-		if err != nil {
-			return nil, err
-		}
-
-		if br.parent != nil {
-			for _, inherited := range br.parent.tmpl.Templates() {
-				name := inherited.Name()
-				if name == "" || inherited.Tree == nil {
-					continue
-				}
-
-				if _, err := tmpl.AddParseTree(name, inherited.Tree.Copy()); err != nil {
-					return nil, fmt.Errorf("view: inherit template %q into scope %q: %w", name, scopeDirLabel(br.dir), err)
-				}
-			}
-		}
-
-		for _, unit := range unitsByBranch[br] {
-			if err := parseUnitIntoBranch(tmpl, br, unit, owners); err != nil {
-				return nil, err
-			}
-		}
-
-		br.tmpl = tmpl
+// populateBranchTemplate builds one branch's template set, inherits the
+// parent set, and parses the branch's units into it.
+func populateBranchTemplate(br *scopeBranch, units []templateUnit, owners map[string]*scopeBranch) error {
+	tmpl, err := newBranchTemplate(br.funcs)
+	if err != nil {
+		return err
 	}
 
-	if rootBr == nil {
-		return nil, errors.New("view: engine has no root template scope")
+	if br.parent != nil {
+		if err := inheritParentTemplates(tmpl, br); err != nil {
+			return err
+		}
 	}
 
-	return &engineScopes{
-		root:   rootBr,
-		dirs:   nodes,
-		owners: owners,
-	}, nil
+	for _, unit := range units {
+		if err := parseUnitIntoBranch(tmpl, br, unit, owners); err != nil {
+			return err
+		}
+	}
+
+	br.tmpl = tmpl
+
+	return nil
+}
+
+// inheritParentTemplates copies every defined parent template into tmpl.
+func inheritParentTemplates(tmpl *template.Template, br *scopeBranch) error {
+	for _, inherited := range br.parent.tmpl.Templates() {
+		name := inherited.Name()
+		if name == "" || inherited.Tree == nil {
+			continue
+		}
+
+		if _, err := tmpl.AddParseTree(name, inherited.Tree.Copy()); err != nil {
+			return fmt.Errorf("view: inherit template %q into scope %q: %w", name, scopeDirLabel(br.dir), err)
+		}
+	}
+
+	return nil
 }
 
 func dirDepth(dir string) int {

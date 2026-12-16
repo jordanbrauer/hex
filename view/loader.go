@@ -170,65 +170,88 @@ func (l *Loader) Render(ctx context.Context, pages []Page) ([]Page, error) {
 			return nil, err
 		}
 
-		p := &pages[i]
-
-		if l.BodyTransform != nil {
-			body, err := l.BodyTransform(*p, p.body)
-			if err != nil {
-				return nil, fmt.Errorf("view: transform %s: %w", p.Path, err)
-			}
-
-			p.body = body
-		}
-
-		if err := renderPage(l.md, p); err != nil {
+		if err := l.renderPageWithTransforms(&pages[i]); err != nil {
 			return nil, err
-		}
-
-		if l.HTMLTransform != nil {
-			html, err := l.HTMLTransform(*p, p.HTML)
-			if err != nil {
-				return nil, fmt.Errorf("view: transform html %s: %w", p.Path, err)
-			}
-
-			p.HTML = html
-		}
-
-		if l.TOCTransform != nil {
-			toc, err := l.TOCTransform(*p, p.TOC)
-			if err != nil {
-				return nil, fmt.Errorf("view: transform toc %s: %w", p.Path, err)
-			}
-
-			p.TOC = toc
-		}
-
-		if l.PlainTextTransform != nil {
-			text, err := l.PlainTextTransform(*p, p.PlainText)
-			if err != nil {
-				return nil, fmt.Errorf("view: transform plaintext %s: %w", p.Path, err)
-			}
-
-			p.PlainText = text
-		}
-
-		if l.Finalize != nil {
-			finalized, err := l.Finalize(*p)
-			if err != nil {
-				return nil, fmt.Errorf("view: finalize %s: %w", p.Path, err)
-			}
-
-			*p = finalized
-		}
-
-		if l.Rendered != nil {
-			if err := l.Rendered(*p); err != nil {
-				return nil, fmt.Errorf("view: rendered %s: %w", p.Path, err)
-			}
 		}
 	}
 
 	return pages, nil
+}
+
+// renderPageWithTransforms runs the body, render, artifact, and finalize
+// stages for one page in order.
+func (l *Loader) renderPageWithTransforms(p *Page) error {
+	if l.BodyTransform != nil {
+		body, err := l.BodyTransform(*p, p.body)
+		if err != nil {
+			return fmt.Errorf("view: transform %s: %w", p.Path, err)
+		}
+
+		p.body = body
+	}
+
+	if err := renderPage(l.md, p); err != nil {
+		return err
+	}
+
+	if err := l.applyArtifactTransforms(p); err != nil {
+		return err
+	}
+
+	return l.finishPage(p)
+}
+
+// applyArtifactTransforms filters the rendered HTML, TOC, and plaintext in
+// that order.
+func (l *Loader) applyArtifactTransforms(p *Page) error {
+	if l.HTMLTransform != nil {
+		html, err := l.HTMLTransform(*p, p.HTML)
+		if err != nil {
+			return fmt.Errorf("view: transform html %s: %w", p.Path, err)
+		}
+
+		p.HTML = html
+	}
+
+	if l.TOCTransform != nil {
+		toc, err := l.TOCTransform(*p, p.TOC)
+		if err != nil {
+			return fmt.Errorf("view: transform toc %s: %w", p.Path, err)
+		}
+
+		p.TOC = toc
+	}
+
+	if l.PlainTextTransform != nil {
+		text, err := l.PlainTextTransform(*p, p.PlainText)
+		if err != nil {
+			return fmt.Errorf("view: transform plaintext %s: %w", p.Path, err)
+		}
+
+		p.PlainText = text
+	}
+
+	return nil
+}
+
+// finishPage runs the finalize and observation hooks for one page.
+func (l *Loader) finishPage(p *Page) error {
+	if l.Finalize != nil {
+		finalized, err := l.Finalize(*p)
+		if err != nil {
+			return fmt.Errorf("view: finalize %s: %w", p.Path, err)
+		}
+
+		*p = finalized
+	}
+
+	if l.Rendered != nil {
+		if err := l.Rendered(*p); err != nil {
+			return fmt.Errorf("view: rendered %s: %w", p.Path, err)
+		}
+	}
+
+	return nil
 }
 
 // Load is Scan followed by Render — the one-shot convenience for content that
