@@ -58,6 +58,9 @@ func reflectSchema(t reflect.Type, opts definitionOptions) (*ModelSchema, error)
 		byName:     byName,
 		byGoName:   byGoName,
 		primary:    primaryIndex,
+		repository: opts.repository,
+		hooks:      opts.hooks,
+		policy:     opts.policy,
 	}
 
 	actions, err := buildActions(schema, opts)

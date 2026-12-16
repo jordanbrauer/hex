@@ -16,6 +16,11 @@ type definitionOptions struct {
 	repository    any
 	repositorySet bool
 
+	hooks     Hooks
+	hooksSet  bool
+	policy    Policy
+	policySet bool
+
 	withoutDefaults bool
 	onlyActions     []string
 	onlyActionsSet  bool
@@ -38,6 +43,8 @@ func (opts definitionOptions) hasOverrides() bool {
 	return opts.table != "" ||
 		opts.collection != "" ||
 		opts.repositorySet ||
+		opts.hooksSet ||
+		opts.policySet ||
 		opts.withoutDefaults ||
 		opts.onlyActionsSet ||
 		len(opts.disabledActions) > 0 ||

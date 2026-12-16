@@ -48,9 +48,10 @@ type Action struct {
 	Description string
 	// Kind identifies the built-in CRUD semantic or custom.
 	Kind ActionKind
-	// Transactional reports whether the action should run in a write
-	// transaction. TASK-191 owns the transaction pipeline; this metadata is
-	// the seam it wraps.
+	// Transactional reports whether the action runs in the write transaction
+	// pipeline by default. Built-in index and show actions are non-transactional
+	// reads; store, update, destroy, and custom actions default to true and can
+	// opt out with ActionSpec.Transactional or Transactional(false).
 	Transactional bool
 	// InputType is the Go type of the action input.
 	InputType reflect.Type

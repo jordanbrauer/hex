@@ -1,14 +1,15 @@
 // Package model provides the transport-neutral runtime foundation for hex
 // models: reflective struct metadata, the model tag contract, naming,
 // validation rules, a cached model catalog, default CRUD actions, repository
-// port capabilities, structured errors, and the shared action dispatcher.
+// port capabilities, write-action transactions, lifecycle hooks, the policy
+// authorization seam, structured errors, and the shared action dispatcher.
 //
 // A Model is an ordinary Go struct registered with model.Define[T](). The
 // package reflects exported fields once at registration into an immutable
-// ModelSchema; it never imports HTTP, Lua, CLI, MCP, or provider adapters.
-// Surfaces such as HTTP/OpenAPI, Lua, and Cobra consume the cached schema and
-// action metadata, and call Dispatcher.Invoke instead of re-discovering tags
-// or reimplementing business logic.
+// ModelSchema; it never imports HTTP, Lua, CLI, MCP, events, queue, or provider
+// adapters. Surfaces such as HTTP/OpenAPI, Lua, and Cobra consume the cached
+// schema and action metadata, and call Dispatcher.Invoke instead of
+// re-discovering tags or reimplementing business logic.
 package model
 
 import (
@@ -134,6 +135,10 @@ type ModelSchema struct {
 	primary     int
 	actions     []Action
 	actionIndex map[string]int
+
+	repository any
+	hooks      Hooks
+	policy     Policy
 }
 
 // Type returns the reflected model struct type.

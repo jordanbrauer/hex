@@ -1,0 +1,53 @@
+{
+  "store": [
+    "begin",
+    "before_create",
+    "create",
+    "after_create",
+    "commit",
+    "after_commit"
+  ],
+  "update": [
+    "begin",
+    "before_update",
+    "update",
+    "after_update",
+    "commit",
+    "after_commit"
+  ],
+  "destroy": [
+    "begin",
+    "before_destroy",
+    "delete",
+    "after_destroy",
+    "commit",
+    "after_commit"
+  ],
+  "custom": [
+    "begin",
+    "before_action",
+    "handler",
+    "after_action",
+    "commit",
+    "after_commit"
+  ],
+  "index": [
+    "before_action",
+    "list",
+    "after_action",
+    "after_commit"
+  ],
+  "show": [
+    "before_action",
+    "get",
+    "after_action",
+    "after_commit"
+  ],
+  "store_rollback": [
+    "begin",
+    "before_create",
+    "create",
+    "rollback",
+    "after_rollback"
+  ]
+}

@@ -28,9 +28,10 @@ type ActionCall struct {
 // ExecuteFunc is the next stage in an intercepted action execution.
 type ExecuteFunc func(ctx context.Context, call ActionCall) (any, error)
 
-// Interceptor wraps action execution after input coercion and validation. It is
-// the seam TASK-191 uses for transactions, hooks, and policy without changing
-// the dispatcher's public Invoke signature.
+// Interceptor wraps action execution after input coercion, validation, and the
+// policy check. The built-in lifecycle pipeline (transactions and hooks) runs
+// inside the innermost execute boundary, so interceptors wrap the whole
+// lifecycle and see its returned output or error.
 type Interceptor interface {
 	Intercept(ctx context.Context, call ActionCall, next ExecuteFunc) (any, error)
 }
@@ -47,7 +48,8 @@ func (f InterceptorFunc) Intercept(ctx context.Context, call ActionCall, next Ex
 type DispatcherOption func(*Dispatcher)
 
 // WithInterceptor appends an action execution interceptor. Interceptors run in
-// registration order around the handler boundary, after validation.
+// registration order around the lifecycle and handler boundary, after
+// validation and the policy check.
 func WithInterceptor(interceptor Interceptor) DispatcherOption {
 	return func(dispatcher *Dispatcher) {
 		if interceptor != nil {
@@ -81,7 +83,8 @@ func NewDispatcher(catalog *Catalog, opts ...DispatcherOption) (*Dispatcher, err
 	return dispatcher, nil
 }
 
-// Invoke resolves inv.Model and inv.Action, validates the input, and runs the
+// Invoke resolves inv.Model and inv.Action, validates the input, calls the
+// model policy when configured, and runs the transaction/hook lifecycle and
 // action handler through any configured interceptors. The returned output is
 // the action's concrete typed Go value (for example Widget, []Widget, or a
 // custom action's Out type).
@@ -116,9 +119,15 @@ func (d *Dispatcher) Invoke(ctx context.Context, inv Invocation) (any, error) {
 		return nil, err
 	}
 
+	if err := authorizeAction(ctx, schema, action, input); err != nil {
+		return nil, contextualizeError(schema.Name(), action.Name, err)
+	}
+
 	call := ActionCall{Model: schema, Action: action, Input: input}
 	execute := func(ctx context.Context, call ActionCall) (any, error) {
-		return call.Action.handler(ctx, call.Input)
+		return runActionLifecycle(ctx, call, func(ctx context.Context, call ActionCall) (any, error) {
+			return call.Action.handler(ctx, call.Input)
+		})
 	}
 
 	next := execute
