@@ -1,0 +1,362 @@
+package modellua_test
+
+import (
+	"context"
+	"embed"
+	"io/fs"
+	"sort"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jordanbrauer/hex/errors"
+	"github.com/jordanbrauer/hex/model"
+)
+
+//go:embed testdata
+var fixtureFS embed.FS
+
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+
+	data, err := fs.ReadFile(fixtureFS, "testdata/"+name)
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+
+	return string(data)
+}
+
+// WidgetStatus is a named string enum used to exercise enum validation.
+type WidgetStatus string
+
+// Customer is a belongs_to relation target.
+type Customer struct {
+	ID   string `model:"primary" lua:"id"`
+	Name string `lua:"name"`
+}
+
+// Item is a has_many relation target.
+type Item struct {
+	ID       string `model:"primary" lua:"id"`
+	WidgetID string `lua:"widget_id"`
+}
+
+// Widget exercises the model tag contract through the Lua adapter.
+type Widget struct {
+	ID          string       `model:"primary" lua:"widget_id"`
+	Name        string       `lua:"name" validate:"required,min=2"`
+	PriceCents  int          `lua:"price_cents" validate:"min=0"`
+	Status      WidgetStatus `lua:"status" validate:"oneof=draft published"`
+	Secret      string       `httpx:"-" lua:"-" json:"leak"`
+	Computed    string       `model:"transient" lua:"computed"`
+	CreatedAt   time.Time    `model:"readonly" lua:"created_at"`
+	CustomerID  string       `lua:"customer_id"`
+	Customer    *Customer    `model:"belongs_to=customer_id" lua:"customer"`
+	Items       []Item       `model:"has_many=widget_id" lua:"items"`
+	DisplayName string       `lua:"label" httpx:"display_name" json:"display_name_json"`
+	Blob        []byte       `lua:"blob"`
+}
+
+// PublishInput is a custom action input with Lua names, visibility, and rules.
+type PublishInput struct {
+	ID        string `lua:"id" validate:"required"`
+	Channel   string `lua:"channel" validate:"required,oneof=email sms"`
+	RequestID string `lua:"request_id"`
+	DryRun    bool   `httpx:"query:dry_run" lua:"dry_run"`
+	Secret    string `lua:"-" json:"leak"`
+}
+
+// PublishOutput is a custom action output with a hidden field.
+type PublishOutput struct {
+	ID        string `lua:"id"`
+	Channel   string `lua:"channel"`
+	Published bool   `lua:"published"`
+	RequestID string `lua:"request_id"`
+	DryRun    bool   `lua:"dry_run"`
+	Hidden    string `lua:"-" json:"hidden_leak"`
+}
+
+func publishOption() model.Option {
+	return model.WithAction(model.ActionSpec[PublishInput, PublishOutput]{
+		Name:        "publish",
+		Description: "Publish a widget",
+		Handler: func(_ context.Context, input PublishInput) (PublishOutput, error) {
+			if input.ID == "conflict" {
+				return PublishOutput{}, errors.New(errors.CodeConflict, "already published")
+			}
+
+			return PublishOutput{
+				ID:        input.ID,
+				Channel:   input.Channel,
+				Published: true,
+				RequestID: input.RequestID,
+				DryRun:    input.DryRun,
+				Hidden:    "do-not-leak",
+			}, nil
+		},
+	})
+}
+
+func echoOption() model.Option {
+	return model.WithAction(model.ActionSpec[string, string]{
+		Name:        "echo",
+		Description: "Echo a value",
+		Handler: func(_ context.Context, input string) (string, error) {
+			return "echo:" + input, nil
+		},
+	})
+}
+
+func pingOption() model.Option {
+	return model.WithAction(model.ActionSpec[struct{}, struct{}]{
+		Name: "ping",
+		Handler: func(context.Context, struct{}) (struct{}, error) {
+			return struct{}{}, nil
+		},
+	})
+}
+
+type widgetRepo struct {
+	mu           sync.Mutex
+	records      map[string]Widget
+	listQuery    model.ListQuery
+	calls        map[string]int
+	errs         map[string]error
+	lastUpdateID string
+	createSawTx  bool
+}
+
+var _ model.CRUDRepository[Widget, string] = (*widgetRepo)(nil)
+
+func newWidgetRepo() *widgetRepo {
+	return &widgetRepo{
+		records: make(map[string]Widget),
+		calls:   make(map[string]int),
+		errs:    make(map[string]error),
+	}
+}
+
+func (r *widgetRepo) count(method string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.calls[method]
+}
+
+func (r *widgetRepo) createSawTransaction() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.createSawTx
+}
+
+func (r *widgetRepo) setError(method string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.errs[method] = err
+}
+
+func (r *widgetRepo) callLocked(method string) error {
+	r.calls[method]++
+
+	return r.errs[method]
+}
+
+func (r *widgetRepo) List(_ context.Context, query model.ListQuery) ([]Widget, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.listQuery = query
+	if err := r.callLocked("List"); err != nil {
+		return nil, err
+	}
+
+	keys := make([]string, 0, len(r.records))
+	for id := range r.records {
+		keys = append(keys, id)
+	}
+
+	sort.Strings(keys)
+
+	out := make([]Widget, 0, len(keys))
+	for _, id := range keys {
+		out = append(out, r.records[id])
+	}
+
+	return out, nil
+}
+
+func (r *widgetRepo) Get(_ context.Context, id string) (Widget, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if err := r.callLocked("Get"); err != nil {
+		return Widget{}, err
+	}
+
+	record, ok := r.records[id]
+	if !ok {
+		return Widget{}, errors.New(errors.CodeNotFound, "widget missing")
+	}
+
+	return record, nil
+}
+
+func (r *widgetRepo) Create(ctx context.Context, input Widget) (Widget, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if _, ok := model.TransactionFromContext(ctx); ok {
+		r.createSawTx = true
+	}
+
+	if err := r.callLocked("Create"); err != nil {
+		return Widget{}, err
+	}
+
+	r.records[input.ID] = input
+
+	return input, nil
+}
+
+func (r *widgetRepo) Update(_ context.Context, id string, input Widget) (Widget, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if err := r.callLocked("Update"); err != nil {
+		return Widget{}, err
+	}
+
+	r.lastUpdateID = id
+	if existing, ok := r.records[id]; ok {
+		input.CreatedAt = existing.CreatedAt
+	}
+
+	r.records[id] = input
+
+	return input, nil
+}
+
+func (r *widgetRepo) Delete(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if err := r.callLocked("Delete"); err != nil {
+		return err
+	}
+
+	delete(r.records, id)
+
+	return nil
+}
+
+type transactionalWidgetRepo struct {
+	*widgetRepo
+
+	txMu      sync.Mutex
+	begins    int
+	commits   int
+	rollbacks int
+}
+
+var (
+	_ model.CRUDRepository[Widget, string] = (*transactionalWidgetRepo)(nil)
+	_ model.Transactor                     = (*transactionalWidgetRepo)(nil)
+)
+
+func newTransactionalWidgetRepo() *transactionalWidgetRepo {
+	return &transactionalWidgetRepo{widgetRepo: newWidgetRepo()}
+}
+
+func (r *transactionalWidgetRepo) Begin(ctx context.Context) (context.Context, model.Transaction, error) {
+	r.txMu.Lock()
+	r.begins++
+	r.txMu.Unlock()
+
+	return ctx, &fakeTransaction{repo: r}, nil
+}
+
+func (r *transactionalWidgetRepo) counts() (begins, commits, rollbacks int) {
+	r.txMu.Lock()
+	defer r.txMu.Unlock()
+
+	return r.begins, r.commits, r.rollbacks
+}
+
+type fakeTransaction struct {
+	repo *transactionalWidgetRepo
+}
+
+func (t *fakeTransaction) Commit(context.Context) error {
+	t.repo.txMu.Lock()
+	t.repo.commits++
+	t.repo.txMu.Unlock()
+
+	return nil
+}
+
+func (t *fakeTransaction) Rollback(context.Context) error {
+	t.repo.txMu.Lock()
+	t.repo.rollbacks++
+	t.repo.txMu.Unlock()
+
+	return nil
+}
+
+type hookEvent struct {
+	phase  model.HookPhase
+	hasTx  bool
+	ctxTx  bool
+	hasErr bool
+}
+
+type hookLog struct {
+	mu     sync.Mutex
+	events []hookEvent
+}
+
+func (l *hookLog) record(ctx context.Context, call *model.HookCall) error {
+	_, ctxTx := model.TransactionFromContext(ctx)
+
+	l.mu.Lock()
+	l.events = append(l.events, hookEvent{
+		phase:  call.Phase,
+		hasTx:  call.Transaction != nil,
+		ctxTx:  ctxTx,
+		hasErr: call.Err != nil,
+	})
+	l.mu.Unlock()
+
+	return nil
+}
+
+func (l *hookLog) snapshot() []hookEvent {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return append([]hookEvent(nil), l.events...)
+}
+
+func hooksOption(log *hookLog) model.Option {
+	return model.WithHooks(model.Hooks{
+		BeforeCreate:  log.record,
+		AfterCreate:   log.record,
+		AfterCommit:   log.record,
+		AfterRollback: log.record,
+	})
+}
+
+func newWidgetCatalog(t *testing.T, repo any, opts ...model.Option) *model.Catalog {
+	t.Helper()
+
+	options := append([]model.Option{model.WithRepository(repo)}, opts...)
+
+	catalog, err := model.NewCatalog(model.Define[Widget](options...))
+	if err != nil {
+		t.Fatalf("NewCatalog: %v", err)
+	}
+
+	return catalog
+}
