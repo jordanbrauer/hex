@@ -1,0 +1,8 @@
+{
+  "widget_id": "w1",
+  "name": "Updated",
+  "price_cents": 1500,
+  "status": "published",
+  "customer_id": "c1",
+  "display_name": "Updated Display"
+}

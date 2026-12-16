@@ -1,0 +1,7 @@
+{
+  "id": "w1",
+  "channel": "email",
+  "request_id": "req-1",
+  "dry_run": true,
+  "secret": "ignored"
+}
