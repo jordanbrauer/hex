@@ -20,8 +20,8 @@ We rejected the "thin" alternative because every hex service needs the same midd
 
 TASK-98 upgraded the wrapper from Echo v4 to Echo v5. Huma and the original
 `hex/api` Huma-wrapper plan (decision-17) were later superseded by the
-model-first HTTP/OpenAPI adapter in ADR-0029; Echo v5 remains the HTTP server
-baseline. Echo v5 changes `Context` from an interface
+model-first HTTP/OpenAPI adapter in ADR-0029 and ADR-0030; Echo v5 remains the
+HTTP server baseline, and Huma is not a framework dependency. Echo v5 changes `Context` from an interface
 to a concrete struct and reshapes several middleware and response contracts, so
 this is a breaking change for hex consumers and scaffolded apps. There is no
 alias or compatibility layer: `Server.Echo()` returns the v5 `*echo.Echo`, and
@@ -61,7 +61,7 @@ The framework needs one place that owns the HTTP server, the shared middleware
 stack, health probes, and the graceful drain, without dictating app layout.
 The Echo v5 upgrade keeps that scope unchanged; Huma was originally expected to
 use the v5 adapter but was later dropped from the model HTTP/OpenAPI direction
-(ADR-0029). Echo v5's simplified server lifecycle moved startup configuration
+(ADR-0029) and removed from the model HTTP adapter contract (ADR-0030). Echo v5's simplified server lifecycle moved startup configuration
 out of the `Echo` struct into `StartConfig`; `hex/web` retains its own
 `Start`/`Shutdown` surface by owning the `*http.Server`, preserving the
 provider lifecycle contract.
@@ -77,5 +77,5 @@ provider lifecycle contract.
 - The wrapper stays thin: `Echo()` remains the escape hatch, `Options` owns the
   hex-standard middleware order, and `hex/web/provider` still wires startup and
   shutdown through the `Shutdowner` lifecycle.
-- The model HTTP/OpenAPI adapter (TASK-99) targets Echo v5 directly; Huma is
-  no longer a framework dependency or direction.
+- The model HTTP/OpenAPI adapter (`hex/model/http`, ADR-0030) targets Echo v5
+  directly through `Server.Echo()` and has no Huma dependency or docs route.

@@ -7,3 +7,8 @@ Use `--all` for full RESTful CRUD (index/show/store/update/destroy) or
 
 Requires `--web` to have been enabled at `hex init` so the Routes provider and
 the `app/controller/` package already exist.
+
+Raw Echo controllers are the escape hatch for endpoints outside the model
+action projection. Model CRUD and custom actions belong in registered models
+and the model HTTP/OpenAPI adapter (`hex/model/http`, programmatic OpenAPI 3.1,
+no Huma); raw controllers and their routes coexist on the same Echo server.

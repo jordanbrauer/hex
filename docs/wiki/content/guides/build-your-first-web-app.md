@@ -298,6 +298,12 @@ func (c *Notes) Show(ctx *echo.Context) error {
 `destroy`. The actions are emitted in that canonical order whatever order you
 list them in. [[hex make]] has the flag table and the other generators.
 
+> Raw Echo controllers are the escape hatch for endpoints outside the model
+> action projection. Model CRUD and custom actions can be projected onto the
+> same server by `hex/model/http` with programmatic OpenAPI 3.1 (no Huma, no
+> DTO codegen); see [[HTTP server]] and ADR-0030. Raw routes and model routes
+> coexist on the same Echo instance.
+
 The routes provider gains a constructor call and one `Echo()` registration per
 action, inserted above the marker:
 

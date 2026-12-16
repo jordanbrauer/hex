@@ -229,6 +229,13 @@ hex make controller users
 → /path/to/app/provider/routes.go (added Users)
 ```
 
+Raw Echo controllers are the escape hatch for endpoints outside the model
+action projection; CRUD and custom model actions belong in registered models
+and the package-only `hex/model/http` adapter (programmatic OpenAPI 3.1, no
+Huma, see [[HTTP server]] and ADR-0030). Generated controllers may call
+services/models directly, and their raw routes coexist with model HTTP adapter
+routes on the same Echo server.
+
 Three details matter:
 
 - **Canonical order wins.** `--actions store,index` emits `Index` then `Store`,
