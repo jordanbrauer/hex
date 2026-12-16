@@ -47,6 +47,11 @@ Hex adopted a **model-first** application architecture:
 - **Code generation remains code-over-configuration** (Laravel/Rails/Phoenix
   style), with `github.com/jinzhu/inflection` backing pluralization/naming.
   Generated code is owned, editable application source.
+- **Utilities and coupling**: use existing hex utilities/wrappers where relevant
+  (`errors`, `validate`, `events`, `pool`, `queue`, `retry`, `clock`,
+  `lua/conv`, etc.) without pulling them into the model core; core keeps only
+  its own contract dependencies. Adapter dependencies stay at provider/helper
+  boundaries, aligned with doc-12's architecture checks.
 - **View/docs pipeline remains separate**: models/actions feed data to
   controllers/adapters; `hex/view` owns rendering (Pug/Go/Markdown, scopes,
   mixins, HTMX/Alpine, assets); `hex/site` is the docs profile. Rendering is
@@ -74,7 +79,12 @@ architecture diagrams.
   migrations and infrastructure adapters in `infrastructure/`.
 - Provider registration stays explicit; model packages are not providers by
   default, avoiding provider boilerplate while retaining plugin contribution.
-- The first implementation is a vertical slice (model + port + SQL adapter +
-  migration + HTTP + Lua/REPL); CLI/MCP/TUI/view projections follow. Transaction
-  performance under load is to be benchmarked and documented with per-action
-  opt-outs.
+- The first implementation is a vertical slice with two halves: framework
+  `hex/model` infrastructure/generators plus an example consumer app owning its
+  own model, port, SQL adapter, migration, provider registration, HTTP and
+  Lua/REPL projections. No application model type ships in the framework;
+  CLI/MCP/TUI/view projections follow. Transaction performance under load is to
+  be benchmarked and documented with per-action opt-outs.
+- A non-SQL storage adapter and multiple backend/connection support are future
+  validation topics; raw SQL migrations remain a SQL-adapter concern and do not
+  define the repository contract.

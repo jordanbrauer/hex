@@ -42,6 +42,24 @@ The public term is **Model** (`hex/model`, `domain/<name>/`, `hex make model`).
 “Resource” was the discussion term, but it collides with `web/resources/` and
 asset/frontend vocabulary; it is not the public API name.
 
+### 1.1 Framework vs application ownership
+
+Models are **application code**; hex does not ship application models.
+
+- **Framework infrastructure** (`hex`): `hex/model` runtime (tag/reflection
+  schemas, model catalog, action dispatch, hooks/transactions, errors),
+  `hex/model/provider`, projection adapters/builders (HTTP, Lua, Cobra, MCP),
+  and `hex make model` generator templates.
+- **Application/example** (consumer repo or `examples/<app>`): the concrete
+  `domain/<name>/` struct/tags/hooks and repository port,
+  `infrastructure/<dialect>/` adapters, raw SQL migrations,
+  `app/provider/models.go` registration, controllers/views, and generated or
+  hand-written surface commands.
+
+A vertical slice therefore always has two halves: framework infrastructure
+plus an example consumer app that owns its model. No `Widget` type becomes a
+framework package.
+
 ## 2. Hexagonal layout
 
 Models live in their own domain packages. The repository port lives with the
@@ -285,6 +303,28 @@ manifest is required. Custom blueprints remain future work.
 - Plugins can contribute models/actions and adapters; manual provider wiring
   remains fully supported.
 
+### 7.1 Reuse utilities; do not couple unnecessarily
+
+The model infrastructure follows the existing utility/subsystem taxonomy
+(decision-27 proposed) and doc-12’s coupling rules:
+
+- Reuse existing hex utilities/wrappers where relevant rather than
+  reimplementing them: `hex/errors` and `hex/validate` for errors/validation,
+  `hex/events` for hooks/events, `hex/pool` for worker/bounded execution,
+  `hex/queue` for deferred/after-commit jobs, `hex/retry`/`hex/clock` as
+  needed by adapters, and `hex/lua/conv` for Lua conversion.
+- Do not drag utility packages into `hex/model` core merely because they may
+  be useful to an adapter. Core imports only what its own contract requires
+  (kernel/errors/validate); queue/pool/events/Lua/HTTP/CLI dependencies belong
+  in adapters/providers or opt-in helpers.
+- Prefer interfaces at boundaries (repository port, policy hook, event sink,
+  job publisher) so a consumer can substitute implementations without pulling
+  adapters into the domain.
+- Keep new utility packages flat and under the purity contract; no provider or
+  container binding just to expose a utility helper.
+- Verify with doc-12’s package roles/import-direction checks; adapter imports
+  must not flow back into core.
+
 ## 8. Surface projections and infrastructure reuse
 
 ```text
@@ -394,9 +434,18 @@ model system.
 
 - Finalize exact Go API for `model.Define[T]`/customization options and the
   `model`/surface tag parser (including validation tag integration).
-- Pick the first vertical slice: likely a small `Appointment`/`Widget` model
-  with repository port, SQLite adapter, raw migration, HTTP `index/show/store/
-  update/destroy`, Lua module + Teal stubs, and tests.
+- Pick the first vertical slice as **framework infrastructure + consumer
+  example**, not a framework-owned model: build the minimal `hex/model`
+  runtime/provider/adapters/generator, then add an example app whose own
+  `domain/<model>` + `infrastructure/<dialect>` + raw migration + provider
+  registration prove HTTP `index/show/store/update/destroy`, Lua module + Teal
+  stubs, and tests. No application model type ships in `hex`.
+- Evaluate a non-SQL storage adapter later (in-memory/Redis/other) to prove the
+  repository port keeps models storage-agnostic. SQL migrations are a SQL
+  adapter concern and are not portable to non-SQL stores; a future adapter
+  needs its own provisioning story. Multiple storage backends/connections per
+  app are also a future design topic (model/provider binding must be able to
+  select an adapter/connection per model or context).
 - Define generated CRUD repository query fidelity by dialect (SQLite/Postgres)
   and relation loading API.
 - Benchmark transaction-per-write behavior under load and document per-action
