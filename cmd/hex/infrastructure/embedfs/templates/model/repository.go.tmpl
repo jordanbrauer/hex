@@ -1,0 +1,21 @@
+package {{.Package}}
+
+import (
+	"context"
+
+	hexerrors "github.com/jordanbrauer/hex/errors"
+	"github.com/jordanbrauer/hex/model"
+)
+
+// ErrNotFound is returned when a {{.Name}} row does not exist.
+var ErrNotFound = hexerrors.New(hexerrors.CodeNotFound, "{{.Package}} not found")
+
+// Repository is the persistence port for {{.Name}} models. Infrastructure
+// adapters implement it; the domain package never imports them.
+type Repository interface {
+	List(ctx context.Context, query model.ListQuery) ([]{{.Name}}, error)
+	Get(ctx context.Context, id string) ({{.Name}}, error)
+	Create(ctx context.Context, input {{.Name}}) ({{.Name}}, error)
+	Update(ctx context.Context, id string, input {{.Name}}) ({{.Name}}, error)
+	Delete(ctx context.Context, id string) error
+}

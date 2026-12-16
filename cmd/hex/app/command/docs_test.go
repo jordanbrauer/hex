@@ -134,7 +134,7 @@ func TestGenMan_keepsHiddenCommandsOutOfTheReference(t *testing.T) {
 
 	for _, want := range []string{
 		"# COMMANDS", "# SEE ALSO",
-		"## hex init", "## hex make provider", "## hex make controller",
+		"## hex init", "## hex make model", "## hex make provider", "## hex make controller",
 	} {
 		if !bytes.Contains(page, []byte(want)) {
 			t.Errorf("hex.1 markdown missing %q", want)

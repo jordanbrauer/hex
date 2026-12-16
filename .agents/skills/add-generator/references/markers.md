@@ -6,6 +6,9 @@ in the scaffolded app's tree:
 - `// hex:providers` in `app/boot.go`
 - `// hex:commands` in `app/command/root.go`
 - `// hex:routes` in `app/provider/routes.go`
+- `// hex:models` in `app/provider/models.go` (`hex make model` entries;
+  `app/provider/models.go` itself is created on first use and its
+  `provider.Models()` registration is wired above `// hex:providers`)
 - `// hex:web-provider` in `app/provider/web.go` (fields on the web
   provider's literal, written by `hex make frontend`)
 - `// hex:lua-modules` in `app/lua/catalog.go` (`hex make lua` app entries;

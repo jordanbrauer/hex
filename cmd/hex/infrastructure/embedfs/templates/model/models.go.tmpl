@@ -1,0 +1,20 @@
+package provider
+
+import (
+	"github.com/jordanbrauer/hex/model"
+	modelprovider "github.com/jordanbrauer/hex/model/provider"
+
+	{{if .DomainImportAlias}}{{.DomainImportAlias}} {{end}}"{{.DomainImportPath}}"
+)
+
+// Models returns the application's model catalog provider. Register models
+// with model.Define[T](); add options only for overrides tags cannot express.
+// `hex make model` inserts new definitions above the hex:models marker.
+func Models() *modelprovider.Provider {
+	return &modelprovider.Provider{
+		Models: []model.Definition{
+			{{.ModelDefine}},
+			// hex:models
+		},
+	}
+}

@@ -63,6 +63,15 @@ var blueprints = map[string]*generator.Blueprint{
 			{Template: "templates/adapter.go.tmpl", Target: "infrastructure/{{.Dialect}}/{{.Domain}}_repository.go"},
 		},
 	},
+	"model": {
+		ID:          "model",
+		Name:        "Model package",
+		Description: "A model struct with tags, a repository port, raw SQL migrations, catalog wiring, and an optional SQL adapter.",
+		Files: []generator.FileSpec{
+			{Template: "templates/model/model.go.tmpl", Target: "domain/{{.Package}}/{{.Package}}.go"},
+			{Template: "templates/model/repository.go.tmpl", Target: "domain/{{.Package}}/repository.go"},
+		},
+	},
 	"controller": {
 		ID:          "controller",
 		Name:        "HTTP controller",
@@ -111,7 +120,7 @@ var blueprints = map[string]*generator.Blueprint{
 }
 
 // blueprintOrder fixes List's output order.
-var blueprintOrder = []string{"provider", "domain", "adapter", "controller", "command", "migration", "lua"}
+var blueprintOrder = []string{"provider", "domain", "model", "adapter", "controller", "command", "migration", "lua"}
 
 // Repository implements generator.Repository over the embedded
 // templates tree. The built-in blueprint set is fixed at compile time —

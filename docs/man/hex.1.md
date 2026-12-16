@@ -18,8 +18,8 @@ hex - scaffolding CLI for the hex application framework
 hex is an opinionated Go application framework and a companion CLI that
 scaffolds and extends applications built on it. The `init` command creates a
 complete, runnable project; the `make` generators add correctly-placed,
-correctly-wired code for providers, domains, migrations, commands, adapters,
-and controllers.
+correctly-wired code for providers, domains, models, migrations, commands,
+adapters, and controllers.
 
 **Prefer the generators over hand-authoring source.** They read the project's
 `go.mod` to compute import paths, apply the framework's naming conventions, and
@@ -38,9 +38,9 @@ interfaces), `infrastructure/` (adapters that implement those ports),
 
 Generators auto-wire code by inserting above marker comments —
 `// hex:providers` in `app/boot.go`, `// hex:commands` in
-`app/command/root.go`, and `// hex:routes` in `app/provider/routes.go`. **Never
-remove these markers**; they are how `hex make` finds where to register new
-code.
+`app/command/root.go`, `// hex:routes` in `app/provider/routes.go`, and
+`// hex:models` in `app/provider/models.go`. **Never remove these markers**;
+they are how `hex make` finds where to register new code.
 
 # PLUGINS
 
@@ -695,6 +695,109 @@ hex make migration create_users_table
 
 # A free-form migration name
 hex make migration add_index_to_orders
+```
+
+## hex make model
+
+Generate a code-first model package, raw SQL migration pair, model catalog
+registration, and optional SQL adapter using the hexagonal layout.
+
+Files:
+
+- `domain/<name>/<name>.go` — a model struct with `model:"primary"` on `ID`,
+  `db` column tags, `validate` rules, relation tags, and readonly timestamps.
+- `domain/<name>/repository.go` — the `Repository` persistence port
+  (`List`, `Get`, `Create`, `Update`, `Delete`) and `ErrNotFound`.
+- `database/migrations/<timestamp>_create_<table>.{up,down}.sql` — standalone,
+  hand-editable raw SQL with columns, primary key, timestamps, and foreign
+  keys/pivot tables for relations. Skip with `--migration=false`.
+- `app/provider/models.go` — the application model catalog provider, created
+  on first use or updated above the `// hex:models` marker, and registered in
+  `app/boot.go` above `// hex:providers`. The generated `model.Define[T]()`
+  needs no descriptor.
+- `infrastructure/<dialect>/<name>_repository.go` — optional basic CRUD SQL
+  adapter, requested with `--adapter sqlite|postgres`. It implements the
+  domain port using the model's `db` tags; no adapter is generated in the
+  domain.
+
+Declare fields with repeatable `--field name:type[:rules]` flags. Types are
+`string`, `int`, `int64`, `float64`, `bool`, `time`, and `bytes`; append `?`
+for a nullable pointer (except bytes). Rules use the model `validate` tag
+grammar, for example `--field email:string:required,email`.
+
+Declare relations with repeatable `--relation field:kind[:target[:pivot]]`
+flags, where kind is `belongs_to`, `has_many`, or `many_to_many`. Targets are
+model type names in sibling `domain/<target>/` packages; `belongs_to` adds a
+foreign-key field and column, and `many_to_many` adds a pivot table (singular
+alphabetical name by default, or an explicit pivot).
+
+Names follow `hex/str` inflection: the package is the lower-case model name,
+the type is PascalCase, tables are plural snake_case, and foreign keys are
+singular snake_case `_id`. Use `--table` to override the table name, and
+`--dialect sqlite|postgres` to choose migration SQL when no adapter dialect is
+given.
+
+Before writing anything the command preflights target file conflicts and every
+marker wiring; a run that cannot parse or wire leaves the project untouched.
+`--dry-run` previews files and wiring, `--force` overwrites generated files
+(never existing catalog entries), and `--format json` emits machine-readable
+actions.
+
+Usage:
+
+```
+hex make model <name> [flags]
+```
+
+Options:
+
+`--adapter` *string*
+:   also generate a SQL adapter: sqlite, postgres, or none
+
+`--dialect` *string*
+:   SQL dialect for migrations: sqlite or postgres (default "sqlite")
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--field` *stringArray*
+:   field declaration name:type[:rules] (repeatable; types: string, int, int64, float64, bool, time, bytes; suffix ? for nullable) (default "[]")
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+`--migration`
+:   generate raw SQL up/down migrations (default "true")
+
+`--relation` *stringArray*
+:   relation declaration field:kind[:target[:pivot]] (repeatable; kinds: belongs_to, has_many, many_to_many) (default "[]")
+
+`--table` *string*
+:   override the table name (default: plural snake_case of the model name)
+
+Examples:
+
+```sh
+# Generate domain/widget, raw SQL migrations, catalog wiring, and a SQLite adapter
+hex make model widget --field name:string:required --field price_cents:int --adapter sqlite
+
+# Nullable fields, validation rules, and a custom table name
+hex make model article --field title:string:required --field body:string? --table articles
+
+# Relations: belongs_to/foreign key and many_to_many pivot
+hex make model post --field title:string:required \
+  --relation author:belongs_to:Author \
+  --relation tags:many_to_many:Tag \
+  --adapter postgres
+
+# Skip migrations and preview the generated files without touching disk
+hex make model widget --field name:string --migration=false --dry-run
+
+# Machine-readable output for tooling / agents
+hex make model widget --field name:string --adapter sqlite --dry-run --format json
 ```
 
 ## hex make provider

@@ -1,0 +1,15 @@
+// Package {{.Package}} contains the {{.Name}} model and its persistence port.
+// The model is ordinary editable Go source: add validation tags, hooks, or
+// custom actions as your domain grows.
+package {{.Package}}
+
+import (
+	"time"
+
+{{range .Imports}}	{{if .Alias}}{{.Alias}} {{end}}"{{.Path}}"
+{{end}})
+
+// {{.Name}} is a hex model persisted in the {{.Table}} table.
+type {{.Name}} struct {
+{{range .Fields}}	{{.GoName}} {{.GoType}}{{if .Tag}} `{{.Tag}}`{{end}}
+{{end}}}
