@@ -1,0 +1,13 @@
+{
+  "tables": [
+    {"type": "NamingWidget", "table": "naming_widgets"},
+    {"type": "NamingBlogPost", "table": "naming_blog_posts"},
+    {"type": "NamingCategory", "table": "naming_categories"},
+    {"type": "NamingPerson", "table": "naming_people"},
+    {"type": "NamingPolicy", "table": "naming_policies"}
+  ],
+  "pivots": [
+    {"left": "Role", "right": "User", "pivot": "role_user"},
+    {"left": "Post", "right": "Tag", "pivot": "post_tag"}
+  ]
+}
