@@ -1,12 +1,14 @@
-// Package model provides the transport-neutral schema foundation for hex
+// Package model provides the transport-neutral runtime foundation for hex
 // models: reflective struct metadata, the model tag contract, naming,
-// validation rules, and a cached model catalog.
+// validation rules, a cached model catalog, default CRUD actions, repository
+// port capabilities, structured errors, and the shared action dispatcher.
 //
 // A Model is an ordinary Go struct registered with model.Define[T](). The
 // package reflects exported fields once at registration into an immutable
 // ModelSchema; it never imports HTTP, Lua, CLI, MCP, or provider adapters.
-// Surfaces such as HTTP/OpenAPI, Lua, and Cobra consume the cached schema
-// instead of re-discovering struct tags per request.
+// Surfaces such as HTTP/OpenAPI, Lua, and Cobra consume the cached schema and
+// action metadata, and call Dispatcher.Invoke instead of re-discovering tags
+// or reimplementing business logic.
 package model
 
 import (
@@ -58,6 +60,8 @@ type ValidationRule struct {
 type Validation struct {
 	Rules  []ValidationRule
 	Schema validate.Schema
+
+	validator fieldValidator
 }
 
 // Relation is the resolved metadata for a model relation field.
@@ -120,14 +124,16 @@ type Field struct {
 // built once from reflection and never exposes mutable internal slices or
 // maps; accessors return copies.
 type ModelSchema struct {
-	typ        reflect.Type
-	name       string
-	table      string
-	collection string
-	fields     []Field
-	byName     map[string]int
-	byGoName   map[string]int
-	primary    int
+	typ         reflect.Type
+	name        string
+	table       string
+	collection  string
+	fields      []Field
+	byName      map[string]int
+	byGoName    map[string]int
+	primary     int
+	actions     []Action
+	actionIndex map[string]int
 }
 
 // Type returns the reflected model struct type.
@@ -194,6 +200,26 @@ func (s *ModelSchema) Relations() []Field {
 	}
 
 	return out
+}
+
+// Actions returns copies of the model's resolved actions in deterministic
+// order. The default definition includes index, show, store, update, and
+// destroy; options may whitelist, disable, replace, or append actions.
+func (s *ModelSchema) Actions() []Action {
+	out := make([]Action, len(s.actions))
+	copy(out, s.actions)
+
+	return out
+}
+
+// Action looks up an action by name.
+func (s *ModelSchema) Action(name string) (Action, bool) {
+	index, ok := s.actionIndex[name]
+	if !ok || index < 0 || index >= len(s.actions) {
+		return Action{}, false
+	}
+
+	return s.actions[index], true
 }
 
 // ValidationShape returns a fresh validate.Shape containing the built schema

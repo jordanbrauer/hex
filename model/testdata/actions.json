@@ -1,0 +1,45 @@
+{
+  "defaults": [
+    {
+      "name": "index",
+      "kind": "index",
+      "transactional": false,
+      "input": "model.ListQuery",
+      "output": "[]model_test.Record"
+    },
+    {
+      "name": "show",
+      "kind": "show",
+      "transactional": false,
+      "input": "string",
+      "output": "model_test.Record"
+    },
+    {
+      "name": "store",
+      "kind": "store",
+      "transactional": true,
+      "input": "model_test.Record",
+      "output": "model_test.Record"
+    },
+    {
+      "name": "update",
+      "kind": "update",
+      "transactional": true,
+      "input": "model_test.Record",
+      "output": "model_test.Record"
+    },
+    {
+      "name": "destroy",
+      "kind": "destroy",
+      "transactional": true,
+      "input": "string",
+      "output": "struct {}"
+    }
+  ],
+  "custom": {
+    "name": "publish",
+    "description": "Publish a record",
+    "kind": "custom",
+    "transactional": true
+  }
+}

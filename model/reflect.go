@@ -49,7 +49,7 @@ func reflectSchema(t reflect.Type, opts definitionOptions) (*ModelSchema, error)
 		return nil, err
 	}
 
-	return &ModelSchema{
+	schema := &ModelSchema{
 		typ:        t,
 		name:       modelName,
 		table:      table,
@@ -58,7 +58,20 @@ func reflectSchema(t reflect.Type, opts definitionOptions) (*ModelSchema, error)
 		byName:     byName,
 		byGoName:   byGoName,
 		primary:    primaryIndex,
-	}, nil
+	}
+
+	actions, err := buildActions(schema, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	schema.actions = actions
+	schema.actionIndex = make(map[string]int, len(actions))
+	for i := range actions {
+		schema.actionIndex[actions[i].Name] = i
+	}
+
+	return schema, nil
 }
 
 func validateModelType(t reflect.Type) error {

@@ -1,0 +1,236 @@
+package model
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/jordanbrauer/hex/errors"
+)
+
+// FieldError is one structured input validation failure. Its JSON shape is
+// deliberately transport-neutral but directly usable as an RFC 9457
+// problem+json extension member.
+type FieldError struct {
+	// Field is the canonical model field name (or snake_case input field name).
+	Field string `json:"field"`
+	// Path is the full validation path, with the first segment canonicalized.
+	Path []string `json:"path,omitempty"`
+	// Code is the validation rule/issue code, for example "required" or "min".
+	Code string `json:"code,omitempty"`
+	// Message is a human-readable validation message safe to expose.
+	Message string `json:"message"`
+}
+
+// Error is the structured model/action error type. It wraps a hex/errors
+// Error so CodeOf, HTTPStatus, Is, and As from hex/errors work as usual while
+// carrying model and action context plus validation field details and optional
+// data for RFC 9457 problem mapping.
+type Error struct {
+	base   *errors.Error
+	model  string
+	action string
+	fields []FieldError
+	data   map[string]any
+}
+
+// Code returns the shared hex/errors code carried by the error.
+func (e *Error) Code() errors.Code {
+	if e == nil || e.base == nil {
+		return errors.CodeInternal
+	}
+
+	return e.base.Code()
+}
+
+// Error returns the contextualized error message.
+func (e *Error) Error() string {
+	if e == nil || e.base == nil {
+		return ""
+	}
+
+	message := e.base.Error()
+	context := e.contextLabel()
+
+	switch {
+	case context == "":
+		return message
+	case message == "":
+		return context
+	default:
+		return context + ": " + message
+	}
+}
+
+// Unwrap exposes the wrapped hex/errors Error so errors.Is, errors.As, and
+// CodeOf walk into the shared error taxonomy.
+func (e *Error) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+
+	return e.base
+}
+
+// Model returns the model name associated with the error.
+func (e *Error) Model() string {
+	if e == nil {
+		return ""
+	}
+
+	return e.model
+}
+
+// Action returns the action name associated with the error.
+func (e *Error) Action() string {
+	if e == nil {
+		return ""
+	}
+
+	return e.action
+}
+
+// Fields returns a copy of the structured validation field errors, or nil when
+// the error is not a validation failure.
+func (e *Error) Fields() []FieldError {
+	if e == nil || len(e.fields) == 0 {
+		return nil
+	}
+
+	return cloneFieldErrors(e.fields)
+}
+
+// Data returns a fresh map with the model/action context, structured field
+// errors when present, and any extra error data. It is suitable for RFC 9457
+// problem extension members without importing an HTTP adapter into model core.
+func (e *Error) Data() map[string]any {
+	data := make(map[string]any)
+
+	if e == nil {
+		return data
+	}
+
+	for key, value := range e.data {
+		data[key] = value
+	}
+
+	if e.model != "" {
+		data["model"] = e.model
+	}
+
+	if e.action != "" {
+		data["action"] = e.action
+	}
+
+	if len(e.fields) > 0 {
+		fields := cloneFieldErrors(e.fields)
+		data["fields"] = fields
+	}
+
+	return data
+}
+
+func (e *Error) contextLabel() string {
+	switch {
+	case e.model != "" && e.action != "":
+		return fmt.Sprintf("model %s action %s", e.model, e.action)
+	case e.model != "":
+		return fmt.Sprintf("model %s", e.model)
+	case e.action != "":
+		return fmt.Sprintf("action %s", e.action)
+	default:
+		return ""
+	}
+}
+
+func newModelError(code errors.Code, model, action, message string, cause error) *Error {
+	var base *errors.Error
+
+	if cause != nil {
+		base = errors.Wrap(cause, errors.New(code, ""), "%s", message)
+	} else {
+		base = errors.New(code, message)
+	}
+
+	return &Error{
+		base:   base,
+		model:  model,
+		action: action,
+	}
+}
+
+func newValidationError(model, action string, fields []FieldError) *Error {
+	parts := make([]string, 0, len(fields))
+	for _, field := range fields {
+		label := field.Field
+		if label == "" && len(field.Path) > 0 {
+			label = strings.Join(field.Path, ".")
+		}
+
+		if label == "" {
+			label = "input"
+		}
+
+		message := field.Message
+		if message == "" {
+			message = field.Code
+		}
+
+		if message == "" {
+			parts = append(parts, label)
+		} else {
+			parts = append(parts, label+": "+message)
+		}
+	}
+
+	err := newModelError(errors.CodeInvalidArgument, model, action,
+		"validation failed: "+strings.Join(parts, "; "), nil)
+	err.fields = cloneFieldErrors(fields)
+
+	return err
+}
+
+func contextualizeError(model, action string, err error) *Error {
+	if err == nil {
+		return nil
+	}
+
+	var existing *Error
+	if errors.As(err, &existing) && existing.model == model && existing.action == action {
+		return existing
+	}
+
+	wrapped := newModelError(errors.CodeOf(err), model, action, "", err)
+	if existing != nil {
+		wrapped.fields = cloneFieldErrors(existing.fields)
+		wrapped.data = cloneAnyMap(existing.data)
+	}
+
+	return wrapped
+}
+
+func cloneFieldErrors(fields []FieldError) []FieldError {
+	if len(fields) == 0 {
+		return nil
+	}
+
+	out := make([]FieldError, len(fields))
+	for i, field := range fields {
+		field.Path = append([]string(nil), field.Path...)
+		out[i] = field
+	}
+
+	return out
+}
+
+func cloneAnyMap(data map[string]any) map[string]any {
+	if len(data) == 0 {
+		return nil
+	}
+
+	out := make(map[string]any, len(data))
+	for key, value := range data {
+		out[key] = value
+	}
+
+	return out
+}

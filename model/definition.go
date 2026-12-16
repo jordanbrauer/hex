@@ -12,6 +12,15 @@ type Option func(*definitionOptions)
 type definitionOptions struct {
 	table      string
 	collection string
+
+	repository    any
+	repositorySet bool
+
+	withoutDefaults bool
+	onlyActions     []string
+	onlyActionsSet  bool
+	disabledActions []string
+	actionSpecs     []customActionSpec
 }
 
 // WithTable overrides the model's default plural snake_case table name.
@@ -26,7 +35,13 @@ func WithCollection(collection string) Option {
 }
 
 func (opts definitionOptions) hasOverrides() bool {
-	return opts.table != "" || opts.collection != ""
+	return opts.table != "" ||
+		opts.collection != "" ||
+		opts.repositorySet ||
+		opts.withoutDefaults ||
+		opts.onlyActionsSet ||
+		len(opts.disabledActions) > 0 ||
+		len(opts.actionSpecs) > 0
 }
 
 // Definition is a reflective model registration produced by Define[T]. It

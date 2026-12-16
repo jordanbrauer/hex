@@ -23,6 +23,9 @@ func buildValidation(fieldType reflect.Type, rules []ValidationRule, isRelation 
 	}
 
 	validation.Schema = schema
+	if schema != nil {
+		validation.validator = schemaFieldValidator(fieldType, schema)
+	}
 
 	return validation, nil
 }
