@@ -376,6 +376,19 @@ func TestLoadAssets_returnsNilWhenNeitherLayerExists(t *testing.T) {
 	}
 }
 
+type resolveAssetsCase struct {
+	name               string
+	brand              theme.Theme
+	explicit           *asset.Assets
+	frontend           string
+	prefix             string
+	wantPrefix         string
+	wantNil            bool
+	wantAssets         map[string]string
+	wantNotFound       []string
+	checkDefaultPrefix bool
+}
+
 func TestResolveAssets_precedenceAndPrefix(t *testing.T) {
 	brand := theme.FromFS(fstest.MapFS{}, fstest.MapFS{
 		"shared.css": {Data: []byte("/* theme shared */")},
@@ -399,83 +412,88 @@ func TestResolveAssets_precedenceAndPrefix(t *testing.T) {
 		t.Fatalf("asset.New: %v", err)
 	}
 
-	t.Run("explicit set wins and its prefix beats the explicit prefix", func(t *testing.T) {
-		set, prefix, err := sitecfg.ResolveAssets(brand, explicit, frontend, "/explicit/")
-		if err != nil {
-			t.Fatalf("ResolveAssets: %v", err)
-		}
+	cases := []resolveAssetsCase{
+		{
+			name:       "explicit set wins and its prefix beats the explicit prefix",
+			brand:      brand,
+			explicit:   explicit,
+			frontend:   frontend,
+			prefix:     "/explicit/",
+			wantPrefix: "/set/",
+			wantAssets: map[string]string{
+				"/set/shared.css": "/* explicit shared */",
+				"/set/theme.css":  "/* theme only */",
+			},
+			wantNotFound: []string{"/set/front.css"},
+		},
+		{
+			name:       "project frontend overrides theme and explicit prefix applies",
+			brand:      brand,
+			frontend:   frontend,
+			prefix:     "/explicit/",
+			wantPrefix: "/explicit/",
+			wantAssets: map[string]string{
+				"/explicit/shared.css": "/* project shared */",
+				"/explicit/theme.css":  "/* theme only */",
+				"/explicit/front.css":  "/* project only */",
+			},
+		},
+		{
+			name:       "theme alone gets the explicit prefix",
+			brand:      brand,
+			prefix:     "/custom/",
+			wantPrefix: "/custom/",
+			wantAssets: map[string]string{
+				"/custom/theme.css": "/* theme only */",
+			},
+		},
+		{
+			name:               "no layers still resolves the prefix",
+			prefix:             "/custom/",
+			wantPrefix:         "/custom/",
+			wantNil:            true,
+			checkDefaultPrefix: true,
+		},
+	}
 
-		if prefix != "/set/" {
-			t.Errorf("prefix = %q, want the set prefix /set/", prefix)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			runResolveAssetsCase(t, tc)
+		})
+	}
+}
 
-		if got := getAsset(t, set, "/set/shared.css"); got != "/* explicit shared */" {
-			t.Errorf("GET shared.css = %q, want the explicit set copy", got)
-		}
+func runResolveAssetsCase(t *testing.T, tc resolveAssetsCase) {
+	t.Helper()
 
-		if got := getAsset(t, set, "/set/theme.css"); got != "/* theme only */" {
-			t.Errorf("GET theme.css = %q, want the theme fallback", got)
-		}
+	set, prefix, err := sitecfg.ResolveAssets(tc.brand, tc.explicit, tc.frontend, tc.prefix)
+	if err != nil {
+		t.Fatalf("ResolveAssets: %v", err)
+	}
 
+	if tc.wantNil && set != nil {
+		t.Errorf("set = %v, want nil without assets", set)
+	}
+
+	if prefix != tc.wantPrefix {
+		t.Errorf("prefix = %q, want %q", prefix, tc.wantPrefix)
+	}
+
+	for path, want := range tc.wantAssets {
+		if got := getAsset(t, set, path); got != want {
+			t.Errorf("GET %s = %q, want %q", path, got, want)
+		}
+	}
+
+	for _, path := range tc.wantNotFound {
 		rec := httptest.NewRecorder()
-		set.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/set/front.css", nil))
+		set.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusNotFound {
-			t.Errorf("GET front.css = %d, want 404 (frontend ignored when explicit set exists)", rec.Code)
+			t.Errorf("GET %s = %d, want 404 (frontend ignored when explicit set exists)", path, rec.Code)
 		}
-	})
+	}
 
-	t.Run("project frontend overrides theme and explicit prefix applies", func(t *testing.T) {
-		set, prefix, err := sitecfg.ResolveAssets(brand, nil, frontend, "/explicit/")
-		if err != nil {
-			t.Fatalf("ResolveAssets: %v", err)
-		}
-
-		if prefix != "/explicit/" {
-			t.Errorf("prefix = %q, want /explicit/", prefix)
-		}
-
-		if got := getAsset(t, set, "/explicit/shared.css"); got != "/* project shared */" {
-			t.Errorf("GET shared.css = %q, want the project override", got)
-		}
-
-		if got := getAsset(t, set, "/explicit/theme.css"); got != "/* theme only */" {
-			t.Errorf("GET theme.css = %q, want the theme fallback", got)
-		}
-
-		if got := getAsset(t, set, "/explicit/front.css"); got != "/* project only */" {
-			t.Errorf("GET front.css = %q, want the project file", got)
-		}
-	})
-
-	t.Run("theme alone gets the explicit prefix", func(t *testing.T) {
-		set, prefix, err := sitecfg.ResolveAssets(brand, nil, "", "/custom/")
-		if err != nil {
-			t.Fatalf("ResolveAssets: %v", err)
-		}
-
-		if prefix != "/custom/" {
-			t.Errorf("prefix = %q, want /custom/", prefix)
-		}
-
-		if got := getAsset(t, set, "/custom/theme.css"); got != "/* theme only */" {
-			t.Errorf("GET theme.css = %q, want the theme copy", got)
-		}
-	})
-
-	t.Run("no layers still resolves the prefix", func(t *testing.T) {
-		set, prefix, err := sitecfg.ResolveAssets(nil, nil, "", "/custom/")
-		if err != nil {
-			t.Fatalf("ResolveAssets: %v", err)
-		}
-
-		if set != nil {
-			t.Errorf("set = %v, want nil without assets", set)
-		}
-
-		if prefix != "/custom/" {
-			t.Errorf("prefix = %q, want /custom/", prefix)
-		}
-
+	if tc.checkDefaultPrefix {
 		_, defaultPrefix, err := sitecfg.ResolveAssets(nil, nil, "", "")
 		if err != nil {
 			t.Fatalf("ResolveAssets default prefix: %v", err)
@@ -484,7 +502,7 @@ func TestResolveAssets_precedenceAndPrefix(t *testing.T) {
 		if defaultPrefix != asset.DefaultPrefix {
 			t.Errorf("default prefix = %q, want %q", defaultPrefix, asset.DefaultPrefix)
 		}
-	})
+	}
 }
 
 // getAsset serves path through the set's handler and returns the body.

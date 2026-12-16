@@ -637,6 +637,32 @@ func TestBuild_hooksRunOnTheUnifiedPageStagesInOrderedSequence(t *testing.T) {
 
 	record := func(event string) { events = append(events, event) }
 
+	registerOrderedLifecycleHooks(t, reg, record)
+	registerOrderedEntryHooks(t, reg, record)
+	registerOrderedPageHooks(t, reg, record)
+	registerOrderedSiteHooks(t, reg, record)
+
+	s, err := site.Build(context.Background(), site.Options{
+		Source:   sub(t, "order"),
+		Sections: []site.Section{{Name: "guides", Prefix: "/guides/", Title: "Guides"}},
+		Info:     site.SiteInfo{Title: "Order Docs"},
+		Hooks:    reg,
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	t.Cleanup(func() { _ = s.Close() })
+
+	// The resolver is seeded from the frontmatter filter's replacement title
+	// and alias before bodies render, so the wikilink resolves.
+	assertOrderedHookOutcome(t, s)
+	assertOrderedHookSequence(t, events)
+}
+
+func registerOrderedLifecycleHooks(t *testing.T, reg *hooks.Registry, record func(string)) {
+	t.Helper()
+
 	addAction(t, reg, hooks.BuildBefore, 1, func(ctx hooks.SiteContext) error {
 		record(hooks.BuildBefore)
 		if len(ctx.Entries) != 0 {
@@ -645,6 +671,19 @@ func TestBuild_hooksRunOnTheUnifiedPageStagesInOrderedSequence(t *testing.T) {
 
 		return nil
 	})
+
+	addAction(t, reg, hooks.BuildAfter, 1, func(ctx hooks.SiteContext) error {
+		record(hooks.BuildAfter)
+		if len(ctx.Entries) != 2 {
+			t.Errorf("build.after context has %d entries, want 2", len(ctx.Entries))
+		}
+
+		return nil
+	})
+}
+
+func registerOrderedEntryHooks(t *testing.T, reg *hooks.Registry, record func(string)) {
+	t.Helper()
 
 	addFilter(t, reg, hooks.EntryFrontmatter, 1, func(meta hooks.Frontmatter, page hooks.PageContext) (hooks.Frontmatter, error) {
 		record(hooks.EntryFrontmatter + ":" + page.Slug)
@@ -664,6 +703,19 @@ func TestBuild_hooksRunOnTheUnifiedPageStagesInOrderedSequence(t *testing.T) {
 
 		return include, nil
 	})
+
+	addFilter(t, reg, hooks.EntryFinalized, 1, func(page hooks.Page, _ hooks.PageContext) (hooks.Page, error) {
+		record(hooks.EntryFinalized + ":" + page.Slug)
+		if page.Slug == "/guides/target" {
+			page.Title = "Alpha Target"
+		}
+
+		return page, nil
+	})
+}
+
+func registerOrderedPageHooks(t *testing.T, reg *hooks.Registry, record func(string)) {
+	t.Helper()
 
 	addFilter(t, reg, hooks.MarkdownSource, 1, func(source string, page hooks.PageContext) (string, error) {
 		record(hooks.MarkdownSource + ":" + page.Slug)
@@ -689,20 +741,15 @@ func TestBuild_hooksRunOnTheUnifiedPageStagesInOrderedSequence(t *testing.T) {
 		return text, nil
 	})
 
-	addFilter(t, reg, hooks.EntryFinalized, 1, func(page hooks.Page, _ hooks.PageContext) (hooks.Page, error) {
-		record(hooks.EntryFinalized + ":" + page.Slug)
-		if page.Slug == "/guides/target" {
-			page.Title = "Alpha Target"
-		}
-
-		return page, nil
-	})
-
 	addAction(t, reg, hooks.PageRendered, 1, func(page hooks.PageContext) error {
 		record(hooks.PageRendered + ":" + page.Slug)
 
 		return nil
 	})
+}
+
+func registerOrderedSiteHooks(t *testing.T, reg *hooks.Registry, record func(string)) {
+	t.Helper()
 
 	addFilter(t, reg, hooks.SiteEntries, 1, func(slugs []string, _ hooks.SiteContext) ([]string, error) {
 		record(hooks.SiteEntries)
@@ -715,30 +762,11 @@ func TestBuild_hooksRunOnTheUnifiedPageStagesInOrderedSequence(t *testing.T) {
 
 		return doc, nil
 	})
+}
 
-	addAction(t, reg, hooks.BuildAfter, 1, func(ctx hooks.SiteContext) error {
-		record(hooks.BuildAfter)
-		if len(ctx.Entries) != 2 {
-			t.Errorf("build.after context has %d entries, want 2", len(ctx.Entries))
-		}
+func assertOrderedHookOutcome(t *testing.T, s *site.Site) {
+	t.Helper()
 
-		return nil
-	})
-
-	s, err := site.Build(context.Background(), site.Options{
-		Source:   sub(t, "order"),
-		Sections: []site.Section{{Name: "guides", Prefix: "/guides/", Title: "Guides"}},
-		Info:     site.SiteInfo{Title: "Order Docs"},
-		Hooks:    reg,
-	})
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-
-	t.Cleanup(func() { _ = s.Close() })
-
-	// The resolver is seeded from the frontmatter filter's replacement title
-	// and alias before bodies render, so the wikilink resolves.
 	source := s.Entry("/guides/source")
 	if source == nil {
 		t.Fatal("/guides/source missing")
@@ -756,6 +784,10 @@ func TestBuild_hooksRunOnTheUnifiedPageStagesInOrderedSequence(t *testing.T) {
 	if target == nil || target.Title != "Alpha Target" {
 		t.Fatalf("target = %+v, want finalized title Alpha Target", target)
 	}
+}
+
+func assertOrderedHookSequence(t *testing.T, events []string) {
+	t.Helper()
 
 	want := []string{
 		hooks.BuildBefore,

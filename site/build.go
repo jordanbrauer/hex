@@ -267,109 +267,7 @@ func renderEntries(
 ) error {
 	for i, e := range entries {
 		recorder.Reset()
-
-		// markdown.source runs inside view's render, before the shared
-		// goldmark builder parses the body (and before TOC/plaintext
-		// extraction).
-		if reg.HasFilters(hooks.MarkdownSource) {
-			pageCtx := hookPageContext(e)
-			loader.BodyTransform = func(_ view.Page, body []byte) ([]byte, error) {
-				out, applyErr := hooks.Apply[string](reg, hooks.MarkdownSource, string(body), pageCtx)
-				if applyErr != nil {
-					return nil, applyErr
-				}
-
-				return []byte(out), nil
-			}
-		} else {
-			loader.BodyTransform = nil
-		}
-
-		if reg.HasFilters(hooks.MarkdownHTML) {
-			pageCtx := hookPageContext(e)
-			loader.HTMLTransform = func(_ view.Page, html template.HTML) (template.HTML, error) {
-				pageCtx.HTML = string(html)
-
-				out, applyErr := hooks.Apply[string](reg, hooks.MarkdownHTML, string(html), pageCtx)
-				if applyErr != nil {
-					return "", applyErr
-				}
-
-				return template.HTML(out), nil //nolint:gosec // G203: hooks are trusted plugin code (decision-6/14), like the markdown pipeline itself
-			}
-		} else {
-			loader.HTMLTransform = nil
-		}
-
-		if reg.HasFilters(hooks.PageTOC) {
-			pageCtx := hookPageContext(e)
-			loader.TOCTransform = func(_ view.Page, headings []view.Heading) ([]view.Heading, error) {
-				pageCtx.TOC = hookTOC(tocItems(headings))
-
-				items, applyErr := hooks.Apply[[]hooks.TOCItem](reg, hooks.PageTOC, pageCtx.TOC, pageCtx)
-				if applyErr != nil {
-					return nil, applyErr
-				}
-
-				return headingsFromHook(items), nil
-			}
-		} else {
-			loader.TOCTransform = nil
-		}
-
-		if reg.HasFilters(hooks.PagePlainText) {
-			pageCtx := hookPageContext(e)
-			loader.PlainTextTransform = func(_ view.Page, text string) (string, error) {
-				pageCtx.PlainText = text
-
-				out, applyErr := hooks.Apply[string](reg, hooks.PagePlainText, text, pageCtx)
-				if applyErr != nil {
-					return "", applyErr
-				}
-
-				return out, nil
-			}
-		} else {
-			loader.PlainTextTransform = nil
-		}
-
-		loader.Finalize = func(p view.Page) (view.Page, error) {
-			e.HTML = p.HTML
-			e.Text = p.PlainText
-			e.TOC = tocItems(p.TOC)
-			e.Outgoing = append([]string(nil), recorder.Outgoing...)
-			e.Missing = append([]string(nil), recorder.Missing...)
-
-			e.WordCount = len(strings.Fields(e.Text))
-
-			if e.WordCount > 0 {
-				e.ReadMinutes = int(math.Ceil(float64(e.WordCount) / 225))
-				if e.ReadMinutes < 1 {
-					e.ReadMinutes = 1
-				}
-			}
-
-			if err := applyFinalized(reg, e); err != nil {
-				return view.Page{}, err
-			}
-
-			return p, nil
-		}
-
-		if reg.HasActions(hooks.PageRendered) {
-			loader.Rendered = func(view.Page) error {
-				pageCtx := hookPageContext(e)
-				pageCtx.HTML = string(e.HTML)
-				pageCtx.PlainText = e.Text
-				pageCtx.TOC = hookTOC(e.TOC)
-
-				hooks.Perform(reg, hooks.PageRendered, pageCtx)
-
-				return nil
-			}
-		} else {
-			loader.Rendered = nil
-		}
+		installPageStageHooks(loader, e, reg, recorder)
 
 		rendered, err := loader.Render(ctx, []view.Page{pages[i]})
 		if err != nil {
@@ -378,15 +276,168 @@ func renderEntries(
 
 		p := rendered[0]
 
-		e.HTML = p.HTML
-		e.Text = p.PlainText
-		e.TOC = tocItems(p.TOC)
-		e.Outgoing = append([]string(nil), recorder.Outgoing...)
-		e.Missing = append([]string(nil), recorder.Missing...)
+		copyRenderedFields(e, p, recorder)
 		e.Infobox = infoboxFields(e.Meta.Infobox, loader)
 	}
 
 	return nil
+}
+
+// installPageStageHooks maps the site hook catalogue onto the loader's
+// per-page transforms and callbacks for one entry.
+func installPageStageHooks(
+	loader *view.Loader,
+	e *Entry,
+	reg *hooks.Registry,
+	recorder *LinkRecorder,
+) {
+	installMarkdownSourceTransform(loader, e, reg)
+	installMarkdownHTMLTransform(loader, e, reg)
+	installTOCTransform(loader, e, reg)
+	installPlainTextTransform(loader, e, reg)
+	installFinalizeHook(loader, e, reg, recorder)
+	installPageRenderedAction(loader, e, reg)
+}
+
+// installMarkdownSourceTransform wires markdown.source, which runs inside
+// view's render before the shared goldmark builder parses the body (and before
+// TOC/plaintext extraction).
+func installMarkdownSourceTransform(loader *view.Loader, e *Entry, reg *hooks.Registry) {
+	if !reg.HasFilters(hooks.MarkdownSource) {
+		loader.BodyTransform = nil
+		return
+	}
+
+	pageCtx := hookPageContext(e)
+	loader.BodyTransform = func(_ view.Page, body []byte) ([]byte, error) {
+		out, applyErr := hooks.Apply[string](reg, hooks.MarkdownSource, string(body), pageCtx)
+		if applyErr != nil {
+			return nil, applyErr
+		}
+
+		return []byte(out), nil
+	}
+}
+
+// installMarkdownHTMLTransform wires markdown.html around the rendered HTML.
+func installMarkdownHTMLTransform(loader *view.Loader, e *Entry, reg *hooks.Registry) {
+	if !reg.HasFilters(hooks.MarkdownHTML) {
+		loader.HTMLTransform = nil
+		return
+	}
+
+	pageCtx := hookPageContext(e)
+	loader.HTMLTransform = func(_ view.Page, html template.HTML) (template.HTML, error) {
+		pageCtx.HTML = string(html)
+
+		out, applyErr := hooks.Apply[string](reg, hooks.MarkdownHTML, string(html), pageCtx)
+		if applyErr != nil {
+			return "", applyErr
+		}
+
+		return template.HTML(out), nil //nolint:gosec // G203: hooks are trusted plugin code (decision-6/14), like the markdown pipeline itself
+	}
+}
+
+// installTOCTransform wires page.toc around the extracted headings.
+func installTOCTransform(loader *view.Loader, e *Entry, reg *hooks.Registry) {
+	if !reg.HasFilters(hooks.PageTOC) {
+		loader.TOCTransform = nil
+		return
+	}
+
+	pageCtx := hookPageContext(e)
+	loader.TOCTransform = func(_ view.Page, headings []view.Heading) ([]view.Heading, error) {
+		pageCtx.TOC = hookTOC(tocItems(headings))
+
+		items, applyErr := hooks.Apply[[]hooks.TOCItem](reg, hooks.PageTOC, pageCtx.TOC, pageCtx)
+		if applyErr != nil {
+			return nil, applyErr
+		}
+
+		return headingsFromHook(items), nil
+	}
+}
+
+// installPlainTextTransform wires page.plaintext around the extracted text.
+func installPlainTextTransform(loader *view.Loader, e *Entry, reg *hooks.Registry) {
+	if !reg.HasFilters(hooks.PagePlainText) {
+		loader.PlainTextTransform = nil
+		return
+	}
+
+	pageCtx := hookPageContext(e)
+	loader.PlainTextTransform = func(_ view.Page, text string) (string, error) {
+		pageCtx.PlainText = text
+
+		out, applyErr := hooks.Apply[string](reg, hooks.PagePlainText, text, pageCtx)
+		if applyErr != nil {
+			return "", applyErr
+		}
+
+		return out, nil
+	}
+}
+
+// installFinalizeHook wires the per-entry finalize callback that copies the
+// rendered artifacts, fills word counts, and runs entry.finalized.
+func installFinalizeHook(
+	loader *view.Loader,
+	e *Entry,
+	reg *hooks.Registry,
+	recorder *LinkRecorder,
+) {
+	loader.Finalize = func(p view.Page) (view.Page, error) {
+		copyRenderedFields(e, p, recorder)
+		setWordCounts(e)
+
+		if err := applyFinalized(reg, e); err != nil {
+			return view.Page{}, err
+		}
+
+		return p, nil
+	}
+}
+
+// installPageRenderedAction wires the page.rendered action after finalization.
+func installPageRenderedAction(loader *view.Loader, e *Entry, reg *hooks.Registry) {
+	if !reg.HasActions(hooks.PageRendered) {
+		loader.Rendered = nil
+		return
+	}
+
+	loader.Rendered = func(view.Page) error {
+		pageCtx := hookPageContext(e)
+		pageCtx.HTML = string(e.HTML)
+		pageCtx.PlainText = e.Text
+		pageCtx.TOC = hookTOC(e.TOC)
+
+		hooks.Perform(reg, hooks.PageRendered, pageCtx)
+
+		return nil
+	}
+}
+
+// copyRenderedFields copies the rendered artifacts and link outcomes onto the
+// entry.
+func copyRenderedFields(e *Entry, p view.Page, recorder *LinkRecorder) {
+	e.HTML = p.HTML
+	e.Text = p.PlainText
+	e.TOC = tocItems(p.TOC)
+	e.Outgoing = append([]string(nil), recorder.Outgoing...)
+	e.Missing = append([]string(nil), recorder.Missing...)
+}
+
+// setWordCounts derives the entry's reading time from its plaintext.
+func setWordCounts(e *Entry) {
+	e.WordCount = len(strings.Fields(e.Text))
+
+	if e.WordCount > 0 {
+		e.ReadMinutes = int(math.Ceil(float64(e.WordCount) / 225))
+		if e.ReadMinutes < 1 {
+			e.ReadMinutes = 1
+		}
+	}
 }
 
 // applyFinalized runs entry.finalized and copies the replacement identity back
