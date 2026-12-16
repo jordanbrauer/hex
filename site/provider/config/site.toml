@@ -36,6 +36,12 @@ description = ""
 # from = "/old-guides"
 # to = "/guides/"
 
+# Optional API docs page: a local path relative to the site source or an
+# http(s) URL pointing at an OpenAPI document. Empty hides the API tab/page.
+#
+# [api]
+# spec = "openapi.json"
+
 [markdown]
 gfm = true
 footnotes = true

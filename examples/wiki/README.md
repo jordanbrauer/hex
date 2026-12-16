@@ -6,11 +6,12 @@ frontend project, **no Go code** — built and previewed by `hex gen docs`.
 ```
 examples/wiki/
 ├── content/
-│   ├── site.toml       # site identity + explicit sections + theme/assets layout
+│   ├── site.toml       # site identity + explicit sections + theme/assets layout + [api] spec
+│   ├── openapi.json    # committed example OpenAPI document for the API tab
 │   ├── welcome.md      # root "reference" section
 │   ├── guides/         # → /guides/
 │   └── concepts/       # → /concepts/
-├── resources/          # frontend sources: js (palette, random, widgets), tailwind css
+├── resources/          # frontend sources: js (palette, random, widgets, api), tailwind css
 ├── package.json        # the frontend project (pnpm pins the toolchain)
 ├── pnpm-lock.yaml
 ├── vite.config.js
@@ -82,6 +83,12 @@ on reload.
   map data defaults, consumed by a `.gotmpl` partial and a `.pug` partial on
   the `Template scripts` guide page — no Go, no component registry, and no
   browser script execution.
+- **API docs tab**: `content/site.toml` declares `[api] spec = "openapi.json"`,
+  so the header shows an **API** tab and `/api` renders the committed
+  `content/openapi.json` client-side through the site-owned Scalar bundle
+  (`resources/js/api.js`, built into `assets/js/api.js` + `assets/css/api.css`;
+  no CDN). `hex gen docs` also emits the spec at `api/openapi.json`; removing
+  the `[api]` section hides the tab and drops the page and spec artifact.
 
 Hex's own docs site is the *dogfood* site (`hex gen docs --serve`);
 this example is the *demo* site that shows the feature set on purpose.

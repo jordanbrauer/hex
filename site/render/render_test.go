@@ -39,10 +39,17 @@ func contentFS(t *testing.T) fs.FS {
 func newSite(t *testing.T) *site.Site {
 	t.Helper()
 
+	return newSiteWithAPI(t, site.API{})
+}
+
+func newSiteWithAPI(t *testing.T, api site.API) *site.Site {
+	t.Helper()
+
 	s, err := site.Build(context.Background(), site.Options{
 		Source:   contentFS(t),
 		Sections: []site.Section{{Name: "guides", Prefix: "/guides/", Title: "Guides"}},
 		Info:     site.SiteInfo{Title: "Docs", Description: "Everything"},
+		API:      api,
 		Now:      func() time.Time { return time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC) },
 	})
 	if err != nil {
@@ -680,7 +687,7 @@ func TestRenderer_themeOverlayMergesTemplatesTokensAndFuncs(t *testing.T) {
 
 func TestRenderer_pageNamesAndHasPageContract(t *testing.T) {
 	pages := []string{
-		"index", "entry", "section", "tag", "tags", "lexicon", "stats",
+		"index", "entry", "section", "tag", "tags", "lexicon", "stats", "api",
 		"search", "notfound", "500", "partials/search-results",
 	}
 
@@ -710,6 +717,128 @@ func TestRenderer_pageNamesAndHasPageContract(t *testing.T) {
 
 	if r.HasPage("unknown") {
 		t.Error(`HasPage("unknown") = true, want false`)
+	}
+}
+
+func TestRenderer_apiPageRendersConfiguredSpecAndShowsNavTab(t *testing.T) {
+	s := newSiteWithAPI(t, site.API{
+		SpecURL:  "/api/openapi.json",
+		Spec:     []byte(`{"openapi":"3.1.0"}`),
+		SpecName: "openapi.json",
+	})
+
+	r, err := render.New(s, render.Options{Theme: mustTheme(t)})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	if !r.HasPage(render.APIPage) {
+		t.Fatalf("HasPage(%q) = false, want true for the fixture theme", render.APIPage)
+	}
+
+	page := renderString(t, r.API)
+	for _, want := range []string{
+		"<h1>API</h1>",
+		`data-spec-url="/api/openapi.json"`,
+		`href="/assets/css/api.css"`,
+		`src="/assets/js/api.js"`,
+		`href="/api"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("API page missing %q: %.500q", want, page)
+		}
+	}
+
+	for _, unwanted := range []string{"cdn.", "unpkg.com", "jsdelivr"} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("API page relies on a CDN %q: %.400q", unwanted, page)
+		}
+	}
+
+	index := renderString(t, r.Index)
+	if !strings.Contains(index, `href="/api"`) {
+		t.Errorf("configured API tab missing from the index nav: %.500q", index)
+	}
+
+	graph := r.Graph()
+	found := false
+	for _, node := range graph.Nodes {
+		if node.Slug == render.APISlug {
+			found = true
+
+			if node.Title != "API" {
+				t.Errorf("API graph node title = %q, want API", node.Title)
+			}
+		}
+	}
+
+	if !found {
+		t.Errorf("graph missing the configured %q node: %+v", render.APISlug, graph.Nodes)
+	}
+
+	payload := renderString(t, func(w io.Writer) error {
+		body, err := r.SearchIndexJSON()
+		if err != nil {
+			return err
+		}
+
+		_, err = w.Write(body)
+
+		return err
+	})
+
+	if strings.Contains(payload, `"/api"`) {
+		t.Errorf("API page leaked into the search index: %.300q", payload)
+	}
+}
+
+func TestRenderer_apiPageAndNavTabAreHiddenWhenUnconfigured(t *testing.T) {
+	r := newRenderer(t, render.Options{})
+
+	index := renderString(t, r.Index)
+	if strings.Contains(index, `href="/api"`) {
+		t.Errorf("unconfigured site rendered an API nav tab: %.500q", index)
+	}
+
+	var buf bytes.Buffer
+	if err := r.API(&buf); err == nil {
+		t.Error("API without a configured spec = nil error, want rejection")
+	}
+
+	if buf.Len() != 0 {
+		t.Errorf("API without a configured spec wrote %d bytes, want 0", buf.Len())
+	}
+
+	for _, node := range r.Graph().Nodes {
+		if node.Slug == render.APISlug {
+			t.Errorf("unconfigured site named %q in the graph", render.APISlug)
+		}
+	}
+}
+
+func TestRenderer_apiTabIsHiddenWhenTheThemeHasNoAPITemplate(t *testing.T) {
+	s := newSiteWithAPI(t, site.API{SpecURL: "/api/openapi.json", SpecName: "openapi.json", Spec: []byte("{}")})
+
+	templates := fstest.MapFS{
+		"index.html": {Data: []byte(`{{define "index"}}{{if .API.Enabled}}API{{else}}NOAPI{{end}}{{end}}`)},
+	}
+
+	r, err := render.New(s, render.Options{Theme: theme.FromFS(templates, nil, theme.WithName("minimal"))})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+
+	if r.HasPage(render.APIPage) {
+		t.Errorf("HasPage(%q) = true for a theme without api.html", render.APIPage)
+	}
+
+	if html := renderString(t, r.Index); !strings.Contains(html, "NOAPI") {
+		t.Errorf("index exposed the API tab without an api template: %.200q", html)
+	}
+
+	var buf bytes.Buffer
+	if err := r.API(&buf); err == nil {
+		t.Error("API with a theme lacking api.html = nil error, want rejection")
 	}
 }
 

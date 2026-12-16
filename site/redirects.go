@@ -32,6 +32,7 @@ func NormalizeRedirectPath(p string) string {
 var redirectReservedRoutes = map[string]string{
 	"/":                  "the site root",
 	"/404.html":          "the not-found page",
+	"/api":               "the API docs page",
 	"/api/graph":         "the link-graph endpoint",
 	"/graph.json":        "the exported link graph",
 	"/lexicon":           "the A–Z index",

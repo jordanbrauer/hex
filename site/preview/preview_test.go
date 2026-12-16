@@ -158,6 +158,132 @@ func TestServe_rendersTheContentTree(t *testing.T) {
 	}
 }
 
+// readAPIFixture reads one checked-in API fixture from export's testdata.
+func readAPIFixture(t *testing.T, name string) string {
+	t.Helper()
+
+	body, err := os.ReadFile(filepath.Join("..", "export", "testdata", "api", name)) //nolint:gosec // G304: path is a checked-in fixture
+	if err != nil {
+		t.Fatalf("read API fixture %s: %v", name, err)
+	}
+
+	return string(body)
+}
+
+func TestServe_servesTheConfiguredAPIPageAndSpec(t *testing.T) {
+	content := writeContent(t)
+
+	writeContentFile(t, content, "site.toml", readAPIFixture(t, "site.toml"))
+	writeContentFile(t, content, "openapi.json", readAPIFixture(t, "openapi.json"))
+
+	base, stop := startServe(t, preview.Options{Dir: content, Addr: freePort(t)})
+
+	index := getPage(t, base+"/")
+	if !strings.Contains(index, `href="/api"`) {
+		t.Errorf("served index missing the API nav tab: %.400q", index)
+	}
+
+	page := getPage(t, base+"/api")
+	for _, want := range []string{
+		"<h1>API</h1>",
+		`data-spec-url="/api/openapi.json"`,
+		`href="/assets/css/api.css"`,
+		`src="/assets/js/api.js"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("served API page missing %q: %.500q", want, page)
+		}
+	}
+
+	for _, unwanted := range []string{"cdn.", "unpkg.com", "jsdelivr"} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("served API page relies on a CDN %q: %.400q", unwanted, page)
+		}
+	}
+
+	resp, err := http.Get(base + "/api/openapi.json") //nolint:bodyclose,gosec // closed below; URL is the local preview the test just started
+	if err != nil {
+		t.Fatalf("GET /api/openapi.json: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /api/openapi.json: %v", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/openapi.json = %d, want 200", resp.StatusCode)
+	}
+
+	if got, want := string(body), readAPIFixture(t, "openapi.json"); got != want {
+		t.Errorf("served /api/openapi.json = %q, want the configured spec", got)
+	}
+
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("GET /api/openapi.json Content-Type = %q, want application/json", ct)
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
+	}
+}
+
+func TestServe_hidesAPIWhenUnconfigured(t *testing.T) {
+	content := writeContent(t)
+
+	base, stop := startServe(t, preview.Options{Dir: content, Addr: freePort(t)})
+
+	if index := getPage(t, base+"/"); strings.Contains(index, `href="/api"`) {
+		t.Errorf("unconfigured preview rendered an API nav tab: %.400q", index)
+	}
+
+	for _, route := range []string{"/api", "/api/openapi.json"} {
+		resp, err := http.Get(base + route) //nolint:bodyclose,gosec // closed below; URL is the local preview the test just started
+		if err != nil {
+			t.Fatalf("GET %s: %v", route, err)
+		}
+
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404 for an unconfigured API page", route, resp.StatusCode)
+		}
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
+	}
+}
+
+func TestServe_referencesRemoteAPISpecWithoutServingLocalArtifact(t *testing.T) {
+	content := writeContent(t)
+
+	writeContentFile(t, content, "site.toml", readAPIFixture(t, "remote.toml"))
+
+	base, stop := startServe(t, preview.Options{Dir: content, Addr: freePort(t)})
+
+	page := getPage(t, base+"/api")
+	if !strings.Contains(page, `data-spec-url="https://api.example.com/openapi.json"`) {
+		t.Errorf("served API page did not point at the remote spec URL: %.400q", page)
+	}
+
+	resp, err := http.Get(base + "/api/openapi.json") //nolint:bodyclose,gosec // closed below; URL is the local preview the test just started
+	if err != nil {
+		t.Fatalf("GET /api/openapi.json: %v", err)
+	}
+
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("GET /api/openapi.json = %d, want 404 for a remote spec source", resp.StatusCode)
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
+	}
+}
+
 func TestServe_configRedirectsAnswerPermanentRedirects(t *testing.T) {
 	base, stop := startServe(t, preview.Options{
 		Dir:      filepath.Join("..", "export", "testdata", "redirect-content"),

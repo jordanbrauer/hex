@@ -133,6 +133,7 @@ func TestExport_rejectsInvalidSiteTomlRedirects(t *testing.T) {
 		{"section-collision.toml", "section landing"},
 		{"missing-target.toml", "targets unknown route"},
 		{"reserved.toml", "collides with the search page"},
+		{"api-reserved.toml", "collides with the API docs page"},
 	}
 
 	for _, tc := range cases {

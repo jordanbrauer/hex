@@ -86,6 +86,10 @@ type Options struct {
 	// the normal declaration form — this field is for redirects an app
 	// derives at runtime, or one that points at a section landing page.
 	Redirects []Redirect
+
+	// API configures the optional API docs page fed by an OpenAPI document.
+	// The zero value disables the page and hides the theme's API tab.
+	API API
 }
 
 // Hit is one search result, enriched with its entry's display data.

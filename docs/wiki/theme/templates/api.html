@@ -1,0 +1,7 @@
+{{define "api"}}{{template "partials/header" .}}
+<h1 class="mb-2 text-4xl font-bold tracking-tight">API</h1>
+<p class="mt-0 text-muted">API reference rendered from this site's OpenAPI document.</p>
+<link rel="stylesheet" href="{{asset "css/api.css"}}">
+<div id="api-docs" class="mt-6" data-api-reference data-spec-url="{{.API.SpecURL}}"></div>
+<script type="module" src="{{asset "js/api.js"}}"></script>
+{{template "partials/footer" .}}{{end}}

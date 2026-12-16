@@ -54,3 +54,11 @@ title = "Operations"
 # [[redirects]]
 # from = "/old-guides"
 # to = "/guides/"
+
+# Optional API docs tab: a local path relative to this content tree or an
+# http(s) URL pointing at an OpenAPI document. Unset here (docs/wiki has no app
+# HTTP API to publish); see README "API docs tab" and examples/wiki for the
+# configured pattern. When set, hex gen docs also emits /api and the spec.
+#
+# [api]
+# spec = "openapi.json"

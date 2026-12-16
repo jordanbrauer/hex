@@ -15,6 +15,10 @@ redirects?: [...{
 	to:   string
 }]
 
+api?: {
+	spec?: string
+}
+
 markdown?: {
 	gfm?:             bool
 	footnotes?:       bool

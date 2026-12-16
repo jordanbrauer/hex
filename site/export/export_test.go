@@ -149,6 +149,130 @@ func TestExport_writesEveryRouteAsStaticFiles(t *testing.T) {
 // must read the same document fields the renderer writes, so a built site can
 // find a known term and link its exported URL; the legacy d.t/d.d/… accessors
 // returned nothing.
+// writeAPIContent builds a content tree with an [api] site.toml fixture and
+// its local openapi.json fixture, for API artifact tests.
+func writeAPIContent(t *testing.T, siteToml string) string {
+	t.Helper()
+
+	content := writeContent(t)
+
+	for dst, src := range map[string]string{
+		"site.toml":    siteToml,
+		"openapi.json": "openapi.json",
+	} {
+		body, err := os.ReadFile(filepath.Join("testdata", "api", src)) //nolint:gosec // G304: path is under the checked-in fixture directory
+		if err != nil {
+			t.Fatalf("read API fixture %s: %v", src, err)
+		}
+
+		if err := os.WriteFile(filepath.Join(content, dst), body, 0o600); err != nil { //nolint:gosec // G703: both paths are test-owned scratch/fixture directories
+			t.Fatalf("write %s: %v", dst, err)
+		}
+	}
+
+	return content
+}
+
+func TestExport_writesAPIPageAndSpecWhenConfigured(t *testing.T) {
+	content := writeAPIContent(t, "site.toml")
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	page := readAsset(t, out, filepath.Join("api", "index.html"))
+	for _, want := range []string{
+		"<h1>API</h1>",
+		`data-spec-url="/api/openapi.json"`,
+		`href="/assets/css/api.css"`,
+		`src="/assets/js/api.js"`,
+		`href="/api"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("api/index.html missing %q: %.500q", want, page)
+		}
+	}
+
+	for _, unwanted := range []string{"cdn.", "unpkg.com", "jsdelivr"} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("api/index.html relies on a CDN %q: %.400q", unwanted, page)
+		}
+	}
+
+	fixtureSpec, err := os.ReadFile(filepath.Join("testdata", "api", "openapi.json")) //nolint:gosec // G304: path is a checked-in fixture
+	if err != nil {
+		t.Fatalf("read API fixture: %v", err)
+	}
+
+	if spec := readAsset(t, out, filepath.Join("api", "openapi.json")); spec != string(fixtureSpec) {
+		t.Errorf("api/openapi.json = %q, want the configured spec", spec)
+	}
+
+	if index := readAsset(t, out, "index.html"); !strings.Contains(index, `href="/api"`) {
+		t.Errorf("configured API tab missing from exported index: %.400q", index)
+	}
+
+	if graph := readAsset(t, out, "graph.json"); !strings.Contains(graph, `"slug":"/api"`) {
+		t.Errorf("graph.json missing the API page node: %.400q", graph)
+	}
+}
+
+func TestExport_omitsAPIPageAndTabWhenUnconfigured(t *testing.T) {
+	content := writeContent(t)
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(out, "api")); !os.IsNotExist(err) {
+		t.Errorf("unconfigured export wrote an api artifact directory (stat err = %v)", err)
+	}
+
+	if index := readAsset(t, out, "index.html"); strings.Contains(index, `href="/api"`) {
+		t.Errorf("unconfigured export rendered an API nav tab: %.400q", index)
+	}
+}
+
+func TestExport_referencesRemoteAPISpecWithoutCopyingIt(t *testing.T) {
+	content := writeAPIContent(t, "remote.toml")
+	out := filepath.Join(t.TempDir(), "dist")
+
+	if err := export.Export(context.Background(), export.Options{Dir: content, Out: out, ThemeDir: fixtureTheme}); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	page := readAsset(t, out, filepath.Join("api", "index.html"))
+	if !strings.Contains(page, `data-spec-url="https://api.example.com/openapi.json"`) {
+		t.Errorf("api/index.html did not point at the remote spec URL: %.400q", page)
+	}
+
+	if _, err := os.Stat(filepath.Join(out, "api", "openapi.json")); !os.IsNotExist(err) {
+		t.Errorf("remote spec source emitted a local spec artifact (stat err = %v)", err)
+	}
+}
+
+func TestExport_reportsAMissingConfiguredAPISpec(t *testing.T) {
+	content := writeContent(t)
+
+	siteToml, err := os.ReadFile(filepath.Join("testdata", "api", "site.toml")) //nolint:gosec // G304: path is a checked-in fixture
+	if err != nil {
+		t.Fatalf("read site.toml fixture: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(content, "site.toml"), siteToml, 0o600); err != nil { //nolint:gosec // G703: both paths are test-owned scratch/fixture directories
+		t.Fatalf("write site.toml: %v", err)
+	}
+
+	out := filepath.Join(t.TempDir(), "dist")
+
+	err = export.Export(context.Background(), export.Options{Dir: content, Out: out, ThemeDir: fixtureTheme})
+	if err == nil || !strings.Contains(err.Error(), "openapi.json") {
+		t.Fatalf("Export with missing API spec = %v, want an error naming openapi.json", err)
+	}
+}
+
 func TestExport_staticSearchPageFindsIndexedEntries(t *testing.T) {
 	content := filepath.Join("testdata", "search-content")
 	out := filepath.Join(t.TempDir(), "dist")
@@ -882,6 +1006,34 @@ func TestExport_exampleSiteBuilds(t *testing.T) {
 
 	assertExampleBreadcrumbs(t, read)
 	assertExampleStats(t, read)
+	assertExampleAPI(t, read)
+}
+
+// assertExampleAPI checks the demo site mirrors the API docs tab pattern: a
+// configured [api] spec renders the page with the site-owned asset bundle and
+// emits the spec artifact beside it.
+func assertExampleAPI(t *testing.T, read func(string) string) {
+	t.Helper()
+
+	page := read(filepath.Join("api", "index.html"))
+	for _, want := range []string{
+		`data-spec-url="/api/openapi.json"`,
+		`href="/assets/css/api.css"`,
+		`src="/assets/js/api.js"`,
+		">API</h1>",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("example API page missing %q", want)
+		}
+	}
+
+	if !strings.Contains(read("index.html"), `href="/api"`) {
+		t.Error("example index missing the API nav tab")
+	}
+
+	if spec := read(filepath.Join("api", "openapi.json")); !strings.Contains(spec, "hex wiki demo API") {
+		t.Errorf("example api/openapi.json = %.200q, want the committed demo spec", spec)
+	}
 }
 
 // assertExampleIndexIdentity checks the example's site identity and branding
@@ -1111,6 +1263,22 @@ func TestExport_docsSiteShipsFaviconSet(t *testing.T) {
 
 	assertFaviconICOContainer(t, out)
 	assertManifest(t, out)
+	assertDocsAPITabDeferred(t, out, string(index))
+}
+
+// assertDocsAPITabDeferred records the TASK-100 dogfood decision: docs/wiki
+// ships the pattern but publishes no app HTTP API, so its [api] spec stays
+// unset and no API tab, page, or spec artifact is built.
+func assertDocsAPITabDeferred(t *testing.T, out, index string) {
+	t.Helper()
+
+	if strings.Contains(index, `href="/api"`) {
+		t.Error("docs/wiki rendered an API nav tab without an [api] spec")
+	}
+
+	if _, err := os.Stat(filepath.Join(out, "api")); !os.IsNotExist(err) {
+		t.Errorf("docs/wiki exported an api artifact without an [api] spec (stat err = %v)", err)
+	}
 }
 
 // assertFaviconLinks checks every icon link goes through the asset helper, so

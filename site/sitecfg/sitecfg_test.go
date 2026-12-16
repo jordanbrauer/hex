@@ -1,7 +1,8 @@
 package sitecfg_test
 
 import (
-	_ "embed"
+	"bytes"
+	"embed"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,6 +27,21 @@ var layoutFixture []byte
 //
 //go:embed testdata/markdown.toml
 var markdownFixture []byte
+
+//go:embed testdata/api
+var apiFixtureFS embed.FS
+
+// apiFixture reads one embedded API spec fixture.
+func apiFixture(t *testing.T, name string) []byte {
+	t.Helper()
+
+	data, err := apiFixtureFS.ReadFile("testdata/api/" + name)
+	if err != nil {
+		t.Fatalf("read api fixture %s: %v", name, err)
+	}
+
+	return data
+}
 
 // project creates a temp project root with a content directory plus the named
 // sibling directories (paths relative to the root), returning both. Sibling
@@ -528,6 +544,168 @@ func TestLoadAssets_rejectsAPathThatIsNotADirectory(t *testing.T) {
 
 	if _, err := sitecfg.LoadAssets(nil, false, file, ""); err == nil || !strings.Contains(err.Error(), "frontend directory") {
 		t.Fatalf("LoadAssets(%q) = %v, want a not-a-directory error", file, err)
+	}
+}
+
+func TestResolveAPISpec_resolvesALocalJSONSpecFromDisk(t *testing.T) {
+	jsonSpec := apiFixture(t, "openapi.json")
+	content := t.TempDir()
+	writeSiteFixture(t, content, "local.toml")
+
+	if err := os.WriteFile(filepath.Join(content, "openapi.json"), jsonSpec, 0o600); err != nil {
+		t.Fatalf("write spec: %v", err)
+	}
+
+	sf, err := sitecfg.LoadSiteFile(content)
+	if err != nil {
+		t.Fatalf("LoadSiteFile: %v", err)
+	}
+
+	api, err := sitecfg.ResolveAPISpec(os.DirFS(content), content, sf.API.Spec)
+	if err != nil {
+		t.Fatalf("ResolveAPISpec: %v", err)
+	}
+
+	if !api.Enabled() || api.SpecURL != "/api/openapi.json" || api.SpecName != "openapi.json" {
+		t.Errorf("API = %+v, want enabled local /api/openapi.json", api)
+	}
+
+	if !bytes.Equal(api.Spec, jsonSpec) {
+		t.Errorf("Spec bytes = %q, want fixture spec", api.Spec)
+	}
+}
+
+func TestResolveAPISpec_resolvesALocalJSONSpecFromFS(t *testing.T) {
+	jsonSpec := apiFixture(t, "openapi.json")
+	source := fstest.MapFS{
+		"site.toml":    {Data: apiFixture(t, "local.toml")},
+		"openapi.json": {Data: jsonSpec},
+	}
+
+	sf, err := sitecfg.LoadSiteFileFS(source)
+	if err != nil {
+		t.Fatalf("LoadSiteFileFS: %v", err)
+	}
+
+	api, err := sitecfg.ResolveAPISpec(source, "", sf.API.Spec)
+	if err != nil {
+		t.Fatalf("ResolveAPISpec: %v", err)
+	}
+
+	if !api.Enabled() || api.SpecURL != "/api/openapi.json" || !bytes.Equal(api.Spec, jsonSpec) {
+		t.Errorf("API from FS = %+v, want local JSON spec", api)
+	}
+}
+
+func TestResolveAPISpec_resolvesALocalYAMLSiblingSpec(t *testing.T) {
+	root := t.TempDir()
+	content := filepath.Join(root, "content")
+	shared := filepath.Join(root, "shared")
+	mkdirs(t, content, shared)
+
+	writeSiteFixture(t, content, "sibling.toml")
+
+	yamlSpec := apiFixture(t, "shared/openapi.yaml")
+	if err := os.WriteFile(filepath.Join(shared, "openapi.yaml"), yamlSpec, 0o600); err != nil {
+		t.Fatalf("write yaml spec: %v", err)
+	}
+
+	sf, err := sitecfg.LoadSiteFile(content)
+	if err != nil {
+		t.Fatalf("LoadSiteFile: %v", err)
+	}
+
+	api, err := sitecfg.ResolveAPISpec(os.DirFS(content), content, sf.API.Spec)
+	if err != nil {
+		t.Fatalf("ResolveAPISpec: %v", err)
+	}
+
+	if api.SpecURL != "/api/openapi.yaml" || api.SpecName != "openapi.yaml" || !bytes.Equal(api.Spec, yamlSpec) {
+		t.Errorf("API = %+v, want local YAML artifact /api/openapi.yaml", api)
+	}
+}
+
+func TestResolveAPISpec_unsetSpecDisablesTheAPIPage(t *testing.T) {
+	api, err := sitecfg.ResolveAPISpec(nil, "", "")
+	if err != nil {
+		t.Fatalf("ResolveAPISpec empty: %v", err)
+	}
+
+	if api.Enabled() || api.SpecURL != "" || api.Spec != nil {
+		t.Errorf("API unset = %+v, want disabled zero value", api)
+	}
+}
+
+func TestResolveAPISpec_treatsHTTPSourceAsRemoteURL(t *testing.T) {
+	content := t.TempDir()
+	writeSiteFixture(t, content, "remote.toml")
+
+	sf, err := sitecfg.LoadSiteFile(content)
+	if err != nil {
+		t.Fatalf("LoadSiteFile: %v", err)
+	}
+
+	api, err := sitecfg.ResolveAPISpec(os.DirFS(content), content, sf.API.Spec)
+	if err != nil {
+		t.Fatalf("ResolveAPISpec: %v", err)
+	}
+
+	if !api.Enabled() || api.SpecURL != "https://api.example.com/openapi.json" {
+		t.Errorf("API = %+v, want remote URL spec", api)
+	}
+
+	if api.Spec != nil || api.SpecName != "" {
+		t.Errorf("API remote local artifact = %q/%q, want none", api.SpecName, api.Spec)
+	}
+}
+
+func TestResolveAPISpec_rejectsMissingEmptyAndUnsupportedSources(t *testing.T) {
+	t.Run("missing local file", func(t *testing.T) {
+		content := t.TempDir()
+		writeSiteFixture(t, content, "local.toml")
+
+		_, err := sitecfg.ResolveAPISpec(os.DirFS(content), content, "openapi.json")
+		if err == nil || !strings.Contains(err.Error(), "openapi.json") {
+			t.Fatalf("ResolveAPISpec missing = %v, want an error naming openapi.json", err)
+		}
+	})
+
+	t.Run("empty local file", func(t *testing.T) {
+		content := t.TempDir()
+		empty := apiFixture(t, "empty.json")
+
+		if err := os.WriteFile(filepath.Join(content, "openapi.json"), empty, 0o600); err != nil {
+			t.Fatalf("write empty spec: %v", err)
+		}
+
+		_, err := sitecfg.ResolveAPISpec(os.DirFS(content), content, "openapi.json")
+		if err == nil || !strings.Contains(err.Error(), "empty") {
+			t.Fatalf("ResolveAPISpec empty = %v, want an empty-spec error", err)
+		}
+	})
+
+	t.Run("unsupported URL scheme", func(t *testing.T) {
+		content := t.TempDir()
+		writeSiteFixture(t, content, "unsupported.toml")
+
+		sf, err := sitecfg.LoadSiteFile(content)
+		if err != nil {
+			t.Fatalf("LoadSiteFile: %v", err)
+		}
+
+		_, err = sitecfg.ResolveAPISpec(os.DirFS(content), content, sf.API.Spec)
+		if err == nil || !strings.Contains(err.Error(), "http(s)") {
+			t.Fatalf("ResolveAPISpec unsupported = %v, want an http(s)-only error", err)
+		}
+	})
+}
+
+// writeSiteFixture copies one embedded API site.toml fixture into dir.
+func writeSiteFixture(t *testing.T, dir, name string) {
+	t.Helper()
+
+	if err := os.WriteFile(filepath.Join(dir, "site.toml"), apiFixture(t, name), 0o600); err != nil {
+		t.Fatalf("write %s: %v", name, err)
 	}
 }
 

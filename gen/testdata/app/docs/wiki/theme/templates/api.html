@@ -1,0 +1,8 @@
+{{define "api"}}<!doctype html>
+<html lang="en"><head><title>API · {{.Site.Title}}</title></head>
+<body><h1>API</h1>
+<div id="api-docs" data-api-reference data-spec-url="{{.API.SpecURL}}"></div>
+<link rel="stylesheet" href="{{asset "css/api.css"}}">
+<script type="module" src="{{asset "js/api.js"}}"></script>
+</body>
+</html>{{end}}

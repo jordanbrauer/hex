@@ -65,6 +65,22 @@ func TestServe_previewAgreesWithStaticExportOnTheUnifiedProfile(t *testing.T) {
 		t.Errorf("served and exported search indexes differ\nserved:   %q\nexported: %q", servedIndex, exportedIndex)
 	}
 
+	// API page and local OpenAPI spec artifact come from the same profile in
+	// preview and static export.
+	servedAPI := getPage(t, base+"/api")
+	if !strings.Contains(servedAPI, `data-spec-url="/api/openapi.json"`) {
+		t.Errorf("served API page missing the spec URL: %.400q", servedAPI)
+	}
+
+	if exportedAPI := readProfileAsset(t, out, filepath.Join("api", "index.html")); servedAPI != exportedAPI {
+		t.Errorf("served and exported API pages differ\nserved:   %.500q\nexported: %.500q", servedAPI, exportedAPI)
+	}
+
+	servedSpec := getPage(t, base+"/api/openapi.json")
+	if exportedSpec := readProfileAsset(t, out, filepath.Join("api", "openapi.json")); servedSpec != exportedSpec {
+		t.Errorf("served and exported API specs differ\nserved:   %.300q\nexported: %.300q", servedSpec, exportedSpec)
+	}
+
 	if strings.TrimSpace(servedIndex) != `{"docs":[]}` {
 		t.Errorf("served search-index.json = %q, want the site.toml index budget applied", servedIndex)
 	}

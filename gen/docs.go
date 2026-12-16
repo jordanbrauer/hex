@@ -107,9 +107,10 @@ func newDocsCommand(o Options) *cobra.Command {
 			"By default the command reads the application's docs source — the content tree,\n" +
 			"its theme, and the frontend build directory declared in its site.toml — and\n" +
 			"renders the complete static site into OUT: the index, every entry, section and\n" +
-			"tag page, the A-Z lexicon, stats when the theme supplies a stats template, a\n" +
-			"404, a redirect stub at each retired route, search-index.json, graph.json, and\n" +
-			"the theme and project frontend assets.\n\n" +
+			"tag page, the A-Z lexicon, stats when the theme supplies a stats template, the\n" +
+			"API page and OpenAPI spec when the content site.toml sets [api] spec (a local\n" +
+			"path or http(s) URL), a 404, a redirect stub at each retired route,\n" +
+			"search-index.json, graph.json, and the theme and project frontend assets.\n\n" +
 			"The output directory is replaced only after a successful build, and an\n" +
 			"existing asset directory (OUT/assets by default, or the content site.toml\n" +
 			"asset_prefix subtree) is preserved, so a docs frontend can build straight\n" +

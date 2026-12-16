@@ -2,6 +2,7 @@
 <html lang="en">
 <head><title>{{.Site.Title}}</title></head>
 <body>
+<nav>{{if .API.Enabled}}<a href="/api">API</a>{{end}}</nav>
 <h1>{{.Site.Title}}</h1>
 <p id="script-output">{{ themeGreeting .Site.Title }}|{{ .themeBrand }}|{{ themeBadge }}|{{ themeFennel }}</p>
 <p>{{.Site.Description}}</p>

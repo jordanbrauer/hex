@@ -21,10 +21,20 @@ type Site struct {
 	index     search.Index
 	redirects []Redirect
 	byFrom    map[string]Redirect
+	api       API
 }
 
 // Info returns the site's branding/meta.
 func (s *Site) Info() SiteInfo { return s.info }
+
+// API returns the optional API docs configuration (a copy; the local spec
+// bytes are read-only). The zero value means no API page is configured.
+func (s *Site) API() API {
+	out := s.api
+	out.Spec = append([]byte(nil), s.api.Spec...)
+
+	return out
+}
 
 // Entry returns the entry at slug, or nil.
 func (s *Site) Entry(slug string) *Entry { return s.bySlug[slug] }

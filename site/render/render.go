@@ -4,10 +4,11 @@
 // /search-index.json payload — the seam between the handler-free engine core
 // and any serving layer (site/provider, `hex gen docs`). It also
 // owns the theme-visible page contract: which pages a theme supplies
-// (HasPage), the provider-owned stats page (Stats, StatsPage, StatsSlug), and
-// the link-graph payload extended with the non-content routes the theme can
-// render (Graph, GraphJSON). A Renderer is immutable after New and safe for
-// concurrent use.
+// (HasPage), the provider-owned stats page (Stats, StatsPage, StatsSlug), the
+// optional API docs page fed by the configured OpenAPI spec (API, APIPage,
+// APISlug), and the link-graph payload extended with the non-content routes
+// the theme can render (Graph, GraphJSON). A Renderer is immutable after New
+// and safe for concurrent use.
 package render
 
 import (
@@ -35,8 +36,20 @@ const StatsPage = "stats"
 // then /index.html).
 const StatsSlug = "/stats"
 
+// APIPage is the theme template that renders the optional API docs page when
+// the site's [api] spec is configured.
+const APIPage = "api"
+
+// APISlug is the route the site provider mounts for the API docs page and the
+// path `hex gen docs` exports it under (APISlug without its leading slash,
+// then /index.html).
+const APISlug = site.APISlug
+
 // statsTitle is the stats page's display title (browser title and graph node).
 const statsTitle = "Stats"
+
+// apiTitle is the API page's display title (browser title and graph node).
+const apiTitle = "API"
 
 // freshnessBarWidth is the default freshness meter width, in cells.
 const freshnessBarWidth = 24
@@ -85,6 +98,7 @@ type Renderer struct {
 	funcs       template.FuncMap
 	section     map[string]site.Section
 	scripts     *lua.Loader
+	api         site.API
 }
 
 // New parses the theme and builds the asset manifest.
@@ -101,6 +115,7 @@ func New(s *site.Site, opts Options) (*Renderer, error) {
 		now:         opts.Now,
 		asset:       opts.Asset,
 		section:     map[string]site.Section{},
+		api:         s.API(),
 	}
 
 	if r.asset == nil {
@@ -195,12 +210,15 @@ func (r *Renderer) Close() error {
 // BaseView documents the root fields every theme page can access. The
 // renderer passes an explicitly constructed map root with these keys (no
 // reflection), so themes keep field access such as .Title/.Site while future
-// script values can merge into the root map.
+// script values can merge into the root map. API is zero unless an API spec is
+// configured and the theme supplies the api page template; themes render the
+// optional API nav tab with {{if .API.Enabled}}.
 type BaseView struct {
 	Title       string
 	Site        site.SiteInfo
 	Tokens      template.CSS
 	NavSections []site.Section
+	API         site.API
 }
 
 // data returns the explicit map root for the common view fields.
@@ -210,6 +228,7 @@ func (v BaseView) data() map[string]any {
 		"Site":        v.Site,
 		"Tokens":      v.Tokens,
 		"NavSections": v.NavSections,
+		"API":         v.API,
 	}
 }
 
@@ -297,6 +316,16 @@ func (v TagsPageView) data() map[string]any {
 	return m
 }
 
+// APIPageView renders the optional API docs page. The OpenAPI document is
+// fetched client-side from API.SpecURL through the theme's site-owned renderer
+// bundle; no CDN is assumed.
+type APIPageView struct {
+	BaseView
+}
+
+// data returns the explicit map root for the API page.
+func (v APIPageView) data() map[string]any { return v.BaseView.data() }
+
 // StatsPageView renders the provider-owned stats page. Stats is the complete
 // site.Stats — freshness counts, expired entries with staleness, top owners,
 // and wanted targets — and Freshness is its distribution bar, pre-rendered at
@@ -360,13 +389,21 @@ func (v ServerErrorView) data() map[string]any {
 	return m
 }
 
-// base assembles the common view state.
+// base assembles the common view state. API is exposed only when the theme
+// supplies the api page template, so an API-aware header hides its tab cleanly
+// for a theme that cannot render the page.
 func (r *Renderer) base(title string) BaseView {
+	api := r.api
+	if !api.Enabled() || !r.HasPage(APIPage) {
+		api = site.API{}
+	}
+
 	return BaseView{
 		Title:       title,
 		Site:        r.site.Info(),
 		Tokens:      r.theme.Tokens().CSS(),
 		NavSections: r.site.Sections(),
+		API:         api,
 	}
 }
 
@@ -434,6 +471,20 @@ func (r *Renderer) Lexicon(w io.Writer) error {
 	return r.execute(w, "lexicon", vm.data())
 }
 
+// API renders the optional API docs page fed by the configured OpenAPI spec.
+// The theme supplies the "api" template and its site-owned frontend renderer;
+// an unconfigured site or a theme without the template makes this return an
+// error and write nothing.
+func (r *Renderer) API(w io.Writer) error {
+	if !r.api.Enabled() {
+		return fmt.Errorf("render: API page is not configured (set [api] spec in site.toml)")
+	}
+
+	vm := APIPageView{BaseView: r.base(apiTitle)}
+
+	return r.execute(w, APIPage, vm.data())
+}
+
 // Stats renders the provider-owned stats page: the complete site.Stats with
 // its freshness distribution. The theme supplies the "stats" template (the
 // provider guards the route with HasPage); a theme without one makes this
@@ -481,7 +532,7 @@ func (r *Renderer) ServerError(w io.Writer, status int) error {
 }
 
 // HasPage reports whether the theme defines the named page template (index,
-// entry, section, tag, tags, lexicon, stats, search, notfound, 500, …).
+// entry, section, tag, tags, lexicon, stats, api, search, notfound, 500, …).
 // Serving layers use it to decide whether a themed page is available before
 // routing a response through it.
 func (r *Renderer) HasPage(name string) bool {
@@ -633,11 +684,20 @@ func (r *Renderer) EntriesSortedByTitle() []*site.Entry {
 func (r *Renderer) Graph() site.Graph {
 	graph := r.site.Graph()
 
-	if !r.HasPage(StatsPage) {
+	nodes := make([]site.GraphNode, 0, 2)
+	if r.HasPage(StatsPage) {
+		nodes = append(nodes, site.GraphNode{Slug: StatsSlug, Title: statsTitle})
+	}
+
+	if r.api.Enabled() && r.HasPage(APIPage) {
+		nodes = append(nodes, site.GraphNode{Slug: APISlug, Title: apiTitle})
+	}
+
+	if len(nodes) == 0 {
 		return graph
 	}
 
-	return graph.WithNodes(site.GraphNode{Slug: StatsSlug, Title: statsTitle})
+	return graph.WithNodes(nodes...)
 }
 
 // GraphJSON encodes Graph as graph.json in a static build and GET /api/graph

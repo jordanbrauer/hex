@@ -35,6 +35,9 @@ func docsContent() string {
 //go:embed testdata/profile
 var docsProfileFixture embed.FS
 
+//go:embed testdata/api
+var docsAPIFixture embed.FS
+
 // execute runs group with args, the way a mounted command runs, and returns
 // its stdout.
 func execute(t *testing.T, group *cobra.Command, args ...string) string {
@@ -163,6 +166,113 @@ func TestDocsCommand_buildsTheCompleteArtifact(t *testing.T) {
 
 	if !strings.Contains(stdout, out) {
 		t.Errorf("gen docs report does not name the artifact directory %q:\n%s", out, stdout)
+	}
+
+	if _, err := os.Stat(filepath.Join(out, "api")); !os.IsNotExist(err) {
+		t.Errorf("unconfigured gen docs wrote an api artifact directory (stat err = %v)", err)
+	}
+
+	if index := readFile(t, out, "index.html"); strings.Contains(index, `href="/api"`) {
+		t.Errorf("unconfigured gen docs rendered an API nav tab: %.300q", index)
+	}
+}
+
+// writeAPIDocsFixture writes the [api] site.toml and OpenAPI spec fixtures
+// into a copied docs project's content tree.
+func writeAPIDocsFixture(t *testing.T, content string) {
+	t.Helper()
+
+	for dst, src := range map[string]string{
+		"site.toml":    "site.toml",
+		"openapi.json": "openapi.json",
+	} {
+		data, err := docsAPIFixture.ReadFile("testdata/api/" + src)
+		if err != nil {
+			t.Fatalf("read API fixture %s: %v", src, err)
+		}
+
+		if err := os.WriteFile(filepath.Join(content, dst), data, 0o600); err != nil {
+			t.Fatalf("write %s: %v", dst, err)
+		}
+	}
+}
+
+// TestDocsCommand_emitsAPIPageAndSpecWhenConfigured proves `hex gen docs`
+// exports the API page and local OpenAPI spec artifact when [api] is set.
+func TestDocsCommand_emitsAPIPageAndSpecWhenConfigured(t *testing.T) {
+	app := t.TempDir()
+	copyTree(t, docsFixture, app)
+	t.Chdir(app)
+
+	writeAPIDocsFixture(t, filepath.Join(app, "docs", "wiki", "content"))
+
+	group := gen.New(gen.Options{Docs: &gen.DocsOptions{}})
+	execute(t, group, "docs")
+
+	out := filepath.Join(app, "dist", "wiki")
+
+	page := readFile(t, out, filepath.Join("api", "index.html"))
+	for _, want := range []string{
+		"<h1>API</h1>",
+		`data-spec-url="/api/openapi.json"`,
+		`href="/assets/css/api.css"`,
+		`src="/assets/js/api.js"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("api/index.html missing %q: %.500q", want, page)
+		}
+	}
+
+	for _, unwanted := range []string{"cdn.", "unpkg.com", "jsdelivr"} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("api/index.html relies on a CDN %q: %.400q", unwanted, page)
+		}
+	}
+
+	if spec := readFile(t, out, filepath.Join("api", "openapi.json")); !strings.Contains(spec, "Fixture API") {
+		t.Errorf("api/openapi.json = %.300q, want the configured spec", spec)
+	}
+
+	if index := readFile(t, out, "index.html"); !strings.Contains(index, `href="/api"`) {
+		t.Errorf("configured docs index missing the API tab: %.300q", index)
+	}
+}
+
+// TestDocsCommand_serveServesAPIPageAndSpec proves preview serves the same API
+// page and spec artifact the static build emits.
+func TestDocsCommand_serveServesAPIPageAndSpec(t *testing.T) {
+	app := t.TempDir()
+	copyTree(t, docsFixture, app)
+
+	content := filepath.Join(app, "docs", "wiki", "content")
+	writeAPIDocsFixture(t, content)
+
+	addr := freePort(t)
+
+	group := gen.New(gen.Options{Docs: &gen.DocsOptions{Dir: content}})
+	group.SetArgs([]string{"docs", "--serve", "--addr", addr})
+
+	stop := startDocs(t, group)
+
+	waitForBody(t, "http://"+addr+"/api", `data-spec-url="/api/openapi.json"`)
+
+	resp, err := http.Get("http://" + addr + "/api/openapi.json") //nolint:bodyclose,gosec // closed below; URL is the local preview the test just started
+	if err != nil {
+		t.Fatalf("GET /api/openapi.json: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /api/openapi.json: %v", err)
+	}
+
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Fixture API") {
+		t.Errorf("GET /api/openapi.json = %d %.300q, want the configured spec", resp.StatusCode, body)
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("gen docs --serve returned error: %v", err)
 	}
 }
 

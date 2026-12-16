@@ -100,6 +100,10 @@ type Profile struct {
 	// Redirects are the content site.toml and programmatic redirects.
 	Redirects []site.Redirect
 
+	// API is the resolved optional API docs configuration (the content
+	// site.toml [api] spec source). Its zero value disables the API page.
+	API site.API
+
 	// Mark is the resolved Markdown pipeline (view defaults plus site.toml
 	// overrides).
 	Mark view.Markdown
@@ -161,6 +165,16 @@ func ResolveProfile(opts ProfileOptions) (*Profile, error) {
 		return nil, err
 	}
 
+	apiSpec := ""
+	if sf != nil {
+		apiSpec = sf.API.Spec
+	}
+
+	api, err := ResolveAPISpec(source, dir, apiSpec)
+	if err != nil {
+		return nil, err
+	}
+
 	info := resolveProfileInfo(opts, sf, dir)
 
 	sections, err := ResolveSections(sf, source)
@@ -205,6 +219,7 @@ func ResolveProfile(opts ProfileOptions) (*Profile, error) {
 		Info:        info,
 		Sections:    sections,
 		Redirects:   redirects,
+		API:         api,
 		Mark:        MarkdownPipeline(sf),
 		Layout:      layout,
 		Theme:       brand,
@@ -369,6 +384,7 @@ func (p *Profile) SiteOptions() site.Options {
 		Extensions:  append([]goldmark.Extender(nil), p.Extensions...),
 		Hooks:       p.Hooks,
 		Redirects:   append([]site.Redirect(nil), p.Redirects...),
+		API:         p.API,
 	}
 }
 

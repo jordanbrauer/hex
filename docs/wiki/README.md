@@ -15,8 +15,8 @@ docs/wiki/
 ├── content/        # markdown + frontmatter by section (start, guides,
 │                   # concepts, reference, operations), site.toml
 ├── theme/          # Go templates, tokens (theme.toml), static CSS, favicons + web manifest
-├── resources/      # frontend sources: js (palette, random, widgets), tailwind css
-├── package.json    # tailwind + alpine + htmx + flexsearch; pins pnpm
+├── resources/      # frontend sources: js (palette, random, widgets, api), tailwind css
+├── package.json    # tailwind + alpine + htmx + flexsearch + Scalar; pins pnpm
 ├── pnpm-lock.yaml  # committed lockfile
 └── vite.config.js
 ```
@@ -82,3 +82,30 @@ original pages moved into `start/`, `reference/`, and `operations/`; their old
 URLs (`/welcome`, `/repl`, `/release`, `/hooks`, `/lua-bindings`) intentionally
 404 until the site gains redirect support. No legacy stubs are kept — aliases
 cover wikilinks/search only.
+
+## API docs tab
+
+The optional top-level **API** tab renders an OpenAPI document client-side
+through the site-owned Scalar bundle (`@scalar/api-reference`, built into
+`assets/js/api.js` and `assets/css/api.css`; no CDN dependency and nothing
+embedded in the hex binary). A site opts in through its content `site.toml`:
+
+```toml
+[api]
+spec = "openapi.json"   # local file relative to the content tree, or an http(s) URL
+```
+
+With `spec` set, `hex gen docs` exports `api/index.html` beside the spec at
+`api/openapi.json` (or `api/openapi.yaml`); preview serves both at `/api` and
+`/api/openapi.json`. With it unset, the tab, page, and spec artifact do not
+exist, so the theme's `api.html` stays dormant.
+
+**Dogfood decision (TASK-100):** docs/wiki ships the tab pattern — the
+`api.html` template, the conditional header nav link, and the Scalar bundle —
+but explicitly defers configuring `[api] spec`. hex's own docs publish no app
+HTTP/OpenAPI surface (the framework is a library and CLI, and model HTTP
+surfaces are consumer-app owned), so there is no real spec to commit here.
+The pattern is documented above and exercises end-to-end in
+[`examples/wiki`](../../examples/wiki/content/site.toml), which commits an
+example `openapi.json` and enables the tab; a consumer app or docs/wiki later
+only needs to add a spec file and the `[api]` key.

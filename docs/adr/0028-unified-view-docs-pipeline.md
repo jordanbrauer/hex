@@ -59,7 +59,7 @@ docs pipeline is a mechanism, not a repository directory convention.
 - `site/theme` remains the docs theme definition (name, templates, assets,
   design tokens, funcs) and adapts into a `view` bundle; `site/render` keeps
   its page names (`index`, `entry`, `section`, `tag`, `tags`, `lexicon`,
-  `stats`, `search`, `notfound`, `500`, `partials/search-results`) and
+  `stats`, `api`, `search`, `notfound`, `500`, `partials/search-results`) and
   `HasPage` contract.
 
 `docs/man` remains exclusively `gen man` output. The docs pipeline neither

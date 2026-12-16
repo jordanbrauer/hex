@@ -1,0 +1,6 @@
+{{define "api"}}{{template "partials/header" .}}
+<h1>API</h1>
+<link rel="stylesheet" href="{{asset "css/api.css"}}">
+<div id="api-docs" data-api-reference data-spec-url="{{.API.SpecURL}}"></div>
+<script type="module" src="{{asset "js/api.js"}}"></script>
+{{template "partials/footer" .}}{{end}}

@@ -1,0 +1,4 @@
+title = "API Docs"
+
+[api]
+spec = "openapi.json"

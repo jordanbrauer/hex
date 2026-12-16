@@ -12,3 +12,6 @@ unsafe = true
 
 [search]
 index_budget = 1
+
+[api]
+spec = "openapi.json"

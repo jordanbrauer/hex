@@ -11,6 +11,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@scalar/api-reference": "^1.88.2",
     "alpinejs": "^3.15.12",
     "flexsearch": "^0.8.212",
     "htmx.org": "^2.0.6"

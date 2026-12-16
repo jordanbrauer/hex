@@ -5,6 +5,8 @@ import (
 	"context"
 	"embed"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -181,6 +183,39 @@ func TestResolveProfile_reportsBadScriptsWithTheirPath(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "broken.lua") {
 		t.Fatalf("ResolveProfile with a broken script = %v, want an error naming broken.lua", err)
+	}
+}
+
+func TestResolveProfile_resolvesAPISpecFromContentSiteToml(t *testing.T) {
+	content := t.TempDir()
+
+	writeSiteFixture(t, content, "local.toml")
+
+	jsonSpec := apiFixture(t, "openapi.json")
+	if err := os.WriteFile(filepath.Join(content, "openapi.json"), jsonSpec, 0o600); err != nil {
+		t.Fatalf("write openapi.json: %v", err)
+	}
+
+	prof, err := sitecfg.ResolveProfile(sitecfg.ProfileOptions{
+		Dir:      content,
+		ThemeDir: fixtureTheme,
+	})
+	if err != nil {
+		t.Fatalf("ResolveProfile: %v", err)
+	}
+
+	t.Cleanup(func() { _ = prof.Close() })
+
+	if !prof.API.Enabled() || prof.API.SpecURL != "/api/openapi.json" || prof.API.SpecName != "openapi.json" {
+		t.Errorf("Profile.API = %+v, want enabled local API spec", prof.API)
+	}
+
+	if !bytes.Equal(prof.API.Spec, jsonSpec) {
+		t.Errorf("Profile.API.Spec = %q, want fixture bytes", prof.API.Spec)
+	}
+
+	if opts := prof.SiteOptions(); !opts.API.Enabled() || opts.API.SpecURL != prof.API.SpecURL {
+		t.Errorf("SiteOptions().API = %+v, want profile API", opts.API)
 	}
 }
 

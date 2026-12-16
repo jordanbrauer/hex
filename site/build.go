@@ -147,6 +147,7 @@ func Build(ctx context.Context, opts Options) (*Site, error) {
 		index:     index,
 		redirects: redirects,
 		byFrom:    byFrom,
+		api:       opts.API,
 	}, nil
 }
 

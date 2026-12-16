@@ -8,6 +8,9 @@ import tailwindcss from "@tailwindcss/vite";
 // "../../../dist/wiki/assets"`, relative to content/), and `hex gen docs`
 // preserves <out>/assets across the swap.
 export default defineConfig({
+  // Relative URLs keep lazy chunks and renderer CSS resolvable beside the
+  // script at any site asset prefix (site.toml asset_prefix, default /assets/).
+  base: "./",
   plugins: [tailwindcss()],
   publicDir: false,
   build: {
@@ -16,16 +19,26 @@ export default defineConfig({
     // override before it will empty a previous build.
     emptyOutDir: true,
     manifest: false,
+    // Keep lazy renderer chunks and preloaded CSS relative to the importing
+    // bundle, so the api assets work under any site asset_prefix.
+    modulePreload: false,
     rollupOptions: {
       input: {
         app: "resources/js/app.js",
+        api: "resources/js/api.js",
         style: "resources/css/app.css",
       },
       output: {
         entryFileNames: "js/[name].js",
         chunkFileNames: "js/[name].js",
-        assetFileNames: (info) =>
-          info.name?.endsWith(".css") ? "css/app.css" : "assets/[name][extname]",
+        assetFileNames: (info) => {
+          if (info.name?.endsWith(".css")) {
+            return info.name === "style.css" || info.name === "app.css"
+              ? "css/app.css"
+              : `css/${info.name}`;
+          }
+          return "assets/[name][extname]";
+        },
       },
     },
   },

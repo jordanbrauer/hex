@@ -36,3 +36,9 @@ title = "Reference"
 # [[redirects]]
 # from = "/old-guides"
 # to = "/guides/"
+
+# Optional API docs tab. The spec is a local file relative to this content tree
+# (or an http(s) URL); it is copied into the artifact at /api/ and rendered by
+# the theme's api template through the site-owned frontend Scalar bundle.
+[api]
+spec = "openapi.json"

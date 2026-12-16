@@ -13,7 +13,8 @@
 // rendered routes, including the provider-owned GET /stats page, which themes
 // render through their "stats" template, the search index, the link graph
 // (GET /api/graph, the same payload `hex gen docs` writes as graph.json),
-// and the resolved asset set on the hex/web server ("http"). A retired route
+// the optional API docs page at /api with its local OpenAPI spec artifact when
+// configured, and the resolved asset set on the hex/web server ("http"). A retired route
 // declared through an entry's redirect_from frontmatter, a site config
 // [[redirects]] declaration, or the provider's Redirects field answers 301 to
 // the page that replaced it. 5xx responses
@@ -176,6 +177,7 @@ type Provider struct {
 	siteOpts   site.Options
 	renderOpts render.Options
 	assets     *asset.Assets
+	apiSpec    string
 	app        provider.Application
 }
 
@@ -207,6 +209,10 @@ type siteConfig struct {
 		From string `mapstructure:"from"`
 		To   string `mapstructure:"to"`
 	} `mapstructure:"redirects"`
+
+	API struct {
+		Spec string `mapstructure:"spec"`
+	} `mapstructure:"api"`
 
 	Markdown struct {
 		GFM            bool `mapstructure:"gfm"`
@@ -308,6 +314,7 @@ func (p *Provider) Register(app provider.Application) error {
 	p.registry = registry
 	p.siteOpts = opts
 	p.renderOpts = renderOpts
+	p.apiSpec = wc.API.Spec
 
 	p.bindSite(app)
 
@@ -366,7 +373,16 @@ func (p *Provider) registerProfile(app provider.Application) error {
 // newSnapshot builds a site and renderer from the provider's registered
 // options. It takes no lock: the caller publishes the result.
 func (p *Provider) newSnapshot(ctx context.Context) (*snapshot, error) {
-	built, err := site.Build(ctx, p.siteOpts)
+	opts := p.siteOpts
+
+	api, err := sitecfg.ResolveAPISpec(p.Source, "", p.apiSpec)
+	if err != nil {
+		return nil, fmt.Errorf("site/provider: %w", err)
+	}
+
+	opts.API = api
+
+	built, err := site.Build(ctx, opts)
 	if err != nil {
 		return nil, fmt.Errorf("build site: %w", err)
 	}
@@ -935,6 +951,12 @@ func (p *Provider) mount(srv *web.Server) {
 	// themed not-found page (the route still exists), never a render error.
 	e.GET(render.StatsSlug, html(statsHandler))
 
+	// The optional API docs page and its local OpenAPI spec artifact. Both
+	// routes are always mounted and guard against the live snapshot so a
+	// reload can toggle [api] config without remounting.
+	e.GET(render.APISlug, html(apiHandler))
+	e.GET(render.APISlug+"/:file", p.snapshotHandler(apiSpecHandler))
+
 	p.mountJSONRoutes(e)
 
 	if p.Profile != nil {
@@ -1028,13 +1050,72 @@ func statsHandler(s *snapshot, c *echo.Context) error {
 	return s.renderer.Stats(c.Response())
 }
 
+// apiHandler renders the optional API docs page, falling back to the themed
+// not-found page when [api] spec is unset or the theme has no api template.
+func apiHandler(s *snapshot, c *echo.Context) error {
+	if !s.site.API().Enabled() || !s.renderer.HasPage(render.APIPage) {
+		c.Response().WriteHeader(http.StatusNotFound)
+
+		return s.renderer.NotFound(c.Response())
+	}
+
+	return s.renderer.API(c.Response())
+}
+
+// apiSpecHandler serves the configured local OpenAPI document at its artifact
+// path. Any other /api/<file> request falls through to entry routing so an
+// entry slug under /api remains reachable.
+func apiSpecHandler(s *snapshot, c *echo.Context) error {
+	api := s.site.API()
+	if !api.Enabled() || !s.renderer.HasPage(render.APIPage) || len(api.Spec) == 0 || api.SpecName == "" || c.Param("file") != api.SpecName {
+		// Fall through to page routing with the same HTML response headers
+		// htmlHandler sets, since this route is not wrapped by it.
+		header := c.Response().Header()
+		header.Set("Content-Type", "text/html; charset=utf-8")
+		header.Set("Cache-Control", "no-cache")
+
+		return serveSlug(s, c, render.APISlug+"/"+c.Param("file"))
+	}
+
+	c.Response().Header().Set("Cache-Control", "no-cache")
+
+	return c.Blob(http.StatusOK, apiSpecContentType(api.SpecName), api.Spec)
+}
+
+// apiSpecContentType returns the media type for a local spec artifact.
+func apiSpecContentType(name string) string {
+	if strings.HasSuffix(strings.ToLower(name), ".yaml") {
+		return "application/yaml"
+	}
+
+	return "application/json"
+}
+
+// snapshotHandler wraps a snapshot-scoped handler without adding response
+// headers, for non-HTML routes that resolve the live snapshot per request.
+func (p *Provider) snapshotHandler(fn func(*snapshot, *echo.Context) error) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		snap, release, err := p.acquire()
+		if err != nil {
+			return err
+		}
+		defer release()
+
+		return fn(snap, c)
+	}
+}
+
 // catchAllHandler resolves entry and section landing pages against the live
 // snapshot, so an edit lands without a restart. A retired URL declared through
 // an entry's redirect_from frontmatter answers with a permanent redirect once
 // no page or section owns it.
 func catchAllHandler(s *snapshot, c *echo.Context) error {
-	slug := "/" + strings.TrimPrefix(c.Param("*"), "/")
+	return serveSlug(s, c, "/"+strings.TrimPrefix(c.Param("*"), "/"))
+}
 
+// serveSlug renders the entry, section landing page, redirect, or themed 404
+// that owns slug against the live snapshot.
+func serveSlug(s *snapshot, c *echo.Context, slug string) error {
 	if entry := s.site.Entry(slug); entry != nil {
 		c.Response().WriteHeader(http.StatusOK)
 

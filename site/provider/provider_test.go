@@ -225,6 +225,80 @@ func TestProvider_mountsEveryRoute(t *testing.T) {
 	}
 }
 
+func TestProvider_servesTheConfiguredAPIPageAndSpec(t *testing.T) {
+	appCfg, err := fs.Sub(testdataFS, "testdata/config-api")
+	if err != nil {
+		t.Fatalf("sub config-api: %v", err)
+	}
+
+	apiContent, err := fs.Sub(testdataFS, "testdata/api-content")
+	if err != nil {
+		t.Fatalf("sub api-content: %v", err)
+	}
+
+	stub, _, _ := bootWithConfig(t, appCfg, false, false, nil, func(p *provider.Provider) {
+		p.Source = apiContent
+	})
+
+	page := get(t, stub, render.APISlug)
+	if page.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", render.APISlug, page.Code)
+	}
+
+	for _, want := range []string{
+		`data-spec-url="/api/openapi.json"`,
+		`href="/assets/css/api.css"`,
+		`src="/assets/js/api.js"`,
+		`href="/api"`,
+	} {
+		if !strings.Contains(page.Body.String(), want) {
+			t.Errorf("GET %s missing %q: %.400q", render.APISlug, want, page.Body.String())
+		}
+	}
+
+	for _, unwanted := range []string{"cdn.", "unpkg.com", "jsdelivr"} {
+		if strings.Contains(page.Body.String(), unwanted) {
+			t.Errorf("API page relies on a CDN %q", unwanted)
+		}
+	}
+
+	spec := get(t, stub, "/api/openapi.json")
+	if spec.Code != http.StatusOK {
+		t.Fatalf("GET /api/openapi.json = %d, want 200", spec.Code)
+	}
+
+	if !strings.Contains(spec.Body.String(), "Provider Fixture API") {
+		t.Errorf("GET /api/openapi.json = %.300q, want the configured spec", spec.Body.String())
+	}
+
+	if ct := spec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("GET /api/openapi.json Content-Type = %q, want application/json", ct)
+	}
+
+	if index := get(t, stub, "/"); !strings.Contains(index.Body.String(), `href="/api"`) {
+		t.Errorf("configured API tab missing from index: %.400q", index.Body.String())
+	}
+}
+
+func TestProvider_hidesAPIWhenUnconfigured(t *testing.T) {
+	stub, _, _ := boot(t, false, false)
+
+	if index := get(t, stub, "/"); strings.Contains(index.Body.String(), `href="/api"`) {
+		t.Errorf("unconfigured provider rendered an API nav tab: %.400q", index.Body.String())
+	}
+
+	for _, route := range []string{render.APISlug, "/api/openapi.json"} {
+		rec := get(t, stub, route)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404 for an unconfigured API page", route, rec.Code)
+		}
+
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+			t.Errorf("GET %s Content-Type = %q, want text/html for the themed 404", route, ct)
+		}
+	}
+}
+
 func TestProvider_statsRouteRendersTheCompleteStats(t *testing.T) {
 	stub, _, _ := boot(t, false, false)
 

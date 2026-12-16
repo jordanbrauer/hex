@@ -104,6 +104,15 @@ example-site: frontend-example bin
     ./hex gen docs --dir examples/wiki/content --out dist/wiki-example
     just assert-site dist/wiki-example
 
+    # examples/wiki opts into the API docs tab: the demo site must ship both
+    # the rendered page and the copied OpenAPI spec artifact.
+    for f in api/index.html api/openapi.json; do
+        if [ ! -s "dist/wiki-example/$f" ]; then
+            echo "example-site: dist/wiki-example/$f is missing or empty" >&2
+            exit 1
+        fi
+    done
+
     echo "→ dist/wiki-example built and verified"
 
 # Assert a built site directory contains every file the frontend, search, graph
@@ -114,7 +123,8 @@ assert-site dir:
     set -euo pipefail
 
     for f in index.html search-index.json graph.json \
-        assets/css/app.css assets/js/app.js stats/index.html; do
+        assets/css/app.css assets/js/app.js \
+        assets/css/api.css assets/js/api.js stats/index.html; do
         if [ ! -s "{{dir}}/$f" ]; then
             echo "assert-site: {{dir}}/$f is missing or empty" >&2
             exit 1

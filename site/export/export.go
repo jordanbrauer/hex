@@ -1,9 +1,10 @@
 // Package export renders a documentation site to a static artifact: the
 // index, every entry, section, tag and lexicon page, the stats page when the
-// theme supplies one, a 404, one redirect artifact per declared `redirect_from`
-// or site.toml `[[redirects]]` route, search-index.json, graph.json, and the
-// theme and project frontend assets under the configured asset prefix (default
-// /assets/).
+// theme supplies one, the API docs page and local OpenAPI spec artifact when
+// the content site.toml declares [api] spec, a 404, one redirect artifact per
+// declared `redirect_from` or site.toml `[[redirects]]` route,
+// search-index.json, graph.json, and the theme and project frontend assets
+// under the configured asset prefix (default /assets/).
 //
 // It is the reusable static half of the docs tooling. `hex gen docs` is the
 // app-facing entry point; both it and the live preview (`hex gen docs --serve`,
@@ -208,6 +209,13 @@ func writeArtifacts(write writeFunc, built *site.Site, r *render.Renderer, in *e
 		}
 	}
 
+	// The API page and local OpenAPI spec artifact are exported only when
+	// [api] spec is configured and the theme supplies the api template,
+	// matching the served routes' guards.
+	if err := writeAPIArtifacts(write, built, r); err != nil {
+		return err
+	}
+
 	if err := writeJSON(write, "search-index.json", r.SearchIndexJSON); err != nil {
 		return err
 	}
@@ -261,6 +269,31 @@ func resolveExportInputs(opts Options) (*exportInputs, error) {
 	}
 
 	return &exportInputs{profile: prof}, nil
+}
+
+// writeAPIArtifacts writes the optional API docs page and, for a local spec
+// source, the OpenAPI document beside it under render.APISlug. A remote URL
+// source is referenced directly by the page, so no spec file is emitted.
+func writeAPIArtifacts(write writeFunc, built *site.Site, r *render.Renderer) error {
+	api := built.API()
+	if !api.Enabled() || !r.HasPage(render.APIPage) {
+		return nil
+	}
+
+	dir := strings.TrimPrefix(render.APISlug, "/")
+	if err := write(path.Join(dir, "index.html"), r.API); err != nil {
+		return err
+	}
+
+	if len(api.Spec) == 0 || api.SpecName == "" {
+		return nil
+	}
+
+	return write(path.Join(dir, api.SpecName), func(w io.Writer) error {
+		_, err := w.Write(api.Spec)
+
+		return err
+	})
 }
 
 // writeEntries writes one index.html per entry page.

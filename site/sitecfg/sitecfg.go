@@ -1,7 +1,7 @@
 // Package sitecfg holds the config shared by the docs pipeline: section
 // discovery from a content tree, the theme/assets layout and asset URL prefix
-// resolution, the generated site/server TOML namespaces, and display-name
-// humanization. ResolveProfile builds the complete unified docs profile —
+// resolution, the optional API docs spec source, the generated site/server TOML
+// namespaces, and display-name humanization. ResolveProfile builds the complete unified docs profile —
 // content source, site.toml overrides, theme, assets, Markdown options, hook
 // registry and Lua blocks/scripts — so static export, live preview, and the
 // CLI cannot drift.
@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -153,6 +154,13 @@ type SiteFile struct {
 		To   string `toml:"to"`
 	} `toml:"redirects"`
 
+	// API declares the optional API docs page. Spec is a local path relative
+	// to the content tree or an http(s) URL pointing at an OpenAPI document;
+	// empty disables the page and hides the theme's API tab.
+	API struct {
+		Spec string `toml:"spec"`
+	} `toml:"api"`
+
 	Search struct {
 		IndexBudget int `toml:"index_budget"`
 	} `toml:"search"`
@@ -213,6 +221,118 @@ func parseSiteFile(data []byte, path string) (*SiteFile, error) {
 	}
 
 	return &sf, nil
+}
+
+// ResolveAPISpec resolves a configured OpenAPI spec source into the API
+// configuration `site.Build` and the renderer consume. An empty spec disables
+// the API page. An http(s) URL is loaded directly by the browser and carries
+// no local artifact bytes; any other value is a local file path resolved
+// relative to the content source or directory and exposed as an exported and
+// served artifact under site.APISlug (site.APISlug/openapi.json or
+// site.APISlug/openapi.yaml).
+func ResolveAPISpec(source fs.FS, dir, spec string) (site.API, error) {
+	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		return site.API{}, nil
+	}
+
+	if isRemoteSpec(spec) {
+		u, err := url.Parse(spec)
+		if err != nil || u.Host == "" {
+			return site.API{}, fmt.Errorf("site: api spec %q is not a valid http(s) URL", spec)
+		}
+
+		return site.API{SpecURL: spec}, nil
+	}
+
+	if strings.Contains(spec, "://") {
+		return site.API{}, fmt.Errorf("site: api spec %q: only local files and http(s) URLs are supported", spec)
+	}
+
+	data, err := readLocalSpec(source, dir, spec)
+	if err != nil {
+		return site.API{}, err
+	}
+
+	name := specFilename(spec)
+
+	return site.API{
+		SpecURL:  site.APISlug + "/" + name,
+		Spec:     data,
+		SpecName: name,
+	}, nil
+}
+
+// isRemoteSpec reports whether spec is an http(s) URL the browser loads
+// directly.
+func isRemoteSpec(spec string) bool {
+	lower := strings.ToLower(spec)
+
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+}
+
+// specFilename maps a local spec path to the stable artifact filename under
+// site.APISlug, preserving the YAML/JSON distinction.
+func specFilename(spec string) string {
+	switch strings.ToLower(path.Ext(filepath.ToSlash(spec))) {
+	case ".yaml", ".yml":
+		return "openapi.yaml"
+	default:
+		return "openapi.json"
+	}
+}
+
+// readLocalSpec reads a local OpenAPI document from the content source FS or,
+// for paths the FS cannot represent (a content-relative sibling such as
+// "../openapi.json"), from the content directory on disk.
+func readLocalSpec(source fs.FS, dir, spec string) ([]byte, error) {
+	var candidates []string
+
+	if source != nil {
+		clean := path.Clean(filepath.ToSlash(spec))
+		if !path.IsAbs(clean) && clean != ".." && !strings.HasPrefix(clean, "../") {
+			data, err := fs.ReadFile(source, clean)
+			if err == nil {
+				return nonEmptySpec(spec, data)
+			}
+
+			if !errors.Is(err, fs.ErrNotExist) {
+				return nil, fmt.Errorf("site: read api spec %q: %w", clean, err)
+			}
+
+			candidates = append(candidates, clean)
+		}
+	}
+
+	if dir != "" {
+		p := fromContentDir(dir, spec)
+		data, err := os.ReadFile(p) //nolint:gosec // G304: spec is the site author's configured OpenAPI source path
+		if err == nil {
+			return nonEmptySpec(spec, data)
+		}
+
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("site: read api spec %s: %w", p, err)
+		}
+
+		candidates = append(candidates, p)
+	}
+
+	if len(candidates) == 0 {
+		return nil, fmt.Errorf("site: api spec %q cannot be resolved without a content source or directory", spec)
+	}
+
+	return nil, fmt.Errorf("site: api spec %q not found (tried %s)", spec, strings.Join(candidates, ", "))
+}
+
+// nonEmptySpec rejects an empty OpenAPI document at resolve time rather than
+// emitting an unusable artifact.
+func nonEmptySpec(spec string, data []byte) ([]byte, error) {
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, fmt.Errorf("site: api spec %q is empty", spec)
+	}
+
+	return data, nil
 }
 
 // ResolveSections returns the file's explicit sections when it has them,
