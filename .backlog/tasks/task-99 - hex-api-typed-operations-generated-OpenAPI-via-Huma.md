@@ -4,7 +4,7 @@ title: 'hex/api: typed operations + generated OpenAPI via Huma'
 status: To Do
 assignee: []
 created_date: '2026-12-07T00:12:00Z'
-updated_date: '2026-12-15T22:17:00Z'
+updated_date: '2026-12-16T21:13:00Z'
 labels:
   - web
   - openapi
@@ -35,4 +35,6 @@ Surface: construct from *web.Server; a registration helper (operation metadata +
 
 <!-- SECTION:NOTES:BEGIN -->
 Paused pending decision-28 (transport-neutral operations across Go/Lua/HTTP/OpenAPI/MCP/REPL/CLI/templates). Agreed so far: hex/api package-only, Huma docs UI never exposed, /openapi.json default, no auth layer; settle holistic controller/Lua model before implementation.
+
+Reshaped by ADR-0029/doc-13 (2026-12-16): Huma is the HTTP/OpenAPI projection adapter over model actions, not a separate operation/controller layer. `hex/api` remains thin/package-only on Echo v5, no Huma docs UI, `/openapi.json`; implement after the hex/model core and consumer vertical slice.
 <!-- SECTION:NOTES:END -->

@@ -4,7 +4,7 @@ title: Evaluate Huma MCP bridge vs hex/mcp
 status: To Do
 assignee: []
 created_date: '2026-12-07T00:12:00Z'
-updated_date: '2026-12-15T22:17:00Z'
+updated_date: '2026-12-16T21:13:00Z'
 labels:
   - mcp
   - needs-decision
@@ -31,4 +31,6 @@ Decision-17 open item: huma/mcp (v2.41+) turns selected Huma operations into MCP
 
 <!-- SECTION:NOTES:BEGIN -->
 Related design context: decision-28. Current recorded stance remains hex/mcp stays; evaluate whether operation catalog feeds hex/mcp rather than assuming huma/mcp replaces it.
+
+Superseded direction per ADR-0029/doc-13: do not add huma/mcp; expose selected model actions directly through hex/mcp on the same action dispatcher, alongside existing custom/site tools. Re-evaluate/close when the model MCP adapter lands.
 <!-- SECTION:NOTES:END -->

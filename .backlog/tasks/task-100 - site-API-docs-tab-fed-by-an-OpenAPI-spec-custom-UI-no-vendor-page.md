@@ -4,7 +4,7 @@ title: 'site: API-docs tab fed by an OpenAPI spec (custom UI, no vendor page)'
 status: To Do
 assignee: []
 created_date: '2026-12-07T00:12:00Z'
-updated_date: '2026-12-15T22:17:00Z'
+updated_date: '2026-12-16T21:13:00Z'
 labels:
   - site
   - frontend
@@ -35,4 +35,6 @@ Scope: a site config key naming the spec source (local file/URL, e.g. site.toml 
 
 <!-- SECTION:NOTES:BEGIN -->
 Related design context: decision-28 (operations/controllers across surfaces). Renderer choice and docs/wiki dogfood remain separate open items.
+
+Per ADR-0029/doc-13, the API tab consumes the OpenAPI spec emitted by the model-action Huma HTTP adapter (TASK-99 reshaped); site work remains after that adapter.
 <!-- SECTION:NOTES:END -->
