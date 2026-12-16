@@ -268,7 +268,7 @@ repository layout, working-directory glob, or page name is assumed.
 
 The site pages you are reading are written by hand today. Generating command,
 Lua, and API reference pages from the same introspection is a proposed
-direction (`decision-22` in `backlog/decisions/`), not current behaviour — until
+direction (`decision-22` in `.backlog/decisions/`), not current behaviour — until
 it lands, this page and its siblings are the hand-written CLI reference.
 
 Read the manpages as files in the repository (`docs/man/hex.1.md`,

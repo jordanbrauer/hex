@@ -5,7 +5,7 @@ description: Run one hex Backlog task from picking it up to a single reviewed co
 
 # Ship one backlog task (hex)
 
-You are executing **exactly one** ticket from `backlog/`. One ticket = one commit. Do not pick up a second
+You are executing **exactly one** ticket from `.backlog/`. One ticket = one commit. Do not pick up a second
 ticket in the same run.
 
 This workflow **overrides** the `AGENTS.md` rule "do not run `git commit` unless explicitly asked": step 7
@@ -21,7 +21,7 @@ Read before doing anything else:
 - `CONTEXT.md` — the vocabulary you must use in code, tests, docs, commits
 - `backlog task view TASK-N --plain` — the whole ticket, including `Depends on`
 - the ADR/decision the ticket names (e.g. ADR-0022/0023, decision-11/12); `docs/adr/`,
-  `backlog/decisions/`
+  `.backlog/decisions/`
 - for the area you touch, the matching skill: `add-hex-package` (new package/driver/provider/Lua
   bindings), `add-generator` (scaffolder blueprints/templates/markers), `regen-manpages` (cobra tree
   changes), `cut-release` (release work)
@@ -172,7 +172,7 @@ Verification: gofmt clean, go vet, go test -race (N packages), <runtime evidence
 Review: subagent verdict <n>/<n> ACs pass, 0 blocking findings"
 ```
 
-One commit per ticket, including the `backlog/` files for that ticket. Imperative mood, present tense, no
+One commit per ticket, including the `.backlog/` files for that ticket. Imperative mood, present tense, no
 conventional-commits prefix. No `--amend` of existing history, no squashing other work in, never a red
 tree, no push.
 

@@ -20,9 +20,9 @@ not the app template.
 - `CONTEXT.md` — glossary of hex-specific terms (App, Container, Binding,
   Provider, Bootstrap, Disk, Cache, Job, Pool, …). Match this vocabulary
   in code, tests, docs, and commit messages. Never invent a synonym.
-- `backlog/docs/doc-1 - Hex-Framework-Plan.md` — the framework's scope,
+- `.backlog/docs/doc-1 - Hex-Framework-Plan.md` — the framework's scope,
   package roster, phase plan. Consult this before adding a new package.
-  Planning docs and deferred ideas live in `backlog/docs/` (tracked with
+  Planning docs and deferred ideas live in `.backlog/docs/` (tracked with
   `backlog`); ADRs stay in `docs/adr/`.
 - `docs/adr/` — architecture decisions that are locked in. Read the ADR
   covering the area you're touching before changing it. If your change
@@ -66,7 +66,7 @@ not the app template.
 │                       #   editing make_*.go)
 ├── examples/           # runnable example apps (ai-lua, swapi, …)
 ├── .agents/skills/     # Agent Skills for repo workflows (see above)
-├── backlog/            # project state: tasks, docs, decisions (backlog CLI)
+├── .backlog/            # project state: tasks, docs, decisions (backlog CLI)
 └── docs/               # ADRs, manpage sources, reference docs
 ```
 

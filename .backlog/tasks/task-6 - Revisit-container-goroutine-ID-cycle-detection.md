@@ -12,7 +12,7 @@ dependencies: []
 references:
   - container/goid.go
   - container/container.go
-  - backlog/decisions/decision-3
+  - .backlog/decisions/decision-3
 ordinal: 6000
 ---
 

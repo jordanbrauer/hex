@@ -15,7 +15,7 @@ By participating, you're expected to uphold the
    Disk, Cache, Job, Pool, …). Match it in code, tests, docs, and
    commit messages.
 2. Skim the framework plan (backlog doc-1,
-   [`backlog/docs/doc-1 - Hex-Framework-Plan.md`](./backlog/docs/doc-1%20-%20Hex-Framework-Plan.md))
+   [`.backlog/docs/doc-1 - Hex-Framework-Plan.md`](./.backlog/docs/doc-1%20-%20Hex-Framework-Plan.md))
    for the scope and package roster.
 3. If your change touches an area covered by an [ADR](./docs/adr), read
    the relevant ADR first. If your change invalidates one, propose a

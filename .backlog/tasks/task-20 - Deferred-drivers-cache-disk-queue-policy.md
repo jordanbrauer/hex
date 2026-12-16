@@ -11,7 +11,7 @@ labels:
 milestone: m-1
 dependencies: []
 references:
-  - backlog/docs/doc-1 - Hex-Framework-Plan.md
+  - .backlog/docs/doc-1 - Hex-Framework-Plan.md
 ordinal: 20000
 ---
 

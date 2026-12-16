@@ -4,7 +4,7 @@
 - **Packages:** `hex/view`, `hex/view/md`, `hex/content`, `hex/site`, `hex/site/render`, `hex/site/theme`, `hex/site/provider`, `hex/site/export`, `hex/site/preview`, `hex/site/hooks`, `hex/site/lua`, `hex/gen`
 - **Supersedes:** ADR-0019 (frontmatter/Markdown owned by `hex/content`; `content` and `view/md` stay separate pipelines)
 - **Amends:** ADR-0022's ownership line that content loading belongs to `hex/content` (the docs engine and its search/index ownership stand; the page/Markdown/frontmatter pipeline moved to `hex/view`)
-- **Tracker:** milestone m-13, TASK-176; planning docs [`doc-10`](../../backlog/docs/designs/doc-10%20-%20Frontend-and-docs-artifact-pipeline.md) and [`doc-11`](../../backlog/docs/designs/doc-11%20-%20Lua-template-scripts-and-directory-scopes.md)
+- **Tracker:** milestone m-13, TASK-176; planning docs [`doc-10`](../../.backlog/docs/designs/doc-10%20-%20Frontend-and-docs-artifact-pipeline.md) and [`doc-11`](../../.backlog/docs/designs/doc-11%20-%20Lua-template-scripts-and-directory-scopes.md)
 
 ## Decision
 

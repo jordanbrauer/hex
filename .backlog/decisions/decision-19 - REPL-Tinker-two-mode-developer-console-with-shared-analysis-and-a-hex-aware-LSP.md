@@ -36,7 +36,7 @@ Current state (audited):
   `harmonica`).
 - Open related tickets: TASK-29 (Ctrl+R history search), TASK-30 (fuzzy
   completion), TASK-32 (dot-commands), TASK-33 (events/queue subscription).
-  `backlog/docs/designs/doc-3 - Tree-sitter-Design.md` is a draft for
+  `.backlog/docs/designs/doc-3 - Tree-sitter-Design.md` is a draft for
   real highlighting, not an ADR.
 
 ## Proposed direction (draft — not yet accepted)

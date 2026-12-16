@@ -11,7 +11,7 @@ labels:
 milestone: m-0
 dependencies: []
 references:
-  - backlog/decisions/
+  - .backlog/decisions/
 ordinal: 28000
 ---
 

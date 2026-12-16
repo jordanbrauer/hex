@@ -20,7 +20,7 @@ ordinal: 11000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-tui/markup/markup.go parse function has cognitive complexity 109 per backlog/docs/doc-4 - Static-Analysis-Audit.md — refactor into smaller stages.
+tui/markup/markup.go parse function has cognitive complexity 109 per .backlog/docs/doc-4 - Static-Analysis-Audit.md — refactor into smaller stages.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

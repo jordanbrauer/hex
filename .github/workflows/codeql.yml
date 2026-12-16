@@ -1,7 +1,7 @@
 name: codeql
 
 # CodeQL is GitHub's dataflow/taint analysis (see
-# backlog/docs/doc-4 - Static-Analysis-Audit.md). It compiles the repo under a
+# .backlog/docs/doc-4 - Static-Analysis-Audit.md). It compiles the repo under a
 # tracer into a relational database, then runs the default Go query pack
 # against it — catching injection/SSRF/path-traversal classes that the
 # pattern-based linters in `.golangci.yml` can only approximate. Findings land

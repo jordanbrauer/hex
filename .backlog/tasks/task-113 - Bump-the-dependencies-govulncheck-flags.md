@@ -72,7 +72,7 @@ Evidence (all from the repo root):
 
 Deliberately out of scope (recorded, not fixed):
 - Echo v4.16 hardened `Context.RealIP()`: it now returns the connection peer and ignores X-Forwarded-For/X-Real-IP unless `Echo.IPExtractor` is set (that is the GO-2026-687x fix). hex's access log emits `remote_ip` from `c.RealIP()` (web/middleware.go:51), so behind a reverse proxy that field now logs the proxy address instead of the client's. Nothing forced a code change (AC3) and the escape hatch already exists (a consumer sets `srv.Echo().IPExtractor = echo.ExtractIPFromXFFHeader(...)`), but hex should document this and/or offer a trusted-proxy option. Follow-up worth filing when the owner grooms the backlog.
-- backlog/decisions/decision-17 and TASK-98 mention "echo/v4 v4.15.4" incidentally while arguing v4 vs v5; the substance (hex stays on the v4 line) still holds, so those records were left untouched.
+- .backlog/decisions/decision-17 and TASK-98 mention "echo/v4 v4.15.4" incidentally while arguing v4 vs v5; the substance (hex stays on the v4 line) still holds, so those records were left untouched.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

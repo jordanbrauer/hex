@@ -12,7 +12,7 @@ agree with each other. Follow this sequence in order.
 ## 1. Confirm scope before writing code
 
 - Read the framework plan — backlog doc-1
-  (`backlog/docs/doc-1 - Hex-Framework-Plan.md`) — "In scope" table and
+  (`.backlog/docs/doc-1 - Hex-Framework-Plan.md`) — "In scope" table and
   "Out of scope" list. If the idea is deferred, check backlog doc-2 and the
   task list (`backlog task list`) first; there may be an existing task to
   claim and update instead.

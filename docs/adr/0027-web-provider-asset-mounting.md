@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Packages:** `hex/web/provider` (asset mounting, `PublicDir` removal), `hex/view/provider` (optional `asset` func), `hex/asset` (the served set)
 - **Supersedes:** ADR-0018's "The existing OS-path `PublicDir` behavior remains for dev" clause only; the rest of ADR-0018 stands
-- **Tracker:** milestone m-11, TASK-158, TASK-159; `backlog/docs/doc-10` §4.1
+- **Tracker:** milestone m-11, TASK-158, TASK-159; `.backlog/docs/doc-10` §4.1
 
 ## Decision
 

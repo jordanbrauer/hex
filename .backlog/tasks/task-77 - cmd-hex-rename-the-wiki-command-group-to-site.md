@@ -26,7 +26,7 @@ Owner call (decision-13, accepted): full rename + framework-level token prefix.
 6) Update every user-facing reference: README, CONTRIBUTING, AGENTS.md, .agents/skills (ship-backlog-task mentions wiki paths/just docs-site), justfile recipes (docs-site/docs-serve use ./hex site ...), docs/wiki + example READMEs, CI comments. Add a one-line package-rename note to ADR-0022/0023 (bodies otherwise unchanged, they are history).
 7) Keep feature vocabulary: wikilink/backlinks/[[…]]/.hex/command stay. Do not touch historical backlog docs/decisions text.
 
-Verification: gofmt -l ., go build ./..., go vet ./..., go test -race ./... (all 80+ packages), both npm builds, gen-man clean, ./hex site serve/build smoke (docs + example), and greps proving no live references to `hex wiki`, `wiki.toml`, `--wiki-`, `wiki/provider`, `hex/wiki` remain outside historical backlog/ADR text. Black-box tests only; update asserting tests. golangci-lint is absent — lint deferred to CI.
+Verification: gofmt -l ., go build ./..., go vet ./..., go test -race ./... (all 80+ packages), both npm builds, gen-man clean, ./hex site serve/build smoke (docs + example), and greps proving no live references to `hex wiki`, `wiki.toml`, `--wiki-`, `wiki/provider`, `hex/wiki` remain outside historical .backlog/ADR text. Black-box tests only; update asserting tests. golangci-lint is absent — lint deferred to CI.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Plan

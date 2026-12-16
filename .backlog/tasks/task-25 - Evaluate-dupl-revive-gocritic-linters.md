@@ -10,7 +10,7 @@ labels:
 milestone: m-6
 dependencies: []
 references:
-  - backlog/docs/doc-4 - Static-Analysis-Audit.md
+  - .backlog/docs/doc-4 - Static-Analysis-Audit.md
 ordinal: 25000
 ---
 

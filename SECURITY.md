@@ -55,7 +55,7 @@ Tripwire: no mechanism may load Lua that is not repo-local — a
 third-party generator install, a remote plugin registry, or a
 config-publish flow that fetches plugin code — before sandbox mode lands
 (TASK-86, post-1.0). Any proposal for such a feature must cite this
-posture and `backlog/decisions/decision-6` first.
+posture and `.backlog/decisions/decision-6` first.
 
 ## Response
 

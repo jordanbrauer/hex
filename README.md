@@ -190,7 +190,7 @@ Runnable example apps under [`examples/`](./examples):
 
 ## Documentation
 
-- [`backlog/docs/doc-1 - Hex-Framework-Plan.md`](./backlog/docs/doc-1%20-%20Hex-Framework-Plan.md)
+- [`.backlog/docs/doc-1 - Hex-Framework-Plan.md`](./.backlog/docs/doc-1%20-%20Hex-Framework-Plan.md)
   — the framework's scope and package roster (tracked in the project
   backlog).
 - `just docs-site` — build this repository's own documentation site
@@ -205,7 +205,7 @@ Runnable example apps under [`examples/`](./examples):
   before changing it.
 - [`docs/wiki/content/reference/lua/repl.md`](./docs/wiki/content/reference/lua/repl.md)
   — user-facing REPL reference.
-- [`backlog/docs/`](./backlog/docs) — planning docs and design docs for
+- [`.backlog/docs/`](./.backlog/docs) — planning docs and design docs for
   work-in-flight proposals, tracked alongside tasks in the backlog.
 - [`CONTEXT.md`](./CONTEXT.md) — hex-specific vocabulary (App, Container,
   Binding, Provider, Bootstrap, Disk, Cache, Job, Pool, …). Use this

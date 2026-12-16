@@ -44,7 +44,7 @@
 // No sandbox exists. This package is not a boundary for untrusted or
 // third-party code, and must not be used to load plugin scripts from
 // outside the repository. The posture is recorded in SECURITY.md and
-// backlog/decisions/decision-6; opt-in sandbox mode is post-1.0 work
+// .backlog/decisions/decision-6; opt-in sandbox mode is post-1.0 work
 // tracked as TASK-86.
 package plugin
 

@@ -805,6 +805,6 @@ for grooming:
 - [`doc-11`](doc-11 - Lua-template-scripts-and-directory-scopes.md) — Lua
   template scripts, directory scopes, map-first data, component conventions;
   updated with the ADR-0028 contract and the m-12 boundary.
-- `backlog/docs/doc-1 - Hex-Framework-Plan.md` — framework scope/package
+- `.backlog/docs/doc-1 - Hex-Framework-Plan.md` — framework scope/package
   roster.
-- `backlog/docs/doc-2 - Follow-ups-and-Ideas.md` — deferred items.
+- `.backlog/docs/doc-2 - Follow-ups-and-Ideas.md` — deferred items.

@@ -53,7 +53,7 @@ var staleReferenceSkippedDirs = map[string]bool{
 // historical records or generated build output rather than references.
 var staleReferenceSkippedPaths = map[string]bool{
 	filepath.Join("docs", "adr"): true, // ADRs record decisions as they were made
-	"backlog":                    true, // task history intentionally quotes the old names
+	".backlog":                   true, // task history intentionally quotes the old names
 	"man":                        true, // gitignored roff rendered by pandoc
 }
 

@@ -10,14 +10,14 @@ labels:
 milestone: m-6
 dependencies: []
 references:
-  - backlog/docs/doc-4 - Static-Analysis-Audit.md
+  - .backlog/docs/doc-4 - Static-Analysis-Audit.md
 ordinal: 10000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-backlog/docs/doc-4 - Static-Analysis-Audit.md lists govulncheck and CodeQL as planned but not started.
+.backlog/docs/doc-4 - Static-Analysis-Audit.md lists govulncheck and CodeQL as planned but not started.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

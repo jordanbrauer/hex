@@ -4,7 +4,7 @@
 - **Renamed:** `hex/wiki` → `hex/site` (TASK-77); this record keeps its original names.
 - **Package:** `github.com/jordanbrauer/hex/wiki`
 - **Supersedes:** zine-plan decisions P0-8 and P0-9 (engine as a separate
-  downstream module; see `backlog/docs/zine/doc-6 - Zine-Engine-Decisions.md`)
+  downstream module; see `.backlog/docs/zine/doc-6 - Zine-Engine-Decisions.md`)
 - **Amended:** [ADR-0028](0028-unified-view-docs-pipeline.md) moved the Page
   model and Markdown/frontmatter pipeline to `hex/view`, with `hex/site` as a
   docs profile over view pages. The engine ownership, search/index, theme,

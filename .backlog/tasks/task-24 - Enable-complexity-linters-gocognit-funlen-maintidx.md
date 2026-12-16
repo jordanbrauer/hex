@@ -12,7 +12,7 @@ milestone: m-6
 dependencies:
   - TASK-11
 references:
-  - backlog/docs/doc-4 - Static-Analysis-Audit.md
+  - .backlog/docs/doc-4 - Static-Analysis-Audit.md
 ordinal: 24000
 ---
 

@@ -5,7 +5,7 @@ description: Groom this repo's backlog against its own sources of truth — task
 
 # Groom the backlog (hex)
 
-You are reconciling `.backlog` state (`backlog/`) with the repository. You do **not** implement
+You are reconciling `.backlog` state (`.backlog/`) with the repository. You do **not** implement
 anything, write production code, or change ticket scope. You find discrepancies, evidence them, and ask
 the owner what to do — one finding at a time.
 
@@ -34,8 +34,8 @@ board plus docs/ADR history is more context than one pass should hold.
 
 ## Sources of truth to reconcile against
 
-- `docs/adr/` (including "Superseded"/"Renamed" notes) and `backlog/decisions/` (proposed vs accepted)
-- `backlog/docs/` — doc-1 (framework plan), doc-4 (static analysis), zine docs
+- `docs/adr/` (including "Superseded"/"Renamed" notes) and `.backlog/decisions/` (proposed vs accepted)
+- `.backlog/docs/` — doc-1 (framework plan), doc-4 (static analysis), zine docs
 - `docs/wiki/content/` (public docs), `docs/man/` (generated), `CONTEXT.md`, `AGENTS.md`
 - Code reality: top-level package dirs, `cmd/hex` command tree/flags, `go.mod`, `justfile`,
   `.github/workflows/`
@@ -103,7 +103,7 @@ changed (file reappeared, commit landed, decision flipped).
 
 ## Apply mode (only after confirmations)
 
-- One commit, backlog/docs only: `Groom backlog: <summary>`.
+- One commit, .backlog/docs only: `Groom backlog: <summary>`.
 - Includes: approved bookkeeping edits, approved closures/creations, the report doc, dated
   `Groom YYYY-MM-DD:` notes.
 - Excludes: production code, generated artifacts (`docs/man`, `dist/`), AC/scope rewrites, anything the
