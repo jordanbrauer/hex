@@ -486,6 +486,25 @@ Recommended order (the first two prerequisites are now implemented):
    projection; MCP adapter on `hex/mcp`; TUI/views afterwards.
 5. Non-SQL adapter / multiple backend experiment.
 
+m-14 ticket map:
+
+| Task | Scope | Depends on |
+|---|---|---|
+| TASK-187 | `hex/str` utility + inflection (complete) | — |
+| TASK-188 | Architecture coupling fitness check (complete) | — |
+| TASK-189 | `hex/model` schema, tags, reflection, naming, catalog provider | 187, 188 |
+| TASK-190 | Default action dispatch, repository ports, validation, errors | 189 |
+| TASK-191 | Hooks, transactions, policy seam | 190 |
+| TASK-192 | `hex make model` generator + basic SQL adapter scaffolding | 190, 191 |
+| TASK-99 | Echo HTTP adapter + programmatic OpenAPI 3.1 | 190, 191 |
+| TASK-193 | Lua/REPL projection + Teal stubs | 190, 191 |
+| TASK-194 | CLI Cobra projection | 190, 191 |
+| TASK-101 | MCP model-action projection | 190, 191 |
+| TASK-100 | Site API-docs tab consuming the spec | 99 |
+| TASK-195 | Consumer example app vertical slice | 99, 192, 193 |
+| TASK-196 | User-facing model/API docs + CONTEXT/CLI/scaffold updates | 99, 100, 101, 192, 193, 194, 195 |
+| TASK-197 | Non-SQL storage adapter experiment | 195 |
+
 Open follow-ups:
 
 - Finalize the exact Go API names for `model.Define[T]` options and custom

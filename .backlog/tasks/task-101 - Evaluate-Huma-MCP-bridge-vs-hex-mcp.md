@@ -4,12 +4,12 @@ title: 'model: expose selected model actions through hex/mcp'
 status: To Do
 assignee: []
 created_date: '2026-12-07T00:12:00Z'
-updated_date: '2026-12-16T21:54:00Z'
+updated_date: '2026-12-16T21:58:00Z'
 labels:
   - mcp
   - model
   - feature
-milestone: m-7
+milestone: m-14
 dependencies: []
 ordinal: 101000
 ---

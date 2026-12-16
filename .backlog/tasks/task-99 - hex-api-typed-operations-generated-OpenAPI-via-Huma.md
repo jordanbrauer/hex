@@ -4,12 +4,12 @@ title: 'model: Echo HTTP adapter + programmatic OpenAPI 3.1'
 status: To Do
 assignee: []
 created_date: '2026-12-07T00:12:00Z'
-updated_date: '2026-12-16T21:54:00Z'
+updated_date: '2026-12-16T21:58:00Z'
 labels:
   - web
   - openapi
   - feature
-milestone: m-7
+milestone: m-14
 dependencies: []
 ordinal: 99000
 ---
