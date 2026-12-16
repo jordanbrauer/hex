@@ -4,7 +4,7 @@ title: >-
   Operations and controllers across Go, Lua, HTTP/OpenAPI, MCP, REPL, CLI and
   templates
 date: '2026-12-15T22:17:00Z'
-status: proposed
+status: superseded
 ---
 ## Context
 
