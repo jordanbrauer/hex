@@ -1,0 +1,4 @@
+<table>
+<tr><th>name</th><th>status</th></tr>
+<tr><td>Acme</td><td><fg color="green">active</fg></td></tr>
+</table>

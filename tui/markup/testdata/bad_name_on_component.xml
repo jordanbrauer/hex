@@ -1,0 +1,5 @@
+<screen>
+  <body>
+    <console name="repl"/>
+  </body>
+</screen>

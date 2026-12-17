@@ -1,0 +1,8 @@
+<screen>
+  <body>
+    <col>
+      <slot name="main"/>
+      <slot name="main"/>
+    </col>
+  </body>
+</screen>

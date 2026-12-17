@@ -1,0 +1,21 @@
+<screen>
+  <header>
+    <hud id="app-hud" width="fill" height="1"/>
+  </header>
+  <body>
+    <row height="fill">
+      <slot name="sidebar" width="20" height="fill">
+        <col>
+          <console id="sidebar-console"/>
+        </col>
+      </slot>
+      <col width="fill">
+        <slot name="transcript" height="fill"/>
+        <console id="repl" focus="true" height="fill"/>
+      </col>
+    </row>
+  </body>
+  <footer>
+    <keyhints id="keys" width="fill" height="1"/>
+  </footer>
+</screen>

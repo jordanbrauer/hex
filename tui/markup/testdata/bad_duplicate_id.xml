@@ -1,0 +1,6 @@
+<screen>
+  <body>
+    <console id="repl"/>
+    <console id="repl"/>
+  </body>
+</screen>

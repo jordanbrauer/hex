@@ -38,6 +38,16 @@
 //	<tr><th>name</th><th>status</th></tr>
 //	<tr><td>Acme</td><td><fg color="green">active</fg></td></tr>
 //	</table>
+//
+// Layout support:
+//
+// ParseLayout parses a strict slot-based XML layout tree with fixed layout
+// tags (screen, header, body, footer, row, col, slot) and fixed component tags
+// (console, hud, keyhints) plus static id/name/width/height/focus attributes.
+// Layout.Render substitutes runtime component and slot content, using Parse so
+// inline styling, tables, badges, and icons work inside segment/text values.
+// The DSL has no expressions, loops, conditionals, or generic component
+// registry.
 package markup
 
 import (

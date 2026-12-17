@@ -1,0 +1,7 @@
+<screen>
+  <body>
+    <if test="enabled">
+      <console/>
+    </if>
+  </body>
+</screen>

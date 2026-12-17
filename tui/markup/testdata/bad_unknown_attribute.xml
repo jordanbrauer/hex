@@ -1,0 +1,5 @@
+<screen>
+  <body>
+    <console id="repl" theme="dark"/>
+  </body>
+</screen>
