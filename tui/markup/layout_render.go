@@ -25,9 +25,24 @@ type layoutArea struct {
 	height int
 }
 
+// layoutPoint is an absolute cell origin within the rendered viewport.
+type layoutPoint struct {
+	x int
+	y int
+}
+
+// layoutRect is an absolute cell rectangle in the rendered viewport.
+type layoutRect struct {
+	x      int
+	y      int
+	width  int
+	height int
+}
+
 // layoutRenderer renders one layout tree with fixed content.
 type layoutRenderer struct {
-	content LayoutContent
+	content   LayoutContent
+	flowRects map[string]layoutRect
 }
 
 // Render renders the layout tree with runtime component and slot content.
@@ -35,21 +50,34 @@ type layoutRenderer struct {
 // leave that axis unconstrained. The screen fills a non-zero viewport, body
 // fills leftover vertical space when its height is unset, fill dimensions
 // share remaining space in their parent stack, and component/slot content is
-// parsed as inline markup.
+// parsed as inline markup. Popup nodes render after flow layout as overlays
+// anchored to flow component rectangles and do not consume flow space.
 func (l *Layout) Render(content LayoutContent, width, height int) string {
 	if l == nil || l.Root == nil {
 		return ""
 	}
 
-	r := layoutRenderer{content: content}
+	r := layoutRenderer{content: content, flowRects: make(map[string]layoutRect)}
 	area := layoutArea{width: max(width, 0), height: max(height, 0)}
+	lines := r.renderNode(l.Root, area, false, false, layoutPoint{})
+	lines = r.renderOverlays(l, lines, width, height)
 
-	return strings.Join(r.renderNode(l.Root, area, false, false), "\n")
+	return strings.Join(lines, "\n")
+}
+
+// withoutRects returns a renderer that does not record component rectangles.
+// Measure passes use it so only final flow placements register anchor rects.
+func (r *layoutRenderer) withoutRects() *layoutRenderer {
+	if r.flowRects == nil {
+		return r
+	}
+
+	return &layoutRenderer{content: r.content}
 }
 
 // renderNode renders one node with the given available box, applying its own
 // static constraints and any default fill inherited from its parent.
-func (r *layoutRenderer) renderNode(n *Node, avail layoutArea, defaultFillW, defaultFillH bool) []string {
+func (r *layoutRenderer) renderNode(n *Node, avail layoutArea, defaultFillW, defaultFillH bool, origin layoutPoint) []string {
 	if n == nil {
 		return nil
 	}
@@ -67,15 +95,17 @@ func (r *layoutRenderer) renderNode(n *Node, avail layoutArea, defaultFillW, def
 
 	switch n.Tag {
 	case "console", "hud", "keyhints", "panel":
-		return r.renderComponent(n, targetW, targetH)
+		return r.renderComponent(n, targetW, targetH, origin)
 	case "slot":
-		return r.renderSlot(n, avail, targetW, targetH)
+		return r.renderSlot(n, avail, targetW, targetH, origin)
 	case "row":
-		return sizeBlock(r.renderRow(n, avail, targetW, targetH), targetW, targetH)
+		return sizeBlock(r.renderRow(n, avail, targetW, targetH, origin), targetW, targetH)
 	case "screen":
-		return sizeBlock(r.renderVertical(n, avail, targetW, targetH, true), targetW, targetH)
+		return sizeBlock(r.renderVertical(n, avail, targetW, targetH, true, origin), targetW, targetH)
+	case "popup":
+		return nil
 	default:
-		return sizeBlock(r.renderVertical(n, avail, targetW, targetH, false), targetW, targetH)
+		return sizeBlock(r.renderVertical(n, avail, targetW, targetH, false, origin), targetW, targetH)
 	}
 }
 
@@ -107,9 +137,32 @@ func innerArea(avail layoutArea, targetW, targetH int) layoutArea {
 	return avail
 }
 
-// renderComponent renders one fixed component leaf.
-func (r *layoutRenderer) renderComponent(n *Node, targetW, targetH int) []string {
-	return sizeBlock(parseTextLines(r.componentText(n)), targetW, targetH)
+// renderComponent renders one fixed component leaf and records named flow
+// component rectangles for popup anchoring.
+func (r *layoutRenderer) renderComponent(n *Node, targetW, targetH int, origin layoutPoint) []string {
+	lines := sizeBlock(parseTextLines(r.componentText(n)), targetW, targetH)
+	r.recordComponentRect(n, origin, targetW, lines)
+
+	return lines
+}
+
+// recordComponentRect stores one named component's absolute flow rectangle.
+func (r *layoutRenderer) recordComponentRect(n *Node, origin layoutPoint, targetW int, lines []string) {
+	if r.flowRects == nil || n == nil || n.ID == "" {
+		return
+	}
+
+	width := targetW
+	if width <= 0 {
+		width = maxLineWidth(lines)
+	}
+
+	r.flowRects[n.ID] = layoutRect{
+		x:      origin.x,
+		y:      origin.y,
+		width:  width,
+		height: len(lines),
+	}
 }
 
 // componentText returns the runtime text for a component, preferring its ID.
@@ -125,7 +178,7 @@ func (r *layoutRenderer) componentText(n *Node) string {
 
 // renderSlot renders a named slot from dynamic content, falling back to its
 // static child nodes when no slot content is supplied.
-func (r *layoutRenderer) renderSlot(n *Node, avail layoutArea, targetW, targetH int) []string {
+func (r *layoutRenderer) renderSlot(n *Node, avail layoutArea, targetW, targetH int, origin layoutPoint) []string {
 	if text, ok := r.content.Slots[n.Name]; ok {
 		return sizeBlock(parseTextLines(text), targetW, targetH)
 	}
@@ -134,7 +187,7 @@ func (r *layoutRenderer) renderSlot(n *Node, avail layoutArea, targetW, targetH 
 		return sizeBlock(nil, targetW, targetH)
 	}
 
-	return sizeBlock(r.renderVertical(n, avail, targetW, targetH, false), targetW, targetH)
+	return sizeBlock(r.renderVertical(n, avail, targetW, targetH, false, origin), targetW, targetH)
 }
 
 // parseTextLines renders inline markup and splits it into block lines.
@@ -154,38 +207,58 @@ type verticalEntry struct {
 	lines []string
 }
 
+// flowChildren filters popup overlay nodes out of flow layout children.
+func flowChildren(children []*Node) []*Node {
+	if len(children) == 0 {
+		return children
+	}
+
+	out := make([]*Node, 0, len(children))
+	for _, child := range children {
+		if child != nil && (child.Kind == NodePopup || child.Tag == "popup") {
+			continue
+		}
+
+		out = append(out, child)
+	}
+
+	return out
+}
+
 // renderVertical lays out a node's children top to bottom, distributing
 // leftover height across fill children after measuring natural heights.
-func (r *layoutRenderer) renderVertical(n *Node, avail layoutArea, targetW, targetH int, screen bool) []string {
+func (r *layoutRenderer) renderVertical(n *Node, avail layoutArea, targetW, targetH int, screen bool, origin layoutPoint) []string {
 	inner := innerArea(avail, targetW, targetH)
-	entries, fixed, fillCount := r.measureVertical(n.Children, inner, screen)
+	children := flowChildren(n.Children)
+	entries, fixed, fillCount := r.measureVertical(children, inner, screen)
 	remaining := distributeRemaining(inner.height, fixed, fillCount)
 
+	var out []string
+	y := origin.y
 	allocIdx := 0
 	for i := range entries {
 		entry := &entries[i]
-		if !entry.fill {
-			continue
+		point := layoutPoint{x: origin.x, y: y}
+
+		if entry.fill {
+			alloc := 0
+			if allocIdx < len(remaining) {
+				alloc = remaining[allocIdx]
+			}
+
+			allocIdx++
+
+			if inner.height > 0 && alloc == 0 {
+				entry.lines = nil
+			} else {
+				entry.lines = r.renderNode(entry.node, layoutArea{width: inner.width, height: alloc}, false, true, point)
+			}
+		} else {
+			entry.lines = r.renderNode(entry.node, layoutArea{width: inner.width}, false, false, point)
 		}
 
-		alloc := 0
-		if allocIdx < len(remaining) {
-			alloc = remaining[allocIdx]
-		}
-
-		allocIdx++
-
-		if inner.height > 0 && alloc == 0 {
-			entry.lines = nil
-			continue
-		}
-
-		entry.lines = r.renderNode(entry.node, layoutArea{width: inner.width, height: alloc}, false, true)
-	}
-
-	var out []string
-	for _, entry := range entries {
 		out = append(out, entry.lines...)
+		y += len(entry.lines)
 	}
 
 	return out
@@ -197,6 +270,7 @@ func (r *layoutRenderer) measureVertical(children []*Node, inner layoutArea, scr
 	entries := make([]verticalEntry, len(children))
 	fixed := 0
 	fillCount := 0
+	measure := r.withoutRects()
 
 	for i, child := range children {
 		entry := verticalEntry{node: child, fill: verticalFill(child, screen)}
@@ -207,7 +281,7 @@ func (r *layoutRenderer) measureVertical(children []*Node, inner layoutArea, scr
 			continue
 		}
 
-		entries[i].lines = r.renderNode(child, layoutArea{width: inner.width}, false, false)
+		entries[i].lines = measure.renderNode(child, layoutArea{width: inner.width}, false, false, layoutPoint{})
 		fixed += len(entries[i].lines)
 	}
 
@@ -263,12 +337,52 @@ type horizontalEntry struct {
 
 // renderRow lays out a node's children left to right, distributing leftover
 // width across fill children after measuring natural widths.
-func (r *layoutRenderer) renderRow(n *Node, avail layoutArea, targetW, targetH int) []string {
+func (r *layoutRenderer) renderRow(n *Node, avail layoutArea, targetW, targetH int, origin layoutPoint) []string {
 	inner := innerArea(avail, targetW, targetH)
-	entries, fixed, fillCount := r.measureHorizontal(n.Children, inner)
+	children := flowChildren(n.Children)
+	entries, fixed, fillCount := r.measureHorizontal(children, inner)
 	remaining := distributeRemaining(inner.width, fixed, fillCount)
 
-	r.renderHorizontalFill(entries, inner, remaining)
+	fillIdx := 0
+	for i := range entries {
+		if !entries[i].fill {
+			continue
+		}
+
+		alloc := 0
+		if fillIdx < len(remaining) {
+			alloc = remaining[fillIdx]
+		}
+
+		fillIdx++
+		entries[i].width = alloc
+		if alloc == 0 {
+			entries[i].lines = nil
+		}
+	}
+
+	x := origin.x
+	for i := range entries {
+		entry := &entries[i]
+		point := layoutPoint{x: x, y: origin.y}
+
+		switch {
+		case entry.fill:
+			if entry.width <= 0 {
+				entry.lines = nil
+			} else {
+				entry.lines = r.renderNode(entry.node, layoutArea{width: entry.width, height: inner.height}, false, false, point)
+			}
+		case entry.node.Constraints.Width.Cells > 0:
+			entry.width = entry.node.Constraints.Width.Cells
+			entry.lines = r.renderNode(entry.node, layoutArea{width: entry.width, height: inner.height}, false, false, point)
+		default:
+			entry.lines = r.renderNode(entry.node, layoutArea{height: inner.height}, false, false, point)
+			entry.width = maxLineWidth(entry.lines)
+		}
+
+		x += entry.width
+	}
 
 	return joinHorizontalEntries(entries)
 }
@@ -279,6 +393,7 @@ func (r *layoutRenderer) measureHorizontal(children []*Node, inner layoutArea) (
 	entries := make([]horizontalEntry, len(children))
 	fixed := 0
 	fillCount := 0
+	measure := r.withoutRects()
 
 	for i, child := range children {
 		fill := child.Constraints.Width.Fill && inner.width > 0
@@ -291,7 +406,7 @@ func (r *layoutRenderer) measureHorizontal(children []*Node, inner layoutArea) (
 			continue
 		}
 
-		entry.lines, entry.width = r.measureHorizontalChild(child, inner)
+		entry.lines, entry.width = measure.measureHorizontalChild(child, inner)
 		entries[i] = entry
 		fixed += entry.width
 	}
@@ -304,36 +419,14 @@ func (r *layoutRenderer) measureHorizontal(children []*Node, inner layoutArea) (
 func (r *layoutRenderer) measureHorizontalChild(child *Node, inner layoutArea) ([]string, int) {
 	if child.Constraints.Width.Cells > 0 {
 		width := child.Constraints.Width.Cells
-		lines := r.renderNode(child, layoutArea{width: width, height: inner.height}, false, false)
+		lines := r.renderNode(child, layoutArea{width: width, height: inner.height}, false, false, layoutPoint{})
 
 		return lines, width
 	}
 
-	lines := r.renderNode(child, layoutArea{height: inner.height}, false, false)
+	lines := r.renderNode(child, layoutArea{height: inner.height}, false, false, layoutPoint{})
 
 	return lines, maxLineWidth(lines)
-}
-
-// renderHorizontalFill renders fill children with their allocated widths.
-func (r *layoutRenderer) renderHorizontalFill(entries []horizontalEntry, inner layoutArea, allocations []int) {
-	fillIdx := 0
-	for i := range entries {
-		if !entries[i].fill {
-			continue
-		}
-
-		alloc := allocations[fillIdx]
-		fillIdx++
-		if alloc == 0 {
-			entries[i].lines = nil
-			entries[i].width = 0
-
-			continue
-		}
-
-		entries[i].lines = r.renderNode(entries[i].node, layoutArea{width: alloc, height: inner.height}, false, false)
-		entries[i].width = alloc
-	}
 }
 
 // joinHorizontalEntries joins child blocks line by line, padding shorter

@@ -224,7 +224,7 @@ The REPL's statusline registry (`repl.HUDRegistry`): named segments with render 
 _Avoid_: Status bar, header.
 
 **Markup layout** (TUI):
-The slot-based XML layout tree parsed by `hex/tui/markup.ParseLayout`: fixed layout tags (`screen`, `header`, `body`, `footer`, `row`, `col`, `slot`), fixed component tags (`console`, `hud`, `keyhints`, `panel`), static attributes (`id`, `name`, `width`, `height`, `focus`), and dynamic inline-markup content supplied at render time. No expressions, loops, conditionals, or component registry. Distinct from **Layout** (site) and HTML/web templates.
+The slot-based XML layout tree parsed by `hex/tui/markup.ParseLayout`: fixed layout tags (`screen`, `header`, `body`, `footer`, `row`, `col`, `slot`), fixed popup overlay tag (`popup`), fixed component tags (`console`, `hud`, `keyhints`, `panel`), static attributes (`id`, `name`, `width`, `height`, `focus`, plus popup `anchor`, `placement`, `align`, `max-height`, `border`), and dynamic inline-markup content supplied at render time. Popups render after flow layout as viewport-clamped ANSI-safe overlays without consuming flow space; empty popups are omitted. No expressions, loops, conditionals, or component registry. Distinct from **Layout** (site) and HTML/web templates.
 _Avoid_: Template, layout (when the site **Layout** is meant).
 
 **Queue**:

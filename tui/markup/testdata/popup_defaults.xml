@@ -1,0 +1,8 @@
+<screen>
+  <body>
+    <console id="anchor" width="fill" height="1"/>
+  </body>
+  <popup id="pop" anchor="anchor" placement="below">
+    <slot name="items"/>
+  </popup>
+</screen>

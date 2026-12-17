@@ -1,0 +1,6 @@
+<screen>
+  <body>
+    <console id="anchor"/>
+  </body>
+  <popup anchor="anchor" placement="above"/>
+</screen>

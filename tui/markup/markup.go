@@ -42,11 +42,14 @@
 // Layout support:
 //
 // ParseLayout parses a strict slot-based XML layout tree with fixed layout
-// tags (screen, header, body, footer, row, col, slot) and fixed component tags
-// (console, hud, keyhints, panel) plus static id/name/width/height/focus
-// attributes.
+// tags (screen, header, body, footer, row, col, slot), the fixed popup overlay
+// tag (popup), and fixed component tags (console, hud, keyhints, panel) plus
+// static id/name/width/height/focus attributes and popup anchor/placement/
+// align/max-height/border attributes.
 // Layout.Render substitutes runtime component and slot content, using Parse so
 // inline styling, tables, badges, and icons work inside segment/text values.
+// Popups render as post-flow, viewport-clamped ANSI-safe overlays without
+// consuming flow space; empty popups are omitted.
 // The DSL has no expressions, loops, conditionals, or generic component
 // registry.
 package markup

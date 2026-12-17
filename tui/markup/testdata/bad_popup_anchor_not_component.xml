@@ -1,0 +1,7 @@
+<screen>
+  <body>
+    <console id="anchor"/>
+    <slot id="panel-slot" name="main"/>
+  </body>
+  <popup id="pop" anchor="panel-slot" placement="above"/>
+</screen>

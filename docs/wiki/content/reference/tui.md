@@ -1,6 +1,6 @@
 ---
 title: TUI and markup
-summary: "Generic terminal UI primitives in hex/tui: inline styling markup, the slot-based XML layout DSL for TUI screens, static layout attributes, fixed tags and components including panel, and the console/renderer boundaries."
+summary: "Generic terminal UI primitives in hex/tui: inline styling markup, the slot-based XML layout DSL for TUI screens, static layout attributes, fixed tags and components including panel, popup overlay nodes, and the console/renderer boundaries."
 aliases: [tui, hex/tui, tui/markup, markup layout, layout DSL, terminal UI, hex/tui/markup]
 tags: [reference, tui]
 verified_until: 2027-06-08
@@ -94,9 +94,27 @@ document; `Layout.Validate()` re-checks a constructed or mutated tree;
 `Layout.Render(content LayoutContent, width, height int) string` renders it;
 `Layout.Node(id)` and `Layout.Slot(name)` look up nodes.
 
+Overlay popups are fixed `<popup>` nodes rendered after flow layout, anchored to
+a named flow component:
+
+```xml
+<screen>
+  <header><hud id="hud" width="fill" height="1"/></header>
+  <body>
+    <console id="transcript" height="fill"/>
+    <console id="input" width="fill" height="1"/>
+  </body>
+  <footer><keyhints id="keyhints" width="fill" height="1"/></footer>
+  <popup id="completion" anchor="input" placement="above" align="start"
+         width="fill" max-height="8" border="rounded">
+    <slot name="completion"/>
+  </popup>
+</screen>
+```
+
 ### Fixed tags and grammar
 
-There are exactly two sets of tags, with no user-defined components, loops,
+Tags fall into four fixed kinds, with no user-defined components, loops,
 conditionals, expressions, or interpolated attributes in v1:
 
 | Kind | Tags | Role |
@@ -104,19 +122,24 @@ conditionals, expressions, or interpolated attributes in v1:
 | Region (layout/container) | `screen`, `header`, `body`, `footer`, `row`, `col` | Structural layout |
 | Slot | `slot` | Named dynamic placeholder with optional fallback children |
 | Component (leaf) | `console`, `hud`, `keyhints`, `panel` | Fixed TUI component surfaces; supplied runtime content |
+| Popup (overlay) | `popup` | Fixed post-flow overlay anchored to a flow component |
 
 Nesting rules:
 
 - The root must be `<screen>`.
 - `<screen>` may contain only `<header>`, `<body>`, and `<footer>`, each at most
-  once, and they cannot appear inside one another.
-- `header`, `body`, `footer`, `row`, `col`, and `slot` may contain rows, cols,
-  slots, and components; a `<slot>` may nest fallback content.
+  once, plus any number of `<popup>` overlay nodes; `header`/`body`/`footer`
+  cannot appear inside one another.
+- `header`, `body`, `footer`, `row`, `col`, `slot`, and `popup` may contain
+  rows, cols, slots, and components; a `<slot>` may nest fallback content.
+- `<popup>` is only allowed as a direct child of `<screen>` and cannot nest
+  another `<popup>`.
 - Component tags are leaves: they cannot contain children.
 - Non-whitespace text content is rejected; content comes from runtime component
   and slot values.
 - Unknown tags/attributes, malformed XML, multiple roots, duplicate ids,
-  duplicate slot names, duplicate `header`/`body`/`footer` regions, and a
+  duplicate slot names, duplicate `header`/`body`/`footer` regions, popup
+  nodes with missing/invalid attributes or unknown/non-component anchors, and a
   missing `<screen>` root are errors. Parse errors include a line number;
   semantic validation errors from `Layout.Validate()` name the offending tag or
   identity without a line prefix.
@@ -128,14 +151,47 @@ space.
 
 ### Static attributes
 
-Only five static attributes exist:
+Only these static attributes exist; there are no expressions or interpolated
+values:
 
 | Attribute | Applies to | Rules |
 |---|---|---|
-| `id` | Any node | Non-empty, unique across the layout; used to look up component content first. |
+| `id` | Any node (required on `<popup>`) | Non-empty, unique across the layout; used to look up component content first. |
 | `name` | `<slot>` only | Non-empty, unique slot name; rejected on all other tags. |
-| `width`, `height` | Any node | Positive integer terminal cells or `"fill"`; cannot be both. Unset means natural sizing (with parent default fill where applicable). |
-| `focus` | Components and slots only | Strict `"true"` or `"false"`; rejected on regions. Static metadata for hosts. |
+| `width`, `height` | Any node | Positive integer terminal cells or `"fill"`; cannot be both. Unset means natural sizing (with parent default fill where applicable). On `<popup>`, `fill` spans the available viewport axis and dimensions describe the outer box including border; final size is clamped to the viewport. |
+| `focus` | Components and slots only | Strict `"true"` or `"false"`; rejected on regions and popups. Static metadata for hosts. |
+| `anchor` | `<popup>` only (required) | Non-empty id of an existing flow component; the popup is positioned relative to that component's absolute rectangle. |
+| `placement` | `<popup>` only (required) | `"above"` or `"below"` the anchor component. |
+| `align` | `<popup>` only | `"start"` (default), `"center"`, or `"end"` horizontally relative to the anchor component's width, then clamped to the viewport. |
+| `max-height` | `<popup>` only | Positive integer cell cap on the outer popup height, including border, also clamped to the viewport. |
+| `border` | `<popup>` only | `"none"` (default), `"single"`, `"rounded"`, or `"double"` box drawn around the outer popup dimensions. |
+
+### Popup overlays
+
+`<popup>` nodes are static declarative overlays, not flow boxes:
+
+- Flow layout runs first over `screen`/`header`/`body`/`footer`/`row`/`col`/
+  `slot`/components. Popups are skipped during flow layout, so they never consume
+  flow height or width and never shift the transcript, input, or footer.
+- Each named flow component records its absolute cell rectangle while rendering.
+  A popup anchors to that rectangle: `above` places its bottom edge at the
+  anchor's top edge, `below` places its top edge at the anchor's bottom edge,
+  and `align` positions its left edge at the anchor's start, center, or end.
+  The final rectangle is clamped horizontally and vertically to the viewport.
+- Popup children use the same layout engine (`row`, `col`, `slot`, and the fixed
+  components) and draw inside the border; `width`/`height`/`max-height` describe
+  the outer bordered box. Dynamic text for popup components and slots still
+  comes from `LayoutContent`.
+- If the popup subtree renders no visible content (missing, empty, or
+  whitespace-only component/slot content), the whole popup is omitted, border
+  included, so callers hide a popup by omitting or emptying its dynamic content.
+- Popup lines are composited over the flow-rendered base lines using display
+  cell widths: ANSI escape sequences do not count toward width, wide graphemes
+  are clipped safely, underlying cells and styles outside the popup rectangle
+  are preserved, and popup/box styling does not leak into the surrounding base
+  line.
+- Popups render in document order after flow layout; multiple popups are
+  allowed as long as their ids and anchors are valid.
 
 ### Runtime content and rendering
 
@@ -175,17 +231,21 @@ func main() {
 ```
 
 - `Components` values are looked up by node `id` first, then by fixed component
-  tag (`console`, `hud`, `keyhints`, or `panel`).
+  tag (`console`, `hud`, `keyhints`, or `panel`); this includes components nested
+  inside a popup.
 - `Slots` values are looked up by slot `name`. When no slot value is supplied,
   the slot's static fallback children render instead; an empty slot with no
-  children renders nothing.
+  children renders nothing. Popup slots use the same map, and empty popup
+  content omits the popup.
 - Every component/slot value is inline markup parsed by `markup.Parse`.
 - A non-zero viewport width/height constrains the render: the screen fills the
   viewport, `body` fills leftover vertical space when its height is unset,
-  `fill` dimensions share remaining space in their stack, and output is clipped
-  to the viewport. Zero or negative axes render unconstrained.
+  `fill` dimensions share remaining space in their stack, popup geometry is
+  clamped to the viewport, and output is clipped to the viewport. Zero or
+  negative axes render unconstrained.
 - `row` lays children out horizontally; `col` and other vertical regions stack
-  top to bottom.
+  top to bottom. Popup children use the same layout engine inside the popup
+  box.
 
 The REPL's embedded default layout and custom-layout seam are documented on
 [[REPL]]; the layout fixture tests live under `tui/markup/testdata/`.
@@ -202,6 +262,10 @@ The REPL's embedded default layout and custom-layout seam are documented on
 | Duplicate `id`, slot name, or region | `duplicate id/slot name/<body> region` |
 | Component with children | `<console> cannot contain child elements` |
 | Raw text or template expression in the layout | `unexpected text content in layout` |
+| `<popup>` missing `id`/`anchor`/`placement` | `<popup> requires a non-empty id attribute` / requires anchor or placement |
+| Invalid popup `placement`/`align`/`border`/`max-height` | `invalid placement/align/border/max-height … on <popup>` |
+| Popup `anchor` missing or targeting a non-component node | `popup "…" anchor "…" does not match any flow component` / `is not a flow component` |
+| Popup nested in `<popup>` or placed outside `<screen>` | `<popup> is not allowed inside <…>` |
 | Multiple roots / non-`<screen>` root / nested `<screen>` | layout root / `<screen>` placement error |
 | Malformed XML | `markup: layout: malformed XML: …` |
 
@@ -224,6 +288,6 @@ hooks. They can coexist in one binary, but neither replaces the other.
 - ADR-0034 (`docs/adr/0034-repl-tui-architecture.md`) — boundaries between
   `hex/repl`, `hex/tui`, `hex/tui/markup`, and `hex/tui/console`.
 - Tests: `tui/markup/markup_test.go`, `tui/markup/layout_test.go`,
-  `tui/markup/architecture_test.go`, `tui/console/console_test.go`,
-  `tui/renderer/renderer_test.go`
+  `tui/markup/popup_test.go`, `tui/markup/architecture_test.go`,
+  `tui/console/console_test.go`, `tui/renderer/renderer_test.go`
 - Related: [[REPL]], [[REPL Lua hooks]], [[Providers]]

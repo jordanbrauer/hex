@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -21,6 +22,9 @@ const (
 	// NodeComponent is a fixed TUI component tag: console, hud, keyhints, or
 	// panel.
 	NodeComponent NodeKind = "component"
+	// NodePopup is a fixed post-flow overlay node placed relative to a flow
+	// component id.
+	NodePopup NodeKind = "popup"
 )
 
 // Dimension is a static layout size attribute: either a positive number of
@@ -47,11 +51,27 @@ type Constraints struct {
 	Focus bool
 }
 
+// PopupSpec holds the static overlay attributes of a popup node. Anchor and
+// Placement are required; Align defaults to "start" and Border defaults to
+// "none".
+type PopupSpec struct {
+	// Anchor is the id of the flow component the popup is placed against.
+	Anchor string
+	// Placement is "above" or "below" the anchor component.
+	Placement string
+	// Align is "start", "center", or "end" relative to the anchor width.
+	Align string
+	// MaxHeight limits the popup's outer height in cells, including border.
+	MaxHeight int
+	// Border is "none", "single", "rounded", or "double".
+	Border string
+}
+
 // Node is one element of a slot-based layout tree. Tag is the fixed DSL tag
-// name; ID, Name, Constraints, and Children carry its static attributes and
-// nested slots/components.
+// name; ID, Name, Constraints, Popup, and Children carry its static attributes
+// and nested slots/components.
 type Node struct {
-	// Kind classifies the node as region, slot, or component.
+	// Kind classifies the node as region, slot, component, or popup.
 	Kind NodeKind
 	// Tag is the fixed DSL tag name, e.g. "screen" or "console".
 	Tag string
@@ -61,6 +81,8 @@ type Node struct {
 	Name string
 	// Constraints holds the static width/height/focus attributes.
 	Constraints Constraints
+	// Popup holds overlay attributes for popup nodes; nil for other kinds.
+	Popup *PopupSpec
 	// Children holds nested layout nodes, or static slot fallback content.
 	Children []*Node
 }
@@ -80,6 +102,7 @@ var (
 		"row":    true,
 		"col":    true,
 		"slot":   true,
+		"popup":  true,
 	}
 	componentTags = map[string]bool{
 		"console":  true,
@@ -90,9 +113,10 @@ var (
 )
 
 // ParseLayout parses and validates a slot-based XML layout document. It accepts
-// only the fixed layout tags (screen, header, body, footer, row, col, slot) and
-// fixed component tags (console, hud, keyhints, panel) with static attributes,
-// and returns clear errors for unknown tags/attributes or malformed layouts.
+// only the fixed layout tags (screen, header, body, footer, row, col, slot,
+// popup) and fixed component tags (console, hud, keyhints, panel) with static
+// attributes, and returns clear errors for unknown tags/attributes or malformed
+// layouts.
 func ParseLayout(input string) (*Layout, error) {
 	decoder := xml.NewDecoder(strings.NewReader(input))
 	p := layoutParser{src: input, decoder: decoder}
@@ -234,6 +258,8 @@ func kindForTag(tag string) NodeKind {
 	switch {
 	case tag == "slot":
 		return NodeSlot
+	case tag == "popup":
+		return NodePopup
 	case componentTags[tag]:
 		return NodeComponent
 	default:
@@ -244,6 +270,10 @@ func kindForTag(tag string) NodeKind {
 // parseNodeAttributes validates and converts one element's static attributes.
 func parseNodeAttributes(tag string, attrs []xml.Attr) (*Node, error) {
 	node := &Node{Kind: kindForTag(tag), Tag: tag}
+	if node.Kind == NodePopup {
+		node.Popup = &PopupSpec{Align: "start", Border: "none"}
+	}
+
 	seen := make(map[string]bool, len(attrs))
 
 	for _, attr := range attrs {
@@ -265,6 +295,12 @@ func parseNodeAttributes(tag string, attrs []xml.Attr) (*Node, error) {
 
 	if node.Kind == NodeSlot && node.Name == "" {
 		return nil, errors.New("<slot> requires a non-empty name attribute")
+	}
+
+	if node.Kind == NodePopup {
+		if err := validatePopupSpec(node); err != nil {
+			return nil, err
+		}
 	}
 
 	return node, nil
@@ -312,6 +348,70 @@ func applyNodeAttribute(node *Node, name, value string) error {
 		node.Constraints.Focus = focus
 
 		return nil
+	}
+
+	if !isPopupAttribute(name) {
+		return fmt.Errorf("unknown attribute %q on <%s>", name, node.Tag)
+	}
+
+	if node.Kind != NodePopup {
+		return fmt.Errorf("unknown attribute %q on <%s>", name, node.Tag)
+	}
+
+	return applyPopupAttribute(node, name, value)
+}
+
+// isPopupAttribute reports whether name is a popup-only attribute.
+func isPopupAttribute(name string) bool {
+	switch name {
+	case "anchor", "placement", "align", "max-height", "border":
+		return true
+	default:
+		return false
+	}
+}
+
+// applyPopupAttribute sets one validated popup-only attribute on node.
+func applyPopupAttribute(node *Node, name, value string) error {
+	switch name {
+	case "anchor":
+		return setNodeNameValue(&node.Popup.Anchor, name, value, node.Tag)
+	case "placement":
+		placement, err := parsePopupPlacement(value)
+		if err != nil {
+			return fmt.Errorf("invalid placement %q on <%s>: %w", value, node.Tag, err)
+		}
+
+		node.Popup.Placement = placement
+
+		return nil
+	case "align":
+		align, err := parsePopupAlign(value)
+		if err != nil {
+			return fmt.Errorf("invalid align %q on <%s>: %w", value, node.Tag, err)
+		}
+
+		node.Popup.Align = align
+
+		return nil
+	case "max-height":
+		maxHeight, err := parseMaxHeight(value)
+		if err != nil {
+			return fmt.Errorf("invalid max-height %q on <%s>: %w", value, node.Tag, err)
+		}
+
+		node.Popup.MaxHeight = maxHeight
+
+		return nil
+	case "border":
+		border, err := parsePopupBorder(value)
+		if err != nil {
+			return fmt.Errorf("invalid border %q on <%s>: %w", value, node.Tag, err)
+		}
+
+		node.Popup.Border = border
+
+		return nil
 	default:
 		return fmt.Errorf("unknown attribute %q on <%s>", name, node.Tag)
 	}
@@ -356,6 +456,102 @@ func parseFocus(value string) (bool, error) {
 	}
 }
 
+// parsePopupPlacement parses a strict popup placement keyword.
+func parsePopupPlacement(value string) (string, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	switch value {
+	case "above", "below":
+		return value, nil
+	default:
+		return "", errors.New(`expected "above" or "below"`)
+	}
+}
+
+// parsePopupAlign parses a strict popup alignment keyword.
+func parsePopupAlign(value string) (string, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	switch value {
+	case "start", "center", "end":
+		return value, nil
+	default:
+		return "", errors.New(`expected "start", "center", or "end"`)
+	}
+}
+
+// parsePopupBorder parses a strict popup border style keyword.
+func parsePopupBorder(value string) (string, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	switch value {
+	case "none", "single", "rounded", "double":
+		return value, nil
+	default:
+		return "", errors.New(`expected "none", "single", "rounded", or "double"`)
+	}
+}
+
+// parseMaxHeight parses a positive integer cell height cap.
+func parseMaxHeight(value string) (int, error) {
+	cells, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || cells <= 0 {
+		return 0, errors.New("expected a positive integer")
+	}
+
+	return cells, nil
+}
+
+// validatePopupSpec checks required and enumerated popup attributes.
+func validatePopupSpec(n *Node) error {
+	if n == nil || n.Popup == nil {
+		return errors.New("<popup> requires popup attributes")
+	}
+
+	if strings.TrimSpace(n.ID) == "" {
+		return errors.New("<popup> requires a non-empty id attribute")
+	}
+
+	if strings.TrimSpace(n.Popup.Anchor) == "" {
+		return errors.New(`<popup> requires an "anchor" attribute`)
+	}
+
+	if n.Popup.Placement == "" {
+		return errors.New(`<popup> requires a "placement" attribute`)
+	}
+
+	if validationErr := validatePopupValues(n.Popup); validationErr != nil {
+		return validationErr
+	}
+
+	return nil
+}
+
+// validatePopupValues checks optional popup fields against their allowed
+// values after defaults are applied.
+func validatePopupValues(spec *PopupSpec) error {
+	switch spec.Placement {
+	case "above", "below":
+	default:
+		return fmt.Errorf("invalid placement %q on <popup>: expected \"above\" or \"below\"", spec.Placement)
+	}
+
+	switch spec.Align {
+	case "", "start", "center", "end":
+	default:
+		return fmt.Errorf("invalid align %q on <popup>: expected \"start\", \"center\", or \"end\"", spec.Align)
+	}
+
+	switch spec.Border {
+	case "", "none", "single", "rounded", "double":
+	default:
+		return fmt.Errorf("invalid border %q on <popup>: expected \"none\", \"single\", \"rounded\", or \"double\"", spec.Border)
+	}
+
+	if spec.MaxHeight < 0 {
+		return fmt.Errorf("invalid max-height %d on <popup>: expected a positive integer", spec.MaxHeight)
+	}
+
+	return nil
+}
+
 // Validate checks the layout tree's fixed tags, nesting rules, unique IDs and
 // slot names, component leaf rules, slot names, and dimensions. ParseLayout
 // calls it automatically; callers that construct or mutate a Layout can call it
@@ -366,12 +562,18 @@ func (l *Layout) Validate() error {
 	}
 
 	state := &layoutValidation{
-		ids:     make(map[string]bool),
-		slots:   make(map[string]bool),
-		regions: make(map[string]bool),
+		ids:          make(map[string]bool),
+		slots:        make(map[string]bool),
+		regions:      make(map[string]bool),
+		components:   make(map[string]bool),
+		popupAnchors: make(map[string]string),
 	}
 
-	if err := state.node(l.Root, ""); err != nil {
+	if err := state.node(l.Root, "", false); err != nil {
+		return fmt.Errorf("markup: layout: %w", err)
+	}
+
+	if err := state.validatePopupAnchors(); err != nil {
 		return fmt.Errorf("markup: layout: %w", err)
 	}
 
@@ -380,13 +582,15 @@ func (l *Layout) Validate() error {
 
 // layoutValidation tracks uniqueness while walking a layout tree.
 type layoutValidation struct {
-	ids     map[string]bool
-	slots   map[string]bool
-	regions map[string]bool
+	ids          map[string]bool
+	slots        map[string]bool
+	regions      map[string]bool
+	components   map[string]bool
+	popupAnchors map[string]string
 }
 
 // node validates one node and recurses into its children.
-func (v *layoutValidation) node(n *Node, parentTag string) error {
+func (v *layoutValidation) node(n *Node, parentTag string, inPopup bool) error {
 	if n == nil {
 		return errors.New("layout contains a nil node")
 	}
@@ -411,8 +615,21 @@ func (v *layoutValidation) node(n *Node, parentTag string) error {
 		return fmt.Errorf("<%s> cannot contain child elements", n.Tag)
 	}
 
+	if n.Kind == NodeComponent && !inPopup && n.ID != "" {
+		v.components[n.ID] = true
+	}
+
+	if n.Kind == NodePopup {
+		if err := validatePopupSpec(n); err != nil {
+			return err
+		}
+
+		v.popupAnchors[n.ID] = n.Popup.Anchor
+	}
+
+	childInPopup := inPopup || n.Kind == NodePopup
 	for _, child := range n.Children {
-		if err := v.node(child, n.Tag); err != nil {
+		if err := v.node(child, n.Tag, childInPopup); err != nil {
 			return err
 		}
 	}
@@ -420,10 +637,52 @@ func (v *layoutValidation) node(n *Node, parentTag string) error {
 	return nil
 }
 
+// validatePopupAnchors verifies every popup points at a flow component id.
+func (v *layoutValidation) validatePopupAnchors() error {
+	for _, id := range v.popupOrder() {
+		anchor := v.popupAnchors[id]
+		if v.components[anchor] {
+			continue
+		}
+
+		if v.ids[anchor] {
+			return fmt.Errorf("popup %q anchor %q is not a flow component", id, anchor)
+		}
+
+		return fmt.Errorf("popup %q anchor %q does not match any flow component", id, anchor)
+	}
+
+	return nil
+}
+
+// popupOrder returns popup ids in deterministic sorted order for validation.
+func (v *layoutValidation) popupOrder() []string {
+	ids := make([]string, 0, len(v.popupAnchors))
+	for id := range v.popupAnchors {
+		ids = append(ids, id)
+	}
+
+	sort.Strings(ids)
+
+	return ids
+}
+
 // checkNodeIdentity validates uniqueness and per-kind attributes on n.
 func (v *layoutValidation) checkNodeIdentity(n *Node, parentTag string) error {
 	if err := validateConstraints(n); err != nil {
 		return err
+	}
+
+	if n.Kind == NodePopup {
+		if err := validatePopupSpecValues(n); err != nil {
+			return err
+		}
+
+		if n.ID == "" {
+			return errors.New("<popup> requires a non-empty id attribute")
+		}
+	} else if n.Popup != nil {
+		return fmt.Errorf("tag <%s> cannot have popup attributes", n.Tag)
 	}
 
 	if n.ID != "" {
@@ -457,6 +716,23 @@ func (v *layoutValidation) checkNodeIdentity(n *Node, parentTag string) error {
 	}
 
 	return nil
+}
+
+// validatePopupSpecValues validates constructed popup nodes that bypass parse.
+func validatePopupSpecValues(n *Node) error {
+	if n.Popup == nil {
+		return errors.New("<popup> requires popup attributes")
+	}
+
+	if strings.TrimSpace(n.Popup.Anchor) == "" {
+		return errors.New(`<popup> requires an "anchor" attribute`)
+	}
+
+	if n.Popup.Placement == "" {
+		return errors.New(`<popup> requires a "placement" attribute`)
+	}
+
+	return validatePopupValues(n.Popup)
 }
 
 // validateConstraints checks dimension and focus invariants.
@@ -501,14 +777,18 @@ func validateChildPlacement(parentTag, childTag string) error {
 
 	switch parentTag {
 	case "screen":
-		if childTag == "header" || childTag == "body" || childTag == "footer" {
+		if childTag == "header" || childTag == "body" || childTag == "footer" || childTag == "popup" {
 			return nil
 		}
 
 		return fmt.Errorf("<%s> is not allowed directly inside <screen>", childTag)
-	case "header", "body", "footer", "row", "col", "slot":
+	case "header", "body", "footer", "row", "col", "slot", "popup":
 		if childTag == "screen" || childTag == "header" || childTag == "body" || childTag == "footer" {
 			return fmt.Errorf("<%s> is not allowed inside <%s>", childTag, parentTag)
+		}
+
+		if childTag == "popup" {
+			return fmt.Errorf("<popup> is not allowed inside <%s>", parentTag)
 		}
 
 		return nil

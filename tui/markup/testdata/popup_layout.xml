@@ -1,0 +1,19 @@
+<screen>
+  <header>
+    <hud id="top" width="fill" height="1"/>
+  </header>
+  <body>
+    <console id="transcript" height="fill"/>
+    <console id="anchor" width="fill" height="1"/>
+    <console id="below" height="fill"/>
+  </body>
+  <footer>
+    <keyhints id="keys" width="fill" height="1"/>
+  </footer>
+  <popup id="completion" anchor="anchor" placement="above" align="start" width="fill" max-height="4" border="rounded">
+    <col>
+      <console id="popup-title" height="1"/>
+      <slot name="items"/>
+    </col>
+  </popup>
+</screen>

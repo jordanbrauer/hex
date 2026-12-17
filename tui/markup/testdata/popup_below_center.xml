@@ -1,0 +1,16 @@
+<screen>
+  <header>
+    <hud id="top" width="fill" height="1"/>
+  </header>
+  <body>
+    <console id="transcript" height="fill"/>
+    <console id="anchor" width="fill" height="1"/>
+    <console id="below" height="fill"/>
+  </body>
+  <footer>
+    <keyhints id="keys" width="fill" height="1"/>
+  </footer>
+  <popup id="completion" anchor="anchor" placement="below" align="center" width="10" border="single">
+    <slot name="items"/>
+  </popup>
+</screen>

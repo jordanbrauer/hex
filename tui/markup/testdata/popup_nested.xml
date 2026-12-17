@@ -1,0 +1,17 @@
+<screen>
+  <header>
+    <hud id="top" width="fill" height="1"/>
+  </header>
+  <body>
+    <console id="anchor" width="fill" height="1"/>
+  </body>
+  <footer>
+    <keyhints id="keys" width="fill" height="1"/>
+  </footer>
+  <popup id="pop" anchor="anchor" placement="below" align="start" width="16" border="none">
+    <row>
+      <console id="left" width="6" height="1"/>
+      <slot name="right" width="fill" height="1"/>
+    </row>
+  </popup>
+</screen>

@@ -1,0 +1,9 @@
+<screen>
+  <body>
+    <console id="anchor" width="fill" height="1"/>
+    <console id="rest" height="fill"/>
+  </body>
+  <popup id="sheet" anchor="anchor" placement="above" align="center" width="20" height="5" border="rounded">
+    <slot name="items"/>
+  </popup>
+</screen>
