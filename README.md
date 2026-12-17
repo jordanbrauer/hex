@@ -13,8 +13,11 @@ hex is an IoC container, service providers with a proper lifecycle, a
 typed event bus, layered config, structured logging, an HTTP server, a
 view engine, an embedded Lua runtime, a queue, a scheduler, a policy
 engine, feature flags, i18n, and telemetry — behind coherent interfaces
-that compose. A scaffolding CLI generates full projects and individual
-pieces (providers, controllers, migrations, commands) following the same
+that compose. Its model-first domain layer turns ordinary Go structs
+with declarative tags into models, actions, repository ports, hooks, and
+transactions projected onto HTTP/OpenAPI, Lua/REPL, CLI, and MCP. A
+scaffolding CLI generates full projects and individual pieces (models,
+providers, controllers, migrations, commands) following the same
 conventions the framework enforces at runtime.
 
 Write your business logic. Let hex handle the rest.
@@ -62,6 +65,7 @@ Point a browser at <http://localhost:8080>.
 | App kernel + bootstrap | [`hex`](./) |
 | IoC container | [`container`](./container) |
 | Service providers | [`provider`](./provider) |
+| Domain models, actions + projections | [`model`](./model), [`model/provider`](./model/provider), [`model/http`](./model/http), [`model/openapi`](./model/openapi) (Echo/OpenAPI 3.1, no Huma), [`model/lua`](./model/lua), [`model/lua/provider`](./model/lua/provider), [`model/mcp`](./model/mcp), [`model/cli`](./model/cli) |
 | Typed event bus | [`events`](./events) |
 | Layered config (TOML + CUE + env) | [`config`](./config) |
 | Database + migrations | [`db`](./db), [`db/sqlite`](./db/sqlite), [`db/postgres`](./db/postgres) |
@@ -89,7 +93,7 @@ Point a browser at <http://localhost:8080>.
 | LLM agent wrapper (Anthropic/OpenAI factories) | [`ai`](./ai), [`ai/provider`](./ai/provider) |
 | Documentation/site engine + `hex gen docs` | [`site`](./site), [`site/theme`](./site/theme), [`site/render`](./site/render), [`site/provider`](./site/provider), [`site/lua`](./site/lua), [`site/export`](./site/export), [`site/preview`](./site/preview), [`site/sitecfg`](./site/sitecfg) |
 | TUI primitives | [`tui`](./tui) |
-| Small utilities | [`clock`](./clock), [`id`](./id), [`errors`](./errors), [`hash`](./hash), [`retry`](./retry), [`ratelimit`](./ratelimit), [`httpx`](./httpx), [`validate`](./validate), [`env`](./env), [`build`](./build) |
+| Small utilities | [`str`](./str), [`clock`](./clock), [`id`](./id), [`errors`](./errors), [`hash`](./hash), [`retry`](./retry), [`ratelimit`](./ratelimit), [`httpx`](./httpx), [`validate`](./validate), [`env`](./env), [`build`](./build) |
 | Scaffolder CLI | [`cmd/hex`](./cmd/hex) |
 | Generated artifacts (manpages, Teal stubs, docs site) + `gen man`/`gen lua`/`gen docs` | [`gen`](./gen), [`gen/framework`](./gen/framework) |
 
@@ -159,10 +163,49 @@ client.Get("/dashboard").
     Find("button").Count(3)
 ```
 
+**Define a model; project its actions.**
+
+A **Model** is an ordinary Go struct with declarative tags in its own domain
+package. It owns identity, fields, relations, validation, hooks, and a
+repository port. Default actions (`index`, `show`, `store`, `update`,
+`destroy`) plus custom Go actions dispatch through one shared dispatcher, so
+validation, policy, hooks, transactions, and errors behave the same on every
+surface:
+
+```go
+package widget
+
+import "time"
+
+// Widget is a hex model persisted in the widgets table.
+type Widget struct {
+    ID         string    `model:"primary" httpx:"id" lua:"id" db:"id"`
+    Name       string    `httpx:"name" lua:"name" db:"name" validate:"required,min=2"`
+    PriceCents int       `httpx:"price_cents" lua:"price_cents" db:"price_cents" validate:"min=0"`
+    Secret     string    `httpx:"-" lua:"-" db:"secret"`
+    CreatedAt  time.Time `model:"readonly" httpx:"created_at" lua:"created_at" db:"created_at"`
+}
+```
+
+Register it with `model.Define[Widget](...)` in your app's model catalog
+provider and scaffold the domain/port/migration wiring with
+`hex make model widget`. Persistence adapters live in
+`infrastructure/<dialect>/`; raw SQL migrations remain standalone files.
+Projections are package-only: `hex/model/http` mounts Echo routes and serves
+programmatic OpenAPI 3.1 at `/openapi.json` (no Huma, no DTO codegen),
+`hex/model/lua` installs Lua/REPL modules with Teal stubs, `hex/model/cli`
+builds Cobra commands, and `hex/model/mcp` registers model-action tools on
+`hex/mcp`. See [`examples/widgets`](./examples/widgets) and the
+[model guide](./docs/wiki/content/guides/model-first-app.md).
+
 ## Examples
 
 Runnable example apps under [`examples/`](./examples):
 
+- [`examples/widgets`](./examples/widgets) — a self-contained consumer app
+  owning its own `Widget` model, repository port, SQLite adapter, raw SQL
+  migration, model catalog/dispatcher wiring, Echo HTTP/OpenAPI projection,
+  and Lua/REPL projection with generated Teal stubs.
 - [`examples/bare-hex-app`](./examples/bare-hex-app) — the structural
   floor of a hex app: `main.go` and `app/` only — no config, no docs, no
   dev tooling, no empty placeholder directories. A single `Lua`
@@ -203,6 +246,10 @@ Runnable example apps under [`examples/`](./examples):
 - [`docs/adr/`](./docs/adr) — architecture decisions, numbered and
   written in past tense. Read the ADR covering the area you're touching
   before changing it.
+- [`docs/wiki/content/reference/model.md`](./docs/wiki/content/reference/model.md)
+  — the Model/action/repository reference, plus the
+  [`Build a model-first app`](./docs/wiki/content/guides/model-first-app.md)
+  guide and the model HTTP/OpenAPI, Lua, CLI, and MCP projection references.
 - [`docs/wiki/content/reference/lua/repl.md`](./docs/wiki/content/reference/lua/repl.md)
   — user-facing REPL reference.
 - [`.backlog/docs/`](./.backlog/docs) — planning docs and design docs for

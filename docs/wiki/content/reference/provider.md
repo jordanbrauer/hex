@@ -6,7 +6,7 @@ tags: [reference, runtime]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/provider`"
-  related: "[[App]], [[Container]], [[Logging]]"
+  related: "[[App]], [[Container]], [[Logging]], [[Model]]"
 ---
 
 # Providers
@@ -206,6 +206,19 @@ those sources. `hex/log/provider` is the small reference implementation: its
 Store. That keeps framework defaults and
 validation next to the provider that owns them.
 
+## Model catalog contributions
+
+`hex/model/provider` follows this lifecycle for the app's model catalog:
+`modelprovider.Provider` reflects and validates its `Models` in `Register` and
+binds `*model.Catalog` under `"models"`; a bad model fails Bootstrap. Plugin or
+domain providers that own models but are not the app catalog provider use
+`modelprovider.Contribute(defs...)` (or `ContributeTo(binding, defs...)`): its
+`Boot` resolves the catalog and appends the definitions. Because every provider
+has completed `Register` before any `Boot`, contributions can boot before or
+after the catalog provider; they only need to boot before surface adapters that
+build from the catalog. See [[Model]] for the model/catalog contract and
+[[Model HTTP and OpenAPI]] for projection wiring.
+
 ## Failure modes
 
 | Situation | Result |
@@ -241,4 +254,5 @@ as startup code: return errors, do not panic, and reserve `log.Fatal` for `main`
 - ADR-0016 (`docs/adr/0016-runtime-environment-first-class.md`) — the
   `Environment()` method providers use for environment-aware defaults.
 - Tests: `provider/registry_test.go`, `app_test.go`
-- Related: [[App]], [[Container]], [[Install and scaffold your first project]]
+- Related: [[App]], [[Container]], [[Install and scaffold your first project]],
+  [[Model]]

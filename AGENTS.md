@@ -10,10 +10,10 @@ for machines.
 An opinionated Go application framework — like Laravel, Phoenix, or Hugo —
 plus a scaffolding CLI (`cmd/hex`). Everything users need to build a real
 Go service lives in this repo: DI container, service providers, event bus,
-config, logging, database, HTTP server, view engine, Lua runtime, and so
-on. A separate `hex` template repository (analogous to `laravel/laravel`)
-will exist for consumer applications; **this repo is `laravel/framework`**,
-not the app template.
+config, logging, database, HTTP server, view engine, Lua runtime, model/
+action layer and its surface projections, and so on. A separate `hex` template
+repository (analogous to `laravel/laravel`) will exist for consumer applications;
+**this repo is `laravel/framework`**, not the app template.
 
 ## Read before you edit
 
@@ -47,7 +47,12 @@ not the app template.
 │                       #   featureflag, clock, id, errors, hash, retry,
 │                       #   ratelimit, httpx, validate, telemetry, bdd,
 │                       #   view, webtest, env, build, hextest, site,
-│                       #   content, search, mcp, asset, ai, gen
+│                       #   content, search, mcp, asset, ai, gen, model, str
+├── model/              # transport-neutral model runtime: tags/reflection,
+│                       #   schema, catalog, action dispatcher, hooks, transactions,
+│                       #   policy seam, errors
+├── model/<surface>/    # package-only projections: http, openapi, lua, cli, mcp
+│                       #   (plus model/provider and model/lua/provider)
 ├── <package>/provider/ # optional — service provider that wires the
 │                       #   package into hex.App. Consumers register this
 │                       #   in their app/boot.go.
@@ -64,7 +69,7 @@ not the app template.
 │                       #   model the generator engine as a domain (see
 │                       #   cmd/hex's own AGENTS-style comments before
 │                       #   editing make_*.go)
-├── examples/           # runnable example apps (ai-lua, swapi, …)
+├── examples/           # runnable example apps (widgets, ai-lua, swapi, …)
 ├── .agents/skills/     # Agent Skills for repo workflows (see above)
 ├── .backlog/            # project state: tasks, docs, decisions (backlog CLI)
 └── docs/               # ADRs, manpage sources, reference docs
@@ -81,6 +86,49 @@ fork or vendor (sole exception: `fennel-1.6.1.lua`, with NOTICE.md).
 The full wrapper table and dependency policy live in
 `.agents/skills/add-hex-package/references/wrapped-libraries.md` —
 update it when adding a wrapper.
+
+### Model layer
+
+Hex is model-first (ADR-0029). The public term is **Model** — never "resource"
+(reserved for frontend `resources/` and MCP resources) — and the vocabulary is
+fixed: Model, Action, Repository (port), Catalog, Dispatcher, Projection,
+ModelSchema, Hook (model), Transactor, Policy seam.
+
+- A Model is an ordinary Go struct with declarative tags in `domain/<name>/`;
+  there is no per-model descriptor file. `model.Define[T]()` reflects it once
+  into an immutable cached schema. Bad definitions fail Bootstrap.
+- Tags are deliberate: `model` (`primary`, `readonly`/`immutable`, `transient`,
+  relations, `-`), `httpx`, `lua`, `cli`, `db`, `validate`. Generic
+  `json`/`yaml`/`toml` tags are never read or written by models. IDs are
+  declared with `model:"primary"`; naming follows Laravel conventions through
+  `hex/str`/inflection.
+- Default actions are Laravel-style (`index`, `show`, `store`, `update`,
+  `destroy`) plus custom Go actions; options whitelist/disable them or replace
+  them by name with a custom action.
+  `hex/model` is transport-free — it imports no web, Lua, CLI, MCP, events,
+  queue, or provider adapter. Surfaces (`model/http`, `model/lua`, `model/cli`,
+  `model/mcp`) are package-only projections that call the shared
+  `model.Dispatcher`; never reimplement action logic in a surface.
+- Hexagonal persistence: repository ports live in `domain/<name>/`; SQL adapters
+  live in `infrastructure/<dialect>/`; raw SQL migrations are standalone files
+  generated/hand-edited, never executed by reflecting models. `hex make model`
+  scaffolds the model/port/migration/catalog wiring and optional adapter.
+- The dispatcher pipeline is validate → policy → write transaction → before hook
+  → handler → after hook → commit → after_commit/after_rollback. In-transaction
+  hooks stay local (no I/O); side effects and events belong in `AfterCommit`.
+- `hex/model/provider` binds `*model.Catalog` as `"models"`; plugin/domain
+  providers contribute definitions through `Contribute` during Boot. Surface
+  adapters are wired from app providers in Boot and resolve the catalog (and
+  optionally a shared dispatcher).
+- `hex/model/http` mounts Echo routes and programmatically generated OpenAPI 3.1
+  at `/openapi.json` (no Huma, no DTO codegen); `hex/model/lua` builds existing
+  `lua.Module` descriptors and Teal stubs; `hex/model/cli` builds Cobra command
+  groups; `hex/model/mcp` registers model-action tools on `hex/mcp`. Manual
+  Lua/Cobra descriptors/commands coexist.
+- View/docs rendering stays separate: models/actions feed data to
+  controllers/adapters; `hex/view` and `hex/site` render HTML/pages. Lua script
+  modules/plugins, template scripts, and Pug mixins are not Models.
+- `just arch` enforces the architecture coupling boundaries (doc-12).
 
 ### No import aliases
 
@@ -169,6 +217,7 @@ with their own catalogue (TASK-129).
 just frontend       # pnpm install --frozen-lockfile + build the docs/wiki frontend (NOT committed; CI does this)
 just docs-site      # frontend + hex gen docs → dist/wiki, verified; CI: every push to main + PRs
 just example-site   # examples/wiki frontend + hex gen docs → dist/wiki-example, verified (CI)
+just arch           # architecture coupling fitness check
 just build          # go build ./... (compile check; writes no binaries)
 just examples       # build + vet + test every example module under examples/
 just bin            # go build -o hex ./cmd/hex — the runnable CLI

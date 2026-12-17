@@ -30,13 +30,18 @@ A hex project has a fixed shape. Each directory has one responsibility.
     `app/build/` carries build metadata.
 
 `domain/`
-:   Business logic. Each `domain/<name>/` package contains the entity, a
-    `Repository` port interface, a `Service`, and sentinel errors. Domain code
-    depends on nothing outside itself — no database, no HTTP, no framework.
+:   Business logic. Each `domain/<name>/` package holds the entity and a
+    `Repository` port interface, plus (for `hex make domain`) a `Service` and
+    sentinel errors. A hex **Model** is an ordinary Go struct with declarative
+    tags in `domain/<name>/` alongside its repository port, hooks, and custom
+    actions. Domain code depends on nothing outside itself — no database, no
+    HTTP, no Lua/CLI/MCP, and no framework adapters.
 
 `infrastructure/`
 :   Adapters that implement domain ports (for example a SQL-backed
-    `Repository`). This is the only layer that imports drivers.
+    `Repository` in `infrastructure/<dialect>/`). This is the only layer that
+    imports drivers. SQL adapters may implement `model.Transactor` so write
+    actions run in a transaction.
 
 `config/`
 :   TOML configuration, a CUE schema, and the env map. See **hex**(5).
@@ -46,7 +51,9 @@ A hex project has a fixed shape. Each directory has one responsibility.
     scaffold keeps the directory itself with a tracked `.gitkeep`.
 
 `database/`
-:   `migrations.go` plus timestamped `migrations/*.sql` files.
+:   `migrations.go` plus timestamped `migrations/*.sql` files. Migrations are
+    standalone raw SQL, generated or hand-edited; running them never reflects a
+    model.
 
 `lib/`
 :   Local utility packages that are not domain logic.
@@ -58,6 +65,74 @@ A hex project has a fixed shape. Each directory has one responsibility.
     build writes `dist/web`, which the web provider serves under `/assets`; the
     whole `dist/` tree is generated and gitignored.
 
+# MODELS
+
+Hex is model-first. A **Model** is an ordinary Go struct with declarative tags
+in its own domain package (`domain/<name>/`); the framework ships the runtime,
+projections, and generator templates, never an application model type. There is
+no per-model descriptor file: `model.Define[T]()` reflects the struct once into
+an immutable `ModelSchema`, and bad definitions fail Bootstrap.
+
+Tags are deliberate and separate from generic serialization tags, which hex
+never reads or writes:
+
+- `model` — `primary` (exactly one string/integer ID field per model),
+  `readonly`/`immutable`, `transient` (model/surface output, never persisted),
+  relation mappings (`belongs_to=...`, `has_many=...`, `many_to_many=...`), and
+  `-` (hide from the model entirely).
+- `httpx` — HTTP/JSON/OpenAPI name, visibility (`-`), and custom action input
+  locations (`query:<name>`, `header:<name>`, `path:<name>`, `body:<name>`).
+- `lua`, `cli`, `db` — per-surface names/visibility for Lua, CLI, and SQL
+  column mapping.
+- `validate` — rules parsed into `hex/validate` (zog) schemas.
+- `json`, `yaml`, `toml` — left untouched for your own serializers; model
+  adapters never consult them.
+
+Naming follows Laravel conventions through `hex/str` and inflection: plural
+snake_case tables/collections (`BlogPost` -> `blog_posts`), singular snake_case
+foreign keys (`customer_id`), singular alphabetical pivots (`post_tag`).
+`WithTable`/`WithCollection` and explicit relation keys/pivots override
+defaults.
+
+`model.Define[T]()` enables five default actions — `index`, `show`, `store`,
+`update`, `destroy` — calling `List`, `Get`, `Create`, `Update`, `Delete` on
+the repository port. Options whitelist/disable/replace actions
+(`OnlyActions`, `DisableActions`, `WithoutDefaultActions`/`WithoutCRUD`), add
+custom Go actions (`WithAction`/`ActionSpec`), attach a repository, hooks, or
+policy, and override names. Custom actions are Go-first.
+
+`hex/model/provider` binds the app catalog as `"models"`; plugin/domain
+providers contribute definitions through the contribution seam during Boot.
+A shared `model.Dispatcher` runs every action: coerce input, validate, check
+the policy seam, open a write transaction (`model.Transactor`; validation runs
+before `BEGIN`), run before/after hooks, run the handler, commit, then
+`after_commit` or `after_rollback` outside the transaction. In-transaction
+hooks stay local (no HTTP/LLM/queue/email); side effects belong in
+`after_commit`. Custom actions may opt out with `Transactional(false)` and use
+`model.RunInTransaction` for explicit multi-step transactions. `*model.Error`
+wraps `hex/errors` with model/action context and structured field issues.
+
+Surfaces are package-only projections over the same dispatcher:
+
+- HTTP/OpenAPI (`hex/model/http`, `hex/model/openapi`) — Echo v5 routes with
+  schema-driven binding, RFC 9457 `problem+json` errors, and programmatic
+  OpenAPI 3.1 at `/openapi.json` (no Huma, no DTO codegen). Raw controllers
+  remain the escape hatch; routes coexist on the same Echo server.
+- Lua/REPL (`hex/model/lua`, `hex/model/lua/provider`) — generated `lua.Module`
+  descriptors named after collections with typed records, `(value, err)`
+  functions, and Teal stubs rendered through the catalogue. Manual descriptors
+  remain compatible.
+- CLI (`hex/model/cli`) — Cobra command groups per collection with `cli`-tag
+  flags/arguments, JSON output, and coexistence with hand-written commands and
+  `.hex/command` Lua plugins.
+- MCP (`hex/model/mcp`) — selected actions registered as tools (`<model>_<action>`)
+  on the existing `hex/mcp` server with schemas derived from `httpx`/`validate`.
+
+`hex make model <name>` scaffolds the model struct, repository port, raw SQL
+migration pair, catalog provider wiring, and optional SQL adapter; views and
+docs rendering remain separate (`hex/view`, `hex/site`). Lua
+script modules/plugins, template scripts, and Pug mixins are not Models.
+
 # DOCUMENTATION
 
 A project that publishes a documentation site collocates its source under
@@ -65,7 +140,8 @@ A project that publishes a documentation site collocates its source under
 
 `docs/wiki/content/`
 :   Markdown entries with frontmatter, plus the optional `site.toml` that
-    declares identity, sections, and the theme/assets layout.
+    declares identity, sections, the theme/assets layout, and the optional
+    `[api] spec` OpenAPI document for the API docs tab.
 
 `docs/wiki/theme/`
 :   The site's theme: templates, design tokens, and static assets.
@@ -86,9 +162,13 @@ rebuilds on content changes, and `--dev` watches by default. Assets are always
 served revalidating, so theme edits show up on reload. The artifact preserves
 an existing asset directory (`dist/wiki/assets` by default, or the content
 `site.toml` `asset_prefix` subtree), so the frontend build and the site build
-do not overwrite each other. The retired **hex site build** and **hex site serve**
-commands map onto **gen docs** with no alias; the `hex/site` packages remain the
-library and provider behind the command.
+do not overwrite each other. A content `site.toml` `[api] spec` (a local OpenAPI JSON
+or YAML file relative to the content tree, or an `http(s)` URL) opts into the
+API docs tab: **gen docs** exports `/api` and the spec artifact (or serves them
+under **--serve**), rendered client-side by the theme's site-owned bundle.
+With `[api]` unset, the tab, page, and artifact stay absent. The retired **hex
+site build** and **hex site serve** commands map onto **gen docs** with no alias;
+the `hex/site` packages remain the library and provider behind the command.
 
 # MARKER COMMENTS
 
@@ -106,6 +186,10 @@ these markers** — they are how **hex**(1) finds where to register new code.
 
 `// hex:routes`
 :   in `app/provider/routes.go` — HTTP route registrations.
+
+`// hex:models`
+:   in `app/provider/models.go` — `model.Define[T]()` catalog entries, created
+    by **hex make model**.
 
 `// hex:web-provider`
 :   in `app/provider/web.go` — the built-asset set and the hand-authored
@@ -261,8 +345,8 @@ Dependencies are resolved from the container by string name — for example
 - **Test fixtures** live as real files under `testdata/`, embedded via
   `//go:embed` — never inline literals.
 - **Vocabulary is fixed.** Use the framework's terms (App, Container, Binding,
-  Provider, Registry, Bootstrap, Disk, Cache, Job, Pool, Queue, …); do not
-  invent synonyms.
+  Provider, Registry, Bootstrap, Disk, Cache, Job, Pool, Queue, Model, Action,
+  Repository, Catalog, Dispatcher, Projection, …); do not invent synonyms.
 
 # VERIFICATION
 
@@ -277,7 +361,8 @@ go test ./...   # includes webtest end-to-end route tests
 
 Route tests use the fluent `webtest` client to boot the real kernel in-process
 and assert on HTTP responses and rendered DOM. See the `swapi` example app for
-a complete, conventional reference.
+a complete, conventional reference, and `examples/widgets` for a model-first
+consumer app with HTTP/OpenAPI and Lua/REPL projections.
 
 # SEE ALSO
 

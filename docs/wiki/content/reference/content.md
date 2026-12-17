@@ -70,8 +70,7 @@ fs.FS
 
 `Load` is `Scan` followed by `Render`, for content that needs no cross-file
 render context. The split exists so a renderer can resolve links against the
-whole corpus before any body is parsed — that is the order [[Site
-engine|hex/site]] uses.
+whole corpus before any body is parsed — that is the order [[Site engine|hex/site]] uses.
 
 ## The page model
 

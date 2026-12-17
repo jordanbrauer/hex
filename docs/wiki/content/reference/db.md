@@ -8,7 +8,7 @@ infobox:
   package: "`hex/db`"
   provider: "`hex/db/provider`"
   config: "`database.*` ([[Configuration]])"
-  related: "[[Providers]], [[Configuration]], [[Container]], [[Lua bindings]]"
+  related: "[[Providers]], [[Configuration]], [[Container]], [[Lua bindings]], [[Model]]"
 ---
 
 # Database
@@ -35,10 +35,13 @@ binds `*sql.DB` under `"db"`, and the Lua `db` module queries the same handle.
 - With `db.Tune` when something else opened the `*sql.DB` (a driver that needs
   special setup) and you still want hex's uniform tuning and ping.
 
-Do not use it for an ORM, query builder, model layer, or transaction helper.
-`hex/db` has none of those: you write `database/sql` calls against the returned
-handle. Do not put a second connection in the same app under a different name
-unless it points at a different database — one `*sql.DB` is already a pool.
+Do not use it for an ORM, query builder, or transaction helper; `hex/db` has
+none of those — you write `database/sql` calls against the returned handle. The
+model layer lives in [[Model|hex/model]]: models own a repository port in
+`domain/<name>/`, SQL adapters live in `infrastructure/<dialect>/`, and raw SQL
+migrations stay standalone files. Do not put a second connection in the same app
+under a different name unless it points at a different database — one `*sql.DB`
+is already a pool.
 
 ## The mental model
 
@@ -598,4 +601,4 @@ If your app's integration test needs a Postgres-specific identifier quoter,
 - Tests: `db/db_test.go`, `db/sqlite/sqlite_test.go`,
   `db/postgres/migrate_integration_test.go`, `db/provider/provider_test.go`
 - Related: [[Configuration]], [[Providers]], [[Container]], [[Lua bindings]],
-  [[Testing a hex app]]
+  [[Testing a hex app]], [[Model]], [[Database and migrations]]

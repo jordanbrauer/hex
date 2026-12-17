@@ -21,8 +21,7 @@ live in subpackages that self-register, and the provider selects a driver from
 config.
 
 The package is **generic**: it knows documents, fields, weights, and queries. It
-does not know what a wiki entry, a tag, or a product is. [[Site
-engine|hex/site]] is one consumer — it opens an index with a documentation
+does not know what a wiki entry, a tag, or a product is. [[Site engine|hex/site]] is one consumer — it opens an index with a documentation
 schema — and your app can open its own indexes with its own schemas. One app may
 hold several indexes at once.
 
@@ -263,8 +262,7 @@ fields but not its ID; a changed ID fails the build because results map back to
 pages through it.
 
 The browser-side `search-index.json` is a **different artifact**, built by the
-renderer from entries rather than by this package. See [[Site rendering and
-themes]] for its fields and byte budget.
+renderer from entries rather than by this package. See [[Site rendering and themes]] for its fields and byte budget.
 
 ## Lua
 

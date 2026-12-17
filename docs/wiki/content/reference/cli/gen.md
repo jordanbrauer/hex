@@ -110,6 +110,12 @@ that stub in its own package. That is the whole difference between the
 framework's catalogue and an application's. See [[Lua bindings]] for the
 descriptor model behind it.
 
+Model actions participate through the same catalogue: [[Model Lua projection|hex/model/lua]] builds `*lua.Module` descriptors from cached model
+metadata, and model definitions built with `model.Define[T]()` are schema-only
+without a repository, so an application can list model entries beside manual
+descriptors and render their Teal stubs with `gen lua` without opening a
+database.
+
 ## `hex gen docs`
 
 ```text

@@ -8,7 +8,7 @@ infobox:
   package: "`hex/policy`"
   provider: "`hex/policy/provider`"
   lua: "`policy` module (`hex/policy/lua`)"
-  related: "[[Providers]], [[Container]], [[Lua bindings]]"
+  related: "[[Providers]], [[Container]], [[Lua bindings]], [[Model]]"
 ---
 
 # Policy
@@ -25,6 +25,12 @@ language. `policy.Enforcer` is Casbin's `SyncedEnforcer`, so the full upstream
 API is available through the alias. See ADR-0011
 (`docs/adr/0011-policy-wraps-casbin.md`) for why hex wraps Casbin rather than
 rolling its own.
+
+The word **model** here is Casbin's model DSL file, not a [[Model|hex domain Model]]. Casbin models and policies are independent of the model/action layer's
+own policy seam (`model.WithPolicy`, `model.Policy`, `model.PolicyRequest`),
+which runs after action validation and before hooks/transactions with no
+principal attached. An app can use either or both; see [[Model]] for the action
+pipeline seam.
 
 ## When to use it
 
@@ -382,4 +388,4 @@ adapter accepts it and immediately enforces the new row.
   `policy/lua/lua_test.go`
 - Guide: [[Deploy, observe and secure a hex app]] — the authorization
   boundary, authenticated-subject rule, and production security posture.
-- Related: [[Providers]], [[Container]], [[Lua bindings]], [[Logging]]
+- Related: [[Providers]], [[Container]], [[Lua bindings]], [[Logging]], [[Model]]

@@ -1,0 +1,173 @@
+---
+title: Model MCP projection
+summary: "The package-only Model Context Protocol projection over model actions: registers selected actions as tools on an existing hex/mcp server, derives schemas from model/httpx/validate metadata, and dispatches directly with no HTTP bridge or Huma dependency."
+aliases: [model mcp, hex/model/mcp, model mcp adapter, model action tools, model tools]
+tags: [reference, model, mcp]
+verified_until: 2027-06-08
+infobox:
+  package: "`hex/model/mcp`"
+  related: "[[Model]], [[MCP]], [[Model HTTP and OpenAPI]], [[Model Lua projection]], [[Model CLI projection]]"
+---
+
+# Model MCP projection
+
+`hex/model/mcp` (package `modelmcp`) registers selected model actions from the
+cached model/action catalog as tools on an existing `hex/mcp` server. Tool calls
+bind arguments into the action's typed input and invoke the shared
+`model.Dispatcher` directly — there is no internal HTTP round trip, no Huma
+dependency, no `huma/mcp` bridge, and no new external MCP bridge dependency; it
+uses the existing `mark3labs/mcp-go` dependency only (ADR-0031,
+`docs/adr/0031-model-mcp-adapter.md`).
+
+The adapter is package-only and intentionally does not import `hex/mcp`:
+`Adapter.Mount` accepts any value with `MCP() *server.MCPServer`, which
+`*mcp.Server` satisfies. Applications construct and mount the adapter from their
+own provider after the model and MCP providers have registered, for example
+during Boot. Existing custom and site tools/resources on the same server remain
+untouched.
+
+## When to use it
+
+- You want model actions callable by MCP clients (editor agents, chat
+  assistants, automation) beside an app's custom and site tools.
+- You want tool input schemas and descriptions derived from the same model tags,
+  validation rules, and action selection as HTTP, Lua, and CLI.
+- You want model errors to arrive as recoverable MCP tool errors rather than
+  transport failures.
+
+Do not use it to expose arbitrary non-model Go functions — use `hex/mcp`
+directly for custom tools. Do not expect an auth layer: MCP transport and tool
+access follow the app's MCP server configuration; wrap or gate the endpoint as
+needed.
+
+## Construction and mounting
+
+```go
+catalog, err := container.Make[*model.Catalog](app, "models")
+if err != nil {
+	return fmt.Errorf("model mcp: resolve catalog: %w", err)
+}
+
+dispatcher, err := container.Make[*model.Dispatcher](app, DispatcherBinding)
+if err != nil {
+	return fmt.Errorf("model mcp: resolve dispatcher: %w", err)
+}
+
+adapter, err := modelmcp.New(catalog, modelmcp.Options{
+	Dispatcher: dispatcher,
+	Models:     []string{"Widget"},
+	Actions: map[string][]string{
+		"Widget": {"index", "show", "store"},
+	},
+	ToolNames: map[string]map[string]string{
+		"Widget": {"store": "widget_create"},
+	},
+})
+if err != nil {
+	return err
+}
+
+mcpServer, err := container.Make[*mcp.Server](app, "mcp")
+if err != nil {
+	return fmt.Errorf("model mcp: resolve mcp server: %w", err)
+}
+
+return adapter.Mount(mcpServer)
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Dispatcher` | default over the catalog | Shared `*model.Dispatcher` to call. |
+| `Models` | every registered model | Restrict which model names are exposed. |
+| `Actions` | every enabled action | Map of model name to whitelisted action names. |
+| `ToolNames` | `<model>_<action>` | Per-model/action tool-name override map. |
+
+Each exposed model action defaults to the snake_case tool name
+`<model>_<action>` — for example `widget_store`, `widget_index`,
+`widget_publish`. Disabled and unselected actions are absent. Unknown, disabled,
+unselected, duplicate, or invalid selections and tool-name overrides fail at
+construction. `New` is immutable and safe for concurrent tool calls once
+mounted.
+
+`Adapter.Mount(server)` checks every tool name before registering any, refusing
+to replace an existing tool so custom and site tools stay untouched. It
+registers through the `mcp-go` escape hatch atomically after all name checks
+pass.
+
+## Tool contracts
+
+Tool descriptions derive from action metadata (`Action.Description` or the
+default CRUD summary). Input schemas are generated from cached model/action
+metadata plus `httpx` and `validate` tags:
+
+| Action | Input schema | Annotations |
+|---|---|---|
+| `index` | `limit` and `offset` integers (both optional). | Read-only, non-destructive, idempotent. |
+| `show` | Required primary field under its `httpx` name. | Read-only, non-destructive, idempotent. |
+| `store` | Writable visible model fields, with required/enum/format/bounds from `validate` rules. | Non-read-only; not destructive/idempotent by default. |
+| `update` | Primary field (required) plus writable visible model fields. | Non-read-only; not destructive/idempotent by default. |
+| `destroy` | Required primary field under its `httpx` name. | Non-read-only, destructive, idempotent. |
+| custom action | All visible `httpx` fields flattened into one JSON object (location prefixes stripped); non-struct input becomes a single `value` property. | Non-read-only; not destructive/idempotent by default. |
+
+Hidden (`httpx:"-"`), readonly, transient, and relation fields never appear in
+writable schemas. Required, enum, format, length, and numeric bounds derive from
+validation rules. Successful results are JSON-encoded from `httpx` field names
+and visibility, never generic `json`/`yaml`/`toml` tags; hidden and
+relation-projected fields follow the same model surface rules as HTTP.
+
+> [!NOTE]
+> Tool input schemas are derived from the model tag contract (`httpx` and
+> `validate`), not from Go struct `json` tags. If you are also exposing custom
+> tools through `hex/mcp` directly, those use their own `json`/`jsonschema` tags
+> as documented in [[MCP]].
+
+## Dispatch and errors
+
+Tool handlers bind JSON arguments into the action's typed input and call
+`model.Dispatcher.Invoke`, so validation, policy, hooks, transactions, and typed
+model errors stay in model core. Bind failures, validation failures, and typed
+`hex/model`/`hex/errors` failures are returned as MCP tool errors (`IsError`),
+not transport failures, with model/action context and field messages preserved:
+
+```text
+model Widget action store: validation failed: name: ...; status: ...
+```
+
+`hex/mcp` reports the tool error to the client; the model can see it and
+recover. Successful results are JSON-encoded using `httpx` names and
+visibility — for example a stored widget includes `id`, `name`, `price_cents`,
+`status`, `created_at`, `updated_at` and omits a hidden `secret`.
+
+## Coexistence with the MCP server
+
+`modelmcp` registers tools on the app's existing `*mcp.Server`; the
+`hex/mcp/provider` still owns the streamable-HTTP endpoint (`/mcp` by default),
+server config, and lifecycle. Site tools registered by `hex/site/provider` and
+any custom tools or static resources remain on the same server. Register tools
+before the server starts serving (during provider Boot); a colliding tool name
+fails mounting before any tool is added.
+
+## Failure modes
+
+| Situation | Result |
+|---|---|
+| Nil catalog | `modelmcp: nil catalog` at construction. |
+| Unknown/disabled model or action selection | Construction error naming the model/action. |
+| Duplicate or invalid tool name | Construction error naming the model/action or name. |
+| Tool name already registered on the server | Mount error; no model tools are added. |
+| Nil server or server without `MCP()` | Mount error. |
+| Arguments fail to bind | MCP tool error prefixed `invalid arguments:`. |
+| Validation / policy / handler / rollback error | MCP tool error with model/action and field context; transaction rolled back. |
+| Hidden field in arguments or result | Ignored on input; omitted from output. |
+| Missing catalog/dispatcher binding in app wiring | The application provider's resolve error (`container: binding "…" not found`). |
+
+## References
+
+- GoDoc: [`hex/model/mcp`](https://pkg.go.dev/github.com/jordanbrauer/hex/model/mcp)
+- ADR-0029 (`docs/adr/0029-model-and-operation-architecture.md`),
+  ADR-0031 (`docs/adr/0031-model-mcp-adapter.md`), ADR-0021
+  (`docs/adr/0021-hex-mcp.md`)
+- Tests: `model/mcp/registration_test.go`, `model/mcp/invocation_test.go`,
+  `model/mcp/lifecycle_test.go`, `model/mcp/architecture_test.go`
+- Related: [[Model]], [[MCP]], [[Model HTTP and OpenAPI]],
+  [[Model Lua projection]], [[Model CLI projection]]

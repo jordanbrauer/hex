@@ -61,8 +61,7 @@ description `NewBundle` turns into an engine.
   `Preprocessor`.
 - A view or theme wants server-side view helpers and data defaults without
   writing Go: colocate arbitrary `.lua`, `.tl`, or `.fnl` scripts with the
-  templates; [[Template scripts]] walks the workflow and [[Lua template
-  scripts]] is the reference.
+  templates; [[Template scripts]] walks the workflow and [[Lua template scripts]] is the reference.
 
 Do not use it as a general-purpose templating abstraction for non-HTML output.
 It is `html/template`; the automatic contextual escaping is the point. A text

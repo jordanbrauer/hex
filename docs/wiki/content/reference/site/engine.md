@@ -1,6 +1,6 @@
 ---
 title: Site engine
-summary: "Build an immutable, cross-linked documentation site from view pages: the entry model, sections, tags, lexicon, graph, stats, search index, unified docs profile, config surfaces, routes, and static export."
+summary: "Build an immutable, cross-linked documentation site from view pages: the entry model, sections, tags, lexicon, graph, stats, search index, unified docs profile, config surfaces, the optional API docs tab, routes, and static export."
 aliases: [hex/site, site engine, docs engine, documentation site, wiki engine, gen docs, gen docs serve, site build, site serve, site model]
 tags: [reference, site]
 verified_until: 2027-06-08
@@ -8,7 +8,7 @@ infobox:
   package: "`hex/site`"
   provider: "`hex/site/provider`"
   config: "`site.*`, plus the content tree's `site.toml`"
-  related: "[[Views]], [[Content]], [[Search]], [[Site rendering and themes]], [[Site hooks]], [[MCP]]"
+  related: "[[Views]], [[Content]], [[Search]], [[Site rendering and themes]], [[Site hooks]], [[MCP]], [[Model HTTP and OpenAPI]]"
 ---
 
 # Site engine
@@ -316,8 +316,9 @@ its colour still shows.
 | `NormalizeRedirectPath` | `func NormalizeRedirectPath(p string) string` | Canonical route form for redirect sources and targets. |
 | `Site.Search` | `func (s *Site) Search(ctx context.Context, query string, limit int) ([]Hit, error)` | Fulltext search with `ModeAny`; hits carry display data. |
 | `Site.Stats`, `Site.Info` | `Stats`, `SiteInfo` | Corpus summary and branding. |
+| `Site.API` | `func (s *Site) API() API` | Optional API docs configuration (`SpecURL`, local `Spec` bytes, `SpecName`). `API.Enabled()` reports whether the tab is on. |
 | `Site.HookContext` | `func (s *Site) HookContext() hooks.SiteContext` | Site-scoped context for lifecycle actions. |
-| `Options` | `Source`, `Sections`, `Info`, `AssetPrefix`, `Mark`, `Extensions`, `Search`, `Now`, `Hooks`, `Redirects` | Build configuration. |
+| `Options` | `Source`, `Sections`, `Info`, `AssetPrefix`, `Mark`, `Extensions`, `Search`, `Now`, `Hooks`, `Redirects`, `API` | Build configuration. |
 | `Resolver` | `NewResolver`, `Add`, `Resolve` | Wikilink target → slug; also a `LinkResolver`. |
 | `Callouts`, `Wikilinks`, `MDLinkRewrite` | `goldmark.Extender` | The site's markdown extenders. |
 | `Slugify` | `func Slugify(s string) string` | Tag and anchor slug form. |
@@ -327,10 +328,10 @@ same type); the site's wikilink and callout extenders are always added, and
 `Extensions` appends caller extenders (such as the Lua `:::block` extension)
 after them. The docs profile resolves `Options.Mark` from
 `view.DefaultMarkdown()` plus the content tree's `[markdown]` overrides.
-`Options.Search` takes a `search.Opener`; nil uses the dependency-free memory
+`Options.API` carries the optional API docs configuration (`site.API`) resolved
+from `[api] spec`; the zero value disables the tab and artifact. `Options.Search` takes a `search.Opener`; nil uses the dependency-free memory
 driver. `Options.Now`
-overrides the clock used for freshness stats. `Options.Hooks` is the [[Site
-hooks]] registry; nil or empty keeps every invocation point on a
+overrides the clock used for freshness stats. `Options.Hooks` is the [[Site hooks]] registry; nil or empty keeps every invocation point on a
 zero-allocation fast path. `Options.AssetPrefix` is the URL prefix the site's
 assets are served or exported under; empty defaults to `/assets/`, and redirect
 validation reserves that prefix plus its subtree. `Options.Redirects` adds
@@ -390,8 +391,8 @@ layers. Do not move keys between them.
 
 This is an optional file inside the content directory, read by the `hex gen docs`
 command (`sitecfg.LoadSiteFile`). It describes a project on disk: identity,
-sections, markdown pipeline, index budget, redirects, and the theme/assets
-layout, including the asset URL prefix.
+sections, markdown pipeline, index budget, redirects, the optional API docs
+tab, and the theme/assets layout, including the asset URL prefix.
 
 ```toml
 title = "Docs"
@@ -410,6 +411,9 @@ title = "Guides"
 [[redirects]]
 from = "/old-guides"
 to = "/guides/"
+
+[api]
+spec = "openapi.json"
 
 [markdown]
 gfm = true
@@ -433,8 +437,20 @@ index_budget = 0
 | `asset_prefix` | `/assets/` | URL prefix theme assets and the built frontend are served and exported under; redirect validation reserves the same route tree. It must be a clean non-root URL path. |
 | `sections` | discovered first-level directories | Explicit section list; overrides discovery. |
 | `redirects` | none | Explicit `[[redirects]]` declarations with `from` and `to` route paths; same validation as frontmatter `redirect_from` and programmatic redirects. |
+| `api.spec` | none | Optional API docs tab. A local file path relative to the content tree (JSON or YAML) or an `http(s)` URL pointing at an OpenAPI document. Unset hides the tab, page, and artifact. |
 | `markdown.*` | shared view defaults | `[markdown]` overrides resolved by the unified docs profile for both `hex gen docs` export and `--serve` preview. GFM, footnotes, typographer, linkify, and class-based highlighting default on; `unsafe` and definition lists default off. |
 | `search.index_budget` | 256 KiB | Byte budget for `search-index.json`, applied by the shared profile to both served and exported builds. |
+
+The `[api] spec` tab renders the OpenAPI document client-side through the
+site-owned Scalar bundle (`assets/js/api.js`, built by the site frontend; no
+CDN and nothing embedded in the hex binary). A local spec is copied beside the
+page at `/api/openapi.json` (or `.yaml`); a remote `http(s)` URL is loaded
+directly by the browser. A site's `api.html` template receives the rendered
+`API` view model (`API.Enabled`, `API.SpecURL`) and the theme's header can show
+the tab conditionally. When `[api]` is unset, the tab, page, and spec artifact
+are absent. A local spec must be non-empty; unsupported schemes and missing
+files fail the build. The spec normally comes from a model HTTP adapter's
+generated OpenAPI 3.1 document (see [[Model HTTP and OpenAPI]]).
 
 An explicit `--theme`, `--assets`, or `--title` flag beats this file; the asset
 prefix comes from `asset_prefix` (there is no CLI flag for it yet). A relative
@@ -465,6 +481,9 @@ title = "Guides"
 from = "/old-guides"
 to = "/guides/"
 
+[api]
+spec = "openapi.json"
+
 [markdown]
 gfm = true
 footnotes = true
@@ -479,7 +498,9 @@ index_budget = 0
 ```
 
 The provider's embedded defaults supply the same markdown pipeline and an
-unset index budget. This namespace has **no** `theme` or `assets` keys: the
+unset index budget; `api.spec` is resolved the same way as the content file
+(local file relative to the content source or `http(s)` URL). This namespace
+has **no** `theme` or `assets` keys: the
 provider takes a `theme.Theme` as a Go field because a theme is a filesystem,
 not a configuration value, and it resolves the app's built frontend from the
 optional `"assets"` binding (or the explicit `Assets` field) instead. The
@@ -599,6 +620,8 @@ A served site mounts these routes on the `hex/web` server:
 | `GET /stats` | Stats page when the theme ships a `stats` template; otherwise the themed 404. |
 | `GET /search` | Search page; an `HX-Request` gets the results fragment only. |
 | `GET /search-index.json` | Browser search payload. |
+| `GET /api` | API docs page when `[api] spec` is set and the theme ships an `api` template; otherwise the themed 404. |
+| `GET /api/<spec-name>` | The configured local OpenAPI document (for example `/api/openapi.json`) when `[api] spec` is local. |
 | `GET /api/graph` | Link graph, byte-identical to `graph.json`. |
 | `GET <asset-prefix>*` | The resolved asset set under its configured prefix (default `/assets/*`): the project frontend, with theme assets underneath. |
 | `GET /*` | Catch-all: an entry slug, then a section landing page (its prefix), then a declared redirect (301), then the themed 404. |
@@ -623,6 +646,8 @@ out/
   stats/index.html               only when the theme has a "stats" template
   search/index.html              self-contained client-side search page
   search-index.json              browser search payload
+  api/index.html                 only when [api] spec is set and the theme has an "api" template
+  api/<spec-name>                configured local OpenAPI document, e.g. api/openapi.json
   graph.json                     link graph (same payload as /api/graph)
   <asset-prefix>/…               theme assets, then the built frontend (project wins; default assets/)
 ```
@@ -650,8 +675,7 @@ script in the content tree applies to export and preview alike. Library callers
 may supply explicit `Hooks`, `Blocks`, or `Scripts` through `gen.DocsOptions`,
 `site/export.Options`, `site/preview.Options`, or `sitecfg.ProfileOptions`.
 The browser search index is a separate artifact from the server-side index; it
-is built by the renderer, budgeted, and capped per document (see [[Site
-rendering and themes]]).
+is built by the renderer, budgeted, and capped per document (see [[Site rendering and themes]]).
 
 ## Failure modes
 
@@ -670,6 +694,7 @@ rendering and themes]]).
 | `site.entries` names an unknown or duplicate slug | build error |
 | A theme is missing a page template | render error for that page; `HasPage` reports it |
 | `hex gen docs` output is `"."`, `".."`, `"/"`, or empty | refused before writing |
+| `[api] spec` is missing, empty, or an unsupported scheme | build error naming the spec; the API tab and artifact are not written |
 | Resolve `site` before Bootstrap | the provider's "the site is not built yet" error; resolving it without the provider registered is `container: binding "site" not found` |
 | A reload fails | previous snapshot keeps serving; the error is returned to the watcher |
 | A Lua script fails to load | profile resolution fails naming the script path |

@@ -1,6 +1,6 @@
 ---
 title: What hex is
-summary: "The mental model behind hex: an App, a Container, providers with a lifecycle, and a CLI that scaffolds and wires them."
+summary: "The mental model behind hex: an App, a Container, providers with a lifecycle, a Model/action domain layer, and a CLI that scaffolds and wires them."
 aliases: [start here, overview, introduction, what is hex, welcome, hex documentation]
 tags: [start, architecture]
 verified_until: 2027-06-08
@@ -25,7 +25,7 @@ the wiring.
 
 ## The mental model
 
-Four ideas explain most of hex.
+Five ideas explain most of hex.
 
 - **App** — one per process. It owns the Container, the provider Registry,
   and the event bus. `hex.New()` builds one, `Bootstrap` starts it, and
@@ -36,6 +36,11 @@ Four ideas explain most of hex.
 - **Provider** — a struct that registers bindings and owns a resource. Every
   provider runs `Register`, then `Boot`; a provider that owns a resource
   implements `Shutdown` to release it.
+- **Model** — an ordinary Go struct with declarative tags in its own domain
+  package, with a repository port, default CRUD plus custom actions, hooks,
+  transactions, and a shared dispatcher. HTTP/OpenAPI, Lua/REPL, CLI, and MCP
+  are projections over the same action catalog; `hex make model` scaffolds the
+  domain/model/port/migration wiring.
 - **CLI** — `hex init` scaffolds a project, `hex make` generates and wires
   code into it, and the app's own command tree (`serve`, `repl`, `run`) starts
   it.
@@ -84,8 +89,10 @@ The framework is a set of small packages that compose. Grouped by concern:
   with Go templates, first-class Markdown pages, strict YAML frontmatter,
   Jade/Pug support, and directory-scoped Lua/Teal/Fennel template scripts,
   `asset`, `httpx`, `validate`.
-- **Data** — `db` with SQLite and Postgres drivers plus migrations, `cache`,
-  `disk` for named filesystems, `queue` with jobs, `pool`, `cron`.
+- **Data and domain** — `model` (schemas, actions, hooks, transactions,
+  dispatcher), `model/provider`, and the package-only HTTP/OpenAPI, Lua, CLI,
+  and MCP projections; `db` with SQLite and Postgres drivers plus migrations,
+  `cache`, `disk` for named filesystems, `queue` with jobs, `pool`, `cron`.
 - **Cross-cutting** — `events` (an in-process event bus), `policy` (Casbin),
   `i18n`, `featureflag`, `telemetry` (OpenTelemetry), `retry`, `ratelimit`.
 - **Scripting** — an embedded `lua` runtime for Lua, Teal, and Fennel, typed
@@ -116,13 +123,15 @@ deliberately not part of this content tree.
 
 - [[Install and scaffold your first project]] — install the CLI, run
   `hex init`, and serve the result.
+- [[Build a model-first app]] — generate a model, wire its repository port and
+  catalog, and project its actions onto HTTP/OpenAPI, Lua/REPL, CLI, and MCP.
 - [Guides](/guides/) — task walkthroughs, starting with a small web app built
   on the scaffold: controllers, views, assets, and a test.
 - [Concepts](/concepts/) — the App, the Container, providers, and the rest of
   the vocabulary in depth.
 - [Reference](/reference/) — package-by-package and CLI reference, including
-  every `hex init` and `hex make` flag. Start with [[CLI]], [[hex init]], and
-  [[hex make]].
+  every `hex init` and `hex make` flag. Start with [[Model]], [[CLI]],
+  [[hex init]], and [[hex make]].
 - [Operations](/operations/) — running hex for real: releases, telemetry,
   security.
 - [[REPL]] and [[Lua bindings]] — console into a booted app and expose your own

@@ -18,6 +18,7 @@ app — the parts that are easy to get wrong. Preview any generator with
 
 - `hex make provider <name>` — a service provider, wired into `app/boot.go`
 - `hex make domain <name>` — a domain package (entity, repository port, service, errors)
+- `hex make model <name>` — a model package + repository port, raw SQL migration, model catalog wiring (`// hex:models`), and optional SQL adapter (`--adapter sqlite|postgres`; repeatable `--field`/`--relation`)
 {{- if .HasDatabase}}
 - `hex make migration <name>` — a timestamped SQL migration pair
 - `hex make adapter <domain>` — a SQL adapter implementing a domain repository
@@ -32,8 +33,12 @@ Run `hex make:<cmd> --help` for the full flag set, or `man hex` for all of them.
 ## Layout
 
 - `app/` — wiring: `boot.go` (provider order), `provider/`, `command/`{{if .Web}}, `controller/`{{end}}
-- `domain/` — business logic; depends on nothing outside itself
-- `infrastructure/` — adapters implementing domain ports
+- `domain/` — models and repository ports; depends on nothing outside itself
+  (a model is an ordinary struct with `model`/`httpx`/`lua`/`cli`/`db`/`validate`
+  tags — no descriptor file; generic `json`/`yaml`/`toml` tags are ignored by
+  model surfaces)
+- `infrastructure/` — persistence/driver adapters implementing domain ports
+  (`infrastructure/<dialect>/`), including optional `model.Transactor` support
 - `config/` — TOML config, `schema.cue`, env map (see `man 5 hex`)
 {{- if .HasFrontend }}
 - `web/` — frontend source: `views/` ({{ if eq .Templating "jade" }}Pug/Jade{{ else }}Go templates{{ end }}), `resources/` (CSS/JS/TS),
@@ -58,6 +63,8 @@ on its own line:
 {{- if .Web}}
 - `// hex:routes` in `app/provider/routes.go`
 {{- end}}
+- `// hex:models` in `app/provider/models.go` — model definitions registered by
+  `hex make model`
 {{- if .HasFrontend}}
 - `// hex:web-provider` in `app/provider/web.go` — where `hex make frontend`
   wires the built-frontend asset set and the `web/public` static mount

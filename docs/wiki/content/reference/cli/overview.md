@@ -7,7 +7,7 @@ verified_until: 2027-06-08
 infobox:
   command: "`hex`"
   package: "`hex/cli`"
-  related: "[[hex init]], [[hex make]], [[hex gen]], [[hex publish]], [[Lua plugins]]"
+  related: "[[hex init]], [[hex make]], [[hex gen]], [[hex publish]], [[Lua plugins]], [[Model CLI projection]]"
 ---
 
 # CLI
@@ -39,6 +39,9 @@ carry the same content in `man` form for every visible command (the hidden
 
 Do not expect the CLI to be your application's CLI. `hex` scaffolds and edits
 projects; the project's own binary (`go run . serve`, `myapp repl`) runs them.
+An application can project its model actions into its own Cobra tree with
+`hex/model/cli` (package `modelcli`) alongside hand-written commands and
+`.hex/command` Lua plugins; see [[Model CLI projection]].
 
 ## The command tree
 

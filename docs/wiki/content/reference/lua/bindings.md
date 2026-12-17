@@ -7,7 +7,7 @@ verified_until: 2027-06-08
 infobox:
   package: "`hex/lua`"
   generators: "`hex make lua`, `hex gen lua`"
-  related: "[[Lua runtime]], [[Lua plugins]], [[REPL]]"
+  related: "[[Lua runtime]], [[Lua plugins]], [[REPL]], [[Model Lua projection]]"
 ---
 
 # Lua bindings
@@ -606,6 +606,27 @@ run in `go test ./...`, so the CI `test` job covers them:
   and the stub would silently claim the function takes no arguments and returns
   nothing.
 
+## Model-projected modules
+
+Model actions do not require hand-written Lua descriptors. [[Model Lua projection|hex/model/lua]] programmatically builds `*lua.Module` descriptors
+from the cached `ModelSchema` and `Action` catalog: one module per model named
+after its collection (`widgets`), snake_case action functions, model/input/query
+records, and `(value, err)` handlers that call the shared `model.Dispatcher`.
+`hex/model/lua/provider` installs them on the shared environment during Boot
+and sets each module's `Stub` via `gen.RenderStub`.
+
+These generated descriptors use the same descriptor API and `gen.Entry`
+catalogue as manual modules. An app can list model entries beside manual
+application descriptors (and `framework.ReadOnly()`), render their Teal stubs
+with `gen lua` without a database, and install manual and model modules on the
+same environment in either order. Manual framework and application descriptors
+remain fully compatible — the adapter never replaces another module's name.
+See [[Model Lua projection]] for construction, records, and catalogue details.
+
+Scripts and template mixins are not Models: scripts call modules, and view
+template scripts/mixins are scoped rendering helpers, not domain/action
+definitions. See [[Model Lua projection]] for that boundary.
+
 ## Provider wiring
 
 `hex make lua <package> --provider` writes `<pkg>/lua/provider/provider.go`,
@@ -740,4 +761,4 @@ rather than the shared one, see [[Lua plugins]].
   `gen/lua_test.go`, `gen/framework/catalog_test.go`,
   `gen/framework/completeness_test.go`
 - Related: [[Lua runtime]], [[Lua plugins]], [[REPL]], [[Providers]],
-  [[Lua scripting and REPL]]
+  [[Model Lua projection]], [[Lua scripting and REPL]]

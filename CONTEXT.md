@@ -40,9 +40,53 @@ _Avoid_: Scaffold (when referring to a single file), template (that's what gener
 The full project structure created by `hex init`. A scaffold is a complete, runnable project.
 _Avoid_: Skeleton, boilerplate, starter
 
+**Model** (domain):
+An application-owned Go struct with declarative tags in its own domain package (`domain/<name>/`) that owns identity, fields, relations, validation, lifecycle hooks, and a repository port. Registered with `model.Define[T]()` in the model catalog and operated on through actions. Distinct from a Casbin **Model** (policy) and from a frontend `resources/` file.
+_Avoid_: Resource, entity, record, schema (that is a ModelSchema)
+
+**ModelSchema**:
+The immutable metadata built once by reflecting a **Model** and its tags: fields, primary ID, relations, surface names/visibility, validation rules, actions, hooks, policy, and repository. Cached by `reflect.Type`; accessors return copies.
+_Avoid_: Schema (when a ModelSchema is meant), descriptor (no descriptor file exists)
+
+**Model tags**:
+The declarative struct tags read by **Model** reflection — `model` (`primary`, `readonly`/`immutable`, `transient`, relations, `-`), `httpx`, `lua`, `cli`, `db`, and `validate`. Generic `json`/`yaml`/`toml` tags are never read or written by models; surface tags name and hide fields per surface.
+_Avoid_: Serialization tags, JSON tags (for model surfaces)
+
+**Action** (model):
+One operation over a **Model** — the default `index`, `show`, `store`, `update`, `destroy` (Laravel-style names, generated but not enforced) or a custom Go action with typed input/output. Every Action dispatches through the **Dispatcher** and surfaces are projections of it. Distinct from **Action** (site), which is a build-pipeline Hook.
+_Avoid_: Resource action, endpoint, controller action, operation (generic)
+
+**Repository** (model):
+The domain-owned persistence port declared beside a **Model** (`List`, `Get`, `Create`, `Update`, `Delete` by convention; any matching capability set works). Persistence adapters in `infrastructure/<dialect>/` implement it; the domain never imports them. A repository may implement **Transactor**.
+_Avoid_: DAO, store (that is cache/config), adapter (the adapter implements the port)
+
+**Catalog** (model):
+The app-level registry of **Model** definitions and schemas (`*model.Catalog`), bound as `"models"` by `hex/model/provider`. Plugin/domain providers contribute definitions through the model provider's contribution seam; models register once and invalid definitions fail Bootstrap. Not the generation **Catalogue** (Lua stubs) and not the provider **Registry**.
+_Avoid_: Model registry, model list
+
+**Dispatcher** (model):
+The transport-neutral action boundary (`*model.Dispatcher`) that coerces and validates input, checks the policy seam, opens a write transaction when applicable, runs hooks and the action handler, commits or rolls back, and wraps errors with model/action context. Every surface projection calls it.
+_Avoid_: Handler, controller, service
+
+**Hook** (model):
+A lifecycle callback on a **Model** action (`BeforeCreate`, `AfterCreate`, `BeforeUpdate`, `AfterUpdate`, `BeforeDestroy`, `AfterDestroy`, `BeforeAction`, `AfterAction`, `AfterCommit`, `AfterRollback`). Before/after hooks run inside the write transaction; `AfterCommit`/`AfterRollback` run outside it with a nil `HookCall.Transaction`. Distinct from **Hook** (site), which extends the docs build pipeline.
+_Avoid_: Callback (generic), event listener (that is the App bus)
+
+**Transactor** / **Transaction** (model):
+`model.Transactor` is the optional repository capability that opens a transaction (`Begin`); `model.Transaction` is the in-flight handle with `Commit`/`Rollback`. The dispatcher uses it automatically for transactional write actions; `RunInTransaction` is the explicit escape hatch for multi-step handlers and joins the active context transaction when nested.
+_Avoid_: Unit of work, session
+
+**Policy seam** (model):
+The `model.Policy` interface (`Authorize(ctx, PolicyRequest)`) called after validation and before transactions/hooks. `PolicyRequest` carries model, action kind, and input but no principal. Distinct from **Policy** (policy), the Casbin rule layer.
+_Avoid_: Authorization (generic), Guard, Gate
+
+**Projection** (model):
+A surface adapter over the shared **Dispatcher**: HTTP/OpenAPI (`hex/model/http`), Lua/REPL (`hex/model/lua`), CLI (`hex/model/cli`), or MCP (`hex/model/mcp`). A projection binds/encodes its surface and maps errors but does not reimplement action logic. Distinct from a persistence adapter and from rendering (**Views**, **Site**).
+_Avoid_: Controller, binding (that is DI), endpoint
+
 **Catalogue** (generation):
 The explicit list of `gen.Entry` values that opts Lua modules into Teal stub generation and the lua-check drift gate. Each entry pairs a `func() *lua.Module` descriptor constructor with the stub's target path; an entry with no target is read-only — documented in the Lua reference but never written, because its stub is committed and embedded elsewhere. The framework's own catalogue lives in `hex/gen/framework` (`Catalog()` carries the committed targets, `ReadOnly()` drops them); a consumer app's catalogue is `app/lua/catalog.go`, which starts from `framework.ReadOnly()` and appends its own entries above the `hex:lua-modules` marker.
-_Avoid_: Catalog in prose (the Go API is `Catalog()`), module list, registry (that's providers)
+_Avoid_: Catalog (that's the model **Catalog**; the generation list is Catalogue), module list, registry (that's providers)
 
 **Env Map**:
 A YAML file (`config/env.yaml`) that declaratively maps config keys to environment variable names. Not app config — it's a binding declaration that tells Viper which env vars override which config keys.
@@ -108,11 +152,11 @@ A hex-owned container that holds several **Locale**s and picks one per call base
 _Avoid_: I18n, TranslationSet.
 
 **Model** (policy):
-A Casbin model config — the DSL file (`.conf`) that declares request/policy shape, role definitions, matchers, and effect. Models are static (loaded at startup); policies are the dynamic rules evaluated against a model.
+A Casbin model config — the DSL file (`.conf`) that declares request/policy shape, role definitions, matchers, and effect. Models are static (loaded at startup); policies are the dynamic rules evaluated against a model. Distinct from a **Model** (domain), the application's model/action layer.
 _Avoid_: Schema, Config (used for `hex/config`).
 
 **Policy** (policy):
-A rule row evaluated by an Enforcer against a Model, e.g. `p, alice, data1, read`. Policies live in an Adapter (memory, CSV file, SQL table). Not the same as a **Model** — the model defines the language, policies fill in the rules.
+A rule row evaluated by an Enforcer against a Casbin Model, e.g. `p, alice, data1, read`. Policies live in an Adapter (memory, CSV file, SQL table). Not the same as a Casbin **Model** (policy) — the model defines the language, policies fill in the rules — and distinct from the **Policy seam** (model) on model actions.
 _Avoid_: Rule (used for validation elsewhere), Grant.
 
 **Adapter** (policy):
@@ -208,5 +252,5 @@ A Hook that transforms a pipeline value — page inclusion, frontmatter, markdow
 _Avoid_: Transformer, middleware
 
 **Action** (site):
-A Hook that performs a side effect at a lifecycle point (build.before/build.after, page.rendered, serve.started, site.reloaded). Tolerant: an error is logged and the build continues.
+A Hook that performs a side effect at a lifecycle point (build.before/build.after, page.rendered, serve.started, site.reloaded). Tolerant: an error is logged and the build continues. Distinct from **Action** (model), an operation on a domain Model.
 _Avoid_: Listener (that's the events Bus), callback

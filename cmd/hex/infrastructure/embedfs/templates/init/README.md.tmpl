@@ -12,8 +12,8 @@ Scaffolded by [hex](https://github.com/jordanbrauer/hex).
 │   ├── build/                    # build metadata
 │   ├── command/                  # cobra command tree (root + subcommands)
 │   └── provider/                 # service providers
-├── domain/                       # your business logic
-├── infrastructure/               # driver adapters (SQL repos, HTTP clients)
+├── domain/                       # models + repository ports (business logic)
+├── infrastructure/               # persistence/driver adapters (SQL repos, …)
 ├── lib/                          # local utility packages
 ├── config/                       # TOML configuration + schema.cue
 {{- if .HasFrontend }}
@@ -131,10 +131,23 @@ Add code with the `hex` CLI (from the project root):
 ```bash
 hex make provider payments        # app/provider/payments.go, wired into app/boot.go
 hex make domain user              # domain/user/{user,repository,service,errors}.go
+hex make model widget --field name:string --adapter sqlite
+                                  # domain/widget/{widget,repository}.go, raw SQL migration,
+                                  # app/provider/models.go (+ // hex:models), optional SQL adapter
 hex make migration create_users   # database/migrations/<ts>_create_users.{up,down}.sql
 hex make command hello            # app/command/hello.go, wired into root cobra tree
 hex make adapter cache/redis      # infrastructure/cache/redis/redis.go stub
 ```
+
+Models are ordinary Go structs with declarative tags (`model`, `httpx`, `lua`,
+`cli`, `db`, `validate`) in `domain/<name>/` — there is no descriptor file.
+Migrations are standalone raw SQL, and adapters live in
+`infrastructure/<dialect>/` behind the domain repository port. Default actions
+(`index`, `show`, `store`, `update`, `destroy`) plus custom Go actions dispatch
+through a shared model dispatcher, so projections (`hex/model/http`,
+`hex/model/lua`, `hex/model/cli`, `hex/model/mcp`) share validation, hooks,
+transactions, and errors. See the hex docs for the model reference and
+`examples/widgets`.
 
 ## Build
 

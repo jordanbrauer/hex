@@ -870,9 +870,9 @@ Three rules keep that call honest:
 
 There is no authentication in hex. Sessions, tokens, and password flows are the
 application's job, and they must establish the subject before policy runs. A
-future framework-level authorization core — principals, resource names, a
-registry, and boundary enforcement — is still **proposed**, not shipped; do not
-build against a principal type or resource registry that does not exist yet.
+future framework-level authorization core — principals, object names, a registry,
+and boundary enforcement — is still **proposed**, not shipped; do not build
+against a principal type or authorization registry that does not exist yet.
 [[Policy]] is the exact surface.
 
 ### Lua plugins and the REPL

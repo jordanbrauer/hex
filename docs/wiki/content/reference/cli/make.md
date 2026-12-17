@@ -1,6 +1,6 @@
 ---
 title: hex make
-summary: "Every hex generator — provider, domain, adapter, controller, command, migration, frontend, docs, lua — with its flags, emitted files, marker wiring, shared dry-run/json output, and the marker-comment contract."
+summary: "Every hex generator — provider, domain, model, adapter, controller, command, migration, frontend, docs, lua — with its flags, emitted files, marker wiring, shared dry-run/json output, and the marker-comment contract."
 aliases: [hex make command, make, generators, scaffolded code, code generator]
 tags: [reference, cli]
 verified_until: 2027-06-08
@@ -35,6 +35,7 @@ error: go.mod not found (are you inside a hex project?)
 |---|---|---|---|
 | `hex make provider` | `<name>` | `app/provider/<snake>.go` | `// hex:providers` in `app/boot.go` |
 | `hex make domain` | `<name>` | `domain/<pkg>/{<pkg>,repository,service,errors}.go` | nothing |
+| `hex make model` | `<name>` | `domain/<pkg>/{<pkg>,repository}.go`, raw migration pair, `app/provider/models.go`, optional `infrastructure/<dialect>/<pkg>_repository.go` | `// hex:models` in `app/provider/models.go`, `// hex:providers` in `app/boot.go` |
 | `hex make adapter` | `<domain>` | `infrastructure/<dialect>/<domain>_repository.go` | nothing |
 | `hex make controller` | `<name>` | `app/controller/<pkg>.go` | `// hex:routes` in `app/provider/routes.go` |
 | `hex make command` | `<name>` | `app/command/<name>.go` | `// hex:commands` in `app/command/root.go` |
@@ -44,7 +45,7 @@ error: go.mod not found (are you inside a hex project?)
 | `hex make docs` | — | `docs/wiki/{content,theme,resources,package.json,vite.config.js}` plus a README | a managed `docs-*` recipe block in `justfile`, and the docs outputs in `.gitignore` |
 | `hex make lua` | `<package>` | `<package>/lua/…` plus the app catalogue | `// hex:lua-modules`, `// hex:commands`, and with `--provider` `// hex:providers` |
 
-Arguments to the code generators (`provider`, `domain`, `adapter`,
+Arguments to the code generators (`provider`, `domain`, `model`, `adapter`,
 `controller`, `command`, `lua`) must start with a letter, contain only letters,
 digits, `-` and `_`, and not be a Go keyword; they become Go identifiers,
 package names, and file names. A name the case helpers cannot turn into valid Go — `user:list`,
@@ -176,6 +177,72 @@ The package depends on no infrastructure — no database, HTTP, or framework
 kernel; its `errors.go` uses `hex/errors` for sentinel codes. Infrastructure
 implements the port via `hex make adapter`, and the `hex make controller`
 handler can take the service as a dependency.
+
+## Making a model
+
+```text
+hex make model <name> [flags]
+
+--field stringArray      field declaration name:type[:rules] (repeatable)
+--relation stringArray   relation declaration field:kind[:target[:pivot]] (repeatable)
+--table string           override the plural snake_case table name
+--adapter string         also generate a SQL adapter: sqlite, postgres, or none
+--dialect string         SQL dialect for migrations: sqlite or postgres (default sqlite)
+--migration              generate raw SQL up/down migrations (default true)
+```
+
+`hex make model` is the opinionated, model-aware generator for the hexagonal
+layout: it emits the model struct + tags, the repository port, a standalone raw
+SQL migration pair, the catalog provider wiring, and (with `--adapter`) a basic
+CRUD SQL adapter. It does **not** create a runtime descriptor: the generated
+`model.Define[T]()` is reflection-based, and options are only added for
+customisation tags cannot express.
+
+```bash
+hex make model widget \
+  --field name:string:required,min=2 \
+  --field price_cents:int:min=0 \
+  --field 'status:string:required,oneof=draft published' \
+  --adapter sqlite
+```
+
+```text
+→ /path/to/widgets/domain/widget/widget.go
+→ /path/to/widgets/domain/widget/repository.go
+→ /path/to/widgets/database/migrations/20261217001100_create_widgets.up.sql
+→ /path/to/widgets/database/migrations/20261217001100_create_widgets.down.sql
+→ /path/to/widgets/infrastructure/sqlite/widget_repository.go
+→ /path/to/widgets/app/provider/models.go
+→ /path/to/widgets/app/boot.go (added provider.Models)
+```
+
+What each file is:
+
+| Path | Contents |
+|---|---|
+| `domain/<pkg>/<pkg>.go` | Model struct with `model:"primary"` on `ID`, `db` column tags, `validate` rules, relation tags, and readonly timestamps. |
+| `domain/<pkg>/repository.go` | The `Repository` port (`List`, `Get`, `Create`, `Update`, `Delete`) and `ErrNotFound`. |
+| `database/migrations/<ts>_create_<table>.{up,down}.sql` | Raw SQL, hand-editable, with columns, primary key, timestamps, and foreign keys/pivot tables. Skip with `--migration=false`. |
+| `app/provider/models.go` | The app catalog provider, created on first use or updated above `// hex:models`, and registered in `app/boot.go` above `// hex:providers`. |
+| `infrastructure/<dialect>/<pkg>_repository.go` | Optional basic CRUD adapter (only with `--adapter sqlite|postgres`) implementing the domain port through `db` tags. |
+
+Field types are `string`, `int`, `int64`, `float64`, `bool`, `time`, and `bytes`;
+suffix `?` for a nullable pointer (except bytes). Rules use the model
+`validate` tag grammar (`--field email:string:required,email`). Relation kinds
+are `belongs_to`, `has_many`, and `many_to_many`; targets are model type names
+in sibling `domain/<target>/` packages. `belongs_to` adds the foreign-key field
+and column; `many_to_many` adds a pivot table (singular alphabetical by default,
+or an explicit pivot). Names follow `hex/str` inflection: package is lower-case
+model name, type is PascalCase, tables are plural snake_case, foreign keys are
+singular snake_case `_id`.
+
+Target conflicts and marker wiring are preflighted before writing; an invalid
+field/relation/rule/dialect or unwireable project leaves the tree untouched.
+`--dry-run`, `--force`, and `--format json` follow the shared generator
+semantics, and a forced rerun updates catalog/boot wiring without duplicating
+entries. The generated model, port, migration, and adapter are ordinary editable
+application source; see [[Model]] and [[Build a model-first app]] for the full
+tag/action/projection walkthrough.
 
 ## Making an adapter
 

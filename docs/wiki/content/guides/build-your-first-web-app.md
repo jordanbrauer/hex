@@ -272,7 +272,7 @@ package controller
 
 import "github.com/labstack/echo/v5"
 
-// Notes handles HTTP requests for the Notes resource.
+// Notes handles HTTP requests for the Notes routes.
 type Notes struct{}
 
 // NewNotes constructs a Notes controller. Add dependencies
@@ -301,8 +301,8 @@ list them in. [[hex make]] has the flag table and the other generators.
 > Raw Echo controllers are the escape hatch for endpoints outside the model
 > action projection. Model CRUD and custom actions can be projected onto the
 > same server by `hex/model/http` with programmatic OpenAPI 3.1 (no Huma, no
-> DTO codegen); see [[HTTP server]] and ADR-0030. Raw routes and model routes
-> coexist on the same Echo instance.
+> DTO codegen); see [[Model HTTP and OpenAPI]], [[HTTP server]], and ADR-0030.
+> Raw routes and model routes coexist on the same Echo instance.
 
 The routes provider gains a constructor call and one `Echo()` registration per
 action, inserted above the marker:

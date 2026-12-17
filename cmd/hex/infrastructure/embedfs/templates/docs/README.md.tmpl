@@ -38,6 +38,12 @@ directory scopes apply to the templates in that directory and their
 descendants. Scripts are server-side only and are loaded before the theme
 templates are parsed for both `hex gen docs` and its live preview.
 
+An optional API docs tab can render an OpenAPI document through the site-owned
+frontend bundle: add an `api` page template, a frontend entry that mounts your
+renderer, and `[api] spec = "openapi.json"` in `content/site.toml` (or point
+`spec` at an `http(s)` URL). Unset, the tab, page, and spec artifact stay
+absent; the hex model HTTP adapter can generate the spec.
+
 `hex make docs` also adds `docs-install`, `docs-fe`, `docs-build`, and
 `docs-serve` to the project justfile and ignores the docs build output in
 `.gitignore`. `dist/wiki` is generated, never committed.

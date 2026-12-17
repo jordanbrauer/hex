@@ -100,12 +100,12 @@ With `spec` set, `hex gen docs` exports `api/index.html` beside the spec at
 `/api/openapi.json`. With it unset, the tab, page, and spec artifact do not
 exist, so the theme's `api.html` stays dormant.
 
-**Dogfood decision (TASK-100):** docs/wiki ships the tab pattern — the
+**Why docs/wiki leaves `[api]` unset:** docs/wiki ships the tab pattern — the
 `api.html` template, the conditional header nav link, and the Scalar bundle —
-but explicitly defers configuring `[api] spec`. hex's own docs publish no app
-HTTP/OpenAPI surface (the framework is a library and CLI, and model HTTP
-surfaces are consumer-app owned), so there is no real spec to commit here.
-The pattern is documented above and exercises end-to-end in
-[`examples/wiki`](../../examples/wiki/content/site.toml), which commits an
-example `openapi.json` and enables the tab; a consumer app or docs/wiki later
-only needs to add a spec file and the `[api]` key.
+but its own content publishes no app HTTP/OpenAPI surface (the framework is a
+library and CLI, and model HTTP surfaces are consumer-app owned), so there is no
+real spec to commit here. The pattern is documented above and exercises
+end-to-end in `examples/wiki/content/site.toml`, which commits an example
+`openapi.json` and enables the tab; a consumer app or docs/wiki later only needs
+to add a spec file (for example the `GET /openapi.json` document produced by
+`hex/model/http`) and the `[api]` key.

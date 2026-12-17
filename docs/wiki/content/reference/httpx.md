@@ -6,7 +6,7 @@ tags: [reference, http]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/httpx`"
-  related: "[[HTTP server]], [[Logging]], [[Configuration]]"
+  related: "[[HTTP server]], [[Logging]], [[Configuration]], [[Model]]"
 ---
 
 # HTTP client
@@ -15,6 +15,12 @@ infobox:
 with retries (through `hex/retry`), a per-attempt timeout, structured
 request/response logging through `hex/log`, and a default `User-Agent`. The
 surface is small on purpose: `New`, `Do`, and the `Get`/`Post` conveniences.
+
+`hex/httpx` is the **outbound HTTP client**. It is not the `httpx` struct tag:
+model fields use `httpx:"name"` / `httpx:"-"` to declare their HTTP/JSON/OpenAPI
+surface names and visibility, and custom model action inputs use location
+prefixes such as `httpx:"query:name"`. Model tags are never read by this client;
+see [[Model]] for the tag contract.
 
 The wrapper is not a service mesh. There is no circuit breaker, no rate limiter,
 no request deduplication, and no request-ID injection. When you need something

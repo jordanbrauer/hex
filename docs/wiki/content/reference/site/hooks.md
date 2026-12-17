@@ -28,10 +28,8 @@ explicit registry, block set, or script FS through `gen.DocsOptions`,
 There is no export-only or serve-only hook stage.
 
 The engine is described in ADR-0022
-(`docs/adr/0022-wiki-engine-in-framework.md`), its data model in [[Site
-engine]], and the view page stages the catalogue maps onto in ADR-0028
-(`docs/adr/0028-unified-view-docs-pipeline.md`). [[Build and style a docs
-site]] shows the build they hook into.
+(`docs/adr/0022-wiki-engine-in-framework.md`), its data model in [[Site engine]], and the view page stages the catalogue maps onto in ADR-0028
+(`docs/adr/0028-unified-view-docs-pipeline.md`). [[Build and style a docs site]] shows the build they hook into.
 
 > [!NOTE]
 > Site hooks and blocks are build-pipeline scripts loaded from the profile's

@@ -84,18 +84,20 @@ different trust level.
 | You want | Use | Section |
 |---|---|---|
 | A module your app calls from the REPL and from scripts | A module descriptor installed by a provider on the shared environment | [Add an app-owned Lua module](#add-an-app-owned-lua-module) |
+| Model actions in Lua/REPL with typed Teal records | The package-only model Lua projection (`hex/model/lua/provider`) | [[Model Lua projection]] |
 | A one-off query or prototype against the live app | `<app> run` or the interactive prompt | [Explore live data from the prompt](#explore-live-data-from-the-prompt) |
 | A new subcommand written in Lua, living next to the code | `.hex/command/<name>/` plugin | [Add a repo-local command plugin](#add-a-repo-local-command-plugin) |
 
 Framework bindings and command plugins are separate mechanisms, and mixing them
 up is the usual first mistake: a plugin cannot see `db`, `cache`, or your domain
-module, and a binding is not a command.
+module, and a binding is not a command. Models are not scripts or mixins either:
+a model owns the domain/action contract, and its Lua projection is just one
+surface over the shared action dispatcher. See [[Model Lua projection]].
 
 Server-side templates have a fourth, separate surface: directory-scoped
 `.lua`/`.tl`/`.fnl` template scripts in the view/theme template filesystem.
 They are view logic with safe standard libraries only, not the app's `lua`
-environment, so they cannot `require` `db` or other modules. [[Lua template
-scripts]] is the reference and [[Template scripts]] is the guide.
+environment, so they cannot `require` `db` or other modules. [[Lua template scripts]] is the reference and [[Template scripts]] is the guide.
 
 ## Wire the shared environment
 

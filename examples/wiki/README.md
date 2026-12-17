@@ -88,7 +88,9 @@ on reload.
   `content/openapi.json` client-side through the site-owned Scalar bundle
   (`resources/js/api.js`, built into `assets/js/api.js` + `assets/css/api.css`;
   no CDN). `hex gen docs` also emits the spec at `api/openapi.json`; removing
-  the `[api]` section hides the tab and drops the page and spec artifact.
+  the `[api]` section hides the tab and drops the page and spec artifact. In a
+  live app, the committed spec can be replaced with the programmatic OpenAPI
+  3.1 document served by `hex/model/http` at `/openapi.json`.
 
 Hex's own docs site is the *dogfood* site (`hex gen docs --serve`);
 this example is the *demo* site that shows the feature set on purpose.

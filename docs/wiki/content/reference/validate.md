@@ -6,7 +6,7 @@ tags: [reference, validation]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/validate`"
-  related: "[[HTTP server]], [[Container]], [[Configuration]]"
+  related: "[[HTTP server]], [[Container]], [[Configuration]], [[Model]]"
 ---
 
 # Validation
@@ -41,6 +41,14 @@ Do not use it for authorization — that is a different question with a differen
 vocabulary. Do not use it on values the type system already guarantees; a
 schema over an internal struct a caller constructed is ceremony unless the
 values came from outside.
+
+[[Model|Models]] reuse this package through struct `validate` tags. At model
+registration, `hex/model` parses rules such as `required`, `min`, `max`, `len`,
+`email`, `url`, `uuid`, `oneof`, and numeric comparisons (`gte`, `gt`, `lte`,
+`lt`, `eq`) into `hex/validate` (zog) schemas and checks them against the field
+type. The model dispatcher runs those schemas before policy checks or any write
+transaction, returning structured field errors. Relation and map fields carry
+no built validation schema.
 
 ## The mental model
 
@@ -310,4 +318,5 @@ response: 400 {"message":"email: must be a valid email; age: number must be grea
 - Upstream: [zog documentation](https://zog.dev/),
   [zog API](https://pkg.go.dev/github.com/Oudwins/zog)
 - Tests: `validate/validate_test.go`, `errors/errors_test.go`
-- Related: [[HTTP server]], [[Configuration]], [[Providers]], [[Container]]
+- Related: [[HTTP server]], [[Configuration]], [[Providers]], [[Container]],
+  [[Model]]

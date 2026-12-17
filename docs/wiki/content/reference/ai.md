@@ -21,8 +21,7 @@ agent, and per-provider subpackages that stay decoupled from hex's core: a
 consumer using only OpenAI never compiles the Anthropic SDK tree, and vice
 versa.
 
-The wrapper follows the same pattern as the rest of the framework: [[HTTP
-server|hex/web]] owns the server and the app defines routes; `hex/ai` owns the
+The wrapper follows the same pattern as the rest of the framework: [[HTTP server|hex/web]] owns the server and the app defines routes; `hex/ai` owns the
 agent wiring and the app writes prompts and tools. `fantasy` owns everything
 protocol-shaped.
 

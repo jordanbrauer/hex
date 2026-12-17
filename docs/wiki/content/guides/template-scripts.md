@@ -16,7 +16,12 @@ or map data, and `local` definitions stay private. This guide builds a small
 helper set, a `.gotmpl` page, a Pug component-style directory, and shows how to
 move an old `data.lua`-style file onto the current model.
 
-The mechanics are in [[Lua template scripts]]; the engine API is in [[Views]].
+Template scripts and Pug mixins are rendering helpers, not [[Model|Models]]
+or model actions: a model owns domain data and operations, while a script or
+mixin shapes view output in a scoped environment that cannot `require` the
+app's Lua environment. The mechanics are in [[Lua template scripts]]; the
+engine API is in [[Views]]. Model actions projected to Lua live in
+[[Model Lua projection]].
 The runnable [`examples/jade-lua`](https://github.com/jordanbrauer/hex/tree/main/examples/jade-lua)
 app is a minimal hello-world fullstack demo: a Pug layout/page with a greeting
 mixin, a root Lua data file, an Alpine counter/toggle, and an HTMX server-time

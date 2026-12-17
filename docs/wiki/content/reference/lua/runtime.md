@@ -8,7 +8,7 @@ infobox:
   package: "`hex/lua`"
   subpackages: "`hex/lua/conv`, `hex/lua/teal`, `hex/lua/fennel`"
   provider: "`hex/lua/provider`"
-  related: "[[Lua bindings]], [[Lua plugins]], [[REPL]], [[Lua template scripts]]"
+  related: "[[Lua bindings]], [[Lua plugins]], [[REPL]], [[Lua template scripts]], [[Model Lua projection]]"
 ---
 
 # Lua runtime
@@ -20,7 +20,9 @@ package installs no framework bindings of its own. Bindings arrive from
 providers as module descriptors ([[Lua bindings]]), and repo-local commands
 arrive from `hex/lua/plugin` ([[Lua plugins]]). View template scripts
 (`hex/view/lua`) use the same compilers and conversion package in a scoped,
-pooled template environment; see [[Lua template scripts]].
+pooled template environment; see [[Lua template scripts]]. Model actions are
+projected onto the runtime as generated module descriptors by
+[[Model Lua projection]]; scripts and template mixins are not Models.
 
 Use the runtime directly when you are:
 

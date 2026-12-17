@@ -1,13 +1,13 @@
 ---
 title: Site rendering and themes
-summary: "The renderer's view models, the theme contract (templates, tokens, assets, funcs), the page-template names a theme supplies, and the search-index and graph payloads."
+summary: "The renderer's view models, the theme contract (templates, tokens, assets, funcs), the page-template names a theme supplies, the optional API docs page, and the search-index and graph payloads."
 aliases: [hex/site/render, hex/site/theme, site theme, themes, theme tokens, site renderer, template contract, site templates]
 tags: [reference, site]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/site/render`, `hex/site/theme`"
   provider: "`hex/site/provider`"
-  related: "[[Site engine]], [[Site hooks]], [[Views]], [[Assets]]"
+  related: "[[Site engine]], [[Site hooks]], [[Views]], [[Assets]], [[Model HTTP and OpenAPI]]"
 ---
 
 # Site rendering and themes
@@ -214,6 +214,7 @@ provider and the static export decide whether an optional page is available.
 | `lexicon` | `Lexicon` | `LexiconPageView` — `Lexicon`. |
 | `stats` | `Stats` | `StatsPageView` — `Stats`, `Freshness`. |
 | `search` | `Search` | `SearchPageView` — `Query`, `Hits`. |
+| `api` | `API` | `APIPageView` — `BaseView` with `API` (when `[api] spec` is configured). |
 | `partials/search-results` | `SearchFragment` | `SearchPageView` for an htmx request. |
 | `notfound` | `NotFound` | `BaseView`. |
 | `500` | `ServerError` | `ServerErrorView` — `Status`. |
@@ -228,6 +229,7 @@ fields:
 | `Site` | `site.SiteInfo` (`Title`, `Description`, `GitHubURL`). |
 | `Tokens` | `template.CSS` with the theme's `:root` block. |
 | `NavSections` | Configured sections, in declaration order. |
+| `API` | `site.API` (`Enabled`, `SpecURL`, local `Spec` bytes, `SpecName`); zero unless `[api] spec` is configured and the theme supplies an `api` template. Themes show the optional API nav link with `{{if .API.Enabled}}`. |
 
 `EntryView` adds the entry and its `site.Verification` at request time (`Entry`,
 `Verification`); `IndexView` adds `Stats` and `Sections`; `SectionPageView`,
@@ -245,6 +247,11 @@ The `stats` page is **optional**: a theme without a `stats` template leaves the
 route answering 404 with the themed not-found page (never a 500) and adds no
 stats node to the link graph. The page is the theme's to supply; the route is
 the provider's.
+
+The `api` page is optional in the same way: it renders only when `[api] spec` is
+configured and the theme supplies an `api` template; the page fetches the
+OpenAPI document client-side from `API.SpecURL` through the site-owned frontend
+bundle. See [[Site engine]] and [[Build and style a docs site]].
 
 Templates are parsed through [[Views]]'s `view.NewBundle` over the theme's
 merged overlay FS, with `.html` and `.gotmpl` extensions plus `.pug` (canonical)
@@ -267,12 +274,14 @@ page's htmx fragment is the one partial the renderer names itself. See
 | `New` | `func New(s *site.Site, opts Options) (*Renderer, error)` | Parses the theme and validates `Options.Theme`. |
 | `Close` | `func (r *Renderer) Close() error` | Releases pooled Lua states owned by the theme's template scripts; safe to call twice. |
 | `Index`, `Entry`, `Section`, `Tag`, `Tags`, `Lexicon`, `Stats`, `Search`, `SearchFragment`, `NotFound`, `ServerError` | `(w io.Writer, …) error` | Render one page into a writer. |
+| `API` | `func (r *Renderer) API(w io.Writer) error` | Render the optional API docs page (requires `[api] spec` and an `api` template). |
 | `HasPage` | `func (r *Renderer) HasPage(name string) bool` | Whether the theme defines a page template. |
 | `SearchIndexJSON` | `func (r *Renderer) SearchIndexJSON() ([]byte, error)` | The browser search payload. |
 | `Graph`, `GraphJSON` | `Graph() site.Graph`, `GraphJSON() ([]byte, error)` | The corpus graph, extended with renderable non-content routes. |
 | `EntriesSortedByTitle` | `func (r *Renderer) EntriesSortedByTitle() []*site.Entry` | The render order, for static builds. |
 | `Options` | `Theme`, `Asset`, `AssetPrefix`, `Now`, `StaticURLs`, `IndexBudget` | `Theme` is required; `Asset` is the resolved URL resolver (nil uses `asset.URLFunc(nil, AssetPrefix)`); `AssetPrefix` is the fallback prefix; `Now` overrides freshness time; `StaticURLs` picks directory-style URLs; `IndexBudget` caps the search payload. |
-| `StatsPage`, `StatsSlug` | `"stats"`, `"/stats"` | The optional page's template name and route. |
+| `StatsPage`, `StatsSlug` | `"stats"`, `"/stats"` | The optional stats page's template name and route. |
+| `APIPage`, `APISlug` | `"api"`, `"/api"` | The optional API docs page's template name and route. |
 
 `Options.Asset` is a function, not a filesystem: the wiring layer resolves the
 asset set and prefix once through `hex/asset` and passes the resulting URL
@@ -305,11 +314,12 @@ unboundedly.
 ## Graph payload
 
 `Renderer.Graph()` starts from `Site.Graph()` and adds the pages the renderer
-can serve but the corpus does not contain. Today that is `/stats`, added only
-when the theme supplies the `stats` template — the same guard that decides
-whether a static build writes `stats/index.html`. Extra nodes never gain edges,
-and a route slug that collides with an entry keeps the entry's node, so every
-node is a page a visitor can reach. `GraphJSON` encodes the result; the static
+can serve but the corpus does not contain. That is `/stats`, added only when the
+theme supplies the `stats` template — the same guard that decides whether a
+static build writes `stats/index.html` — and `/api`, added only when `[api] spec`
+is configured and the theme supplies an `api` template. Extra nodes never gain
+edges, and a route slug that collides with an entry keeps the entry's node, so
+every node is a page a visitor can reach. `GraphJSON` encodes the result; the static
 build and `GET /api/graph` both call it, so the artifact and the route cannot
 drift (see [[Site engine]]).
 
@@ -323,6 +333,7 @@ drift (see [[Site engine]]).
 | Theme has no `templates/` directory | `theme: … (a theme directory needs a templates/ dir)` |
 | Render a page whose template is missing | `render: execute <name>: …` |
 | Call `Stats` without a `stats` template | error and nothing written; the provider checks `HasPage` first |
+| Call `API` without a configured spec or an `api` template | error and nothing written; the provider checks `API.Enabled` and `HasPage` first |
 | Call `ServerError` without a `500` template | error; the provider keeps the server's default handler |
 | `theme.toml` is malformed | `theme: parse theme.toml: …` |
 | Theme assets path missing | no asset handler; asset URLs under the configured prefix 404 |

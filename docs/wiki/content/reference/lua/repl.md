@@ -111,13 +111,17 @@ environment.
 | `ai` | `hex/ai/lua/provider` |
 | `search` | `hex/search/lua/provider` |
 | `site` | `hex/site/lua/provider` |
+| model modules (`widgets`, …) | `hex/model/lua/provider` — one module per registered model collection |
 
 `hex init` wires the Lua surface for the components it can: `db`, `cache`,
 `queue`, `policy`, and `i18n` install their modules from the component's own
 provider, so the matching `--db`/`--cache`/`--queue`/`--policy`/`--i18n` flag is
 enough. `ai`, `search`, and `site` ship a separate `lua/provider` subprovider you
 register by hand, and no `hex init` flag wires `disk` — register
-`hex/disk/provider` yourself. A module installed through a descriptor, or one
+`hex/disk/provider` yourself. Model modules arrive when an app registers
+`hex/model/lua/provider` after the catalog and shared environment; each
+model's collection becomes a typed module with its generated Teal stub (see
+[[Model Lua projection]]). A module installed through a descriptor, or one
 that calls `Environment.SetType`, is pre-declared as a typed global in Teal mode,
 so `db.query("…")` type-checks on the first line without a `require`. The `policy`
 module only reads decisions and roles; mutation stays Go-side on the enforcer.
@@ -342,4 +346,4 @@ lower environment, when you only need to look.
 - Tests: `lua/repl/repl_test.go`, `lua/repl/eval_test.go`,
   `lua/repl/complete_test.go`, `tui/components/repl/repl_test.go`
 - Related: [[Lua runtime]], [[Lua bindings]], [[Lua plugins]],
-  [[Lua scripting and REPL]]
+  [[Model Lua projection]], [[Lua scripting and REPL]]

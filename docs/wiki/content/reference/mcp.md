@@ -1,6 +1,6 @@
 ---
 title: MCP
-summary: "Model Context Protocol as a hex transport: the server and its options, typed and untyped tools, static resources, streamable-HTTP mounting, provider config, client wiring, and the site's four non-annotated tools."
+summary: "Model Context Protocol as a hex transport: the server and its options, typed and untyped tools, static resources, streamable-HTTP mounting, provider config, client wiring, the site's four non-annotated tools, and the package-only model-action projection."
 aliases: [hex/mcp, model context protocol, mcp server, mcp tools, mcp transport, streamable http]
 tags: [reference, mcp]
 verified_until: 2027-06-08
@@ -8,7 +8,7 @@ infobox:
   package: "`hex/mcp`"
   provider: "`hex/mcp/provider`"
   config: "`mcp.*` ([[Configuration]])"
-  related: "[[AI]], [[HTTP server]], [[Site engine]], [[Providers]]"
+  related: "[[AI]], [[HTTP server]], [[Site engine]], [[Providers]], [[Model MCP projection]]"
 ---
 
 # MCP
@@ -17,7 +17,9 @@ infobox:
 exposes the Model Context Protocol as a hex transport (ADR-0021,
 `docs/adr/0021-hex-mcp.md`). The package owns the server and the
 streamable-HTTP plumbing; **consumers define the tools and resources**. It knows
-nothing about what a tool means.
+nothing about what a tool means. Model actions can be registered as tools on
+the same server through the package-only [[Model MCP projection]]
+(`hex/model/mcp`) — no Huma, no bridge dependency, and no HTTP round trip.
 
 This mirrors [[HTTP server|hex/web]] wrapping echo and [[AI|hex/ai]] wrapping an
 LLM client: the framework owns the transport, the application owns the routes,
@@ -328,6 +330,35 @@ slug is a tool error. Results are compact JSON strings, which keeps them
 readable by both humans and models. The endpoint path and statelessness come
 from the `mcp` namespace, so `--mcp` needs no extra flags.
 
+## Model action tools
+
+`hex/model/mcp` (package `modelmcp`) is the package-only projection of model
+actions onto an existing `*mcp.Server` (ADR-0031). Applications resolve the
+`*model.Catalog` and `*mcp.Server` from the container in their own provider's
+Boot, construct `modelmcp.New(catalog, modelmcp.Options{...})`, and call
+`Adapter.Mount(server)`.
+
+- Each selected model action registers as a tool named `<model>_<action>` in
+  snake_case (`widget_store`, `widget_show`, `widget_publish`), or a name from
+  `Options.ToolNames`.
+- Descriptions and input schemas derive from cached model/action metadata plus
+  `httpx` and `validate` tags — never generic `json`/`yaml`/`toml` tags. `index`
+  takes `limit`/`offset`, `show`/`destroy` take the primary field under its
+  `httpx` name, `store`/`update` expose writable visible fields, and custom
+  struct inputs flatten visible `httpx` fields into one JSON object.
+- Handlers bind arguments into the action's typed input and call the shared
+  `model.Dispatcher` directly. Validation, policy, hooks, transactions, and
+  typed errors stay in model core; failures return MCP tool errors (`IsError`),
+  not transport failures.
+- Read-only actions carry read-only annotations and `destroy` carries the
+  destructive annotation. Hidden (`httpx:"-"`), readonly, transient, and
+  relation fields stay out of writable schemas and results.
+- Existing custom and site tools/resources on the same server remain untouched;
+  mounting refuses to replace an existing tool name and is atomic after name
+  checks.
+
+See [[Model MCP projection]] for options, schema rules, and wiring examples.
+
 ## Failure modes
 
 | Situation | Result |
@@ -337,6 +368,7 @@ from the `mcp` namespace, so `--mcp` needs no extra flags.
 | Unknown config namespace key | ignored by mapstructure; the default applies |
 | Typed tool with malformed jsonschema tags | schema inference reports a warning and the tool's schema is incomplete; fix the tag |
 | Tool handler returns an error | tool error result, `isError: true` |
+| Model tool name collides with an existing tool | Model adapter mount fails before adding its tools |
 | Tool handler panics | recovered and reported as an error result |
 | Arguments fail to bind | `invalid arguments: …` tool error |
 | A required property is omitted | the handler runs with the field's zero value |
@@ -364,4 +396,4 @@ from the `mcp` namespace, so `--mcp` needs no extra flags.
   [Model Context Protocol](https://modelcontextprotocol.io/)
 - Tests: `mcp/mcp_test.go`, `mcp/provider/provider_test.go`
 - Related: [[AI]], [[HTTP server]], [[Site engine]], [[Configuration]],
-  [[Providers]]
+  [[Providers]], [[Model MCP projection]]

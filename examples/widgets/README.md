@@ -109,8 +109,8 @@ model/http, model/lua -> shared model.Dispatcher (never app code)
 
 ## Actions and routes
 
-`model.Define[widget.Widget]()` enables the default resource actions plus the
-custom `publish` action:
+`model.Define[widget.Widget]()` enables the default actions (`index`, `show`,
+`store`, `update`, `destroy`) plus the custom `publish` action:
 
 | Action | HTTP route | Lua (`widgets`) | Notes |
 |---|---|---|---|

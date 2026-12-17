@@ -105,6 +105,7 @@ The keys that matter for the workflow:
 | `theme`, `assets` | Directories resolved relative to the content directory. A `--theme`/`--assets` flag beats them. `asset_prefix` sets the URL prefix assets are served and exported under (default `/assets/`). |
 | `[[sections]]` | Explicit section list; drop the block to discover one section per first-level directory. |
 | `[[redirects]]` | Explicit `from` → `to` permanent redirects for moves that cannot live on the target page, e.g. section landings or generated pages. |
+| `[api] spec` | Optional API docs tab: a local OpenAPI file relative to the content tree (JSON or YAML) or an `http(s)` URL. Unset hides the tab, page, and artifact. |
 | `[markdown]` | Overrides the shared docs Markdown pipeline for both export and preview: GFM, footnotes, typographer, linkify, and class-based highlighting are on by default; `unsafe` and definition lists are off. |
 | `[search] index_budget` | Byte budget for `search-index.json`, applied by the shared profile to export and preview. `0` uses the 256 KiB default. |
 
@@ -761,6 +762,39 @@ through `gen.DocsOptions`, `site/export.Options`, `site/preview.Options`, or
 `sitecfg.ProfileOptions`. The hook catalogue, Go and Lua registration examples,
 contexts, priority rules, and failure semantics are in [[Site hooks]]; the Lua
 side is in [[Lua bindings]].
+
+## Add an API docs tab
+
+A docs site can publish an API reference from an OpenAPI document. This is
+separate from the generated [[Site engine|site pages]]: the site emits an `/api`
+page and serves or copies the spec, and a site-owned Scalar frontend bundle
+renders it client-side — no CDN and nothing embedded in the hex binary.
+
+Generate the OpenAPI 3.1 document from your model actions with
+[[Model HTTP and OpenAPI|hex/model/http]] (default `GET /openapi.json`), then
+commit it beside the content (for example `content/openapi.json`) or point at a
+live `http(s)` URL:
+
+```toml
+[api]
+spec = "openapi.json"
+```
+
+That is the whole opt-in. `hex gen docs` (and `hex gen docs --serve`) resolves
+the local file relative to the content tree, copies it to
+`api/openapi.json` (or `.yaml`) in the artifact, exports `api/index.html`, and
+adds the API node to the graph. A remote `http(s)` URL is loaded by the browser
+instead and no local spec artifact is written; the site does not fetch it at
+build time. With `[api]` unset, the API tab, page, and spec artifact are absent.
+A missing, empty, or unsupported spec source fails the build naming the spec.
+
+The page only exists when the theme supplies an `api` template and the frontend
+builds the Scalar `api` entry (the graph and `api.html` read `API.Enabled` and
+`API.SpecURL`). `docs/wiki` and `examples/wiki/README.md` commit that pattern: the theme's `api.html` mounts `[data-api-reference]` with
+`data-spec-url="{{.API.SpecURL}}"`, the header conditionally links `/api` when
+`API.Enabled`, and the frontend entry `resources/js/api.js` imports
+`@scalar/api-reference` so Vite emits `assets/js/api.js` and `assets/css/api.css`.
+`just example-site` verifies `api/index.html` and `api/openapi.json` are present.
 
 ## Ship the artifact
 

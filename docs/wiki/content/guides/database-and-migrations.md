@@ -219,6 +219,14 @@ type Repository interface {
 `errors.go` gives you `account.ErrNotFound` and `account.ErrConflict` as
 `hex/errors` sentinels, and `service.go` holds the use-cases over the port.
 
+`hex make domain` remains ordinary domain scaffolding. When you want a
+[[Model|hex/model]] with declarative tags, default CRUD plus custom actions,
+shared validation/hooks/transactions, and HTTP/Lua/CLI/MCP projections, use
+`hex make model <name> --adapter sqlite|postgres` instead: it emits the model
+struct and `model.ListQuery`-style port, raw SQL migrations, catalog wiring, and
+the SQL adapter in `infrastructure/<dialect>/`. See [[Build a model-first app]]
+and [[hex make]].
+
 ```bash
 hex make adapter account --dialect sqlite
 ```
@@ -1021,6 +1029,8 @@ drops its per-test databases.
 
 - [[Database]] — `db.Open`, pooling, pragmas, the migration API, and the full
   Postgres suite.
+- [[Model]] and [[Build a model-first app]] — the model/action layer,
+  hexagonal ports, and projections over `hex make model`.
 - [[Configuration]] — `database.*`, CUE validation, and the layering order.
 - [[Configure environments and secrets]] — keep the DSN and credentials in the
   environment, not in `config/database.toml`.
