@@ -2,7 +2,7 @@
 id: decision-16
 title: 'Browser-level acceptance tests: chromedp vs playwright-go vs HTTP-only'
 date: '2026-12-06T23:34:00Z'
-status: proposed
+status: accepted
 ---
 
 ## Context
@@ -27,37 +27,59 @@ with page objects shared across the HTTP and browser tiers.
 
 ## Decision
 
-**Pending — needs the owner.** Options:
+Accepted (2026-12-17): adopt a driver-agnostic `hex/webtest/browser` interface
+with **chromedp first** as the initial CDP adapter
+(`hex/webtest/browser/chromedp`). The shared page-object/step vocabulary stays
+transport-independent so HTTP (`webtest`) and browser drivers can run the same
+scenarios; browser-only capabilities are explicit and capability-gated.
 
-1. **chromedp** (CDP, Chrome/Chromium). GitHub's `ubuntu-latest` runners
-   ship Google Chrome, so CI needs no browser download; the dependency is
-   Go-only. Cons: Chrome-specific, headless management and flake handling
-   are ours.
-2. **playwright-go**. Bundles browsers, cross-browser (Chromium/Firefox/
-   WebKit), better waiting/tracing tooling, but a ~150 MB CI install and
-   a heavier dependency tree; flake surface is larger.
-3. **rod** — same CDP family as chromedp, smaller ecosystem.
-4. **HTTP-only, permanently.** Document that JS behaviour is covered by
-   unit tests of the JS (vitest) and manual smoke checks; no browser
-   driver in hex.
+Driver strategy:
+
+1. **chromedp first** (CDP: Chrome/Chromium/Edge/Brave). Use an installed
+   browser rather than bundling/downloading a browser runtime. This is the
+   first adapter used to build out and validate `webtest/browser`.
+2. **Additional adapters later** behind the same interface — Playwright-go if
+   Firefox/WebKit coverage is needed, or a WebDriver adapter for Firefox/Safari
+   (`safaridriver` is macOS-only and requires Remote Automation). No single
+   library is assumed to cover every browser.
+3. **HTTP-only remains the fast default tier** for server-rendered behavior;
+   browser tier is opt-in for JavaScript/real-browser behavior.
+
+Defaults and policy:
+
+- Headless by default in CI; local headed mode via `--headed` or
+  `HEX_BROWSER_HEADED=1` for watching a real browser.
+- Options for `ExecutablePath` and `RemoteURL` (attach to an existing Chrome
+  launched with remote debugging), plus timeout/debug options as needed.
+- Tests skip cleanly when Chrome/Chromium is unavailable; CI browser
+  availability, retry, and screenshot/trace policy are documented as part of
+  TASK-97.
+- No automatic browser download for v1; dependency justification and the
+  wrapped-libraries entry accompany the TASK-97 implementation.
+- Browser-only actions (`wait_for`, JS click semantics, dialogs, screenshots)
+  are capability-gated; portable page actions use the common vocabulary and
+  work across HTTP and browser tiers.
 
 ## Open questions
 
-- **Scope:** do browser tests ship for hex's own docs/wiki smoke paths
-  (theme toggle, palette, htmx interaction), for consumer apps via a
-  reusable interface, or both?
-- **Interface:** should the driver sit behind a small `webtest/browser`
-  interface so page objects can target both tiers, or is a concrete
-  driver API enough?
-- **CI cost/flake:** which job runs browser tests, is a retry allowed,
-  and do screenshots/traces get uploaded on failure?
-- **Dependency policy:** a browser driver is a heavy-ish dependency; the
-  ADR needs the justification the wrapped-libraries table expects.
-- **Headless only?** Any use for headed mode locally?
+- **Scope:** TASK-97 covers both consumer-facing `webtest/browser` and a
+  docs/wiki smoke scenario (theme toggle, search palette, one htmx interaction);
+  exact CI job wiring and flake policy land with that ticket.
+- **Interface:** `webtest/browser` owns the driver/page/element interfaces;
+  the first adapter is chromedp. Page objects and Lua steps target the portable
+  surface, with capability-gated browser-only extensions.
+- **CI cost/flake:** CI uses preinstalled Chrome on browser-capable runners;
+  retry/screenshot/trace behavior is documented in TASK-97.
+- **Dependency policy:** chromedp is Go-only and justified by decision-16; add
+  the wrapped-libraries/ADR record during TASK-97.
 
 ## Consequences
 
-Until decided, the HTTP acceptance tier can be completed independently
-(no new dependencies), and no browser dependency lands. The `webtest`
-package doc's promise stays unfulfilled — either this decision picks a
-driver or records HTTP-only deliberately.
+- TASK-97 is unblocked and can build `webtest/browser` + the chromedp adapter
+  without deciding the future Playwright/WebDriver adapters.
+- Local browser tests can be observed in a real Chrome window, and can attach
+  to an existing remote-debug browser.
+- The same Gherkin scenarios, Lua steps, and portable page objects can target
+  HTTP now and the browser tier later; browser-only behavior remains explicit.
+- Chrome-family is the initial browser target; Firefox/Safari require a later
+  adapter and are not promised by the chromedp integration.

@@ -19,7 +19,7 @@ hex ships an acceptance-testing stack that only a Go programmer can extend:
 Two things stop this from becoming the Codeception-style acceptance stack
 `decision-16` describes (an HTTP "PhpBrowser" tier plus a real-browser
 "WebDriver" tier, sharing page objects): every new step is a Go function
-plus a recompile, and the browser tier is still an open question.
+plus a recompile, and the browser tier is now settled by accepted decision-16 (chromedp-first driver-agnostic `webtest/browser` interface).
 
 Meanwhile hex already carries a complete scripting runtime —
 `hex/lua` (gopher-lua), module descriptors with generated Teal stubs
