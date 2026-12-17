@@ -27,6 +27,9 @@ Document the complete acceptance-testing story: test-owned fs.FS features/suites
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 docs/wiki has a complete guide and reference updates covering test-owned fs.FS suite layout (tests/acceptance/features default with _test.go embed, os.DirFS root alternative), no testdata requirement/no production embedding, global Given/When/Then/Step Lua/Teal steps, Lua page objects/custom methods/reusable actions, Go/Lua coexistence, HTTP vs browser drivers, capability-gated browser-only actions, and clean skip/CI expectations.
+- [x] #2 A worked example (feature + steps + pages + actions + one-time Go runner harness) is verified to compile/run against the implemented APIs; adding scenarios/files requires no Go edits, and pages/steps demonstrate reusable Codeception-style actions and both HTTP/browser driver selection where applicable.
+- [x] #3 CONTEXT/README/reference pages and Teal/Lua docs are consistent; no stale claims that Lua steps/page objects are unimplemented or that page objects are Go-only; CLI/manpage surfaces updated only if changed.
+- [x] #4 docs-site/search/graph/link checks and relevant Go/Lua/man/example gates pass.
 <!-- AC:END -->
 
 ## Implementation Plan
