@@ -169,8 +169,14 @@ type Options struct {
 	Env string
 
 	// Catalog optionally supplies cached model/action counts for the HUD and
-	// :env without importing hex/model.
+	// :env without importing hex/model. Catalogs that also implement
+	// ModelCatalog supply model/action metadata for the browser panel.
 	Catalog Catalog
+
+	// Browser optionally supplies provider-contributed model/action metadata
+	// for the browser panel. Nil creates an empty registry accessible through
+	// Model.Browser.
+	Browser *BrowserRegistry
 
 	// Layout overrides the embedded full-view markup layout. Nil uses
 	// DefaultLayout.
@@ -282,11 +288,18 @@ type Model struct {
 	appName   string
 	env       string
 	catalog   Catalog
+	browser   *BrowserRegistry
 	commands  *CommandRegistry
 	hud       *HUDRegistry
 	hooks     *HookRegistry
 	keymaps   *KeymapRegistry
 	focused   bool
+
+	// Browser panel state. The panel is hidden by default and toggled in the
+	// full markup layout; compact mode never renders it.
+	panelOpen       bool
+	panelCursor     int
+	collapsedModels map[string]bool
 }
 
 // New builds a Model.
@@ -367,6 +380,11 @@ func New(opts Options) Model {
 
 	ensureDefaultHUDSegments(m.hud)
 
+	m.browser = opts.Browser
+	if m.browser == nil {
+		m.browser = NewBrowserRegistry()
+	}
+
 	m.hooks = opts.Hooks
 	if m.hooks == nil {
 		m.hooks = NewHookRegistry()
@@ -403,6 +421,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		m.appendHookErrors(m.hooks.Emit(EventStart, HookEvent{Mode: m.currentModeName()}))
+		m.invalidateHUD()
 	}
 
 	switch msg := msg.(type) {
@@ -431,9 +450,41 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
+		if m.viewMode == ViewFull && m.panelOpen {
+			switch msg.Type {
+			case tea.KeyUp:
+				m.moveBrowserCursor(-1)
+
+				return m, nil
+			case tea.KeyDown:
+				m.moveBrowserCursor(1)
+
+				return m, nil
+			case tea.KeyLeft:
+				m.setSelectedModelExpanded(false)
+
+				return m, nil
+			case tea.KeyRight:
+				m.setSelectedModelExpanded(true)
+
+				return m, nil
+			case tea.KeyEsc:
+				m.closeBrowserPanel()
+
+				return m, nil
+			}
+		}
+
 		switch msg.Type {
 		case tea.KeyCtrlO:
 			return m.toggleView()
+
+		case tea.KeyCtrlB:
+			if m.viewMode == ViewFull {
+				m.toggleBrowserPanel()
+			}
+
+			return m, nil
 
 		case tea.KeyCtrlC:
 			// Ctrl+C in continuation mode aborts the pending buffer; outside
@@ -456,6 +507,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 
 		case tea.KeyEnter:
+			if m.viewMode == ViewFull && m.panelOpen {
+				m.toggleSelectedModel()
+
+				return m, nil
+			}
+
 			return m.handleEnter()
 
 		case tea.KeyUp:
@@ -558,6 +615,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 		Mode:  mode,
 		Err:   hookErr,
 	}))
+	m.invalidateHUD()
 
 	if result.Exit {
 		m.emitShutdown()
@@ -572,6 +630,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 func (m Model) toggleView() (tea.Model, tea.Cmd) {
 	if m.viewMode == ViewFull {
 		m.viewMode = ViewCompact
+		m.panelOpen = false
 
 		if m.altScreen {
 			return m, tea.Cmd(tea.ExitAltScreen)
@@ -615,6 +674,7 @@ func (m *Model) applyCommandResult(result CommandResult) bool {
 
 		m.resetSession()
 		m.appendHookErrors(m.hooks.Emit(EventReset, HookEvent{Mode: m.currentModeName()}))
+		m.invalidateHUD()
 	}
 
 	if result.Output != "" {
@@ -652,12 +712,19 @@ func (m Model) View() string {
 }
 
 // renderFullView renders the configured markup layout with HUD, transcript,
-// input, and key hints.
+// browser panel, input, and key hints.
 func (m Model) renderFullView() string {
+	panel := m.renderBrowserPanel()
+	panelLines := 0
+	if panel != "" {
+		panelLines = len(strings.Split(panel, "\n"))
+	}
+
 	transcript := m.transcriptLines()
 	if m.height > 0 {
-		// Default chrome: header (1) + input (1) + footer (1).
-		transcript = tailLines(transcript, max(m.height-3, 0))
+		// Default chrome: header (1) + input (1) + footer (1), plus any
+		// visible browser panel lines.
+		transcript = tailLines(transcript, max(m.height-3-panelLines, 0))
 	}
 
 	inputLine := m.renderPrompt() + m.input.View()
@@ -668,9 +735,11 @@ func (m Model) renderFullView() string {
 			"hud":        m.renderHUD(),
 			"transcript": strings.Join(transcript, "\n"),
 			"input":      inputLine,
+			"browser":    panel,
+			"panel":      panel,
 			"repl":       strings.Join(combined, "\n"),
 			"console":    strings.Join(combined, "\n"),
-			"keyhints":   "<bold>Ctrl+O</bold> compact  <bold>Tab</bold> complete  <bold>Ctrl+D</bold> quit  <bold>:</bold> commands",
+			"keyhints":   m.renderKeyhints(),
 		},
 	}
 
@@ -753,6 +822,7 @@ func (m *Model) setMode(idx int) {
 
 	m.modeIdx = idx
 	m.appendHookErrors(m.hooks.Emit(EventModeChange, HookEvent{Mode: m.currentModeName()}))
+	m.invalidateHUD()
 }
 
 // commandContext builds the command handler context from current session
@@ -858,6 +928,9 @@ func (m *Model) resetSession() {
 	m.input.SetValue("")
 	m.continuationBuffer = nil
 	m.inContinuation = false
+	m.panelOpen = false
+	m.panelCursor = 0
+	m.collapsedModels = nil
 	m.resetCompletion()
 }
 
@@ -886,10 +959,11 @@ func (m Model) ViewMode() ViewMode {
 }
 
 // SetViewMode returns the model with the requested view mode. Invalid values
-// normalize to ViewCompact.
+// normalize to ViewCompact and close the full-view browser panel.
 func (m Model) SetViewMode(mode ViewMode) Model {
 	if mode != ViewFull {
 		mode = ViewCompact
+		m.panelOpen = false
 	}
 
 	m.viewMode = mode
@@ -921,6 +995,18 @@ func (m Model) Commands() *CommandRegistry {
 // HUD returns the component's HUD segment registry.
 func (m Model) HUD() *HUDRegistry {
 	return m.hud
+}
+
+// Browser returns the component's provider-contributed model/action metadata
+// registry used by the browser panel.
+func (m Model) Browser() *BrowserRegistry {
+	return m.browser
+}
+
+// PanelOpen reports whether the hidden-by-default browser panel is currently
+// open in full view.
+func (m Model) PanelOpen() bool {
+	return m.panelOpen
 }
 
 // Hooks returns the component's lifecycle hook registry.

@@ -22,6 +22,11 @@ func TestDefaultLayout_parsesMarkupLayout(t *testing.T) {
 		t.Fatalf("default layout root = %+v, want <screen>", layout.Root)
 	}
 
+	panel := layout.Node("browser")
+	if panel == nil || panel.Tag != "panel" || panel.Kind != markup.NodeComponent {
+		t.Fatalf("default layout browser panel = %+v, want panel component", panel)
+	}
+
 	rendered := layout.Render(markup.LayoutContent{
 		Components: map[string]string{
 			"hud":        "hud",

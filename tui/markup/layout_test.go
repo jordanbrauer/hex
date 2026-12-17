@@ -135,7 +135,7 @@ func TestParseLayout_rejectsMalformedFixtures(t *testing.T) {
 		fixture string
 		want    string
 	}{
-		{"bad_unknown_tag.xml", "unknown tag <panel>"},
+		{"bad_unknown_tag.xml", "unknown tag <widget>"},
 		{"bad_unknown_attribute.xml", `unknown attribute "theme"`},
 		{"bad_attribute_on_region.xml", `unknown attribute "focus"`},
 		{"bad_width.xml", "invalid width"},
@@ -145,6 +145,7 @@ func TestParseLayout_rejectsMalformedFixtures(t *testing.T) {
 		{"bad_duplicate_slot.xml", `duplicate slot name "main"`},
 		{"bad_duplicate_id.xml", `duplicate id "repl"`},
 		{"bad_component_children.xml", "<console> cannot contain child elements"},
+		{"bad_panel_children.xml", "<panel> cannot contain child elements"},
 		{"bad_duplicate_region.xml", "duplicate <body> region"},
 		{"bad_header_outside_screen.xml", "<header> is not allowed inside <body>"},
 		{"bad_component_direct_screen.xml", "<console> is not allowed directly inside <screen>"},
@@ -213,10 +214,10 @@ func TestLayoutValidate_rejectsInvalidMutationsAndConstructedTrees(t *testing.T)
 			name: "unknown constructed tag",
 			mutate: func(l *markup.Layout) {
 				l.Root.Children[0].Children = append(l.Root.Children[0].Children, &markup.Node{
-					Kind: markup.NodeComponent, Tag: "panel",
+					Kind: markup.NodeComponent, Tag: "widget",
 				})
 			},
-			want: "unknown tag <panel>",
+			want: "unknown tag <widget>",
 		},
 	}
 
@@ -290,6 +291,58 @@ func TestLayoutRender_rendersRegionsSlotsAndComponents(t *testing.T) {
 	index := func(text string) int { return strings.Index(out, text) }
 	if !(index("HUD") < index("side") && index("side") < index("transcript body") && index("transcript body") < index("console") && index("console") < index("keys")) {
 		t.Errorf("render order is not header/row/footer:\n%s", out)
+	}
+}
+
+func TestParseLayout_parsesAndRendersPanelComponent(t *testing.T) {
+	layout := mustParseLayout(t, "panel_layout.xml")
+
+	panel := layout.Node("browser")
+	if panel == nil || panel.Tag != "panel" || panel.Kind != markup.NodeComponent {
+		t.Fatalf("browser panel = %+v, want panel/component", panel)
+	}
+
+	if !panel.Constraints.Width.Fill {
+		t.Errorf("browser panel width = %+v, want fill", panel.Constraints.Width)
+	}
+
+	hidden := layout.Render(markup.LayoutContent{
+		Components: map[string]string{
+			"top":  "HUD",
+			"repl": "console",
+			"keys": "keys",
+		},
+	}, 30, 5)
+	if strings.Contains(hidden, "browser") {
+		t.Errorf("hidden panel with no content should render zero lines:\n%s", hidden)
+	}
+
+	if lines := strings.Split(hidden, "\n"); len(lines) != 5 {
+		t.Errorf("hidden panel layout height = %d, want 5:\n%s", len(lines), hidden)
+	}
+
+	opened := layout.Render(markup.LayoutContent{
+		Components: map[string]string{
+			"top":     "HUD",
+			"repl":    "console",
+			"browser": "browser line one\nbrowser line two",
+			"keys":    "keys",
+		},
+	}, 30, 6)
+	for _, want := range []string{"browser line one", "browser line two"} {
+		if !strings.Contains(opened, want) {
+			t.Errorf("opened panel render missing %q:\n%s", want, opened)
+		}
+	}
+
+	if lines := strings.Split(opened, "\n"); len(lines) != 6 {
+		t.Errorf("opened panel layout height = %d, want 6:\n%s", len(lines), opened)
+	}
+
+	for i, line := range strings.Split(opened, "\n") {
+		if width := lipgloss.Width(line); width != 30 {
+			t.Errorf("line %d width = %d, want 30: %q", i, width, line)
+		}
 	}
 }
 

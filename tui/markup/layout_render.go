@@ -66,7 +66,7 @@ func (r *layoutRenderer) renderNode(n *Node, avail layoutArea, defaultFillW, def
 	}
 
 	switch n.Tag {
-	case "console", "hud", "keyhints":
+	case "console", "hud", "keyhints", "panel":
 		return r.renderComponent(n, targetW, targetH)
 	case "slot":
 		return r.renderSlot(n, avail, targetW, targetH)

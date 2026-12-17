@@ -10,8 +10,9 @@ import (
 )
 
 // Service is the container-bound REPL surface service. It owns the shared
-// command, HUD, hook, and keymap registries that Go providers and Lua hook
-// scripts write into, plus the runtime adapter and scope resolved during Boot.
+// command, HUD, hook, keymap, and browser metadata registries that Go providers
+// and Lua hook scripts write into, plus the runtime adapter and scope resolved
+// during Boot.
 type Service struct {
 	mu sync.RWMutex
 
@@ -19,6 +20,7 @@ type Service struct {
 	hud      *repl.HUDRegistry
 	hooks    *repl.HookRegistry
 	keymaps  *repl.KeymapRegistry
+	browser  *repl.BrowserRegistry
 
 	runtime runtimeState
 	booted  bool
@@ -40,6 +42,16 @@ func (s *Service) HUD() *repl.HUDRegistry {
 	}
 
 	return s.hud
+}
+
+// Browser returns the shared provider-contributed model/action metadata
+// registry used by the REPL browser panel.
+func (s *Service) Browser() *repl.BrowserRegistry {
+	if s == nil {
+		return nil
+	}
+
+	return s.browser
 }
 
 // Hooks returns the shared lifecycle hook registry.
@@ -243,6 +255,7 @@ func (s *Service) ComponentOptions(modeOverride string) (repl.Options, error) {
 		Completer:       state.adapter.Completer(),
 		Modes:           reorderModes(state.adapter.Modes(), mode),
 		Catalog:         state.catalog,
+		Browser:         s.browser,
 		CommandRegistry: s.commands,
 		HUD:             s.hud,
 		Hooks:           s.hooks,

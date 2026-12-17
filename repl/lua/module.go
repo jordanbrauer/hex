@@ -3,6 +3,7 @@ package lua
 import (
 	"embed"
 	"fmt"
+	"strings"
 
 	glua "github.com/yuin/gopher-lua"
 
@@ -68,6 +69,7 @@ func NewModule(b Bindings) *hexlua.Module {
 			hexlua.Params(
 				hexlua.Required("name", "string"),
 				hexlua.Required("fn", "(function(ctx: any): string)"),
+				hexlua.Optional("options", "{string:any}"),
 			),
 			hexlua.Returns("boolean", "string"),
 		).
@@ -167,7 +169,17 @@ func (b Bindings) command(c *hexlua.Call) (hexlua.Value, error) {
 	return true, nil
 }
 
-// hud: repl.hud(name, fn) -> (true, err)
+// hudOptions is the optional third argument to repl.hud.
+type hudOptions struct {
+	// Order sorts the segment within its alignment group; lower first.
+	Order int `lua:"order"`
+	// Align is "left" (default), "center", or "right".
+	Align string `lua:"align"`
+	// Update is "change" (default cached) or "render" (every render).
+	Update string `lua:"update"`
+}
+
+// hud: repl.hud(name, fn, options?) -> (true, err)
 func (b Bindings) hud(c *hexlua.Call) (hexlua.Value, error) {
 	scope, err := b.scope(c)
 	if err != nil {
@@ -184,8 +196,26 @@ func (b Bindings) hud(c *hexlua.Call) (hexlua.Value, error) {
 		return nil, err
 	}
 
+	var opts hudOptions
+	if err := c.OptDecode(3, &opts); err != nil {
+		return nil, err
+	}
+
+	align, err := parseHUDAlignOption(opts.Align)
+	if err != nil {
+		return nil, c.Errorf("%v", err)
+	}
+
+	update, err := parseHUDUpdateOption(opts.Update)
+	if err != nil {
+		return nil, c.Errorf("%v", err)
+	}
+
 	err = scope.HUD(repl.HUDSegment{
-		Name: name,
+		Name:   name,
+		Order:  opts.Order,
+		Align:  align,
+		Update: update,
 		Render: func(ctx repl.HUDContext) string {
 			out, callErr := scope.call(fn, func(L *glua.LState) []glua.LValue {
 				return []glua.LValue{hudContextTable(L, ctx)}
@@ -236,4 +266,30 @@ func (b Bindings) on(c *hexlua.Call) (hexlua.Value, error) {
 	}
 
 	return true, nil
+}
+
+// parseHUDAlignOption maps a Lua options.align string to a HUDAlign.
+func parseHUDAlignOption(raw string) (repl.HUDAlign, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "left":
+		return repl.HUDAlignLeft, nil
+	case "center":
+		return repl.HUDAlignCenter, nil
+	case "right":
+		return repl.HUDAlignRight, nil
+	default:
+		return repl.HUDAlignLeft, fmt.Errorf("repl.hud options: unknown align %q (expected left, center, or right)", raw)
+	}
+}
+
+// parseHUDUpdateOption maps a Lua options.update string to a HUDUpdate.
+func parseHUDUpdateOption(raw string) (repl.HUDUpdate, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "change", "on-change":
+		return repl.HUDUpdateOnChange, nil
+	case "render", "always", "every-render":
+		return repl.HUDUpdateOnRender, nil
+	default:
+		return repl.HUDUpdateOnChange, fmt.Errorf("repl.hud options: unknown update %q (expected change or render)", raw)
+	}
 }

@@ -64,12 +64,22 @@ local record repl
     --- that render. A HUD callback error is rendered inline as an error segment rather
     --- than crashing the UI.
     ---
+    --- The optional `options` table controls placement and caching:
+    ---
+    --- - `order` (integer): sorts the segment within its alignment group; lower values
+    ---   render first and ties keep registration order.
+    --- - `align` (`"left"`, `"center"`, `"right"`): selects the HUD group; defaults to
+    ---   `"left"`.
+    --- - `update` (`"change"`, `"render"`): `"change"` (the default) caches the
+    ---   segment until the HUD context changes, the registry is updated/invalidated, or
+    ---   a REPL lifecycle event fires; `"render"` recomputes on every render.
+    ---
     --- ```lua
     --- local repl = require("repl")
     ---
     --- local ok, err = repl.hud("widgets", function(ctx)
     ---   return "<bold>mode</bold>: " .. ctx.mode
-    --- end)
+    --- end, { order = 10, align = "right", update = "change" })
     --- if err ~= nil then error(err) end
     --- ```
     ---
@@ -77,12 +87,13 @@ local record repl
     --- callbacks fast and cached: never query a database per render.
     ---
     --- Returns `true` and `nil` on success; `(nil, message)` for an empty/duplicate
-    --- name, a non-function callback, or an unconfigured HUD registry.
+    --- name, a non-function callback, invalid options, or an unconfigured HUD registry.
     ---@param name string
     ---@param fn (function(ctx: any): string)
+    ---@param options {string:any}
     ---@return boolean
     ---@return string
-    hud: function(name: string, fn: (function(ctx: any): string)): (boolean, string)
+    hud: function(name: string, fn: (function(ctx: any): string), options: {string:any}): (boolean, string)
     --- Subscribe a callback to a REPL UI lifecycle event.
     ---
     --- `event` is one of `start`, `submit`, `mode.change`, `reset`, or `shutdown`.

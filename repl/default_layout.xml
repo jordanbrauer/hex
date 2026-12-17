@@ -4,6 +4,7 @@
   </header>
   <body>
     <console id="transcript" height="fill"/>
+    <panel id="browser" width="fill"/>
     <console id="input" height="1"/>
   </body>
   <footer>

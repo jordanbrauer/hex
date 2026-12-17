@@ -1,0 +1,7 @@
+<screen>
+  <body>
+    <panel id="browser">
+      <console id="nested"/>
+    </panel>
+  </body>
+</screen>

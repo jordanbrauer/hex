@@ -5,9 +5,11 @@ import (
 	"embed"
 	"errors"
 	"io/fs"
+	"regexp"
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	glua "github.com/yuin/gopher-lua"
 
 	"github.com/jordanbrauer/hex"
@@ -172,6 +174,7 @@ func TestProvider_registerBindsSurfaceAndRegistriesWithoutMake(t *testing.T) {
 		replprovider.DefaultBinding + ".hud",
 		replprovider.DefaultBinding + ".hooks",
 		replprovider.DefaultBinding + ".keymaps",
+		replprovider.DefaultBinding + ".browser",
 	} {
 		if !app.singletons[name] {
 			t.Errorf("Register did not bind %q", name)
@@ -191,7 +194,7 @@ func TestProvider_registerBindsSurfaceAndRegistriesWithoutMake(t *testing.T) {
 		t.Error("Register resolved runtime resources before Boot")
 	}
 
-	if service.Commands() == nil || service.HUD() == nil || service.Hooks() == nil || service.Keymaps() == nil {
+	if service.Commands() == nil || service.HUD() == nil || service.Hooks() == nil || service.Keymaps() == nil || service.Browser() == nil {
 		t.Error("Register did not create all REPL registries")
 	}
 
@@ -248,7 +251,7 @@ func TestProvider_bootNoOpsWithoutOptionalDependencies(t *testing.T) {
 	}
 
 	if opts.CommandRegistry != service.Commands() || opts.HUD != service.HUD() ||
-		opts.Hooks != service.Hooks() || opts.Keymaps != service.Keymaps() {
+		opts.Hooks != service.Hooks() || opts.Keymaps != service.Keymaps() || opts.Browser != service.Browser() {
 		t.Error("component options do not share the service registries")
 	}
 }
@@ -293,6 +296,20 @@ func TestProvider_bootResolvesConfigCatalogHooksAndBanner(t *testing.T) {
 
 	if got := service.Catalog().ActionCount(); got != wantActions {
 		t.Errorf("ActionCount = %d, want %d", got, wantActions)
+	}
+
+	metadata, ok := service.Catalog().(repl.ModelCatalog)
+	if !ok {
+		t.Fatal("provider catalog adapter does not implement repl.ModelCatalog")
+	}
+
+	models := metadata.Models()
+	if len(models) != catalog.Len() {
+		t.Fatalf("catalog metadata models = %d, want %d", len(models), catalog.Len())
+	}
+
+	if models[0].Name != "fixtureWidget" || len(models[0].Actions) == 0 {
+		t.Errorf("catalog metadata = %+v, want fixtureWidget with actions", models[0])
 	}
 
 	assertHookRegistrations(t, service)
@@ -564,4 +581,132 @@ func TestProvider_bootFailsWithoutLuaEnvironment(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "resolve lua environment") {
 		t.Fatalf("Bootstrap error = %v, want resolve lua environment", err)
 	}
+}
+
+type uiContributionProvider struct {
+	hexprovider.Base
+}
+
+func (p *uiContributionProvider) Register(app hexprovider.Application) error {
+	app.Singleton("test.ui", func(*container.Container) (any, error) { return p, nil })
+
+	return nil
+}
+
+func (p *uiContributionProvider) Boot(_ context.Context, app hexprovider.Application) error {
+	hud, err := container.Make[*repl.HUDRegistry](app, replprovider.DefaultBinding+".hud")
+	if err != nil {
+		return err
+	}
+
+	if err := hud.Register(repl.HUDSegment{
+		Name:  "framework_hud",
+		Order: -50,
+		Align: repl.HUDAlignCenter,
+		Render: func(ctx repl.HUDContext) string {
+			return "framework:" + ctx.Mode
+		},
+	}); err != nil {
+		return err
+	}
+
+	browser, err := container.Make[*repl.BrowserRegistry](app, replprovider.DefaultBinding+".browser")
+	if err != nil {
+		return err
+	}
+
+	return browser.Register(repl.ModelMetadata{
+		Name:  "Plugin",
+		Table: "plugins",
+		Actions: []repl.ActionMetadata{
+			{Name: "ping", Description: "Ping plugin", Kind: "custom"},
+		},
+	})
+}
+
+func TestProvider_goProvidersContributeHUDSegmentsAndBrowserMetadata(t *testing.T) {
+	provider := replprovider.Repl(
+		replprovider.WithAppName("shop"),
+		replprovider.WithHooks(fixtureSub(t, "testdata/hooks")),
+	)
+
+	app := bootedApp(t, env.Test,
+		&luaprovider.Provider{},
+		&modelprovider.Provider{Models: []model.Definition{model.Define[fixtureWidget]()}},
+		&uiContributionProvider{},
+		provider,
+	)
+
+	service := serviceOf(t, app)
+
+	segmentNames := make([]string, 0)
+	for _, seg := range service.HUD().Segments() {
+		segmentNames = append(segmentNames, seg.Name)
+	}
+
+	joined := strings.Join(segmentNames, ",")
+	for _, want := range []string{"framework_hud", "fixture_hud", "teal_hud"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("HUD segments %v missing provider/Lua contribution %q", segmentNames, want)
+		}
+	}
+
+	renderedHUD := service.HUD().Render(repl.HUDContext{
+		AppName: "shop",
+		Env:     "test",
+		Mode:    "teal",
+		Catalog: service.Catalog(),
+		Width:   120,
+	})
+	if !strings.Contains(renderedHUD, "framework:teal") {
+		t.Errorf("HUD render missing framework segment: %q", renderedHUD)
+	}
+
+	if !strings.Contains(renderedHUD, "fixture: shop") {
+		t.Errorf("HUD render missing Lua fixture segment: %q", renderedHUD)
+	}
+
+	models := service.Browser().Models()
+	if len(models) != 1 || models[0].Name != "Plugin" || len(models[0].Actions) != 1 {
+		t.Fatalf("provider browser metadata = %+v, want Plugin/ping", models)
+	}
+
+	opts, err := service.ComponentOptions("")
+	if err != nil {
+		t.Fatalf("ComponentOptions: %v", err)
+	}
+
+	component := repl.New(opts)
+	component = component.SetViewMode(repl.ViewFull)
+	component = sizeModel(t, component, 100, 16)
+
+	next, _ := component.Update(tea.KeyMsg{Type: tea.KeyCtrlB})
+	component = next.(repl.Model)
+
+	view := stripANSI(component.View())
+	for _, want := range []string{
+		"Model browser",
+		"Plugin (plugins)",
+		"- ping [custom] — Ping plugin",
+		"fixtureWidget",
+		"framework:teal",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("provider component full view missing %q:\n%s", want, view)
+		}
+	}
+}
+
+var ansiPattern = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+func stripANSI(text string) string {
+	return ansiPattern.ReplaceAllString(text, "")
+}
+
+func sizeModel(t *testing.T, model repl.Model, width, height int) repl.Model {
+	t.Helper()
+
+	next, _ := model.Update(tea.WindowSizeMsg{Width: width, Height: height})
+
+	return next.(repl.Model)
 }

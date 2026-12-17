@@ -2,12 +2,12 @@
 // first-class service provider and standalone command.
 //
 // Register binds the shared REPL surface service and its command, HUD, hook,
-// and keymap registries into the container without starting UI or performing
-// I/O. Boot resolves the shared Lua environment, optional config store and
-// model catalog, builds the repl/lua adapter and hook scope, installs
-// require("repl"), and loads embedded app/repl hook scripts from the configured
-// fs.FS. Shutdown closes the hook scope and adapter without closing the shared
-// Lua environment, which is owned by hex/lua/provider.
+// keymap, and browser metadata registries into the container without starting
+// UI or performing I/O. Boot resolves the shared Lua environment, optional
+// config store and model catalog, builds the repl/lua adapter and hook scope,
+// installs require("repl"), and loads embedded app/repl hook scripts from the
+// configured fs.FS. Shutdown closes the hook scope and adapter without closing
+// the shared Lua environment, which is owned by hex/lua/provider.
 //
 // Generated applications register Repl() in app/boot.go and mount Command(app)
 // in app/command/root.go. No app/repl/*.{lua,tl,fnl} scripts are generated;
@@ -193,15 +193,16 @@ func (p *Provider) modelBinding() string {
 }
 
 // Register creates the shared REPL surface service and binds it along with its
-// command, HUD, hook, and keymap registries into the container. It does no
-// I/O, starts no UI or goroutine, and never calls container.Make: runtime
-// dependencies resolve in Boot.
+// command, HUD, hook, keymap, and browser metadata registries into the
+// container. It does no I/O, starts no UI or goroutine, and never calls
+// container.Make: runtime dependencies resolve in Boot.
 func (p *Provider) Register(app provider.Application) error {
 	service := &Service{
 		commands: repl.NewCommandRegistry(),
 		hud:      repl.NewHUDRegistry(),
 		hooks:    repl.NewHookRegistry(),
 		keymaps:  repl.NewKeymapRegistry(),
+		browser:  repl.NewBrowserRegistry(),
 	}
 
 	p.service = service
@@ -222,6 +223,9 @@ func (p *Provider) Register(app provider.Application) error {
 	})
 	app.Singleton(binding+".keymaps", func(*container.Container) (any, error) {
 		return service.Keymaps(), nil
+	})
+	app.Singleton(binding+".browser", func(*container.Container) (any, error) {
+		return service.Browser(), nil
 	})
 
 	return nil
@@ -424,10 +428,15 @@ type runtimeState struct {
 	banner   string
 }
 
-// modelCatalog adapts *model.Catalog's cached metadata to repl.Catalog.
+// modelCatalog adapts *model.Catalog's cached metadata to repl.Catalog and
+// repl.ModelCatalog.
 type modelCatalog struct {
 	catalog *model.Catalog
 }
+
+// Compile-time confirmation the adapter supplies both count and metadata
+// catalog capabilities.
+var _ repl.ModelCatalog = modelCatalog{}
 
 // ModelCount returns the number of registered model schemas.
 func (c modelCatalog) ModelCount() int {
@@ -450,4 +459,39 @@ func (c modelCatalog) ActionCount() int {
 	}
 
 	return total
+}
+
+// Models returns cached model/action metadata in catalog registration and
+// action order. It only reads the in-memory model.Catalog and never queries a
+// database.
+func (c modelCatalog) Models() []repl.ModelMetadata {
+	if c.catalog == nil {
+		return nil
+	}
+
+	schemas := c.catalog.Models()
+	out := make([]repl.ModelMetadata, 0, len(schemas))
+
+	for _, schema := range schemas {
+		actions := schema.Actions()
+		metaActions := make([]repl.ActionMetadata, 0, len(actions))
+
+		for _, action := range actions {
+			metaActions = append(metaActions, repl.ActionMetadata{
+				Name:          action.Name,
+				Description:   action.Description,
+				Kind:          string(action.Kind),
+				Transactional: action.Transactional,
+			})
+		}
+
+		out = append(out, repl.ModelMetadata{
+			Name:       schema.Name(),
+			Table:      schema.Table(),
+			Collection: schema.Collection(),
+			Actions:    metaActions,
+		})
+	}
+
+	return out
 }

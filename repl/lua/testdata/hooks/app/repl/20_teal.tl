@@ -8,5 +8,5 @@ if not ok_cmd then error(err_cmd) end
 
 local ok_hud, err_hud = repl.hud("teal_hud", function(ctx: any): string
     return "teal-hud"
-end)
+end, { order = 30, align = "center", update = "render" })
 if not ok_hud then error(err_hud) end

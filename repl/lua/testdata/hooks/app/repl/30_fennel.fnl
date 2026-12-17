@@ -7,7 +7,8 @@
 
 (local ok_hud (repl.hud "fennel_hud"
   (fn [ctx]
-    (.. "fennel-hud:" (tostring ctx.mode)))))
+    (.. "fennel-hud:" (tostring ctx.mode)))
+  {:order 40 :align "right"}))
 
 (when (not ok_cmd) (error "fennel command registration failed"))
 (when (not ok_hud) (error "fennel hud registration failed"))

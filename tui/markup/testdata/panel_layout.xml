@@ -1,0 +1,12 @@
+<screen>
+  <header>
+    <hud id="top" width="fill" height="1"/>
+  </header>
+  <body>
+    <console id="repl" height="fill"/>
+    <panel id="browser" width="fill"/>
+  </body>
+  <footer>
+    <keyhints id="keys" width="fill" height="1"/>
+  </footer>
+</screen>

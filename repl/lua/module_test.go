@@ -506,3 +506,89 @@ func hookFixtureFS(t *testing.T, sub string) fs.FS {
 
 	return fsys
 }
+
+func TestRequireRepl_hudOptionsOrderAlignAndUpdate(t *testing.T) {
+	f := newUIFixture(t)
+
+	err := f.env.ExecString(`
+		local repl = require("repl")
+
+		local ok1, err1 = repl.hud("late", function(ctx) return "late" end, {
+			order = 20,
+			align = "right",
+			update = "render",
+		})
+		if not ok1 then error(err1) end
+
+		local ok2, err2 = repl.hud("early", function(ctx) return "early" end, {
+			order = -5,
+			align = "left",
+			update = "change",
+		})
+		if not ok2 then error(err2) end
+
+		local bad1, msg1 = repl.hud("badalign", function(ctx) return "x" end, { align = "diagonal" })
+		if bad1 ~= nil or msg1 == nil or not string.find(msg1, "align", 1, true) then
+			error("invalid align should fail: " .. tostring(msg1))
+		end
+
+		local bad2, msg2 = repl.hud("badupdate", function(ctx) return "x" end, { update = "sometimes" })
+		if bad2 ~= nil or msg2 == nil or not string.find(msg2, "update", 1, true) then
+			error("invalid update should fail: " .. tostring(msg2))
+		end
+	`, "hud_options.lua")
+	if err != nil {
+		t.Fatalf("Exec: %v", err)
+	}
+
+	segments := map[string]repl.HUDSegment{}
+	for _, seg := range f.hud.Segments() {
+		segments[seg.Name] = seg
+	}
+
+	late, ok := segments["late"]
+	if !ok {
+		t.Fatal("late HUD segment not registered")
+	}
+
+	if late.Order != 20 || late.Align != repl.HUDAlignRight || late.Update != repl.HUDUpdateOnRender {
+		t.Errorf("late segment options = order:%d align:%v update:%v, want 20/right/render", late.Order, late.Align, late.Update)
+	}
+
+	early, ok := segments["early"]
+	if !ok {
+		t.Fatal("early HUD segment not registered")
+	}
+
+	if early.Order != -5 || early.Align != repl.HUDAlignLeft || early.Update != repl.HUDUpdateOnChange {
+		t.Errorf("early segment options = order:%d align:%v update:%v, want -5/left/change", early.Order, early.Align, early.Update)
+	}
+
+	if _, ok := segments["badalign"]; ok {
+		t.Error("segment with invalid align should not register")
+	}
+
+	if _, ok := segments["badupdate"]; ok {
+		t.Error("segment with invalid update should not register")
+	}
+
+	// Registration through Lua shares the same deterministic ordering as Go
+	// providers: early (left, -5) before late (right, 20).
+	names := make([]string, 0, len(f.hud.Segments()))
+	for _, seg := range f.hud.Segments() {
+		names = append(names, seg.Name)
+	}
+
+	if got := strings.Join(names, ","); got != "early,late" {
+		t.Errorf("HUD segment order = %s, want early,late", got)
+	}
+
+	rendered := stripStyles(f.hud.Render(repl.HUDContext{Width: 40}))
+	if got := len(rendered); got != 40 {
+		t.Errorf("aligned Lua HUD width = %d, want 40: %q", got, rendered)
+	}
+
+	if !strings.HasPrefix(rendered, "early") || !strings.HasSuffix(rendered, "late") {
+		t.Errorf("Lua HUD alignment wrong: %q", rendered)
+	}
+}

@@ -18,7 +18,8 @@ const (
 	NodeRegion NodeKind = "region"
 	// NodeSlot is a named placeholder with optional fallback children.
 	NodeSlot NodeKind = "slot"
-	// NodeComponent is a fixed TUI component tag: console, hud, or keyhints.
+	// NodeComponent is a fixed TUI component tag: console, hud, keyhints, or
+	// panel.
 	NodeComponent NodeKind = "component"
 )
 
@@ -84,13 +85,14 @@ var (
 		"console":  true,
 		"hud":      true,
 		"keyhints": true,
+		"panel":    true,
 	}
 )
 
 // ParseLayout parses and validates a slot-based XML layout document. It accepts
 // only the fixed layout tags (screen, header, body, footer, row, col, slot) and
-// fixed component tags (console, hud, keyhints) with static attributes, and
-// returns clear errors for unknown tags/attributes or malformed layouts.
+// fixed component tags (console, hud, keyhints, panel) with static attributes,
+// and returns clear errors for unknown tags/attributes or malformed layouts.
 func ParseLayout(input string) (*Layout, error) {
 	decoder := xml.NewDecoder(strings.NewReader(input))
 	p := layoutParser{src: input, decoder: decoder}

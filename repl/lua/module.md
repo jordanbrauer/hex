@@ -1,7 +1,7 @@
 Register REPL UI affordances from the shared application Lua environment.
 
 `require("repl")` exposes the UI-only hook surface: global keymaps, colon
-commands, HUD segments, and UI lifecycle event subscriptions. Hook scripts run
+commands, ordered/aligned HUD segments, and UI lifecycle event subscriptions. Hook scripts run
 as trusted repo-local code in the shared application environment (decision-6),
 so callbacks may require and use application modules and models. The module
 itself registers UI affordances only; it is not a second business runtime and
