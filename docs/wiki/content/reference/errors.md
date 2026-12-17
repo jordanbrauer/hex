@@ -373,16 +373,22 @@ conversion seam and Teal stub catalogue.
 - `Catalog` is immutable after construction; `Definitions()` returns a copy of
   the definition slice.
 
-## Next boundaries
+## HTTP boundary and next surfaces
 
-Lua safe execution, the Go↔Lua conversion seam, and the `require("errors")`
-Lua module are in place. ADR-0036 still assigns the shared `hex/web` HTTP
-problem+json/recovery boundary (TASK-221), MCP/REPL/BDD projection conformance
-(TASK-222), and observability helpers/docs (TASK-223) to follow-up work. Those
-boundaries consume this contract's `ErrorEnvelope` and metadata; see the ADR
-and doc-15 for their planned shapes. Existing [[Model HTTP and OpenAPI]]
-problem+json responses remain the current HTTP projection until that shared
-boundary lands.
+The shared `hex/web` HTTP boundary is in place: returned errors and recovered
+panics normalize through this contract and render RFC 9457
+`application/problem+json` with kind/custom status and title mapping, safe
+rendered detail, `instance`, `code`, `kind`, `fields`, public attrs/details,
+retryability, and request/trace correlation. `hex/model/http` returns typed
+errors and shares the same `Problem` shape instead of owning a separate format,
+and `hex/site/provider` overrides only 5xx HTML rendering while delegating
+normalization and reporting to the boundary. See [[HTTP server]] and
+[[Model HTTP and OpenAPI]] for the configured mapping/reporter/renderer hooks.
+
+ADR-0036 still assigns MCP/REPL/BDD projection conformance (TASK-222) and the
+full log/telemetry observability helpers and error-model reference sweep
+(TASK-223) to follow-up work. Those surfaces consume the same `ErrorEnvelope`
+and metadata; see the ADR and doc-15 for their planned shapes.
 
 ## References
 

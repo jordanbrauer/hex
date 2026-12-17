@@ -2,6 +2,7 @@ package provider_test
 
 import (
 	"embed"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -9,10 +10,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/labstack/echo/v5"
+
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/asset"
 	configprovider "github.com/jordanbrauer/hex/config/provider"
 	"github.com/jordanbrauer/hex/container"
+	hexerrors "github.com/jordanbrauer/hex/errors"
 	hexprovider "github.com/jordanbrauer/hex/provider"
 	"github.com/jordanbrauer/hex/web"
 	"github.com/jordanbrauer/hex/web/provider"
@@ -284,5 +288,97 @@ func TestProvider_withoutAssetsLeavesPublicServingToStatic(t *testing.T) {
 
 	if body := rec.Body.String(); !strings.Contains(body, "single-page fallback") {
 		t.Errorf("SPA fallback body = %q, want the index fixture", body)
+	}
+}
+
+func TestProvider_appliesErrorBoundaryMappingAndHooks(t *testing.T) {
+	var reports []web.ErrorReport
+
+	p := &provider.Provider{
+		ExtraOptions: web.Options{
+			ErrorMapping: map[hexerrors.Code]web.ErrorMapping{
+				"widget.extra": {Status: http.StatusTeapot, Title: "Extra Teapot"},
+			},
+		},
+		ErrorMapping: map[hexerrors.Code]web.ErrorMapping{
+			"widget.out_of_stock": {Status: http.StatusGone, Title: "Out of Stock"},
+		},
+		ErrorReporter: func(report web.ErrorReport) {
+			reports = append(reports, report)
+		},
+		ErrorRenderer: func(c *echo.Context, problem web.Problem, report web.ErrorReport) bool {
+			if problem.Status != http.StatusTeapot {
+				return false
+			}
+
+			c.Response().Header().Set(echo.HeaderContentType, "text/plain")
+			_ = c.String(problem.Status, "rendered:"+string(report.Envelope.Code))
+
+			return true
+		},
+		Configure: func(srv *web.Server) error {
+			srv.Echo().GET("/stock", func(*echo.Context) error {
+				return hexerrors.Conflict("widget.out_of_stock", "insufficient stock")
+			})
+			srv.Echo().GET("/extra", func(*echo.Context) error {
+				return hexerrors.Conflict("widget.extra", "extra mapping")
+			})
+
+			return nil
+		},
+	}
+
+	srv := httpServer(t, register(t, p))
+
+	request := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set(echo.HeaderXRequestID, "provider-req-"+strings.TrimPrefix(path, "/"))
+		rec := httptest.NewRecorder()
+		srv.Echo().ServeHTTP(rec, req)
+
+		return rec
+	}
+
+	stock := request("/stock")
+	if stock.Code != http.StatusGone {
+		t.Fatalf("GET /stock = %d, want mapped 410", stock.Code)
+	}
+
+	if ct := stock.Header().Get(echo.HeaderContentType); !strings.HasPrefix(ct, echo.MIMEApplicationProblemJSON) {
+		t.Errorf("GET /stock Content-Type = %q, want problem+json", ct)
+	}
+
+	var stockProblem web.Problem
+	if err := json.Unmarshal(stock.Body.Bytes(), &stockProblem); err != nil {
+		t.Fatalf("decode /stock problem: %v", err)
+	}
+
+	if stockProblem.Title != "Out of Stock" || stockProblem.Code != "widget.out_of_stock" || stockProblem.RequestID != "provider-req-stock" {
+		t.Errorf("GET /stock problem = %+v", stockProblem)
+	}
+
+	extra := request("/extra")
+	if extra.Code != http.StatusTeapot {
+		t.Fatalf("GET /extra = %d, want mapped 418", extra.Code)
+	}
+
+	if ct := extra.Header().Get(echo.HeaderContentType); !strings.HasPrefix(ct, "text/plain") {
+		t.Errorf("GET /extra Content-Type = %q, want text/plain renderer override", ct)
+	}
+
+	if extra.Body.String() != "rendered:widget.extra" {
+		t.Errorf("GET /extra body = %q, want renderer output", extra.Body.String())
+	}
+
+	if len(reports) != 2 {
+		t.Fatalf("reporter calls = %d, want 2", len(reports))
+	}
+
+	if reports[0].Problem.Status != http.StatusGone || reports[0].Context.RequestID != "provider-req-stock" {
+		t.Errorf("stock report = %+v", reports[0])
+	}
+
+	if reports[1].Problem.Status != http.StatusTeapot || reports[1].Context.RequestID != "provider-req-extra" {
+		t.Errorf("extra report = %+v", reports[1])
 	}
 }

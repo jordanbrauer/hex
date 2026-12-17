@@ -1,9 +1,15 @@
 // Package web is a hex-opinionated wrapper around labstack/echo/v5.
 //
 // A Server owns an *echo.Echo instance pre-wired with the hex-standard
-// middleware stack (request ID, panic recovery, structured logging
-// through hex/log, opt-in CORS) and health/readiness endpoints. Consumers
-// register routes on the underlying echo instance via Echo().
+// middleware stack (request ID, structured logging through hex/log, opt-in
+// CORS, optional compression, panic recovery) and health/readiness endpoints.
+// It also installs one default HTTP error boundary for all routes: returned
+// errors and recovered panics normalize through hex/errors and render as RFC
+// 9457 application/problem+json with kind/custom status and title mapping,
+// safe details, fields, public attrs/details, and request correlation.
+// Applications customize mapping, reporting, and rendering (for example a
+// themed HTML 500 page) through Options or Server hooks without global state.
+// Consumers register routes on the underlying echo instance via Echo().
 //
 // See ADR-0006 for scope decisions: hex/web is medium-scope. It owns the
 // server, middleware, health endpoints, and graceful shutdown. It does
@@ -31,10 +37,13 @@ package web
 import (
 	"context"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/labstack/echo/v5"
 	echomw "github.com/labstack/echo/v5/middleware"
+
+	"github.com/jordanbrauer/hex/errors"
 )
 
 // Options configures a new Server. All fields are optional; the zero value
@@ -88,6 +97,20 @@ type Options struct {
 
 	// DisableLogger skips the hex-log request logger middleware.
 	DisableLogger bool
+
+	// ErrorMapping overrides the default HTTP status and/or title for
+	// canonical error codes. It is applied before rendering returned
+	// errors and recovered panics; nil uses only the kind defaults.
+	ErrorMapping map[errors.Code]ErrorMapping
+
+	// ErrorReporter receives one canonical report for every handled error.
+	// Nil keeps the default structured hex/log reporter.
+	ErrorReporter ErrorReporter
+
+	// ErrorRenderer may override how errors are written (for example a
+	// themed HTML 500 page). Nil renders RFC 9457 problem+json for every
+	// error.
+	ErrorRenderer ErrorRenderer
 }
 
 // Server is a hex HTTP server. Zero value is not usable; call New.
@@ -95,27 +118,52 @@ type Server struct {
 	e          *echo.Echo
 	httpServer *http.Server
 	opts       Options
+
+	errorMu  sync.RWMutex
+	errorCfg errorConfig
 }
 
 // New constructs a Server with the hex-standard middleware stack applied.
 // The server is not yet listening; call Start.
 //
 // Default middleware, in order: RequestID, request logger (hex/log),
-// Recover. CORS is opt-in via Options.CORS or Options.CORSConfig — many
-// hex services are internal-only and do not need it.
+// [CORS], [compression], panic recovery. CORS is opt-in via Options.CORS or
+// Options.CORSConfig — many hex services are internal-only and do not need it.
+// The HTTP error boundary (application/problem+json) is always installed;
+// DisableRecover only skips the panic-recovery middleware.
 func New(opts Options) *Server {
 	if opts.Address == "" {
 		opts.Address = ":8080"
 	}
 
 	e := echo.New()
+	s := &Server{
+		e: e,
+		errorCfg: errorConfig{
+			mapping:  cloneErrorMapping(opts.ErrorMapping),
+			reporter: opts.ErrorReporter,
+			renderer: opts.ErrorRenderer,
+		},
+		httpServer: &http.Server{
+			Addr:         opts.Address,
+			Handler:      e,
+			ReadTimeout:  opts.ReadTimeout,
+			WriteTimeout: opts.WriteTimeout,
+			IdleTimeout:  opts.IdleTimeout,
+		},
+		opts: opts,
+	}
+
+	e.HTTPErrorHandler = s.handleError
 
 	if !opts.DisableRequestID {
 		e.Use(echomw.RequestID())
 	}
 
 	if !opts.DisableLogger {
-		e.Use(requestLogger())
+		e.Use(requestLogger(func() map[errors.Code]ErrorMapping {
+			return s.errorSnapshot().mapping
+		}))
 	}
 
 	if opts.CORS || opts.CORSConfig != nil {
@@ -136,7 +184,7 @@ func New(opts Options) *Server {
 	}
 
 	if !opts.DisableRecover {
-		e.Use(echomw.Recover())
+		e.Use(recoverPanic())
 	}
 
 	// Health / readiness routes. Convention: empty string means default (
@@ -164,17 +212,53 @@ func New(opts Options) *Server {
 		})
 	}
 
-	return &Server{
-		e: e,
-		httpServer: &http.Server{
-			Addr:         opts.Address,
-			Handler:      e,
-			ReadTimeout:  opts.ReadTimeout,
-			WriteTimeout: opts.WriteTimeout,
-			IdleTimeout:  opts.IdleTimeout,
-		},
-		opts: opts,
-	}
+	return s
+}
+
+// SetErrorMapping replaces the Server's code-to-status/title mapping. It is
+// safe to call before serving; later requests use the new mapping. Passing nil
+// clears custom mappings.
+func (s *Server) SetErrorMapping(mapping map[errors.Code]ErrorMapping) {
+	s.errorMu.Lock()
+	defer s.errorMu.Unlock()
+
+	s.errorCfg.mapping = cloneErrorMapping(mapping)
+}
+
+// SetErrorReporter replaces the Server's error reporter. Passing nil restores
+// the default structured hex/log reporter.
+func (s *Server) SetErrorReporter(reporter ErrorReporter) {
+	s.errorMu.Lock()
+	defer s.errorMu.Unlock()
+
+	s.errorCfg.reporter = reporter
+}
+
+// SetErrorRenderer replaces the Server's error renderer. Passing nil restores
+// the default RFC 9457 application/problem+json renderer.
+func (s *Server) SetErrorRenderer(renderer ErrorRenderer) {
+	s.errorMu.Lock()
+	defer s.errorMu.Unlock()
+
+	s.errorCfg.renderer = renderer
+}
+
+// ErrorRenderer returns the Server's configured error renderer, or nil when
+// the default RFC 9457 application/problem+json renderer is used. It lets a
+// provider wrap the existing renderer (for example site/provider keeping an
+// application renderer as the fallback for non-themed errors).
+func (s *Server) ErrorRenderer() ErrorRenderer {
+	s.errorMu.RLock()
+	defer s.errorMu.RUnlock()
+
+	return s.errorCfg.renderer
+}
+
+func (s *Server) errorSnapshot() errorConfig {
+	s.errorMu.RLock()
+	defer s.errorMu.RUnlock()
+
+	return s.errorCfg
 }
 
 // resolveHealthPath applies our two conventions: "" means default, "-" means

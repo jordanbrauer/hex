@@ -729,6 +729,10 @@ func TestAdapter_returns422ProblemJSONForValidationFailures(t *testing.T) {
 		t.Errorf("validation problem = %+v", problem)
 	}
 
+	if problem.Code != errors.CodeInvalidArgument || problem.Kind != errors.KindInvalidArgument || problem.Retryable {
+		t.Errorf("validation envelope = code/kind/retryable %q/%q/%v", problem.Code, problem.Kind, problem.Retryable)
+	}
+
 	if problem.Model != "Widget" || problem.Action != "store" || problem.Instance != "/widgets" {
 		t.Errorf("validation problem context = %+v", problem)
 	}
@@ -808,6 +812,71 @@ func TestAdapter_mapsTypedErrorsToProblemJSON(t *testing.T) {
 	customConflict := decodeProblem(t, customRec)
 	if customConflict.Action != "publish" || customConflict.Title != "Conflict" {
 		t.Errorf("custom 409 problem = %+v", customConflict)
+	}
+}
+
+func TestAdapter_usesSharedWebErrorBoundaryForMappingAndReporting(t *testing.T) {
+	repo := newWidgetRepo()
+	repo.records["w1"] = Widget{ID: "w1", Name: "Sprocket", Status: "draft"}
+	repo.setError("Get", errors.Conflict("widget.out_of_stock", "insufficient stock for {sku}").
+		With("sku", "A-1").
+		WithInternal("warehouse_secret", "hunter2"))
+
+	catalog := newWidgetCatalog(t, repo)
+	adapter := newAdapter(t, catalog, modelhttp.Options{})
+
+	var reports []web.ErrorReport
+	srv := web.New(web.Options{
+		DisableLogger:    true,
+		DisableRequestID: true,
+		ErrorMapping: map[errors.Code]web.ErrorMapping{
+			"widget.out_of_stock": {Status: http.StatusGone, Title: "Out of Stock"},
+		},
+		ErrorReporter: func(report web.ErrorReport) {
+			reports = append(reports, report)
+		},
+	})
+	if err := adapter.Mount(srv); err != nil {
+		t.Fatalf("Mount: %v", err)
+	}
+
+	rec := doRequest(srv, http.MethodGet, "/widgets/w1", nil, map[string]string{echo.HeaderXRequestID: "model-req"})
+	if rec.Code != http.StatusGone {
+		t.Fatalf("GET /widgets/w1 = %d, want mapped 410: %s", rec.Code, rec.Body.String())
+	}
+
+	if ct := rec.Header().Get(echo.HeaderContentType); !strings.HasPrefix(ct, echo.MIMEApplicationProblemJSON) {
+		t.Errorf("content type = %q, want application/problem+json", ct)
+	}
+
+	problem := decodeProblem(t, rec)
+	if problem.Title != "Out of Stock" || problem.Code != "widget.out_of_stock" || problem.Kind != errors.KindConflict {
+		t.Errorf("problem = %+v", problem)
+	}
+
+	if problem.Model != "Widget" || problem.Action != "show" || !strings.Contains(problem.Detail, "insufficient stock for A-1") {
+		t.Errorf("problem model/action/detail = %+v", problem)
+	}
+
+	if problem.Attrs["sku"] != "A-1" || problem.Instance != "/widgets/w1" || problem.RequestID != "model-req" {
+		t.Errorf("problem context = %+v", problem)
+	}
+
+	if strings.Contains(rec.Body.String(), "hunter2") || strings.Contains(rec.Body.String(), "warehouse_secret") {
+		t.Errorf("model problem leaked internal attrs: %s", rec.Body.String())
+	}
+
+	if len(reports) != 1 {
+		t.Fatalf("reporter calls = %d, want 1", len(reports))
+	}
+
+	report := reports[0]
+	if report.Problem.Status != http.StatusGone || report.Problem.Title != "Out of Stock" || report.Context.RequestID != "model-req" {
+		t.Errorf("report = %+v", report)
+	}
+
+	if report.Envelope.Code != "widget.out_of_stock" || report.Envelope.Kind != errors.KindConflict {
+		t.Errorf("report envelope = %+v", report.Envelope)
 	}
 }
 
@@ -1047,3 +1116,38 @@ func TestAdapter_hasNoHumaDependencyOrDocsRoute(t *testing.T) {
 }
 
 var _ modelhttp.Server = (*web.Server)(nil)
+
+type bareEchoServer struct {
+	e *echo.Echo
+}
+
+func (s bareEchoServer) Echo() *echo.Echo { return s.e }
+
+func TestAdapter_mountOnBareEchoUsesSharedProblemWriter(t *testing.T) {
+	repo := newWidgetRepo()
+	catalog := newWidgetCatalog(t, repo)
+	adapter := newAdapter(t, catalog, modelhttp.Options{SpecPath: "-"})
+
+	e := echo.New()
+	if err := adapter.Mount(bareEchoServer{e: e}); err != nil {
+		t.Fatalf("Mount: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/widgets", bytes.NewReader([]byte(`{"name":`)))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bare echo invalid body status = %d, want 400", rec.Code)
+	}
+
+	if ct := rec.Header().Get(echo.HeaderContentType); !strings.HasPrefix(ct, echo.MIMEApplicationProblemJSON) {
+		t.Errorf("bare echo content type = %q, want problem+json", ct)
+	}
+
+	problem := decodeProblem(t, rec)
+	if problem.Code != "model.http.invalid_request" || problem.Kind != errors.KindInvalidArgument || problem.Status != http.StatusBadRequest {
+		t.Errorf("bare echo problem = %+v", problem)
+	}
+}

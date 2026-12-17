@@ -157,7 +157,7 @@ curl -s http://localhost:8080/
 ```
 
 ```text
-{"message":"Not Found"}
+{"type":"about:blank","title":"Not Found","status":404,"detail":"Not Found","instance":"/","code":"not_found","kind":"not_found","retryable":false,"request_id":"..."}
 ```
 
 `go run .` without a subcommand prints the command tree and exits. The

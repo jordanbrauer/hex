@@ -5,6 +5,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/jordanbrauer/hex/errors"
 	hexlog "github.com/jordanbrauer/hex/log"
 )
 
@@ -21,12 +22,14 @@ import (
 // not use (ADR-0018 §2; see compress in compress.go).
 
 // requestLogger returns middleware that emits a structured log line for each
-// request via hex/log. Successful requests log at Info; 4xx at Warn; 5xx and
-// handler errors at Error.
+// request via hex/log. Successful requests log at Info; 4xx at Warn; 5xx at
+// Error.
 //
 // The line includes: method, path, status, latency, request_id (if the
-// RequestID middleware is installed before this one), and remote_ip.
-func requestLogger() echo.MiddlewareFunc {
+// RequestID middleware is installed before this one), and remote_ip. Error
+// details are reported once by the HTTP error boundary reporter, not duplicated
+// here.
+func requestLogger(mapping func() map[errors.Code]ErrorMapping) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			start := time.Now()
@@ -34,7 +37,7 @@ func requestLogger() echo.MiddlewareFunc {
 			err := next(c)
 
 			req := c.Request()
-			_, status := echo.ResolveResponseStatus(c.Response(), err)
+			status := requestStatus(c, err, mapping())
 
 			latency := time.Since(start)
 
@@ -50,12 +53,8 @@ func requestLogger() echo.MiddlewareFunc {
 				fields = append(fields, "request_id", id)
 			}
 
-			if err != nil {
-				fields = append(fields, "error", err)
-			}
-
 			switch {
-			case status >= 500 || err != nil:
+			case status >= 500:
 				hexlog.Error("http", fields...)
 			case status >= 400:
 				hexlog.Warn("http", fields...)
@@ -66,4 +65,24 @@ func requestLogger() echo.MiddlewareFunc {
 			return err
 		}
 	}
+}
+
+// requestStatus resolves the access-log status the same way the error boundary
+// will render it: committed responses keep their committed status, returned
+// errors use the shared normalization/mapping, and success uses the response
+// status Echo resolves.
+func requestStatus(c *echo.Context, err error, mapping map[errors.Code]ErrorMapping) int {
+	if err == nil {
+		_, status := echo.ResolveResponseStatus(c.Response(), nil)
+
+		return status
+	}
+
+	if res, unwrapErr := echo.UnwrapResponse(c.Response()); unwrapErr == nil && res != nil && res.Committed {
+		_, status := echo.ResolveResponseStatus(c.Response(), err)
+
+		return status
+	}
+
+	return newErrorReport(c, err, mapping).Problem.Status
 }

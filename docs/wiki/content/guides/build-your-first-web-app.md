@@ -231,11 +231,11 @@ curl -s -i http://localhost:8080/notes
 
 ```text
 HTTP/1.1 404 Not Found
-Content-Type: application/json
+Content-Type: application/problem+json
 X-Request-Id: nNDwPZMxpxSBVUmqKTPwMCfWSaBoWeoU
 ...
 
-{"message":"Not Found"}
+{"type":"about:blank","title":"Not Found","status":404,"detail":"Not Found","instance":"/notes","code":"not_found","kind":"not_found","retryable":false,"request_id":"nNDwPZMxpxSBVUmqKTPwMCfWSaBoWeoU"}
 ```
 
 That is the default route state, not an error in the app. A `--web`-only

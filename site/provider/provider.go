@@ -18,9 +18,10 @@
 // declared through an entry's redirect_from frontmatter, a site config
 // [[redirects]] declaration, or the provider's Redirects field answers 301 to
 // the page that replaced it. 5xx responses
-// render the theme's "500" page when the theme ships one, and fall back to
-// echo's default error response when it does not. Shutdown closes the site's
-// search index.
+// render the theme's "500" page through the shared hex/web error boundary when
+// the theme ships one, and fall back to its RFC 9457 application/problem+json
+// rendering when the theme has no 500 template or the template fails to
+// render. Shutdown closes the site's search index.
 //
 // Assets: an explicit Assets field wins over the container's "assets"
 // binding (bound by hex/web/provider); when neither supplies a set, the
@@ -672,7 +673,7 @@ func (p *Provider) discardSnapshot() error {
 }
 
 // serveBoot mounts the site's routes and MCP tools on the kernel, installs
-// the themed error handler, and runs the serve.started action.
+// the shared-boundary themed 5xx renderer, and runs the serve.started action.
 func (p *Provider) serveBoot(ctx context.Context, app provider.Application, snap *snapshot, registry *hooks.Registry) error {
 	httpBinding := p.HTTPBinding
 	if httpBinding == "" {
@@ -685,11 +686,7 @@ func (p *Provider) serveBoot(ctx context.Context, app provider.Application, snap
 	}
 
 	p.mount(srv)
-
-	if err := p.installErrorHandler(srv); err != nil {
-		return err
-	}
-
+	p.installErrorRenderer(srv)
 	p.registerMCPTools(app)
 
 	if registry.HasActions(hooks.ServeStarted) {
@@ -702,83 +699,68 @@ func (p *Provider) serveBoot(ctx context.Context, app provider.Application, snap
 // serverErrorPage is the theme template name 5xx responses render.
 const serverErrorPage = "500"
 
-// installErrorHandler routes 5xx errors through the theme's "500" page.
-//
-// hex/web's Recover middleware hands a recovered panic to echo's error handler
-// as a plain error, so returned errors and panics land here alike. The status
-// comes from echo.StatusCode (500 otherwise), the page renders from the
-// current snapshot (so a Reload is honoured), and the response commits with
-// text/html; charset=utf-8 and Cache-Control: no-cache. Non-5xx errors, and
-// any failure to render, defer to the handler installed before this one.
-//
-// A theme without a "500" page leaves the server's error handling exactly as
-// it was: no themed page, and no boot error.
-func (p *Provider) installErrorHandler(srv *web.Server) error {
+// installErrorRenderer delegates 5xx rendering to the theme's "500" page
+// through hex/web's shared error boundary. Normalization, mapping, reporting,
+// and request correlation happen once in the boundary; this renderer only
+// overrides the wire representation when the current snapshot's theme ships a
+// renderable 500 template. Non-5xx errors, a theme without a 500 page, and a
+// template failure all return false so the boundary writes its RFC 9457
+// application/problem+json response instead.
+func (p *Provider) installErrorRenderer(srv *web.Server) {
+	previous := srv.ErrorRenderer()
+
+	srv.SetErrorRenderer(func(c *echo.Context, problem web.Problem, report web.ErrorReport) bool {
+		if problem.Status >= http.StatusInternalServerError {
+			if p.renderTheme500(c, problem.Status) {
+				return true
+			}
+		}
+
+		if previous != nil {
+			return previous(c, problem, report)
+		}
+
+		return false
+	})
+}
+
+func (p *Provider) renderTheme500(c *echo.Context, status int) bool {
 	snap, release, err := p.acquire()
 	if err != nil {
-		return err
+		return false
+	}
+	defer release()
+
+	if snap.renderer == nil || !snap.renderer.HasPage(serverErrorPage) {
+		return false
 	}
 
-	hasPage := snap.renderer.HasPage(serverErrorPage)
-	release()
+	// Render before committing anything: a theme error still gets the
+	// boundary's problem+json fallback instead of a half-written page.
+	var body bytes.Buffer
 
-	if !hasPage {
-		return nil
+	if renderErr := snap.renderer.ServerError(&body, status); renderErr != nil {
+		return false
 	}
 
-	e := srv.Echo()
-	fallback := e.HTTPErrorHandler
+	header := c.Response().Header()
+	header.Del(echo.HeaderContentEncoding)
+	header.Del(echo.HeaderContentLength)
+	header.Del(echo.HeaderContentDisposition)
+	header.Set(echo.HeaderContentType, echo.MIMETextHTMLCharsetUTF8)
+	header.Set(echo.HeaderCacheControl, "no-cache")
 
-	e.HTTPErrorHandler = func(c *echo.Context, reqErr error) {
-		if res, err := echo.UnwrapResponse(c.Response()); err == nil && res.Committed {
-			return
-		}
+	c.Response().WriteHeader(status)
 
-		status := echo.StatusCode(reqErr)
-		if status == 0 {
-			status = http.StatusInternalServerError
-		}
-
-		if status < http.StatusInternalServerError {
-			fallback(c, reqErr)
-
-			return
-		}
-
-		snap, release, acquireErr := p.acquire()
-		if acquireErr != nil {
-			fallback(c, reqErr)
-
-			return
-		}
-		defer release()
-
-		// Render before committing anything: a theme error still gets the
-		// server's own error handling instead of a half-written page.
-		var body bytes.Buffer
-
-		if renderErr := snap.renderer.ServerError(&body, status); renderErr != nil {
-			fallback(c, reqErr)
-
-			return
-		}
-
-		header := c.Response().Header()
-		header.Set(echo.HeaderContentType, echo.MIMETextHTMLCharsetUTF8)
-		header.Set(echo.HeaderCacheControl, "no-cache")
-
-		c.Response().WriteHeader(status)
-
-		if c.Request().Method == http.MethodHead {
-			return
-		}
-
-		if _, writeErr := c.Response().Write(body.Bytes()); writeErr != nil {
-			e.Logger.Error("site/provider: write error response", "error", writeErr)
-		}
+	if c.Request().Method == http.MethodHead {
+		return true
 	}
 
-	return nil
+	if _, writeErr := c.Response().Write(body.Bytes()); writeErr != nil {
+		c.Logger().Error("site/provider: write error response", "error", writeErr)
+	}
+
+	return true
 }
 
 // registerMCPTools registers read-only discovery tools on the "mcp"

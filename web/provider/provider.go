@@ -11,6 +11,11 @@
 // hand-authored files and the SPA fallback stay with Server.Static, which the
 // application mounts itself.
 //
+// Error-boundary composition is explicit: Provider.ErrorMapping,
+// ErrorReporter, and ErrorRenderer (and their ExtraOptions equivalents) layer
+// onto the constructed web.Server without global state. Config carries only
+// the server settings; application-specific error policy stays in code.
+//
 // Provider order: register this provider before any provider that resolves
 // "http" or "assets" during its own Register. Scaffolded route providers resolve
 // "http" in Register, and view/provider resolves "http" to install the renderer
@@ -36,6 +41,7 @@ import (
 	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/config"
 	"github.com/jordanbrauer/hex/container"
+	hexerrors "github.com/jordanbrauer/hex/errors"
 	hexlog "github.com/jordanbrauer/hex/log"
 	"github.com/jordanbrauer/hex/provider"
 	"github.com/jordanbrauer/hex/web"
@@ -74,6 +80,20 @@ type Provider struct {
 
 	// ExtraOptions extend the web.Options built from config.
 	ExtraOptions web.Options
+
+	// ErrorMapping overrides the default HTTP status and/or title for
+	// canonical error codes. It is layered over ExtraOptions.ErrorMapping.
+	ErrorMapping map[hexerrors.Code]web.ErrorMapping
+
+	// ErrorReporter reports every handled HTTP error once; nil uses the
+	// default structured hex/log reporter (or ExtraOptions.ErrorReporter
+	// when set).
+	ErrorReporter web.ErrorReporter
+
+	// ErrorRenderer overrides how errors are rendered (for example a themed
+	// HTML 500 page); nil uses problem+json (or ExtraOptions.ErrorRenderer
+	// when set).
+	ErrorRenderer web.ErrorRenderer
 
 	// Assets is the application's built frontend asset set. When non-nil,
 	// Register mounts its handler under Assets.Prefix() and binds it as
@@ -232,9 +252,58 @@ func (p *Provider) buildOptions(store *config.Store) web.Options {
 		// cannot come from config.
 		ReadyFn:    p.ExtraOptions.ReadyFn,
 		CORSConfig: p.ExtraOptions.CORSConfig,
+
+		// Error boundary hooks are explicit Go composition, not config.
+		// Provider fields win over ExtraOptions when both are set.
+		ErrorMapping:  mergeErrorMapping(p.ExtraOptions.ErrorMapping, p.ErrorMapping),
+		ErrorReporter: firstErrorReporter(p.ErrorReporter, p.ExtraOptions.ErrorReporter),
+		ErrorRenderer: firstErrorRenderer(p.ErrorRenderer, p.ExtraOptions.ErrorRenderer),
 	}
 
 	return opts
+}
+
+func mergeErrorMapping(base, override map[hexerrors.Code]web.ErrorMapping) map[hexerrors.Code]web.ErrorMapping {
+	if len(base) == 0 && len(override) == 0 {
+		return nil
+	}
+
+	out := make(map[hexerrors.Code]web.ErrorMapping, len(base)+len(override))
+
+	for code, mapped := range base {
+		out[code] = mapped
+	}
+
+	for code, mapped := range override {
+		merged := out[code]
+		if mapped.Status != 0 {
+			merged.Status = mapped.Status
+		}
+
+		if mapped.Title != "" {
+			merged.Title = mapped.Title
+		}
+
+		out[code] = merged
+	}
+
+	return out
+}
+
+func firstErrorReporter(primary, secondary web.ErrorReporter) web.ErrorReporter {
+	if primary != nil {
+		return primary
+	}
+
+	return secondary
+}
+
+func firstErrorRenderer(primary, secondary web.ErrorRenderer) web.ErrorRenderer {
+	if primary != nil {
+		return primary
+	}
+
+	return secondary
 }
 
 // fallback returns primary if non-empty; otherwise secondary.

@@ -159,6 +159,14 @@ func architectureViolation(from, dep string) string {
 		return ""
 	}
 
+	// ADR-0036 makes hex/web's shared HTTP error boundary the single
+	// normalization/problem writer projected by model/http; the adapter uses
+	// web.Problem and returns errors to the server boundary instead of owning a
+	// second problem format.
+	if from == "model/http" && dep == "web" {
+		return ""
+	}
+
 	top := topLevel(dep)
 	if strings.HasSuffix(dep, "/provider") || dep == "provider" {
 		return "core packages must not import provider glue; move wiring to a provider/adapter"

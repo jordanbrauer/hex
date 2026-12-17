@@ -1,7 +1,7 @@
 ---
 title: HTTP server
-summary: "The Echo v5 wrapper: options and defaults, middleware order, server lifecycle, embedded static serving, streaming-safe compression, health routes, and error handling."
-aliases: [web, hex/web, http server, echo, echo server, middleware, static assets, static files, spa fallback, compression, gzip, health check, readiness, graceful shutdown]
+summary: "The Echo v5 wrapper: options and defaults, middleware order, server lifecycle, embedded static serving, streaming-safe compression, health routes, and the shared RFC 9457 error/recovery boundary."
+aliases: [web, hex/web, http server, echo, echo server, middleware, static assets, static files, spa fallback, compression, gzip, health check, readiness, graceful shutdown, problem+json, error boundary, panic recovery]
 tags: [reference, http]
 verified_until: 2027-06-08
 infobox:
@@ -56,7 +56,8 @@ A `Server` is an `*echo.Echo` plus the `Options` it was built from:
 web.New(Options)
   ├── echo.New()
   ├── middleware, outermost first:
-  │     RequestID → request logger → [CORS] → [compression] → Recover
+  │     RequestID → request logger → [CORS] → [compression] → panic recovery
+  ├── shared HTTPErrorHandler: normalize → report once → render problem+json
   ├── GET /healthz, GET /readyz (unless disabled or renamed)
   └── timeouts copied onto the http.Server
 
@@ -97,6 +98,9 @@ body advertising `gzip`.
 | `DisableRecover` | `bool` | `false` | Skips panic recovery. Do not set this in production. |
 | `Compression` | `bool` | `false` | Enables hex's streaming-safe gzip middleware. |
 | `DisableLogger` | `bool` | `false` | Skips the `hex/log` request logger. |
+| `ErrorMapping` | `map[errors.Code]ErrorMapping` | `nil` | Per-code HTTP status/title overrides applied before rendering. |
+| `ErrorReporter` | `ErrorReporter` | `nil` (default `hex/log` reporter) | Called once per handled error with canonical error/envelope, rendered problem, and request/trace correlation. |
+| `ErrorRenderer` | `ErrorRenderer` | `nil` (`problem+json`) | Overrides how an error response is written (for example a themed HTML 500 page); returning false falls back to `problem+json`. |
 
 CORS is opt-in: the zero value sends no CORS headers, because many hex services
 are internal-only. Set `CORS: true` or provide a `CORSConfig`.
@@ -117,6 +121,11 @@ custom path replaces the default; it does not mount both.
 | `Static` | `func (s *Server) Static(o StaticOptions) error` | Mounts an `fs.FS` under a prefix. See below. |
 | `Options` | `type Options struct` | The table above. |
 | `StaticOptions` | `type StaticOptions struct` | See [Static serving](#static-serving). |
+| `SetErrorMapping` | `func (s *Server) SetErrorMapping(map[errors.Code]ErrorMapping)` | Replaces code-to-status/title overrides; `nil` clears them. |
+| `SetErrorReporter` | `func (s *Server) SetErrorReporter(ErrorReporter)` | Replaces the reporter; `nil` restores the default. |
+| `SetErrorRenderer` | `func (s *Server) SetErrorRenderer(ErrorRenderer)` | Replaces the renderer; `nil` restores default problem+json. |
+| `WriteError` | `func WriteError(c *echo.Context, err error) error` | Fallback shared boundary for projections mounted on a bare `*echo.Echo`: normalize, report once, write problem+json. |
+| `WriteProblem` | `func WriteProblem(c *echo.Context, problem Problem) error` | Shared RFC 9457 writer used by the boundary and HTTP projections. |
 
 `hex/web/provider` implements `provider.Shutdowner`, which is how its graceful
 drain is wired into [[App|hex.App]] shutdown. See [[Providers]] for the
@@ -128,16 +137,18 @@ interface.
 the outermost. With everything enabled the order is:
 
 ```text
-RequestID → request logger (hex/log) → CORS → compression → Recover → route
+RequestID → request logger (hex/log) → CORS → compression → panic recovery → route
 ```
 
 Consequences worth knowing:
 
 - **Request ID first.** The logger reads `X-Request-ID` from the response and
   emits it as `request_id`, so the ID exists before the log line is written.
-- **Recover is innermost.** A panic unwinds to `Recover`, which writes a 500
-  through the Echo response that compression has already wrapped; the body and
-  its encoding stay consistent. The logger sits outside and records status 500.
+- **Panic recovery is innermost.** A panic unwinds to hex's recovery
+  middleware, becomes a canonical internal error with a local stack, and flows
+  through the same error handler, reporter, and renderer as returned errors;
+  compression has already wrapped the response so the problem body stays
+  consistent. The logger sits outside and records status 500.
 - **Compression sits inside CORS and outside Recover**, so CORS headers are set
   before compression commits the response.
 
@@ -147,8 +158,9 @@ header-commit rule above.
 
 The request logger writes one structured line per request through
 [[Logging|hex/log]]: `method`, `path`, `status`, `latency`, `remote_ip`, plus
-`request_id` when present and `error` when the handler returned one. Successful
-requests log at Info, 4xx at Warn, and 5xx or handler errors at Error.
+`request_id` when present. Successful requests log at Info, 4xx at Warn, and 5xx
+at Error. Error details are reported once by the error boundary reporter, not
+duplicated in the access log.
 
 ## Lifecycle
 
@@ -332,6 +344,9 @@ The provider also exposes:
 | `Assets` | `nil` | The built frontend asset set. When set, its handler is mounted under `Assets.Prefix()` and the set is bound as `"assets"`. |
 | `AssetsFrom` | `nil` | Builds the asset set during `Register` when `Assets` is nil — the seam for a source resolved out of the container. Returning `(nil, nil)` means no built frontend. |
 | `Configure` | `nil` | Runs after the server is built and before it is bound; receives the `*web.Server`. |
+| `ErrorMapping` | `nil` | Per-code HTTP status/title overrides; layered over `ExtraOptions.ErrorMapping`. |
+| `ErrorReporter` | `nil` | Error reporter hook; provider field wins over `ExtraOptions.ErrorReporter`. |
+| `ErrorRenderer` | `nil` | Error renderer hook; provider field wins over `ExtraOptions.ErrorRenderer`. |
 
 `Assets` is how built frontend output reaches the server. The provider owns the
 mount and the `"assets"` binding; `hex/asset` owns serving and URL resolution.
@@ -478,17 +493,105 @@ Disable either route with `"-"`, or rename it. The provider maps
 
 ## Error handling
 
-hex/web installs no custom `HTTPErrorHandler`. A handler that returns an error
-gets Echo v5's default behaviour: an error carrying an HTTP status (an
-`*echo.HTTPError`, a predefined sentinel such as `echo.ErrNotFound`, or any type
-implementing `HTTPStatusCoder`) renders its status and message; any other error
-renders a 500. The body is Echo's JSON error payload (`{"message": ...}`).
-Recovered panics also render a 500, and the server keeps serving.
+`web.New` installs one shared HTTP error boundary for every route (ADR-0036,
+`docs/adr/0036-error-model-and-boundary-handling.md`). Returned errors and
+recovered panics follow the same path:
 
-That means mapping domain errors to statuses is your handler's job. The
-[[Validation]] page shows the pattern for turning a `hex/errors` code into a
-status, and [[Providers]] covers where a global mapper would live if you install
-one on `Echo().HTTPErrorHandler`.
+1. **Normalize** through `hex/errors`: canonical `*errors.Error` values keep
+   their code/kind/fields/attrs/details; custom `Coded`/`Kind`/`Fielded` errors
+   are recognized; plain Go errors become canonical `internal` errors;
+   `*echo.HTTPError`, Echo sentinels, and other `HTTPStatusCoder` values keep
+   their HTTP status as a transport fallback.
+2. **Report once** through the configured `ErrorReporter` (the default logs one
+   structured record through `hex/log`) with canonical error/envelope, rendered
+   problem, request metadata (`method`, `path`, `request_id`), trace correlation
+   (`trace_id`, `span_id`), and for panics the local stack. Adapters and
+   middleware do not log the error separately.
+3. **Render** RFC 9457 `application/problem+json` (or the configured
+   `ErrorRenderer`).
+
+The shared response shape is:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "model Widget action store: validation failed: name: name is required",
+  "instance": "/widgets",
+  "code": "invalid_argument",
+  "kind": "invalid_argument",
+  "retryable": false,
+  "fields": [
+    { "field": "name", "path": ["name"], "code": "required", "message": "name is required" }
+  ],
+  "attrs": { "sku": "A-1" },
+  "details": { "hint": "retry later" },
+  "model": "Widget",
+  "action": "store",
+  "request_id": "req-123",
+  "trace_id": "0102030405060708090a0b0c0d0e0f10"
+}
+```
+
+Only the wire-safe `hex/errors.ErrorEnvelope` fields are projected: no Go
+cause chains, stacks, internal-only attributes, or `Internal` messages. An
+`errors.Internal` or plain Go error always renders the generic `internal error`
+detail.
+
+Default status/title mapping:
+
+| Kind | Status | Title |
+|---|---|---|
+| `invalid_argument` (no fields) | 400 | `Bad Request` |
+| `invalid_argument` with fields | 422 | `Validation Failed` |
+| `unauthorized` | 401 | `Unauthorized` |
+| `forbidden` | 403 | `Forbidden` |
+| `not_found` | 404 | `Not Found` |
+| `conflict` | 409 | `Conflict` |
+| `rate_limited` | 429 | `Too Many Requests` |
+| `timeout` | 504 | `Gateway Timeout` |
+| `unavailable` | 503 | `Service Unavailable` |
+| `internal` / unknown | 500 | `Internal Server Error` |
+
+Application-specific codes map explicitly through `Options.ErrorMapping` (or
+`web/provider.Provider.ErrorMapping` / `Server.SetErrorMapping`):
+
+```go
+srv := web.New(web.Options{
+	ErrorMapping: map[errors.Code]web.ErrorMapping{
+		"widget.out_of_stock": {Status: http.StatusGone, Title: "Out of Stock"},
+	},
+	ErrorReporter: func(report web.ErrorReport) {
+		// report.Error, report.Envelope, report.Problem, report.Context
+	},
+})
+```
+
+Transport fallbacks from Echo (`echo.ErrNotFound`, `NewHTTPError`, custom
+`HTTPStatusCoder`) keep their status and expose only their explicit message or
+the status text, never a wrapped cause. A custom mapping wins over both kind
+defaults and transport status; a status-only mapping derives its title from the
+new status, and a title-only mapping keeps the kind-derived status.
+
+**Panics.** Unless `DisableRecover` is true, hex replaces Echo's stock `Recover`
+middleware. A recovered panic becomes a canonical `internal` error with a
+generic public response and the panic text/stack retained only in the local
+report. `DisableRecover` skips recovery (the panic reaches `net/http`), while
+the normal error handler still renders returned errors as problem+json.
+
+**HEAD and no-content.** HEAD error responses carry the status and
+`Content-Type: application/problem+json` with no body; a mapped 204/304 error
+status writes no body too. A handler that already committed a response keeps
+its committed status/body (the commit rule); the error is still reported.
+
+**Renderer override.** `ErrorRenderer` runs after normalization/reporting and
+before the default writer. Returning true means the renderer wrote the response;
+returning false falls back to problem+json. `hex/site/provider` uses this seam
+to render its theme's `500` page for 5xx responses while delegating
+normalization and reporting to this boundary. The default error boundary reports
+errors, so a raw Echo controller returning an error gets the same problem+json
+behavior as a model route.
 
 Error responses from a handler that already started writing cannot change the
 status or add headers — the commit rule again. Validate, authorize, and resolve
@@ -643,7 +746,11 @@ func main() {
 	rec = serve(srv, "/static/settings/profile", nil)
 	fmt.Printf("fallback %d %q cache=%q\n", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
 
-	zipped := web.New(web.Options{Compression: true, DisableLogger: true})
+	zipped := web.New(web.Options{
+		Compression:      true,
+		DisableLogger:    true,
+		DisableRequestID: true, // keep this example's output deterministic
+	})
 	zipped.Echo().GET("/json", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"data": strings.Repeat("hex-", 400)})
 	})
@@ -665,7 +772,7 @@ func main() {
 asset 200 "body { color: rebeccapurple; }\n" cache="public, max-age=31536000, immutable"
 fallback 200 "<div id=app></div>\n" cache="no-cache"
 compressed 200 encoding="gzip" vary="Accept-Encoding" body="{\"data\":\"hex"...
-error 500 encoding="" body="{\"message\":\"Internal Server Error\"}"
+error 500 encoding="" body="{\"type\":\"about:blank\",\"title\":\"Internal Server Error\",\"status\":500,\"detail\":\"internal error\",\"instance\":\"/boom\",\"code\":\"internal\",\"kind\":\"internal\",\"retryable\":false}"
 ```
 
 ## Failure modes
@@ -679,9 +786,12 @@ error 500 encoding="" body="{\"message\":\"Internal Server Error\"}"
 | `Static` request for a missing file, no fallback | 404. |
 | `Static` traversal attempt (`..`, encoded `..%2f`) | Collapses to a path inside the FS root; it cannot escape it. The collapsed name may still match a root-level file. |
 | `Static` request for a directory | Treated as a miss; falls through to the SPA fallback or 404. |
-| Handler panics, `DisableRecover` false | 500; server keeps serving. |
-| Handler panics, `DisableRecover` true | The panic reaches `net/http`, which closes the connection and logs to stderr. |
-| Handler errors under compression | Plaintext error body with no `Content-Encoding`. |
+| Handler panics, `DisableRecover` false | 500 `application/problem+json` (`internal`, generic detail), reported once with local stack; server keeps serving. |
+| Handler panics, `DisableRecover` true | The panic reaches `net/http`, which closes the connection and logs to stderr. Returned errors still render problem+json. |
+| Handler returns an error | Normalized to problem+json with kind/custom status and title; reported once. |
+| Handler maps a code with `ErrorMapping` | Mapping status/title wins over kind defaults and Echo transport status. |
+| HEAD request or mapped 204/304 error | Status and headers, no body. |
+| Handler errors under compression | Plaintext problem+json body with no `Content-Encoding`. |
 | CORS not enabled | No `Access-Control-*` headers on any response. |
 | `ReadyFn` returns an error | 503 with the error text as the body. |
 | Route registered after `Start` while serving | Usually routed, but the registration races Echo's trie; register routes before the listener starts. |
@@ -745,7 +855,10 @@ import. Regenerate or edit existing controllers accordingly.
   the standard middleware, not a routing convention.
 - ADR-0018 (`docs/adr/0018-hex-web-static-and-compression.md`) — embedded static
   serving, the header-commit rule, and the streaming-safe compression contract.
-- Tests: `web/web_test.go`, `web/static_test.go`, `web/compress_test.go`
+- ADR-0036 (`docs/adr/0036-error-model-and-boundary-handling.md`) — canonical
+  error model and shared HTTP error/recovery boundary.
+- Tests: `web/web_test.go`, `web/error_test.go`, `web/static_test.go`,
+  `web/compress_test.go`
 - Guide: [[Install and scaffold your first project]] — `hex init --web`
   scaffolds the server, the routes provider, and `config/server.toml`.
 - Example: `examples/swapi/app/provider/routes.go` registers routes on a

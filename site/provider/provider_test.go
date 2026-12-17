@@ -20,6 +20,7 @@ import (
 	"github.com/jordanbrauer/hex/asset"
 	configprovider "github.com/jordanbrauer/hex/config/provider"
 	"github.com/jordanbrauer/hex/container"
+	hexerrors "github.com/jordanbrauer/hex/errors"
 	mcpprovider "github.com/jordanbrauer/hex/mcp/provider"
 	hexprovider "github.com/jordanbrauer/hex/provider"
 	"github.com/jordanbrauer/hex/search"
@@ -752,7 +753,7 @@ func TestProvider_themed500Leaves404HandlingAlone(t *testing.T) {
 		t.Error("GET /nope rendered the 500 page for a 404")
 	}
 
-	// A returned 4xx HTTPError still goes to echo's default handler.
+	// A returned 4xx HTTPError still gets the shared problem+json boundary.
 	stub.server.Echo().GET("/gone", func(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "gone")
 	})
@@ -765,12 +766,25 @@ func TestProvider_themed500Leaves404HandlingAlone(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "Something went wrong") {
 		t.Error("GET /gone rendered the 500 page for a 404")
 	}
+
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, echo.MIMEApplicationProblemJSON) {
+		t.Errorf("GET /gone Content-Type = %q, want problem+json", ct)
+	}
+
+	var goneProblem web.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &goneProblem); err != nil {
+		t.Fatalf("decode /gone problem: %v", err)
+	}
+
+	if goneProblem.Status != http.StatusNotFound || goneProblem.Code != "not_found" || goneProblem.Kind != "not_found" || goneProblem.Detail != "gone" {
+		t.Errorf("GET /gone problem = %+v", goneProblem)
+	}
 }
 
 func TestProvider_themed500FallsBackWhenThePageFailsToRender(t *testing.T) {
 	// A 500 page that errors at execution time (here: a missing partial) must
-	// not leave a half-written response. The handler renders to a buffer, so
-	// the failure falls back to echo's default error handling.
+	// not leave a half-written response. The renderer renders to a buffer, so
+	// the failure falls back to the shared hex/web problem+json boundary.
 	stub, _, _ := boot(t, false, false, withErrorPage(t, "testdata/theme500-broken"))
 
 	stub.server.Echo().GET("/boom", func(c *echo.Context) error { return errors.New("kaboom") })
@@ -781,18 +795,27 @@ func TestProvider_themed500FallsBackWhenThePageFailsToRender(t *testing.T) {
 		t.Errorf("GET /boom = %d, want 500", rec.Code)
 	}
 
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		t.Errorf("broken 500 page Content-Type = %q, want application/json (echo default)", ct)
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, echo.MIMEApplicationProblemJSON) {
+		t.Errorf("broken 500 page Content-Type = %q, want application/problem+json", ct)
 	}
 
-	if strings.Contains(rec.Body.String(), "{{template") || strings.Contains(rec.Body.String(), "no such template") {
-		t.Errorf("GET /boom leaked a template error body: %.200q", rec.Body.String())
+	if strings.Contains(rec.Body.String(), "{{template") || strings.Contains(rec.Body.String(), "no such template") || strings.Contains(rec.Body.String(), "kaboom") {
+		t.Errorf("GET /boom leaked a template or internal error body: %.200q", rec.Body.String())
+	}
+
+	var problem web.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem: %v", err)
+	}
+
+	if problem.Status != http.StatusInternalServerError || problem.Code != "internal" || problem.Kind != "internal" || problem.Detail != hexerrors.DefaultInternalMessage {
+		t.Errorf("GET /boom problem = %+v", problem)
 	}
 }
 
-func TestProvider_fallsBackToEchoErrorHandlingWithoutA500Page(t *testing.T) {
+func TestProvider_fallsBackToSharedProblemHandlingWithoutA500Page(t *testing.T) {
 	// The fixture theme ships no 500 template: boot still succeeds and the
-	// server keeps echo's default error handling.
+	// shared hex/web error boundary renders problem+json for 5xx responses.
 	stub, _, _ := boot(t, false, false)
 
 	e := stub.server.Echo()
@@ -806,13 +829,120 @@ func TestProvider_fallsBackToEchoErrorHandlingWithoutA500Page(t *testing.T) {
 			t.Errorf("GET %s = %d, want 500", path, rec.Code)
 		}
 
-		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-			t.Errorf("GET %s Content-Type = %q, want application/json (echo default)", path, ct)
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, echo.MIMEApplicationProblemJSON) {
+			t.Errorf("GET %s Content-Type = %q, want application/problem+json", path, ct)
 		}
 
 		if strings.Contains(rec.Body.String(), "Something went wrong") {
 			t.Errorf("GET %s rendered a themed 500 without a 500 template", path)
 		}
+
+		if strings.Contains(rec.Body.String(), "kaboom") {
+			t.Errorf("GET %s leaked error text: %s", path, rec.Body.String())
+		}
+
+		var problem web.Problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+			t.Fatalf("GET %s decode problem: %v", path, err)
+		}
+
+		if problem.Status != http.StatusInternalServerError || problem.Title != "Internal Server Error" || problem.Code != "internal" || problem.Kind != "internal" || problem.Detail != hexerrors.DefaultInternalMessage {
+			t.Errorf("GET %s problem = %+v", path, problem)
+		}
+	}
+}
+
+func TestProvider_themed500ReportsOnceThroughSharedBoundary(t *testing.T) {
+	stub, _, _ := boot(t, false, false, withErrorPage(t, "testdata/theme500"))
+
+	var (
+		mu      sync.Mutex
+		reports []web.ErrorReport
+	)
+
+	stub.server.SetErrorReporter(func(report web.ErrorReport) {
+		mu.Lock()
+		defer mu.Unlock()
+		reports = append(reports, report)
+	})
+
+	e := stub.server.Echo()
+	e.GET("/boom", func(c *echo.Context) error { return errors.New("kaboom") })
+	e.GET("/panic", func(c *echo.Context) error { panic("secret kaboom") })
+	e.GET("/gone", func(c *echo.Context) error { return echo.NewHTTPError(http.StatusNotFound, "gone") })
+	e.GET("/conflict", func(c *echo.Context) error {
+		return hexerrors.Conflict("widget.out_of_stock", "insufficient stock for {sku}").With("sku", "A-1")
+	})
+
+	request := func(path, requestID string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set(echo.HeaderXRequestID, requestID)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		return rec
+	}
+
+	boom := request("/boom", "req-boom")
+	panicRec := request("/panic", "req-panic")
+	gone := request("/gone", "req-gone")
+	conflict := request("/conflict", "req-conflict")
+
+	if boom.Code != http.StatusInternalServerError || !strings.HasPrefix(boom.Header().Get("Content-Type"), "text/html") {
+		t.Errorf("GET /boom = %d content-type=%q, want themed 500 HTML", boom.Code, boom.Header().Get("Content-Type"))
+	}
+
+	if panicRec.Code != http.StatusInternalServerError || !strings.HasPrefix(panicRec.Header().Get("Content-Type"), "text/html") {
+		t.Errorf("GET /panic = %d content-type=%q, want themed 500 HTML", panicRec.Code, panicRec.Header().Get("Content-Type"))
+	}
+
+	if strings.Contains(panicRec.Body.String(), "secret kaboom") {
+		t.Errorf("GET /panic leaked panic text: %.200q", panicRec.Body.String())
+	}
+
+	if gone.Code != http.StatusNotFound || !strings.HasPrefix(gone.Header().Get("Content-Type"), echo.MIMEApplicationProblemJSON) {
+		t.Errorf("GET /gone = %d content-type=%q, want problem+json", gone.Code, gone.Header().Get("Content-Type"))
+	}
+
+	if conflict.Code != http.StatusConflict || !strings.HasPrefix(conflict.Header().Get("Content-Type"), echo.MIMEApplicationProblemJSON) {
+		t.Errorf("GET /conflict = %d content-type=%q, want problem+json", conflict.Code, conflict.Header().Get("Content-Type"))
+	}
+
+	var conflictProblem web.Problem
+	if err := json.Unmarshal(conflict.Body.Bytes(), &conflictProblem); err != nil {
+		t.Fatalf("decode conflict problem: %v", err)
+	}
+
+	if conflictProblem.Code != "widget.out_of_stock" || conflictProblem.Kind != "conflict" || conflictProblem.Detail != "insufficient stock for A-1" || conflictProblem.RequestID != "req-conflict" {
+		t.Errorf("GET /conflict problem = %+v", conflictProblem)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	if len(reports) != 4 {
+		t.Fatalf("reporter calls = %d, want 4 (once per error)", len(reports))
+	}
+
+	byRequest := map[string]web.ErrorReport{}
+	for _, report := range reports {
+		byRequest[report.Context.RequestID] = report
+	}
+
+	if report := byRequest["req-boom"]; report.Problem.Status != http.StatusInternalServerError || report.Context.Recovered {
+		t.Errorf("boom report = %+v", report)
+	}
+
+	if report := byRequest["req-panic"]; !report.Context.Recovered || len(report.Context.Stack) == 0 || report.Problem.Status != http.StatusInternalServerError {
+		t.Errorf("panic report = %+v", report)
+	}
+
+	if report := byRequest["req-gone"]; report.Problem.Status != http.StatusNotFound || report.Problem.Code != "not_found" || report.Context.Recovered {
+		t.Errorf("gone report = %+v", report)
+	}
+
+	if report := byRequest["req-conflict"]; report.Problem.Status != http.StatusConflict || report.Envelope.Code != "widget.out_of_stock" {
+		t.Errorf("conflict report = %+v", report)
 	}
 }
 

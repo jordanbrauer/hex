@@ -3,8 +3,10 @@
 // It registers selected model actions (index, show, store, update, destroy,
 // and custom actions) on a hex/web Server's *echo.Echo instance, binds
 // path/query/header/body input from cached model metadata and httpx tags,
-// validates and executes through the shared model dispatcher, encodes typed
-// errors as RFC 9457 application/problem+json, and programmatically serves an
+// validates and executes through the shared model dispatcher, returns typed
+// errors to hex/web's shared error boundary (which renders RFC 9457
+// application/problem+json through the same normalization, mapping, and
+// reporting path as every other route), and programmatically serves an
 // OpenAPI 3.1 document at a configurable spec path (default /openapi.json).
 //
 // The adapter is package-only: mount it from an application provider onto the
@@ -27,6 +29,7 @@ import (
 	"github.com/jordanbrauer/hex/model"
 	"github.com/jordanbrauer/hex/model/internal/httpfield"
 	"github.com/jordanbrauer/hex/model/openapi"
+	"github.com/jordanbrauer/hex/web"
 )
 
 // DefaultSpecPath is where the adapter serves its OpenAPI document when
@@ -34,7 +37,8 @@ import (
 const DefaultSpecPath = "/openapi.json"
 
 // Server is the subset of hex/web.Server the adapter needs. *web.Server
-// satisfies it without importing hex/web into this package.
+// satisfies it, and the adapter reuses hex/web's shared Problem/error boundary
+// per ADR-0036.
 type Server interface {
 	Echo() *echo.Echo
 }
@@ -208,7 +212,7 @@ func (a *Adapter) Mount(server Server, middleware ...echo.MiddlewareFunc) error 
 		route := echo.Route{
 			Method:      plan.method,
 			Path:        plan.echoPath,
-			Handler:     a.handler(plan),
+			Handler:     a.routeHandler(server, plan),
 			Middlewares: middleware,
 		}
 
@@ -231,6 +235,27 @@ func (a *Adapter) Mount(server Server, middleware ...echo.MiddlewareFunc) error 
 	}
 
 	return nil
+}
+
+// routeHandler returns the action handler. On a hex/web Server, handler errors
+// flow to the Server's shared error boundary (mapping, reporting, renderer, and
+// panic-recovery contract) through Echo's HTTPErrorHandler. On any other Server
+// implementing Echo() *echo.Echo, the adapter still renders through the shared
+// web.WriteError/problem writer so the RFC 9457 shape stays compatible.
+func (a *Adapter) routeHandler(server Server, plan routePlan) echo.HandlerFunc {
+	handler := a.handler(plan)
+	if _, ok := server.(*web.Server); ok {
+		return handler
+	}
+
+	return func(c *echo.Context) error {
+		err := handler(c)
+		if err == nil {
+			return nil
+		}
+
+		return web.WriteError(c, err)
+	}
 }
 
 func (a *Adapter) specHandler() echo.HandlerFunc {

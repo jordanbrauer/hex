@@ -454,9 +454,11 @@ Errors returned from actions are wrapped in `*model.Error`, which embeds a
 | `Unwrap()` | The underlying `hex/errors` error. |
 
 Each projection maps this taxonomy to its own response shape: HTTP returns
-`application/problem+json` with `model`, `action`, and `fields`; Lua returns
-`(nil, err)` with the same context; MCP returns a tool error; CLI returns the
-error through Cobra. The model layer never imports a transport to do that.
+`application/problem+json` through the shared `hex/web` boundary with `code`,
+`kind`, `fields`, public `attrs`/`details`, and `model`/`action` context; Lua
+returns `(nil, err)` with the same context; MCP returns a tool error; CLI
+returns the error through Cobra. The model layer never imports a transport to
+do that.
 
 ## Repository ports
 

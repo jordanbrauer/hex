@@ -134,25 +134,39 @@ RFC 9457 `application/problem+json` with this shape:
   "status": 422,
   "detail": "model Widget action store: validation failed: name: ...",
   "instance": "/widgets",
-  "model": "Widget",
-  "action": "store",
+  "code": "invalid_argument",
+  "kind": "invalid_argument",
+  "retryable": false,
   "fields": [
     { "field": "name", "path": ["name"], "code": "required", "message": "..." }
-  ]
+  ],
+  "attrs": { "sku": "A-1" },
+  "details": { "hint": "retry later" },
+  "model": "Widget",
+  "action": "store",
+  "request_id": "req-123",
+  "trace_id": "0102030405060708090a0b0c0d0e0f10"
 }
 ```
 
 `Model`, `Action`, and `Fields` are populated from `*model.Error`; `Instance` is
-the request path. `Fields` uses the shared `hex/errors.FieldError` shape
+the request path; `Code`, `Kind`, `Retryable`, `Attrs`, and `Details` come from
+the canonical `hex/errors` envelope; and `RequestID`/`TraceID` carry request
+correlation. `Fields` uses the shared `hex/errors.FieldError` shape
 (see [[Errors]]). Binding failures (malformed JSON, wrong types, missing path
-parameters, non-object bodies) are `400`. Status mapping follows `hex/errors`:
-validation failures are `422`, typed codes map to `400`, `401`, `403`, `404`,
-`409`, `429`, `500`, `503`, or `504`, and unknown failures fall back to `500`.
-The generated OpenAPI operations document these problem responses through the
-`Problem` and `FieldError` component schemas. ADR-0036 plans a shared `hex/web`
-error/recovery boundary that reuses `hex/errors` normalization and the
-wire-safe `ErrorEnvelope`; this adapter keeps its current problem writer until
-that boundary lands.
+parameters, non-object bodies) are canonical invalid-argument errors that render
+`400`. Status mapping follows `hex/errors` and the shared [[HTTP server]]
+boundary: validation failures with fields are `422`, typed codes map to `400`,
+`401`, `403`, `404`, `409`, `429`, `500`, `503`, or `504`, unknown failures fall
+back to `500`, and application code mappings configured on the server/provider
+override those defaults.
+
+The adapter does not own a separate problem writer: its `Problem` type is a
+type alias for `web.Problem`, and route handlers return typed errors to the
+`hex/web` boundary so normalization, custom mapping, panic recovery, and the
+single per-error report run through the same path as every other route. The
+generated OpenAPI operations document these problem responses through the
+shared `Problem` and `FieldError` component schemas.
 
 ## Programmatic OpenAPI 3.1
 

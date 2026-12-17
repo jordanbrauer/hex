@@ -570,8 +570,8 @@ Its lifecycle is deliberate:
   hook registry, and binds the site lazily. No site is built yet.
 - **Boot** freezes the registry, adds the Lua block extension when present,
   resolves the asset set, builds the first snapshot, mounts the routes, installs
-  the themed 5xx handler, registers the site's MCP tools when `mcp` is bound, and
-  runs `serve.started`.
+  the shared-boundary 5xx theme renderer, registers the site's MCP tools when
+  `mcp` is bound, and runs `serve.started`.
 - **Reload** rebuilds the site and renderer from the same source, swaps them
   atomically, closes the retired site's index, and runs `site.reloaded`. A
   failed reload keeps the previous snapshot serving.
@@ -628,8 +628,14 @@ A served site mounts these routes on the `hex/web` server:
 
 HTML responses carry `Cache-Control: no-cache`. Every handler reads the live
 snapshot, so a reload changes what the URL serves without re-mounting routes.
-When the theme ships a `500` template, 5xx responses render it through the
-current snapshot; without one, the server keeps its default error handling.
+When the theme ships a `500` template, the provider installs a `hex/web` error
+renderer that renders it through the current snapshot for 5xx responses while
+delegating normalization, reporting, and correlation to the shared HTTP error
+boundary. Non-5xx errors, a theme without a `500` template, and template render
+failures fall back to the boundary's RFC 9457 `application/problem+json`
+response (see [[HTTP server]]). Raw Echo controllers mounted on the same server
+share that boundary, so non-HTML routes get problem+json unless the theme's 500
+renderer applies.
 
 `hex gen docs` writes the same pages as files:
 

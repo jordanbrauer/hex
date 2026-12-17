@@ -1,6 +1,6 @@
 ---
 title: Validation
-summary: "The zog-backed schema validator: builders, Parse and Validate, issue shapes, ToError with shared FieldErrors and hex/errors codes, and mapping validation failures to HTTP 400."
+summary: "The zog-backed schema validator: builders, Parse and Validate, issue shapes, ToError with shared FieldErrors and hex/errors codes, and rendering validation failures as canonical errors / HTTP problem+json."
 aliases: [validate, hex/validate, validation, schema, validator, zog, input validation]
 tags: [reference, validation]
 verified_until: 2027-06-08
@@ -177,10 +177,7 @@ keep an issue list for later, hand it back when you are done with
 
 ## Mapping to HTTP
 
-`hex/errors.HTTPStatus` maps `CodeInvalidArgument` (kind `invalid_argument`) to 400. `hex/web` does not
-currently install a code-to-status mapper, so the handler does it explicitly
-(ADR-0036's planned shared HTTP boundary will reuse `hex/errors` directly; see
-[[Errors]]):
+`hex/errors.HTTPStatus` maps `CodeInvalidArgument` (kind `invalid_argument`) to 400. `hex/web` installs the shared HTTP error boundary (ADR-0036): a `validate.ToError` result returned from a handler renders RFC 9457 `application/problem+json` with `422`/`Validation Failed` and structured `fields`, no hand-written status mapping required (see [[Errors]] and [[HTTP server]]):
 
 ```go
 package handler
@@ -191,7 +188,6 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	hexerrors "github.com/jordanbrauer/hex/errors"
 	"github.com/jordanbrauer/hex/validate"
 )
 
@@ -214,9 +210,7 @@ func PostSignup(c *echo.Context) error {
 
 	issues := signup.Validate(&in)
 	if len(issues) > 0 {
-		err := validate.ToError(issues)
-
-		return echo.NewHTTPError(hexerrors.HTTPStatus(err), err.Error())
+		return validate.ToError(issues)
 	}
 
 	return c.JSON(http.StatusCreated, in)
@@ -224,10 +218,12 @@ func PostSignup(c *echo.Context) error {
 ```
 
 Validate before the first body write: once a response is committed, its status
-and headers cannot change (see [[HTTP server]]). For a uniform policy — every
-`hex/errors` code mapped in one place — install an `HTTPErrorHandler` on
-`Echo()` that calls `hexerrors.HTTPStatus`; the handler above then returns the
-typed error directly.
+and headers cannot change (see [[HTTP server]]). On a `hex/web` server the shared
+error boundary already maps canonical errors to RFC 9457 `application/problem+json`
+(validation fields become `422` with structured `fields`), so handlers can return
+`validate.ToError(issues)` directly. Configure per-code status/title overrides
+with `web.Options.ErrorMapping` or `web/provider.Provider.ErrorMapping` instead
+of hand-wrapping errors in `echo.NewHTTPError`.
 
 ## Example
 
@@ -267,7 +263,6 @@ func handle(c *echo.Context) error {
 		err := validate.ToError(issues)
 		fmt.Println("code:", hexerrors.CodeOf(err), "suggested status:", hexerrors.HTTPStatus(err))
 
-		// hex/web installs no code-to-status mapping; do it here.
 		return echo.NewHTTPError(hexerrors.HTTPStatus(err), err.Error())
 	}
 
@@ -305,7 +300,7 @@ response: 400 {"message":"email: must be a valid email; age: number must be grea
 | `ToError` result inspected with `hex/errors.CodeOf` | `invalid_argument`. |
 | `ToError` result inspected with `hex/errors.FieldsOf` | One `FieldError` per issue with field, path, code, and message. |
 | Handler returns the raw issue list as an error | It is not an `error`; the handler must call `ToError` first. |
-| Handler returns the error unmodified | Echo renders a 500, not a 400 — map the code to a status yourself. |
+| Handler returns the error unmodified on bare `echo.New()` | Echo renders a 500, not a 400 — use `hex/web` or map the status yourself. On `hex/web`, canonical errors render problem+json (`422` with fields for validation). |
 
 ## Threading and ownership
 

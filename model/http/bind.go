@@ -26,7 +26,7 @@ func (a *Adapter) handler(plan routePlan) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		input, err := a.bindRequest(c, plan)
 		if err != nil {
-			return writeProblem(c, err)
+			return err
 		}
 
 		output, err := a.dispatcher.Invoke(c.Request().Context(), model.Invocation{
@@ -35,7 +35,7 @@ func (a *Adapter) handler(plan routePlan) echo.HandlerFunc {
 			Input:  input,
 		})
 		if err != nil {
-			return writeProblem(c, err)
+			return err
 		}
 
 		return a.writeSuccess(c, plan, output)
@@ -794,12 +794,12 @@ func (a *Adapter) writeSuccess(c *echo.Context, plan routePlan, output any) erro
 
 	encoded, err := a.encodeValue(reflect.ValueOf(output))
 	if err != nil {
-		return writeProblem(c, fmt.Errorf("modelhttp: encode response: %w", err))
+		return fmt.Errorf("modelhttp: encode response: %w", err)
 	}
 
 	data, err := json.Marshal(encoded)
 	if err != nil {
-		return writeProblem(c, fmt.Errorf("modelhttp: encode response: %w", err))
+		return fmt.Errorf("modelhttp: encode response: %w", err)
 	}
 
 	return c.Blob(status, echo.MIMEApplicationJSON, data)
