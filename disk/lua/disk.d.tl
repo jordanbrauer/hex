@@ -6,46 +6,46 @@ local record disk
     --- Read the file at `path` and return its contents as a byte string.
     ---
     --- Returns `(content, nil)` on success. A missing file returns
-    --- `(nil, message)` with `disk: not found`; other driver failures return the
-    --- driver's message.
+    --- `(nil, errTable)` whose rendered message carries `disk: not found`; other
+    --- driver failures keep the driver message in the structured error table.
     ---@param path string
     ---@return string
-    ---@return string
-    get: function(path: string): (string, string)
+    ---@return any
+    get: function(path: string): (string, any)
     --- Write `content` to `path`, replacing any existing file.
     ---
     --- Missing parent directories are created. `content` is a byte string — Lua
     --- strings may hold any byte, including zeros, so binary files work without
-    --- encoding. Returns `(true, nil)` on success and `(nil, message)` when the
+    --- encoding. Returns `(true, nil)` on success and `(nil, errTable)` when the
     --- write fails or `path` is invalid.
     ---@param path string
     ---@param content string
     ---@return boolean
-    ---@return string
-    put: function(path: string, content: string): (boolean, string)
+    ---@return any
+    put: function(path: string, content: string): (boolean, any)
     --- Remove the file at `path`.
     ---
     --- Deleting a file that does not exist is not an error. Returns `(true, nil)`
-    --- on success and `(nil, message)` when the driver fails or `path` is invalid.
+    --- on success and `(nil, errTable)` when the driver fails or `path` is invalid.
     --- This is a file operation: directory removal is not bound yet.
     ---@param path string
     ---@return boolean
-    ---@return string
-    delete: function(path: string): (boolean, string)
+    ---@return any
+    delete: function(path: string): (boolean, any)
     --- Report whether `path` exists as a file or a directory.
     ---
-    --- Returns `(true, nil)` or `(false, nil)`, and `(nil, message)` when `path` is
+    --- Returns `(true, nil)` or `(false, nil)`, and `(nil, errTable)` when `path` is
     --- invalid or the driver fails.
     ---@param path string
     ---@return boolean
-    ---@return string
-    exists: function(path: string): (boolean, string)
+    ---@return any
+    exists: function(path: string): (boolean, any)
     --- List the immediate children of the directory at `prefix`, not recursively.
     ---
     --- `prefix` is optional: omit it, or pass `""` or `"."`, for the disk root.
     --- Returned names are relative to the disk root and forward-slash-separated,
     --- including the prefix (e.g. `"notes/a.txt"`). Returns an array table of
-    --- strings, and `(nil, message)` when the directory is missing or the driver
+    --- strings, and `(nil, errTable)` when the directory is missing or the driver
     --- fails.
     ---
     --- Teal's function types have no optional-argument syntax, so the generated
@@ -53,27 +53,27 @@ local record disk
     --- disk root.
     ---@param prefix string
     ---@return {string}
-    ---@return string
-    list: function(prefix: string): ({string}, string)
+    ---@return any
+    list: function(prefix: string): ({string}, any)
     --- Return a publicly reachable URL for `path`.
     ---
     --- Drivers with no URL scheme — including the local driver unless it was
-    --- configured with a URL prefix — return `(nil, message)` carrying
+    --- configured with a URL prefix — return `(nil, errTable)` carrying
     --- `disk: operation not supported by this driver`. A missing URL is reported
     --- as an error rather than an absent value, so scripts should treat this
     --- function as optional functionality.
     ---@param path string
     ---@return string
-    ---@return string
-    url: function(path: string): (string, string)
+    ---@return any
+    url: function(path: string): (string, any)
     --- Return the byte length of the file at `path`.
     ---
     --- Returns `(size, nil)` on success. A missing file, a directory, or a driver
-    --- failure returns `(nil, message)`.
+    --- failure returns `(nil, errTable)`.
     ---@param path string
     ---@return integer
-    ---@return string
-    size: function(path: string): (integer, string)
+    ---@return any
+    size: function(path: string): (integer, any)
     --- Return a handle table for the disk configured as `name`.
     ---
     --- The handle has the same `get`, `put`, `delete`, `exists`, `list`, `url`, and
@@ -94,12 +94,12 @@ local record disk
     --- ```
     ---
     --- The name is one of the application's configured disks, and the set is fixed at
-    --- boot. An unknown name returns `(nil, message)`; it never falls back to the
+    --- boot. An unknown name returns `(nil, errTable)`; it never falls back to the
     --- default disk, so a typo cannot write to the wrong backend.
     ---@param name string
     ---@return disk_handle
-    ---@return string
-    mount: function(name: string): (disk_handle, string)
+    ---@return any
+    mount: function(name: string): (disk_handle, any)
 end
 
 --- A handle to one configured disk, as returned by `disk.mount`.
@@ -109,13 +109,13 @@ end
 --- that disk, each returning the same `(value, err)` tuple. It holds no state
 --- beyond the disk it was built for, so separate handles can be used side by side.
 local record disk_handle
-    get: function(path: string): (string, string)
-    put: function(path: string, content: string): (boolean, string)
-    delete: function(path: string): (boolean, string)
-    exists: function(path: string): (boolean, string)
-    list: function(prefix: string): ({string}, string)
-    url: function(path: string): (string, string)
-    size: function(path: string): (integer, string)
+    get: function(path: string): (string, any)
+    put: function(path: string, content: string): (boolean, any)
+    delete: function(path: string): (boolean, any)
+    exists: function(path: string): (boolean, any)
+    list: function(prefix: string): ({string}, any)
+    url: function(path: string): (string, any)
+    size: function(path: string): (integer, any)
 end
 
 return disk

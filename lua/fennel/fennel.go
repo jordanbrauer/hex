@@ -20,7 +20,8 @@
 // # Framework module access
 //
 // Any Lua module registered via hex/lua.Environment.PreloadModule
-// (db, cache, config, log, env, events, queue, agent, and any
+// (db, cache, config, disk, env, errors, events, i18n, log, policy, queue,
+// search, site, ai, and any
 // consumer-added modules) is transparently visible from Fennel
 // source. Just require them like normal:
 //

@@ -96,8 +96,8 @@ func TestCatalogue_rendersModelTealStubsWithoutDatabaseAndKeepsManualEntries(t *
 		"local record widget",
 		"widget_id: string",
 		"label: string",
-		"show: function(widget_id: string): (widget, string)",
-		"store: function(input: widget_input): (widget, string)",
+		"show: function(widget_id: string): (widget, any)",
+		"store: function(input: widget_input): (widget, any)",
 		"list_query",
 	} {
 		if !strings.Contains(modelStub, want) {

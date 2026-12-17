@@ -20,6 +20,6 @@ log.info("running", { env = env.name })
 ```
 
 Every function returns the `(value, err)` tuple (ADR-0026): the result and
-`nil` on success, `nil` and a message on failure. The module has no failure
+`nil` on success, `nil` and a structured error table on failure. The module has no failure
 mode of its own — reading a captured value cannot fail — so the error slot is
 always `nil`; argument and runtime errors are the only way a call can fail.

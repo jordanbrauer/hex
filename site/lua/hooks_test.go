@@ -423,7 +423,7 @@ func TestFilter_contextTablesMatchDecision14(t *testing.T) {
 }
 
 func TestFilter_registrationMisuseIsReportedToLua(t *testing.T) {
-	// The fixture script asserts the (nil, message) tuple for an unknown hook
+	// The fixture script asserts the (nil, errTable) tuple for an unknown hook
 	// name, a filter registered as an action, and a non-integer priority.
 	built, _, _, err := buildWithHooks(t, "content", "naming")
 	if err != nil {
@@ -443,7 +443,7 @@ func TestFilter_withoutHookRegistryReportsMissingBinding(t *testing.T) {
 		local site = require("site")
 		local ok, err = site.filter("markdown.html", function(html, page) return html end)
 		assert(ok == nil and err ~= nil, "missing registry was accepted")
-		assert(string.find(err, "site.hooks"), "message: " .. tostring(err))
+		assert(string.find(tostring(err), "site.hooks"), "message: " .. tostring(err))
 	`, "no_hooks.lua")
 	if err != nil {
 		t.Fatalf("ExecString: %v", err)
@@ -463,7 +463,7 @@ func TestFilter_registrationAfterFreezeFails(t *testing.T) {
 		local site = require("site")
 		local ok, err = site.filter("markdown.html", function(html, page) return html end)
 		assert(ok == nil and err ~= nil, "registration after freeze was accepted")
-		assert(string.find(err, "frozen"), "message: " .. tostring(err))
+		assert(string.find(tostring(err), "frozen"), "message: " .. tostring(err))
 	`, "frozen.lua")
 	if err != nil {
 		t.Fatalf("ExecString: %v", err)

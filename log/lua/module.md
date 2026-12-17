@@ -15,6 +15,6 @@ if err ~= nil then error(err) end
 ```
 
 Every function returns the `(value, err)` tuple (ADR-0026): `true` and `nil`
-on success, `nil` and a message on failure. A call fails when the message is
+on success, `nil` and a structured error table on failure. A call fails when the message is
 missing or not a string, or when `attrs` is present but is not a table — a
 typo in the attributes argument fails loudly instead of logging nothing.

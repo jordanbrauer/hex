@@ -9,13 +9,13 @@ local record events
     --- argument; Lua tables arrive as `map[string]any` / `[]any`. Subscribers run
     --- synchronously, so their error becomes this call's error.
     ---
-    --- Returns `true` and `nil` on success; `(nil, message)` when no emitter is
+    --- Returns `true` and `nil` on success; `(nil, errTable)` when no emitter is
     --- configured, the name is missing or not a string, or a subscriber fails.
     ---@param name string
     ---@param payload any
     ---@return boolean
-    ---@return string
-    emit: function(name: string, payload: any): (boolean, string)
+    ---@return any
+    emit: function(name: string, payload: any): (boolean, any)
 end
 
 return events

@@ -156,22 +156,22 @@ func New(b Bindings) *hexlua.Module {
 		Func("given", b.given,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "given")),
 			hexlua.Params(stepParams...),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("when", b.when,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "when")),
 			hexlua.Params(stepParams...),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("then", b.then,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "then")),
 			hexlua.Params(stepParams...),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("step", b.step,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "step")),
 			hexlua.Params(stepParams...),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		)
 }
 

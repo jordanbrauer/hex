@@ -3,7 +3,7 @@ Run a query and return every matching row.
 Every row is a `{column = value}` table keyed by the query's column names, so
 the shape follows the statement rather than a declared schema. An empty
 result is an empty table, never `nil` — a query that matches nothing is not
-an error, and `(nil, message)` always means the call itself failed.
+an error, and `(nil, errTable)` always means the call itself failed.
 
 The positional arguments after `sql` are placeholder values:
 

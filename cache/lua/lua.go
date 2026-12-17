@@ -12,7 +12,7 @@
 //	local n, err = cache.increment("counter", 1)
 //
 // Every function follows the module-wide (value, err) convention: the
-// result and nil on success, nil and a message on failure. cache.get
+// result and nil on success, nil and a structured error table on failure. cache.get
 // reports a miss as (nil, nil) — distinct from an error.
 //
 // Values are strings on the Lua side; hex/cache stores raw []byte.
@@ -69,7 +69,7 @@ func New(b Bindings) *hexlua.Module {
 		Func("get", b.get,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "get")),
 			hexlua.Params(hexlua.Required("key", "string")),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("set", b.set,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "set")),
@@ -78,21 +78,21 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("value", "string"),
 				hexlua.Optional("ttl_seconds", "number"),
 			),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("delete", b.delete,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "delete")),
 			hexlua.Params(hexlua.Required("key", "string")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("has", b.has,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "has")),
 			hexlua.Params(hexlua.Required("key", "string")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("clear", b.clear,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "clear")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("increment", b.increment,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "increment")),
@@ -100,7 +100,7 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("key", "string"),
 				hexlua.Required("delta", "integer"),
 			),
-			hexlua.Returns("integer", "string"),
+			hexlua.Returns("integer", "any"),
 		)
 }
 

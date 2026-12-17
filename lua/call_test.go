@@ -140,7 +140,13 @@ func TestCall_decodeErrorsNameFunctionArgumentAndPath(t *testing.T) {
 		local function want(call, expected)
 			local v, err = call()
 			if v ~= nil then error("value not nil") end
-			if err ~= expected then error("err=" .. tostring(err)) end
+			if type(err) ~= "table" then error("err type=" .. type(err)) end
+			if err.code ~= "internal" or err.kind ~= "internal" then
+				error("err metadata=" .. tostring(err.code) .. "," .. tostring(err.kind))
+			end
+			if err.message ~= expected or tostring(err) ~= expected then
+				error("err=" .. tostring(err))
+			end
 		end
 
 		want(function() return decode.required() end,
@@ -178,7 +184,7 @@ func TestCall_optDecodeLeavesOutUntouchedWhenAbsent(t *testing.T) {
 		if given ~= "alice" then error("given=" .. tostring(given)) end
 
 		local _, err = decode.optional({ timeout_ms = "x" })
-		if err ~= "decode.optional: argument #1: conv: decode: timeout_ms: want integer, got string" then
+		if err == nil or err.message ~= "decode.optional: argument #1: conv: decode: timeout_ms: want integer, got string" then
 			error("err=" .. tostring(err))
 		end
 	`, "decode_optional.lua")
@@ -326,7 +332,7 @@ func TestCall_argValuesConvertsTheVariadicTail(t *testing.T) {
 
 		-- A value lua/conv cannot represent names the failing position.
 		local _, cerr = tail.convert(1, function() end)
-		if cerr ~= "tail.convert: argument #2: conv: unsupported Lua type function" then
+		if cerr == nil or cerr.message ~= "tail.convert: argument #2: conv: unsupported Lua type function" then
 			error("cerr=" .. tostring(cerr))
 		end
 
@@ -356,7 +362,7 @@ func TestCall_decodeReportsCyclicTable(t *testing.T) {
 
 		local v, err = decode.recursive(cyclic)
 		if v ~= nil then error("value not nil") end
-		if err ~= "decode.recursive: argument #1: conv: decode: self: cyclic table" then
+		if err == nil or tostring(err) ~= "decode.recursive: argument #1: conv: decode: self: cyclic table" then
 			error("err=" .. tostring(err))
 		end
 	`, "decode_cyclic.lua")

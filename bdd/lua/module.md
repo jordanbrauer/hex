@@ -56,7 +56,7 @@ Teal step files type-check against ambient global declarations for `Given`,
 `require("bdd")` remains available as an advanced, programmatic authoring
 module with the same four functions (`given`, `when`, `then`, `step`) under
 the module-wide `(value, err)` tuple convention (ADR-0026): `true` and `nil`
-on success, `nil` and a message when the expression does not compile, the
+on success, `nil` and a structured error table when the expression does not compile, the
 function is missing, the options table is invalid, or the module is not bound
 to a suite. Because `then` is a Lua and Teal reserved word, call it as
 `bdd["then"](...)` or use `bdd.step`.

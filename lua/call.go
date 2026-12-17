@@ -16,7 +16,7 @@ import (
 //
 // Accessors return errors rather than raising Lua errors, so a handler can
 // hand them back through the (value, err) tuple and the caller sees
-// (nil, message). Missing and nil arguments are both treated as absent.
+// (nil, errTable). Missing and nil arguments are both treated as absent.
 type Call struct {
 	// L is the live gopher-lua state. Exported as an escape hatch for
 	// handlers that need more than the typed accessors.

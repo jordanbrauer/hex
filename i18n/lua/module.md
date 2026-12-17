@@ -23,7 +23,7 @@ domain explicitly. The `c` variants (`tc`, `tnc`) disambiguate a msgid with
 a context, for words that translate differently by meaning.
 
 Every function returns the `(value, err)` tuple: the result and `nil` on
-success, `nil` and a message on failure. A missing translation is not an
+success, `nil` and a structured error table on failure. A missing translation is not an
 error — gettext returns the msgid unchanged — so `i18n.is_translated` is how
 a script tells a real translation from a passthrough.
 

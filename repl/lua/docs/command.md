@@ -16,6 +16,6 @@ end)
 if err ~= nil then error(err) end
 ```
 
-Returns `true` and `nil` on success; `(nil, message)` for an empty/duplicate
+Returns `true` and `nil` on success; `(nil, errTable)` for an empty/duplicate
 name, a name reserved by a built-in command, a non-function callback, or an
 unconfigured command registry.

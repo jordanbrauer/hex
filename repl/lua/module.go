@@ -53,7 +53,7 @@ func NewModule(b Bindings) *hexlua.Module {
 				hexlua.Required("key", "string"),
 				hexlua.Required("fn", "(function(ctx: any): string)"),
 			),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("command", b.command,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "command")),
@@ -62,7 +62,7 @@ func NewModule(b Bindings) *hexlua.Module {
 				hexlua.Required("description", "string"),
 				hexlua.Required("fn", "(function(ctx: any, args: {string}): string)"),
 			),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("hud", b.hud,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "hud")),
@@ -71,7 +71,7 @@ func NewModule(b Bindings) *hexlua.Module {
 				hexlua.Required("fn", "(function(ctx: any): string)"),
 				hexlua.Optional("options", "{string:any}"),
 			),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("on", b.on,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "on")),
@@ -79,7 +79,7 @@ func NewModule(b Bindings) *hexlua.Module {
 				hexlua.Required("event", "string"),
 				hexlua.Required("fn", "(function(ev: any))"),
 			),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		)
 }
 

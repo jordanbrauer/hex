@@ -241,10 +241,13 @@ instead of recursing until the process dies.
 
 ## The `(value, err)` convention
 
-Every module function returns two Lua values: the result and an error message.
-On success the second value is `nil`; on failure the first is `nil` and the
-second is the message. Go handlers express that with `(lua.Value, error)` —
-returning a non-nil error becomes `(nil, message)`.
+Every module function returns two Lua values: the result and a structured error
+table (or `nil`). On success the second value is `nil`; on failure the first is
+`nil` and the second is an error table carrying `code`, `kind`, `message`,
+`attrs`, `fields`, `details`, `retryable`, and `visibility`, with a metatable
+providing `__tostring`, `:with(attrs)`, and `:wrap(cause)`. Go handlers express
+that with `(lua.Value, error)` — returning a non-nil error becomes
+`(nil, errTable)` through the conversion seam.
 
 ```lua
 local value, err = cache.get("greeting")
@@ -254,6 +257,13 @@ end
 
 print(value)
 ```
+
+`err ~= nil` and `tostring(err)` keep working; code that previously treated
+`err` as a string must now use `err.message` or `tostring(err)` (the
+`require("errors")` module documents the table API on [[Errors]]). This
+string→table change is the deliberate pre-1.0 ABI migration from ADR-0036.
+Module Teal stubs type the error slot as `any`; Teal records are file-local, so
+the full `error` record is declared only in the `require("errors")` stub.
 
 Multiple logical results travel in one table (`lua.Values`), not extra tuple
 elements. The descriptor rules and the `Call` accessors that read arguments are
@@ -287,21 +297,25 @@ tracebacks go to logs or the failure report.
 module and boundary adapters build on:
 
 - `ErrorInfo` / `ErrorInfoOf(err)` project any Go error (including custom
-  `Coded`/`Kinded`/`Fielded` errors) to code, kind, public message, fields, attrs,
-  details, retryability, visibility, and local traceback.
+  `Coded`/`Kinded`/`Fielded` errors) to code, kind, message, template, fields,
+  attrs, details, retryability, visibility, and local traceback. Plain Go errors
+  keep their local message for the trusted Lua table while their public envelope
+  stays generic; boundary errors keep their `lua.message` local text.
 - `ErrorToLua(L, err)` / `ErrorInfoToLua(L, info)` render the structured Lua
   error table shape (`code`, `kind`, `message`, `fields`, `attrs`, `details`,
-  `retryable`, `visibility`, `__tostring`). Traceback, cause, and internal-only
-  attributes are never encoded.
+  `retryable`, `visibility`) with the `__tostring`, `:with(attrs)`, and
+  `:wrap(cause)` metatable methods. Traceback, Go cause, and internal-only
+  attributes are never encoded; internal-visibility tables suppress attrs,
+  fields, and details.
 - `ErrorFromLua(value)` converts a structured table back to a canonical Go
-  error; raw strings/values map to `lua.raw` internal errors. `lua.Nil` maps to
-  nil.
+  error (preserving `:wrap` causes); raw strings/values map to `lua.raw`
+  internal errors. `lua.Nil` maps to nil.
 
-Module `Handler` errors currently keep the pre-1.0 string `(value, err)` ABI
-while routing through the seam, preserving canonical code/kind in the legacy
-string; the `require("errors")` table ABI and module-binding switch land in a
-follow-up structured errors task. `lua.Raw` functions own their own stack/error behavior inside the
-protected VM call.
+Module `Handler` errors return structured Lua error tables in the `(value, err)`
+tuple; raw Lua errors map to canonical internal `lua.raw`/`lua.runtime` errors
+with local traceback. `lua.Raw` functions own their own stack/error behavior
+inside the protected VM call. See [[Errors]] for the Lua-facing module and the
+pre-1.0 string→table ABI migration notes.
 
 ### Trusted Lua and recover limits
 
@@ -373,7 +387,8 @@ rejects parallel scenarios, and view scripts pool one state per concurrent call.
   the tuple convention, and `conv`.
 - ADR-0017 (`docs/adr/0017-lua-plugin-discovery.md`) — the plugin layer built
   on this runtime.
-- Tests: `lua/lua_test.go`, `lua/teal/teal_test.go`,
-  `lua/fennel/` (compiler), `lua/conv/conv_test.go`, `lua/conv/decode_test.go`
+- Tests: `lua/lua_test.go`, `lua/errors_test.go`, `lua/teal/teal_test.go`,
+  `lua/fennel/` (compiler), `lua/conv/conv_test.go`, `lua/conv/decode_test.go`,
+  `errors/lua/lua_test.go`
 - Related: [[Lua bindings]], [[Lua plugins]], [[REPL]], [[Providers]],
   [[Lua scripting and REPL]]

@@ -16,7 +16,7 @@
 // (rare) can install the module again.
 //
 // Every function follows the module-wide (value, err) convention recorded in
-// ADR-0026: the result and nil on success, nil and a message on failure.
+// ADR-0026: the result and nil on success, nil and a structured error table on failure.
 // `env.name` stays a plain module field so it can be interpolated without a
 // call — log.info("running", { env = env.name }) — and it reports the same
 // value as env.current().
@@ -69,19 +69,19 @@ func New(b Bindings) *hexlua.Module {
 		Field("name", "string", string(b.Environment)).
 		Func("current", b.current,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "current")),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("is_development", b.isDevelopment,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "is_development")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("is_test", b.isTest,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "is_test")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("is_production", b.isProduction,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "is_production")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		)
 }
 

@@ -24,15 +24,20 @@ type Values []any
 // arguments and returns the single value to push plus an error.
 //
 // The module builder emits Lua's (value, err) tuple for every typed function:
-// an error becomes (nil, errValue); success pushes (value, nil). The error goes
-// through the canonical Lua/Go conversion seam (ErrorInfoOf/legacyModuleError)
-// so canonical *errors.Error and Coded/Kinded/Fielded errors keep their
-// code/kind; until the structured errors module switches the tuple to tables,
-// the value is still the pre-1.0 string rendering with its canonical code/kind
-// preserved. A panic in a typed handler is recovered at the callback boundary
-// and returned as the same canonical internal error tuple, never escaping.
-// Handlers that need full control over the stack use the Raw function option
-// instead; raw functions own their stack and error behavior.
+// an error becomes (nil, errTable); success pushes (value, nil). The error is
+// converted through the canonical Lua/Go conversion seam (ErrorInfoOf/ErrorToLua)
+// into a structured Lua error table carrying code, kind, message, fields,
+// attrs, details, retryability, and visibility, so canonical *errors.Error and
+// Coded/Kinded/Fielded errors keep their metadata. A panic in a typed handler
+// is recovered at the callback boundary and returned as the same canonical
+// internal error tuple, never escaping; its local traceback/stack is never
+// encoded in the table. Handlers that need full control over the stack use the
+// Raw function option instead; raw functions own their stack and error behavior.
+//
+// Moving err from a plain string to a structured table is the deliberate
+// pre-1.0 ABI change recorded in ADR-0036/doc-15: err ~= nil and tostring(err)
+// keep working, while code that treated err as a string must use err.message
+// or tostring(err).
 type Handler func(c *Call) (Value, error)
 
 // Param describes one function argument for schema and stub generation.
@@ -243,7 +248,7 @@ type Module struct {
 // fluent Func helper:
 //
 //	module := lua.NewModule("cache").
-//		Func("get", b.get, lua.Params(lua.Required("key", "string")), lua.Returns("string", "string")).
+//		Func("get", b.get, lua.Params(lua.Required("key", "string")), lua.Returns("string", "any")).
 //		Func("set", b.set)
 func NewModule(name string) *Module {
 	return &Module{Name: name}
@@ -278,7 +283,7 @@ func (m *Module) Func(name string, handler Handler, opts ...FuncOption) *Module 
 // declaration order, and Loader sets each one on the module table:
 //
 //	module.Field("name", "string", string(b.Environment)).
-//	Func("current", b.current, lua.Returns("string", "string"))
+//	Func("current", b.current, lua.Returns("string", "any"))
 //
 // This is how a module exposes a constant next to its functions (env.name) —
 // the Lua-visible counterpart of a Go struct field rather than a method.
@@ -406,7 +411,8 @@ func (m *Module) Install(env *Environment) error {
 }
 
 // bind turns a Function descriptor into the gopher-lua function the module
-// table holds, applying the (value, err) tuple convention.
+// table holds, applying the (value, err) tuple convention with structured Lua
+// error tables on the error branch (ADR-0036).
 func (m *Module) bind(fn *Function) lua.LGFunction {
 	if fn.raw != nil {
 		return fn.raw
@@ -417,7 +423,7 @@ func (m *Module) bind(fn *Function) lua.LGFunction {
 	return func(L *lua.LState) int {
 		value, err := invokeModuleCallback(L, label, fn.handler)
 		if err != nil {
-			return pushTuple(L, lua.LNil, lua.LString(legacyModuleError(err)))
+			return pushTuple(L, lua.LNil, ErrorToLua(L, err))
 		}
 
 		return pushTuple(L, value, lua.LNil)

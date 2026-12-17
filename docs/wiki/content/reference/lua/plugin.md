@@ -119,7 +119,7 @@ ambiguous-entrypoint error, not a precedence rule.
 
 Every invocation creates a **fresh** `hex/lua` environment, so no state leaks
 between commands. That environment has the full Lua standard library (`os`,
-`io`, `require`, …), the `disk` and `log` modules preloaded, and these globals:
+`io`, `require`, …), the `disk`, `errors`, and `log` modules preloaded, and these globals:
 
 | Global | Shape | Purpose |
 |---|---|---|
@@ -151,12 +151,12 @@ tuple used by framework bindings.
 
 | Function | Returns |
 |---|---|
-| `disk.write(path, content)` | `(bytes, err)` |
-| `disk.append(path, content)` | `(bytes, err)` |
-| `disk.erase(path)` | `(err)` |
+| `disk.write(path, content)` | `(bytes, errTable)` — errTable is nil on success |
+| `disk.append(path, content)` | `(bytes, errTable)` |
+| `disk.erase(path)` | `errTable` or nil |
 | `disk.exists(path)` | boolean |
-| `disk.mkdir(path)` | `(err)` |
-| `disk.touch(path)` | `(err)` |
+| `disk.mkdir(path)` | `errTable` or nil |
+| `disk.touch(path)` | `errTable` or nil |
 
 `require("log")` is the same [[Logging]] module the framework installs
 (`log.debug`, `log.info`, `log.warn`, `log.error`), so plugin output can use
@@ -267,7 +267,7 @@ mechanisms:
 | Environment | The app's shared `"lua"` environment | A fresh environment per invocation |
 | Surface | A module descriptor with functions, fields, records | An ordinary script with globals |
 | Typing | Generated Teal stub, installed with the module | None; a Teal script declares what it uses |
-| Modules | Every module the app's providers installed | `disk`, `log`, plus `WithModule` opt-ins |
+| Modules | Every module the app's providers installed | `disk`, `errors`, `log`, plus `WithModule` opt-ins |
 | Installed by | A provider's `Register` | Directory discovery |
 | Callable from | The REPL and any script on the shared environment | The command line only |
 | Trust | Go code the app ships | Trusted repo-local code |
@@ -300,7 +300,7 @@ if err := plugin.LoadInto(root, group, []string{".hex/command"}, exec); err != n
 | `NewPlugin` | `func NewPlugin(dir string) (*Plugin, error)` | Reads `<dir>/config.toml`, validates `use`, and returns the manifest. |
 | `Plugin.Command` | `func (p *Plugin) Command(exec Executor) (*cobra.Command, error)` | Builds the command and its children, wiring `run.*` to `RunE` and `args.*` to `Args`. |
 | `LoadInto` | `func LoadInto(root *cobra.Command, group Group, dirs []string, exec Executor) error` | Discovers plugins under each directory in order and adds them to `root` under `group`. Existing names win. |
-| `NewRuntimeExecutor` | `func NewRuntimeExecutor(opts ...RuntimeOption) Executor` | The default executor: fresh environment, plugin globals, `disk`/`log`, then `ExecFile`. |
+| `NewRuntimeExecutor` | `func NewRuntimeExecutor(opts ...RuntimeOption) Executor` | The default executor: fresh environment, plugin globals, `disk`/`errors`/`log`, then `ExecFile`. |
 | `WithModule` | `func WithModule(name string, loader glua.LGFunction) RuntimeOption` | Preloads another `require()`-able module for every invocation. |
 | `Executor` | `func(path string, cmd *cobra.Command, args []string) error` | The seam: supply your own to change how scripts run. |
 

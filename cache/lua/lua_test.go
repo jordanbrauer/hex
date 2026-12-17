@@ -115,8 +115,8 @@ func TestNew_zeroBindingsBuildsSchemaWithoutTouchingBackend(t *testing.T) {
 		local v, err = cache.get("k")
 		if v ~= nil then error("expected nil value") end
 		if err == nil then error("expected an error") end
-		if not string.find(err, "no backend configured", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "no backend configured", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 	`, "cache_no_backend.lua")
 	if err != nil {
@@ -222,8 +222,8 @@ func TestCache_errorPathReturnsTuple(t *testing.T) {
 		local n, err6 = cache.increment("k", 1)
 		if n ~= nil or err6 == nil then error("increment did not fail as a tuple") end
 
-		if not string.find(err, "cache.get: backend down", 1, true) then
-			error("unexpected get message: " .. err)
+		if not string.find(tostring(err), "cache.get: backend down", 1, true) then
+			error("unexpected get message: " .. tostring(err))
 		end
 	`, "cache_errors.lua")
 	if err != nil {
@@ -239,19 +239,19 @@ func TestCache_argumentErrorsAreTuples(t *testing.T) {
 
 		local v, err = cache.get()
 		if v ~= nil then error("get() value not nil") end
-		if not string.find(err, "argument #1", 1, true) then
+		if not string.find(tostring(err), "argument #1", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 
 		local v2, err2 = cache.get(true)
 		if v2 ~= nil then error("get(true) value not nil") end
-		if not string.find(err2, "expected string", 1, true) then
+		if not string.find(tostring(err2), "expected string", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 
 		local i, err3 = cache.increment("k", "not-a-number")
 		if i ~= nil then error("increment value not nil") end
-		if not string.find(err3, "expected integer", 1, true) then
+		if not string.find(tostring(err3), "expected integer", 1, true) then
 			error("unexpected message: " .. tostring(err3))
 		end
 	`, "cache_args.lua")

@@ -223,19 +223,19 @@ func TestModule_reportsSqlErrorsAsTuples(t *testing.T) {
 
 		local rows, queryErr = db.query("SELECT * FROM does_not_exist")
 		if rows ~= nil then error("expected nil rows on sql error") end
-		if queryErr == nil or not string.find(queryErr, "^db%.query: ") then
+		if queryErr == nil or not string.find(tostring(queryErr), "^db%.query: ") then
 			error("query error: " .. tostring(queryErr))
 		end
 
 		local row, oneErr = db.query_one("SELECT * FROM does_not_exist")
 		if row ~= nil then error("expected nil row on sql error") end
-		if oneErr == nil or not string.find(oneErr, "^db%.query_one: ") then
+		if oneErr == nil or not string.find(tostring(oneErr), "^db%.query_one: ") then
 			error("query_one error: " .. tostring(oneErr))
 		end
 
 		local result, execErr = db.exec("INSERT INTO does_not_exist (x) VALUES (1)")
 		if result ~= nil then error("expected nil result on sql error") end
-		if execErr == nil or not string.find(execErr, "^db%.exec: ") then
+		if execErr == nil or not string.find(tostring(execErr), "^db%.exec: ") then
 			error("exec error: " .. tostring(execErr))
 		end
 	`, "sql_error_test.lua")
@@ -297,7 +297,8 @@ func TestTransaction_rollsBackOnCallbackError(t *testing.T) {
 		end)
 		if value ~= nil then error("expected nil after rollback, got " .. tostring(value)) end
 		if err == nil then error("expected err to be set") end
-		if not string.find(err, "^db%.transaction: callback: ") then error("err: " .. err) end
+		if err.code ~= "lua.raw" then error("err code: " .. tostring(err.code)) end
+		if not string.find(tostring(err), "intentional failure", 1, true) then error("err: " .. tostring(err)) end
 	`, "tx_rollback_test.lua")
 
 	var count int
@@ -342,7 +343,7 @@ func TestTransaction_requiresACallbackFunction(t *testing.T) {
 		local db = require("db")
 		local value, err = db.transaction(42)
 		if value ~= nil then error("expected nil value, got " .. tostring(value)) end
-		if err == nil or not string.find(err, "expected function") then
+		if err == nil or not string.find(tostring(err), "expected function") then
 			error("err: " .. tostring(err))
 		end
 	`, "tx_arg_test.lua")
@@ -357,14 +358,14 @@ func TestModule_reportsNoConnection(t *testing.T) {
 		for _, name in ipairs({"query", "query_one", "exec"}) do
 			local value, err = db[name]("SELECT 1")
 			if value ~= nil then error(name .. " returned a value without a connection") end
-			if err == nil or not string.find(err, "no connection") then
+			if err == nil or not string.find(tostring(err), "no connection") then
 				error(name .. ": " .. tostring(err))
 			end
 		end
 
 		local value, err = db.transaction(function() end)
 		if value ~= nil then error("transaction returned a value without a connection") end
-		if err == nil or not string.find(err, "no connection") then
+		if err == nil or not string.find(tostring(err), "no connection") then
 			error("transaction: " .. tostring(err))
 		end
 	`, "no_connection_test.lua")
@@ -383,7 +384,7 @@ func TestBindings_usesTheConfiguredContext(t *testing.T) {
 		local db = require("db")
 		local rows, err = db.query("SELECT 1")
 		if rows ~= nil then error("expected nil rows on a canceled context") end
-		if err == nil or not string.find(err, "context canceled") then
+		if err == nil or not string.find(tostring(err), "context canceled") then
 			error("err: " .. tostring(err))
 		end
 	`, "context_test.lua")

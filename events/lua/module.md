@@ -21,4 +21,4 @@ synchronously as part of `emit`, so a failing subscriber surfaces as the
 call's error.
 
 Every function returns the `(value, err)` tuple (ADR-0026): `true` and `nil`
-on success, `nil` and a message on failure.
+on success, `nil` and a structured error table on failure.

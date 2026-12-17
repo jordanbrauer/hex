@@ -165,10 +165,10 @@ func TestLog_attrsArgumentMustBeATable(t *testing.T) {
 
 		local ok, err = log.info("hello", "not a table")
 		if ok ~= nil then error("ok=" .. tostring(ok)) end
-		if not string.find(err, "argument #2", 1, true) then
+		if not string.find(tostring(err), "argument #2", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
-		if not string.find(err, "expected table", 1, true) then
+		if not string.find(tostring(err), "expected table", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 	`, "log_bad_attrs.lua")
@@ -186,13 +186,13 @@ func TestLog_messageArgumentErrorsAreTuples(t *testing.T) {
 
 		local ok, err = log.warn()
 		if ok ~= nil then error("ok=" .. tostring(ok)) end
-		if not string.find(err, "argument #1", 1, true) then
+		if not string.find(tostring(err), "argument #1", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 
 		local ok2, err2 = log.error(true)
 		if ok2 ~= nil then error("ok2=" .. tostring(ok2)) end
-		if not string.find(err2, "expected string", 1, true) then
+		if not string.find(tostring(err2), "expected string", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 	`, "log_bad_msg.lua")

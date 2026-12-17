@@ -205,19 +205,19 @@ func TestConfig_noStoreConfiguredIsAnErrorTuple(t *testing.T) {
 
 		local s, err = c.string("server.address")
 		if s ~= nil then error("string value=" .. tostring(s)) end
-		if not string.find(err, "no store configured", 1, true) then
+		if not string.find(tostring(err), "no store configured", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 
 		local ok, err2 = c.set("app.name", "x")
 		if ok ~= nil then error("set value=" .. tostring(ok)) end
-		if not string.find(err2, "no store configured", 1, true) then
+		if not string.find(tostring(err2), "no store configured", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 
 		local ns, err3 = c.namespaces()
 		if ns ~= nil then error("namespaces value=" .. tostring(ns)) end
-		if not string.find(err3, "no store configured", 1, true) then
+		if not string.find(tostring(err3), "no store configured", 1, true) then
 			error("unexpected message: " .. tostring(err3))
 		end
 	`, "config_unbound.lua")
@@ -236,7 +236,7 @@ func TestConfig_setConversionErrorIsATuple(t *testing.T) {
 
 		local ok, err = c.set("app.name", function() end)
 		if ok ~= nil then error("ok=" .. tostring(ok)) end
-		if not string.find(err, "conv:", 1, true) then
+		if not string.find(tostring(err), "conv:", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 	`, "config_set_conv.lua")
@@ -257,13 +257,13 @@ func TestConfig_argumentErrorsAreTuples(t *testing.T) {
 
 		local v, err = c.string()
 		if v ~= nil then error("value not nil") end
-		if not string.find(err, "argument #1", 1, true) then
+		if not string.find(tostring(err), "argument #1", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 
 		local h, err2 = c.has(true)
 		if h ~= nil then error("value not nil") end
-		if not string.find(err2, "expected string", 1, true) then
+		if not string.find(tostring(err2), "expected string", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 	`, "config_args.lua")

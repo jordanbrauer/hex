@@ -220,8 +220,11 @@ runtime errors, Go binding panics, and structured Lua error tables all become
 canonical step failures with the step expression, local traceback, and
 code/kind diagnostics, e.g. `features/steps/counter.lua:12: item count = 3, want
 4 ... [code=lua.raw kind=internal]`. A structured Lua error table keeps its
-application code/kind and message through the conversion seam. A Go panic from
-a Lua binding is also converted into a canonical step failure with its stack.
+application code/kind and message through the conversion seam. Each suite
+environment also installs the foundational `require("errors")` module, so steps
+can build and raise structured errors (or wrap a module's `(nil, errTable)`
+result with `errors.raise(err)`); see [[Errors]]. A Go panic from a Lua binding
+is also converted into a canonical step failure with its stack.
 
 Each suite owns one fresh `hex/lua` Environment. Lua steps never run in
 parallel (`WithRunInParallel` is rejected), and the shared state is owned by the
@@ -231,9 +234,9 @@ decision-6, and recover cannot stop infinite loops, OOM, or fatal runtime
 errors — those need test budgets or process isolation.
 
 `print` and the framework `log` module (`require("log")`, installed by
-default into each suite environment) are routed into the active step's
-`t.Log`, so script output appears in `go test` output without polluting the
-terminal.
+default into each suite environment alongside `errors`) are routed into the
+active step's `t.Log`, so script output appears in `go test` output without
+polluting the terminal.
 
 ## Go API
 

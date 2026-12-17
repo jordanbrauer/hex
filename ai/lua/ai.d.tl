@@ -49,8 +49,8 @@ local record ai
     ---@param text string
     ---@param opts {string:any}
     ---@return ai_response
-    ---@return string
-    ask: function(conversation_id: string, text: string, opts: {string:any}): (ai_response, string)
+    ---@return any
+    ask: function(conversation_id: string, text: string, opts: {string:any}): (ai_response, any)
     --- List the tools the agent's registry exposes.
     ---
     --- The result is a sorted array of tool names, or an empty table when the module
@@ -69,11 +69,11 @@ local record ai
     --- end
     --- ```
     ---@return {string}
-    ---@return string
-    tools: function(): ({string}, string)
+    ---@return any
+    tools: function(): ({string}, any)
     --- Drop a conversation's stored history.
     ---
-    --- Returns `true` when the history is gone and `(nil, message)` when the store
+    --- Returns `true` when the history is gone and `(nil, errTable)` when the store
     --- refuses. With no `ConversationStore` configured there is no history to drop and
     --- the call succeeds — a missing conversation is not an error, matching
     --- `ai.ConversationStore.Delete`.
@@ -86,8 +86,8 @@ local record ai
     --- ```
     ---@param conversation_id string
     ---@return boolean
-    ---@return string
-    forget: function(conversation_id: string): (boolean, string)
+    ---@return any
+    forget: function(conversation_id: string): (boolean, any)
 end
 
 --- Token usage for one `ai.ask` call.

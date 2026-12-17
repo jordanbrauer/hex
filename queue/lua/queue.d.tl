@@ -8,14 +8,14 @@ local record queue
     --- The backend assigns the message ID that `publish` returns. The body is
     --- written as raw bytes; JSON-encode structured data on the Lua side first.
     ---
-    --- Returns the message ID and `nil` on success; `(nil, message)` when no backend
+    --- Returns the message ID and `nil` on success; `(nil, errTable)` when no backend
     --- is configured, an argument is missing or not a string, or the backend rejects
     --- the publish.
     ---@param topic string
     ---@param body string
     ---@return string
-    ---@return string
-    publish: function(topic: string, body: string): (string, string)
+    ---@return any
+    publish: function(topic: string, body: string): (string, any)
 end
 
 return queue

@@ -15,7 +15,7 @@
 // module is on the follow-up list.
 //
 // Every function follows the module-wide (value, err) convention recorded in
-// ADR-0026: the published message ID and nil on success, nil and a message on
+// ADR-0026: the published message ID and nil on success, nil and a structured error table on
 // failure.
 package lua
 
@@ -70,7 +70,7 @@ func New(b Bindings) *hexlua.Module {
 			hexlua.Required("topic", "string"),
 			hexlua.Required("body", "string"),
 		),
-		hexlua.Returns("string", "string"),
+		hexlua.Returns("string", "any"),
 	)
 }
 

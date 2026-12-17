@@ -112,7 +112,7 @@ func TestMakeLua_writesTheBindingPackage(t *testing.T) {
 		"func New(b Bindings) *lua.Module",
 		`lua.NewModule("payment")`,
 		`lua.FuncDoc(docsFS, "greet")`,
-		`lua.Returns("string", "string")`,
+		`lua.Returns("string", "any")`,
 		"func (b Bindings) greet(c *lua.Call) (lua.Value, error)",
 		"c.OptDecode(2, &opts)",
 		"//go:embed payment.d.tl",
@@ -134,7 +134,7 @@ func TestMakeLua_writesTheBindingPackage(t *testing.T) {
 	mustContain(t, "payment/lua/payment.d.tl", mustRead(t, dir, "payment/lua/payment.d.tl"),
 		"Placeholder type stub for the `payment` Lua module",
 		"local record payment",
-		"greet: function(name: string, options: {string:any}): (string, string)",
+		"greet: function(name: string, options: {string:any}): (string, any)",
 		"return payment",
 	)
 

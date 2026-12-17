@@ -100,7 +100,7 @@ func TestProvider_luaFilterAndBlockReachTheServedSite(t *testing.T) {
 		local site = require("site")
 		local ok, err = site.filter("markdown.html", function(html, page) return html end)
 		assert(ok == nil and err ~= nil, "registration after Boot was accepted")
-		assert(string.find(err, "frozen"), "message: " .. tostring(err))
+		assert(string.find(tostring(err), "frozen"), "message: " .. tostring(err))
 	`, "after_boot.lua")
 	if err != nil {
 		t.Fatalf("post-Boot registration: %v", err)

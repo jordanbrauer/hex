@@ -33,8 +33,8 @@
 //	end)
 //
 // Every function follows the module-wide (value, err) convention: the result
-// and nil on success, nil and a message on failure. Only a thrown error
-// aborts a transaction; a returned (nil, message) tuple is the script's own
+// and nil on success, nil and a structured error table on failure. Only a thrown error
+// aborts a transaction; a returned (nil, errTable) tuple is the script's own
 // business.
 //
 // Positional query arguments travel through lua/conv: numbers become
@@ -130,19 +130,19 @@ func newModule(b Bindings, scoped bool) *hexlua.Module {
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "query")),
 			hexlua.Params(hexlua.Required("sql", "string")),
 			hexlua.Variadic(),
-			hexlua.Returns("{{string:any}}", "string"),
+			hexlua.Returns("{{string:any}}", "any"),
 		).
 		Func("query_one", b.queryOne,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "query_one")),
 			hexlua.Params(hexlua.Required("sql", "string")),
 			hexlua.Variadic(),
-			hexlua.Returns("{string:any}", "string"),
+			hexlua.Returns("{string:any}", "any"),
 		).
 		Func("exec", b.exec,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "exec")),
 			hexlua.Params(hexlua.Required("sql", "string")),
 			hexlua.Variadic(),
-			hexlua.Returns("exec_result", "string"),
+			hexlua.Returns("exec_result", "any"),
 		)
 
 	if !scoped {
@@ -154,7 +154,7 @@ func newModule(b Bindings, scoped bool) *hexlua.Module {
 			hexlua.Raw(b.transaction),
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "transaction")),
 			hexlua.Params(hexlua.Required("callback", "function(tx: db): any")),
-			hexlua.Returns("any", "string"),
+			hexlua.Returns("any", "any"),
 		)
 	}
 
@@ -287,11 +287,8 @@ func (b Bindings) exec(c *hexlua.Call) (hexlua.Value, error) {
 func (b Bindings) transaction(L *glua.LState) int {
 	fn, ok := L.Get(1).(*glua.LFunction)
 	if !ok {
-		L.Push(glua.LNil)
-		L.Push(glua.LString(fmt.Sprintf(
-			"db.transaction: argument #1: expected function, got %s", L.Get(1).Type())))
-
-		return 2
+		return pushError(L, fmt.Errorf(
+			"db.transaction: argument #1: expected function, got %s", L.Get(1).Type()))
 	}
 
 	// The caller's arguments are still on the stack; the tuple the handler
@@ -299,12 +296,12 @@ func (b Bindings) transaction(L *glua.LState) int {
 	L.SetTop(0)
 
 	if b.DB == nil {
-		return pushError(L, "db.transaction: no connection (register hex/db/provider first)")
+		return pushError(L, errors.New("db.transaction: no connection (register hex/db/provider first)"))
 	}
 
 	tx, err := b.DB.BeginTx(b.ctx(), nil)
 	if err != nil {
-		return pushError(L, fmt.Sprintf("db.transaction: begin: %v", err))
+		return pushError(L, fmt.Errorf("db.transaction: begin: %w", err))
 	}
 
 	scoped := b
@@ -318,13 +315,10 @@ func (b Bindings) transaction(L *glua.LState) int {
 	txTable := L.Get(L.GetTop())
 	L.Pop(1)
 
-	L.Push(fn)
-	L.Push(txTable)
-
-	if callErr := L.PCall(1, glua.MultRet, nil); callErr != nil {
+	if callErr := hexlua.CallProtected(L, fn, glua.MultRet, "db.transaction callback", txTable); callErr != nil {
 		_ = tx.Rollback()
 
-		return pushError(L, fmt.Sprintf("db.transaction: callback: %v", callErr))
+		return pushError(L, callErr)
 	}
 
 	var value glua.LValue = glua.LTrue
@@ -335,7 +329,7 @@ func (b Bindings) transaction(L *glua.LState) int {
 	if commitErr := tx.Commit(); commitErr != nil {
 		L.SetTop(0)
 
-		return pushError(L, fmt.Sprintf("db.transaction: commit: %v", commitErr))
+		return pushError(L, fmt.Errorf("db.transaction: commit: %w", commitErr))
 	}
 
 	L.SetTop(0)
@@ -493,11 +487,12 @@ func valueToLua(v any) glua.LValue {
 	}
 }
 
-// pushError pushes (nil, "message") — the module's error tuple for the Raw
-// transaction handler, which owns its own stack.
-func pushError(L *glua.LState, msg string) int {
+// pushError pushes (nil, errTable) — the module's structured error tuple for
+// the Raw transaction handler, which owns its own stack. The error goes through
+// the same canonical conversion seam as descriptor-bound module functions.
+func pushError(L *glua.LState, err error) int {
 	L.Push(glua.LNil)
-	L.Push(glua.LString(msg))
+	L.Push(hexlua.ErrorToLua(L, err))
 
 	return 2
 }

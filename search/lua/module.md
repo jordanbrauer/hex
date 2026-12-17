@@ -22,5 +22,5 @@ Results are `{total = n, hits = {{id = "…", score = 1.5, snippet = "…"}}}`.
 within one result set, so never compare them across queries or drivers.
 
 Every function returns the `(value, err)` tuple: the result and `nil` on
-success, `nil` and a message on failure. A query with no match is not an
+success, `nil` and a structured error table on failure. A query with no match is not an
 error — it returns `{total = 0, hits = {}}`.

@@ -18,4 +18,4 @@ hooks through `repl/lua.Scope`. Registrations belong to a REPL lifecycle and
 are removed when the scope closes; the shared Lua environment stays open.
 
 Every function returns the `(value, err)` tuple (ADR-0026): `true` and `nil`
-on success, `nil` and a message on failure.
+on success, `nil` and a structured error table on failure.

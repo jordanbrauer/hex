@@ -18,7 +18,7 @@ accepts one, so binary files round-trip unchanged. Lua strings hold bytes,
 not characters, and this module does not encode or decode them.
 
 Every function returns the `(value, err)` tuple: the result and `nil` on
-success, `nil` and a message on failure. A missing file is an error
+success, `nil` and a structured error table on failure. A missing file is an error
 (`disk: not found`) rather than `(nil, nil)`, matching hex/disk's Go API.
 
 Command plugins (`.hex/command/*/run.lua`) run in their own environment

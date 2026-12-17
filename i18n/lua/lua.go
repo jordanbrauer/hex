@@ -26,7 +26,7 @@
 // the message renders it with `%d`.
 //
 // Every function follows the module-wide (value, err) convention: the result
-// and nil on success, nil and a message on failure. A missing translation is
+// and nil on success, nil and a structured error table on failure. A missing translation is
 // not an error — gettext returns the msgid unchanged; `is_translated` tells
 // the two apart.
 package lua
@@ -78,7 +78,7 @@ func New(b Bindings) *hexlua.Module {
 		Func("t", b.t,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "t")),
 			hexlua.Params(hexlua.Required("msgid", "string"), hexlua.Optional("vars", "{any}")),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("tn", b.tn,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "tn")),
@@ -88,7 +88,7 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("n", "integer"),
 				hexlua.Optional("vars", "{any}"),
 			),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("tc", b.tc,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "tc")),
@@ -97,7 +97,7 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("ctx", "string"),
 				hexlua.Optional("vars", "{any}"),
 			),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("tnc", b.tnc,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "tnc")),
@@ -108,7 +108,7 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("ctx", "string"),
 				hexlua.Optional("vars", "{any}"),
 			),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("td", b.td,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "td")),
@@ -117,7 +117,7 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("msgid", "string"),
 				hexlua.Optional("vars", "{any}"),
 			),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("tdn", b.tdn,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "tdn")),
@@ -128,29 +128,29 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("n", "integer"),
 				hexlua.Optional("vars", "{any}"),
 			),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("use", b.use,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "use")),
 			hexlua.Params(hexlua.Required("lang", "string")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("current", b.current,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "current")),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("fallback", b.fallback,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "fallback")),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("languages", b.languages,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "languages")),
-			hexlua.Returns("{string}", "string"),
+			hexlua.Returns("{string}", "any"),
 		).
 		Func("is_translated", b.isTranslated,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "is_translated")),
 			hexlua.Params(hexlua.Required("msgid", "string")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		)
 }
 

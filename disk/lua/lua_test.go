@@ -106,8 +106,8 @@ func TestNew_zeroBindingsBuildsSchemaWithoutTouchingDisk(t *testing.T) {
 		local v, err = disk.get("k")
 		if v ~= nil then error("expected nil value") end
 		if err == nil then error("expected an error") end
-		if not string.find(err, "no disk configured", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "no disk configured", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 	`, "disk_no_disk.lua")
 	if err != nil {
@@ -221,8 +221,8 @@ func TestDisk_mountWithoutResolverReturnsTuple(t *testing.T) {
 		local handle, err = disk.mount("media")
 		if handle ~= nil then error("mount value not nil without a resolver") end
 		if err == nil then error("mount did not fail without a resolver") end
-		if not string.find(err, "no disks configured", 1, true) then
-			error("unexpected mount message: " .. err)
+		if not string.find(tostring(err), "no disks configured", 1, true) then
+			error("unexpected mount message: " .. tostring(err))
 		end
 	`, "disk_mount_no_resolver.lua")
 	if err != nil {
@@ -258,7 +258,7 @@ func TestDisk_putGetDelete(t *testing.T) {
 
 		local gone, err2 = disk.get("notes/hello.txt")
 		if gone ~= nil then error("still present after delete: " .. tostring(gone)) end
-		if not string.find(err2, "not found", 1, true) then
+		if not string.find(tostring(err2), "not found", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 	`, "disk_roundtrip.lua")
@@ -386,8 +386,8 @@ func TestDisk_url(t *testing.T) {
 		local href, err = disk.url("s.txt")
 		if href ~= nil then error("href=" .. tostring(href)) end
 		if err == nil then error("url did not fail") end
-		if not string.find(err, "not supported", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "not supported", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 	`, "disk_url_unsupported.lua")
 	if err != nil {
@@ -441,8 +441,8 @@ func TestDisk_errorPathReturnsTuple(t *testing.T) {
 		local s, err7 = disk.size("k")
 		if s ~= nil or err7 == nil then error("size did not fail as a tuple") end
 
-		if not string.find(err, "disk.get: backend down", 1, true) then
-			error("unexpected get message: " .. err)
+		if not string.find(tostring(err), "disk.get: backend down", 1, true) then
+			error("unexpected get message: " .. tostring(err))
 		end
 	`, "disk_errors.lua")
 	if err != nil {
@@ -458,25 +458,25 @@ func TestDisk_argumentErrorsAreTuples(t *testing.T) {
 
 		local v, err = disk.get()
 		if v ~= nil then error("get() value not nil") end
-		if not string.find(err, "argument #1", 1, true) then
+		if not string.find(tostring(err), "argument #1", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 
 		local v2, err2 = disk.get(true)
 		if v2 ~= nil then error("get(true) value not nil") end
-		if not string.find(err2, "expected string", 1, true) then
+		if not string.find(tostring(err2), "expected string", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 
 		local p, err3 = disk.put("k")
 		if p ~= nil then error("put(k) value not nil") end
-		if not string.find(err3, "argument #2", 1, true) then
+		if not string.find(tostring(err3), "argument #2", 1, true) then
 			error("unexpected message: " .. tostring(err3))
 		end
 
 		local l, err4 = disk.list(true)
 		if l ~= nil then error("list(true) value not nil") end
-		if not string.find(err4, "expected string", 1, true) then
+		if not string.find(tostring(err4), "expected string", 1, true) then
 			error("unexpected message: " .. tostring(err4))
 		end
 	`, "disk_args.lua")
@@ -493,13 +493,13 @@ func TestDisk_rejectsAbsoluteAndTraversalPaths(t *testing.T) {
 
 		local v, err = disk.put("../escape.txt", "x")
 		if v ~= nil then error("traversal put value not nil") end
-		if not string.find(err, "invalid path", 1, true) then
+		if not string.find(tostring(err), "invalid path", 1, true) then
 			error("unexpected traversal message: " .. tostring(err))
 		end
 
 		local v2, err2 = disk.get("/etc/passwd")
 		if v2 ~= nil then error("absolute get value not nil") end
-		if not string.find(err2, "invalid path", 1, true) then
+		if not string.find(tostring(err2), "invalid path", 1, true) then
 			error("unexpected absolute message: " .. tostring(err2))
 		end
 	`, "disk_paths.lua")
@@ -522,7 +522,7 @@ func TestDisk_listEmptyRootAndMissingPrefix(t *testing.T) {
 		local missing, err2 = disk.list("nope")
 		if missing ~= nil then error("missing prefix value not nil") end
 		if err2 == nil then error("missing prefix did not fail") end
-		if not string.find(err2, "not found", 1, true) then
+		if not string.find(tostring(err2), "not found", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 	`, "disk_list_empty.lua")
@@ -698,13 +698,13 @@ func TestDisk_mountUnknownReturnsNilTuple(t *testing.T) {
 		local handle, err = disk.mount("archive")
 		if handle ~= nil then error("unknown mount value not nil") end
 		if err == nil then error("unknown mount did not fail") end
-		if not string.find(err, "unknown mount", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "unknown mount", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 
 		local missing, err2 = disk.mount()
 		if missing ~= nil then error("mount() value not nil") end
-		if not string.find(err2, "argument #1", 1, true) then
+		if not string.find(tostring(err2), "argument #1", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 	`, "disk_mount_unknown.lua")
@@ -728,7 +728,7 @@ func TestDisk_mountHandleErrorPathReturnsTuple(t *testing.T) {
 
 		local v, err2 = handle.get("k")
 		if v ~= nil or err2 == nil then error("handle.get did not fail as a tuple") end
-		if not string.find(err2, "disk.get: backend down", 1, true) then
+		if not string.find(tostring(err2), "disk.get: backend down", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 	`, "disk_mount_errors.lua")

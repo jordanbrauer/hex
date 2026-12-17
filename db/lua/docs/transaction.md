@@ -20,7 +20,7 @@ end)
 ```
 
 Returning normally commits; throwing from the callback rolls back and
-`db.transaction` returns `(nil, message)`. A returned `(nil, message)` tuple
+`db.transaction` returns `(nil, errTable)`. A returned `(nil, errTable)` tuple
 is not a throw — it is ordinary script data, so commit it deliberately or
 `error(...)` it to roll back. When the callback returns nothing, the value
 is `true`; multiple return values collapse to the first.

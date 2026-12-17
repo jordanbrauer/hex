@@ -1,6 +1,6 @@
 Drop a conversation's stored history.
 
-Returns `true` when the history is gone and `(nil, message)` when the store
+Returns `true` when the history is gone and `(nil, errTable)` when the store
 refuses. With no `ConversationStore` configured there is no history to drop and
 the call succeeds — a missing conversation is not an error, matching
 `ai.ConversationStore.Delete`.

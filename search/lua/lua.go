@@ -21,7 +21,7 @@
 // score = 1.5, snippet = "…"}}}`.
 //
 // Every function follows the module-wide (value, err) convention: the
-// result and nil on success, nil and a message on failure. A query with no
+// result and nil on success, nil and a structured error table on failure. A query with no
 // match is not an error — it returns `{total = 0, hits = {}}`.
 package lua
 
@@ -128,22 +128,22 @@ func New(b Bindings) *hexlua.Module {
 		Func("add", b.add,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "add")),
 			hexlua.Params(hexlua.Required("documents", "{document}")),
-			hexlua.Returns("integer", "string"),
+			hexlua.Returns("integer", "any"),
 		).
 		Func("update", b.update,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "update")),
 			hexlua.Params(hexlua.Required("documents", "{document}")),
-			hexlua.Returns("integer", "string"),
+			hexlua.Returns("integer", "any"),
 		).
 		Func("delete", b.delete,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "delete")),
 			hexlua.Params(hexlua.Required("ids", "{string}")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("search", b.search,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "search")),
 			hexlua.Params(hexlua.Required("q", "query")),
-			hexlua.Returns("results", "string"),
+			hexlua.Returns("results", "any"),
 		)
 }
 

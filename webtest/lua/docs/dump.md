@@ -10,5 +10,5 @@ Diagnostics are browser-only. On the HTTP tier, or when the bound browser
 seam does not expose `Dump`, this returns an error wrapping
 `browser.ErrUnsupportedCapability`.
 
-Returns `(dump, nil)` on success or `(nil, message)` when no browser
+Returns `(dump, nil)` on success or `(nil, errTable)` when no browser
 diagnostics are configured.

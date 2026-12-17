@@ -16,50 +16,50 @@ local record webtest
     --- with ordinary assignment (`function page:create(...)`), compose actions from
     --- `features/actions/*` modules, and return `self` for chaining.
     ---
-    --- Returns `(page, nil)` on success or `(nil, message)` when no driver is
+    --- Returns `(page, nil)` on success or `(nil, errTable)` when no driver is
     --- configured or an argument has the wrong type.
     ---@param path string
     ---@param root string
     ---@return page
-    ---@return string
-    page: function(path: string, root: string): (page, string)
+    ---@return any
+    page: function(path: string, root: string): (page, any)
     --- Navigate the bound driver to `path`.
     ---
     --- This is the driver-level counterpart of `page:visit()`. It replaces the last
     --- response, document, current path, status, and body in the same way a client
     --- request does; on the HTTP tier the same cookie jar and default headers apply.
-    --- Returns `(true, nil)` on success or `(nil, message)` when no driver is
+    --- Returns `(true, nil)` on success or `(nil, errTable)` when no driver is
     --- configured or `path` is not a string.
     ---@param path string
     ---@return boolean
-    ---@return string
-    visit: function(path: string): (boolean, string)
+    ---@return any
+    visit: function(path: string): (boolean, any)
     --- Return the path of the most recent navigation or request.
     ---
     --- This is the driver-level counterpart of `page:current_path()`. It returns the
     --- requested path, not a redirect target, and an empty string before the first
-    --- request. Returns `(path, nil)` on success or `(nil, message)` when no driver is
+    --- request. Returns `(path, nil)` on success or `(nil, errTable)` when no driver is
     --- configured.
     ---@return string
-    ---@return string
-    current_path: function(): (string, string)
+    ---@return any
+    current_path: function(): (string, any)
     --- Return the last response status code as an integer.
     ---
     --- This is the driver-level counterpart of `page:status()`. Returns `(status,
-    --- nil)` on success or `(nil, message)` when no driver is configured. On the HTTP
+    --- nil)` on success or `(nil, errTable)` when no driver is configured. On the HTTP
     --- tier a call before any request has been sent fails the test through the
     --- client's `testing.TB`, matching `webtest.Client.Status`.
     ---@return integer
-    ---@return string
-    status: function(): (integer, string)
+    ---@return any
+    status: function(): (integer, any)
     --- Return the last response body as a string.
     ---
     --- This is the driver-level counterpart of `page:body()`. On the HTTP tier the
     --- body is the raw response body, not a re-rendered document. Returns `(body,
-    --- nil)` on success or `(nil, message)` when no driver is configured.
+    --- nil)` on success or `(nil, errTable)` when no driver is configured.
     ---@return string
-    ---@return string
-    body: function(): (string, string)
+    ---@return any
+    body: function(): (string, any)
     --- Query the last response document for elements matching `selector`.
     ---
     --- Returns an `element` table carrying the portable assertion and read methods
@@ -72,33 +72,33 @@ local record webtest
     --- webtest.find(".widget-card"):first():find("a"):has_attribute_value("href", "/widgets/1")
     --- ```
     ---
-    --- Returns `(element, nil)` on success or `(nil, message)` when no driver is
+    --- Returns `(element, nil)` on success or `(nil, errTable)` when no driver is
     --- configured or `selector` is not a string. A selector that matches nothing is
     --- not an error; use `exists` or `count` to assert the result.
     ---@param selector string
     ---@return element
-    ---@return string
-    find: function(selector: string): (element, string)
+    ---@return any
+    find: function(selector: string): (element, any)
     --- Assert the last response body contains `text`.
     ---
     --- The assertion reports through the driver's `testing.TB`; on the HTTP tier a
     --- failure includes the last request, status, and a bounded body dump without
-    --- headers. Returns `(true, nil)` on success or `(nil, message)` when no driver is
+    --- headers. Returns `(true, nil)` on success or `(nil, errTable)` when no driver is
     --- configured or `text` is not a string.
     ---@param text string
     ---@return boolean
-    ---@return string
-    see: function(text: string): (boolean, string)
+    ---@return any
+    see: function(text: string): (boolean, any)
     --- Assert the last response body does not contain `text`.
     ---
     --- The assertion reports through the driver's `testing.TB`; on the HTTP tier a
     --- failure includes the last request, status, and a bounded body dump without
-    --- headers. Returns `(true, nil)` on success or `(nil, message)` when no driver is
+    --- headers. Returns `(true, nil)` on success or `(nil, errTable)` when no driver is
     --- configured or `text` is not a string.
     ---@param text string
     ---@return boolean
-    ---@return string
-    not_see: function(text: string): (boolean, string)
+    ---@return any
+    not_see: function(text: string): (boolean, any)
     --- Add a default request header applied to every later HTTP request.
     ---
     --- This is the HTTP-tier counterpart of `webtest.Client.Header` and preserves the
@@ -106,16 +106,16 @@ local record webtest
     --- Headers persist for the life of the client, so in a shared `bdd/lua` suite a
     --- header set in one scenario remains set in the next. Request headers are not
     --- part of the portable driver seam; calling this with a non-HTTP driver returns
-    --- `(nil, message)`.
+    --- `(nil, errTable)`.
     ---
-    --- Returns `(true, nil)` on success or `(nil, message)` when no driver is
+    --- Returns `(true, nil)` on success or `(nil, errTable)` when no driver is
     --- configured, the driver is not `*webtest.Client`, or an argument has the wrong
     --- type.
     ---@param name string
     ---@param value string
     ---@return boolean
-    ---@return string
-    header: function(name: string, value: string): (boolean, string)
+    ---@return any
+    header: function(name: string, value: string): (boolean, any)
     --- Return the browser-only capabilities supported by the bound driver.
     ---
     --- The result is a `{string:boolean}` map keyed by the shared capability names —
@@ -124,11 +124,11 @@ local record webtest
     --- return an error wrapping `browser.ErrUnsupportedCapability` when the matching
     --- capability is absent, so a step can skip or branch on this map.
     ---
-    --- Returns `(capabilities, nil)` on success or `(nil, message)` when no driver is
+    --- Returns `(capabilities, nil)` on success or `(nil, errTable)` when no driver is
     --- configured.
     ---@return {string:boolean}
-    ---@return string
-    capabilities: function(): ({string:boolean}, string)
+    ---@return any
+    capabilities: function(): ({string:boolean}, any)
 end
 
 --- A page object table returned by `webtest.page` and passed through page
@@ -142,27 +142,27 @@ end
 --- `handle_dialog`, `screenshot`, `html`) plus the bounded diagnostics method
 --- `dump`: on the HTTP tier all return an unsupported-capability error.
 local record page
-    path: function(self: page): (string, string)
-    root: function(self: page): (string, string)
-    visit: function(self: page): (page, string)
-    component: function(self: page, root: string): (page, string)
-    find: function(self: page, selector: string): (element, string)
-    fill: function(self: page, field: string, value: string): (page, string)
-    submit: function(self: page): (page, string)
-    submit_form: function(self: page, selector: string): (page, string)
-    see: function(self: page, text: string): (page, string)
-    not_see: function(self: page, text: string): (page, string)
-    current_path: function(self: page): (string, string)
-    status: function(self: page): (integer, string)
-    body: function(self: page): (string, string)
-    header: function(self: page, name: string, value: string): (page, string)
-    wait_for: function(self: page, selector: string): (page, string)
-    click: function(self: page, selector: string): (page, string)
-    evaluate: function(self: page, script: string): (any, string)
-    handle_dialog: function(self: page, accept: boolean): (page, string)
-    screenshot: function(self: page): (string, string)
-    html: function(self: page): (string, string)
-    dump: function(self: page): (string, string)
+    path: function(self: page): (string, any)
+    root: function(self: page): (string, any)
+    visit: function(self: page): (page, any)
+    component: function(self: page, root: string): (page, any)
+    find: function(self: page, selector: string): (element, any)
+    fill: function(self: page, field: string, value: string): (page, any)
+    submit: function(self: page): (page, any)
+    submit_form: function(self: page, selector: string): (page, any)
+    see: function(self: page, text: string): (page, any)
+    not_see: function(self: page, text: string): (page, any)
+    current_path: function(self: page): (string, any)
+    status: function(self: page): (integer, any)
+    body: function(self: page): (string, any)
+    header: function(self: page, name: string, value: string): (page, any)
+    wait_for: function(self: page, selector: string): (page, any)
+    click: function(self: page, selector: string): (page, any)
+    evaluate: function(self: page, script: string): (any, any)
+    handle_dialog: function(self: page, accept: boolean): (page, any)
+    screenshot: function(self: page): (string, any)
+    html: function(self: page): (string, any)
+    dump: function(self: page): (string, any)
 end
 
 --- An element selection table returned by `webtest.find` and `page:find`.
@@ -172,23 +172,23 @@ end
 --- four methods are browser-only element interactions gated by the driver's
 --- capabilities: on the HTTP tier they return an unsupported-capability error.
 local record element
-    exists: function(self: element): (element, string)
-    does_not_exist: function(self: element): (element, string)
-    count: function(self: element, n: integer): (element, string)
-    has_text: function(self: element, substring: string): (element, string)
-    has_exact_text: function(self: element, want: string): (element, string)
-    has_class: function(self: element, class: string): (element, string)
-    has_attribute: function(self: element, name: string): (element, string)
-    has_attribute_value: function(self: element, name: string, want: string): (element, string)
-    attr: function(self: element, name: string): (string, string)
-    text: function(self: element): (string, string)
-    find: function(self: element, selector: string): (element, string)
-    first: function(self: element): (element, string)
-    nth: function(self: element, n: integer): (element, string)
-    wait_for: function(self: element): (element, string)
-    click: function(self: element): (element, string)
-    fill: function(self: element, value: string): (element, string)
-    html: function(self: element): (string, string)
+    exists: function(self: element): (element, any)
+    does_not_exist: function(self: element): (element, any)
+    count: function(self: element, n: integer): (element, any)
+    has_text: function(self: element, substring: string): (element, any)
+    has_exact_text: function(self: element, want: string): (element, any)
+    has_class: function(self: element, class: string): (element, any)
+    has_attribute: function(self: element, name: string): (element, any)
+    has_attribute_value: function(self: element, name: string, want: string): (element, any)
+    attr: function(self: element, name: string): (string, any)
+    text: function(self: element): (string, any)
+    find: function(self: element, selector: string): (element, any)
+    first: function(self: element): (element, any)
+    nth: function(self: element, n: integer): (element, any)
+    wait_for: function(self: element): (element, any)
+    click: function(self: element): (element, any)
+    fill: function(self: element, value: string): (element, any)
+    html: function(self: element): (string, any)
 end
 
 return webtest

@@ -29,5 +29,5 @@ if err ~= nil then error(err) end
 HUD segments render only in the full layout; compact mode stays hidden. Keep
 callbacks fast and cached: never query a database per render.
 
-Returns `true` and `nil` on success; `(nil, message)` for an empty/duplicate
+Returns `true` and `nil` on success; `(nil, errTable)` for an empty/duplicate
 name, a non-function callback, invalid options, or an unconfigured HUD registry.

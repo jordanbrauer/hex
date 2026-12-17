@@ -3,7 +3,7 @@ catalogue.
 
 `name` must name an **action** hook (`build.before`, `build.after`,
 `page.rendered`, `serve.started`, `site.reloaded`). An unknown name or a filter
-hook is a script error: the call returns `(nil, message)`.
+hook is a script error: the call returns `(nil, errTable)`.
 
 The callback receives the hook's context table and returns nothing:
 

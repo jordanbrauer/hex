@@ -7,19 +7,19 @@ local record search
     ---
     --- `documents` is an array of document tables: `{id = "guide", fields = {title =
     --- "Guides"}}`. Returns `(n, nil)` with the number of documents indexed, or
-    --- `(nil, message)` when the index rejects one.
+    --- `(nil, errTable)` when the index rejects one.
     ---
     --- Adding an ID that already exists is an error — use `search.update` to replace
     --- a document. When the application opened a strict schema, a field outside it
     --- is rejected too.
     ---@param documents {document}
     ---@return integer
-    ---@return string
-    add: function(documents: {document}): (integer, string)
+    ---@return any
+    add: function(documents: {document}): (integer, any)
     --- Replace documents by ID.
     ---
     --- `documents` is an array of document tables, shaped like `search.add`'s.
-    --- Returns `(n, nil)` with the number of documents written, or `(nil, message)`
+    --- Returns `(n, nil)` with the number of documents written, or `(nil, errTable)`
     --- when the index rejects one.
     ---
     --- Unknown IDs are inserted, so `search.update` also serves as an upsert. The
@@ -27,17 +27,17 @@ local record search
     --- empty.
     ---@param documents {document}
     ---@return integer
-    ---@return string
-    update: function(documents: {document}): (integer, string)
+    ---@return any
+    update: function(documents: {document}): (integer, any)
     --- Remove documents by ID.
     ---
     --- `ids` is an array of strings. IDs that do not exist are ignored, so deleting
-    --- twice is not an error. Returns `(true, nil)` on success and `(nil, message)`
+    --- twice is not an error. Returns `(true, nil)` on success and `(nil, errTable)`
     --- when the index fails.
     ---@param ids {string}
     ---@return boolean
-    ---@return string
-    delete: function(ids: {string}): (boolean, string)
+    ---@return any
+    delete: function(ids: {string}): (boolean, any)
     --- Run one query against the index.
     ---
     --- `q` is a query table. Only `text` is usually set; `mode` is `"all"` (the
@@ -47,12 +47,12 @@ local record search
     --- portable scripts never set it.
     ---
     --- Returns `(results, nil)` with `{total = n, hits = {{id, score, snippet}}}`,
-    --- or `(nil, message)` when the mode is unknown or the driver fails. No match
+    --- or `(nil, errTable)` when the mode is unknown or the driver fails. No match
     --- is not an error: `total` is 0 and `hits` is empty.
     ---@param q query
     ---@return results
-    ---@return string
-    search: function(q: query): (results, string)
+    ---@return any
+    search: function(q: query): (results, any)
 end
 
 --- One indexable item.

@@ -18,5 +18,5 @@ if err ~= nil then error(err) end
 ```
 
 The name is one of the application's configured disks, and the set is fixed at
-boot. An unknown name returns `(nil, message)`; it never falls back to the
+boot. An unknown name returns `(nil, errTable)`; it never falls back to the
 default disk, so a typo cannot write to the wrong backend.

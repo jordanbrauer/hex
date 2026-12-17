@@ -378,7 +378,7 @@ func TestModule_installReportsAnUnconvertibleField(t *testing.T) {
 	err := env.ExecString(`
 		local ok, err = pcall(function() return require("probe") end)
 		if ok then error("require accepted an unconvertible field") end
-		if not string.find(err, "probe", 1, true) then error("unexpected message: " .. tostring(err)) end
+		if not string.find(tostring(err), "probe", 1, true) then error("unexpected message: " .. tostring(err)) end
 	`, "probe_bad_field.lua")
 	if err != nil {
 		t.Fatalf("Exec: %v", err)
@@ -433,7 +433,13 @@ func TestModule_errorBecomesNilMessageTuple(t *testing.T) {
 		local probe = require("probe")
 		local v, err = probe.fail()
 		if v ~= nil then error("value not nil: " .. tostring(v)) end
-		if err ~= "probe.fail: boom 7" then error("err=" .. tostring(err)) end
+		if type(err) ~= "table" then error("err type=" .. type(err)) end
+		if err.code ~= "internal" or err.kind ~= "internal" or err.visibility ~= "internal" then
+			error("err metadata=" .. tostring(err.code) .. "," .. tostring(err.kind) .. "," .. tostring(err.visibility))
+		end
+		if err.message ~= "probe.fail: boom 7" or tostring(err) ~= "probe.fail: boom 7" then
+			error("err=" .. tostring(err))
+		end
 	`, "probe_fail.lua")
 	if err != nil {
 		t.Fatalf("Exec: %v", err)
@@ -585,22 +591,22 @@ func TestCall_argumentErrorsNameTheFunctionAndIndex(t *testing.T) {
 		local probe = require("probe")
 
 		local _, err = probe.sum("nope", 1)
-		if err ~= "probe.sum: argument #1: expected integer, got string" then
+		if type(err) ~= "table" or err.message ~= "probe.sum: argument #1: expected integer, got string" then
 			error("sum err=" .. tostring(err))
 		end
 
 		local _, err2 = probe.echo()
-		if err2 ~= "probe.echo: argument #1: expected string, got nothing" then
+		if err2 == nil or err2.message ~= "probe.echo: argument #1: expected string, got nothing" then
 			error("echo err=" .. tostring(err2))
 		end
 
 		local _, err3 = probe.count("nope")
-		if err3 ~= "probe.count: argument #1: expected table, got string" then
+		if err3 == nil or err3.message ~= "probe.count: argument #1: expected table, got string" then
 			error("count err=" .. tostring(err3))
 		end
 
 		local _, err4 = probe.has_fn(1)
-		if err4 ~= "probe.has_fn: argument #1: expected function, got number" then
+		if err4 == nil or err4.message ~= "probe.has_fn: argument #1: expected function, got number" then
 			error("has_fn err=" .. tostring(err4))
 		end
 	`, "probe_arg_errors.lua")

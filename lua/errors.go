@@ -1,7 +1,6 @@
 package lua
 
 import (
-	"encoding/json"
 	"fmt"
 	"runtime/debug"
 	"sort"
@@ -76,6 +75,7 @@ type ErrorInfo struct {
 	Code       errors.Code
 	Kind       errors.Kind
 	Message    string
+	Template   string
 	Fields     []errors.FieldError
 	Attrs      map[string]any
 	Details    map[string]any
@@ -86,19 +86,34 @@ type ErrorInfo struct {
 
 // ErrorInfoOf projects any Go error into the structured Lua conversion seam.
 // Canonical and custom Coded/Kinded/Fielded errors keep their metadata through
-// errors.EnvelopeOf; plain Go errors normalize to internal with the generic
-// public message while their local rendering remains on the original error.
+// errors.EnvelopeOf; plain Go errors normalize to internal keeping their local
+// message for trusted in-process Lua callers while their public envelope stays
+// generic. The template is preserved only for an exact canonical *errors.Error
+// or a structured Lua boundary error so Lua :with can re-render named
+// placeholders without discarding contextual wrapper text.
 func ErrorInfoOf(err error) ErrorInfo {
 	if err == nil {
 		return ErrorInfo{}
 	}
 
 	envelope := errors.EnvelopeOf(err)
+	message := envelope.Message
+	template := templateOf(err)
+
+	if local, ok := boundaryLocalMessage(err); ok {
+		message = local
+		if FailureKindOf(err) != FailureStructured {
+			template = ""
+		}
+	} else if !isCanonicalError(err) {
+		message = LocalMessage(err)
+	}
 
 	return ErrorInfo{
 		Code:       envelope.Code,
 		Kind:       envelope.Kind,
-		Message:    envelope.Message,
+		Message:    message,
+		Template:   template,
 		Fields:     envelope.Fields,
 		Attrs:      envelope.Attrs,
 		Details:    envelope.Details,
@@ -106,6 +121,39 @@ func ErrorInfoOf(err error) ErrorInfo {
 		Visibility: errors.VisibilityOf(err),
 		Traceback:  TracebackOf(err),
 	}
+}
+
+// boundaryLocalMessage returns the local boundary message stored in a Lua
+// boundary error's internal AttrMessage metadata. Those errors keep a generic
+// public envelope but preserve their local text for trusted Lua scripts and
+// local reports.
+func boundaryLocalMessage(err error) (string, bool) {
+	var canonical *errors.Error
+	if !errors.As(err, &canonical) || canonical == nil {
+		return "", false
+	}
+
+	attrs := canonical.InternalAttrs()
+	if attrs == nil {
+		return "", false
+	}
+
+	message, ok := attrs[AttrMessage].(string)
+
+	return message, ok
+}
+
+// templateOf returns err's canonical message template when err is itself a
+// canonical *errors.Error. Contextual wrappers such as fmt.Errorf("%w", ...) or
+// model.Error carry their own rendered context prefix; keeping their underlying
+// template would let :with discard that context, so wrappers yield "".
+func templateOf(err error) string {
+	var canonical *errors.Error
+	if errors.As(err, &canonical) && error(canonical) == err {
+		return canonical.Template()
+	}
+
+	return ""
 }
 
 // GoError rebuilds a canonical *errors.Error from the structured representation.
@@ -123,7 +171,11 @@ func (info ErrorInfo) GoError() *errors.Error {
 		info.Visibility = errors.VisibilityInternal
 	}
 
-	message := info.Message
+	message := info.Template
+	if message == "" {
+		message = info.Message
+	}
+
 	base := canonicalErrorForKind(kind, code, message)
 
 	if info.Visibility != "" {
@@ -168,19 +220,23 @@ func (info ErrorInfo) GoError() *errors.Error {
 
 // ErrorInfoToLua renders ErrorInfo as the structured Lua error table shape:
 // code, kind, message, fields, attrs, details, retryable, and visibility, with
-// an immutable __tostring metatable returning the rendered message. Traceback
-// and local-only metadata are never encoded.
+// an immutable metatable providing __tostring plus :with(attrs) and :wrap(cause)
+// that return new error tables rather than mutating the receiver. Traceback,
+// cause chains from Go, and internal-only attributes are never encoded.
 func ErrorInfoToLua(L *lua.LState, info ErrorInfo) *lua.LTable {
 	if L == nil {
 		return nil
 	}
 
-	table := L.NewTable()
+	return errorInfoToLuaTable(L, info, nil)
+}
 
-	table.RawSetString("code", lua.LString(string(info.Code)))
-	table.RawSetString("kind", lua.LString(string(info.Kind)))
-	table.RawSetString("message", lua.LString(info.Message))
-	table.RawSetString("retryable", lua.LBool(info.Retryable))
+// errorInfoToLuaTable builds one structured error table and its metatable.
+// cause is stored only in the metatable (never as a table field) so :wrap
+// survives Lua-to-Go conversion without leaking into public table fields.
+func errorInfoToLuaTable(L *lua.LState, info ErrorInfo, cause lua.LValue) *lua.LTable {
+	table := L.NewTable()
+	writeErrorScalarFields(table, info)
 
 	visibility := info.Visibility
 	if visibility == "" {
@@ -188,26 +244,33 @@ func ErrorInfoToLua(L *lua.LState, info ErrorInfo) *lua.LTable {
 	}
 
 	table.RawSetString("visibility", lua.LString(string(visibility)))
+	writeErrorCollections(L, table, info, visibility)
+
+	L.SetMetatable(table, newErrorMetatable(L, info, cause))
+
+	return table
+}
+
+// writeErrorScalarFields sets the scalar public fields on a structured table.
+func writeErrorScalarFields(table *lua.LTable, info ErrorInfo) {
+	table.RawSetString("code", lua.LString(string(info.Code)))
+	table.RawSetString("kind", lua.LString(string(info.Kind)))
+	table.RawSetString("message", lua.LString(info.Message))
+	table.RawSetString("retryable", lua.LBool(info.Retryable))
+}
+
+// writeErrorCollections sets fields, attrs, and details unless visibility is
+// internal (which suppresses all three on the wire-safe table shape).
+func writeErrorCollections(L *lua.LState, table *lua.LTable, info ErrorInfo, visibility errors.Visibility) {
+	if visibility == errors.VisibilityInternal {
+		return
+	}
 
 	if len(info.Fields) > 0 {
 		fields := L.NewTable()
 
 		for _, field := range info.Fields {
-			item := L.NewTable()
-			item.RawSetString("field", lua.LString(field.Field))
-			item.RawSetString("code", lua.LString(field.Code))
-			item.RawSetString("message", lua.LString(field.Message))
-
-			if len(field.Path) > 0 {
-				path := L.NewTable()
-				for _, segment := range field.Path {
-					path.Append(lua.LString(segment))
-				}
-
-				item.RawSetString("path", path)
-			}
-
-			fields.Append(item)
+			fields.Append(errorFieldToLua(L, field))
 		}
 
 		table.RawSetString("fields", fields)
@@ -224,16 +287,224 @@ func ErrorInfoToLua(L *lua.LState, info ErrorInfo) *lua.LTable {
 			table.RawSetString("details", lv)
 		}
 	}
+}
 
+// errorFieldToLua renders one structured FieldError table.
+func errorFieldToLua(L *lua.LState, field errors.FieldError) *lua.LTable {
+	item := L.NewTable()
+	item.RawSetString("field", lua.LString(field.Field))
+	item.RawSetString("code", lua.LString(field.Code))
+	item.RawSetString("message", lua.LString(field.Message))
+
+	if len(field.Path) > 0 {
+		path := L.NewTable()
+		for _, segment := range field.Path {
+			path.Append(lua.LString(segment))
+		}
+
+		item.RawSetString("path", path)
+	}
+
+	return item
+}
+
+// newErrorMetatable builds the error table metatable with __index pointing at
+// itself plus __tostring, :with, and :wrap.
+func newErrorMetatable(L *lua.LState, info ErrorInfo, cause lua.LValue) *lua.LTable {
 	mt := L.NewTable()
-	mt.RawSetString("__tostring", L.NewFunction(func(L *lua.LState) int {
-		L.Push(table.RawGetString("message"))
+	mt.RawSetString("__index", mt)
+
+	if info.Template != "" && info.Visibility != errors.VisibilityInternal {
+		mt.RawSetString(metaTemplateKey, lua.LString(info.Template))
+	}
+
+	if cause != nil && cause != lua.LNil {
+		mt.RawSetString(metaCauseKey, cause)
+	}
+
+	mt.RawSetString("__tostring", L.NewFunction(errorTostringMethod))
+	mt.RawSetString("with", L.NewFunction(errorWithMethod(L, info)))
+	mt.RawSetString("wrap", L.NewFunction(errorWrapMethod(L, info)))
+
+	return mt
+}
+
+// errorTostringMethod renders the table's message field.
+func errorTostringMethod(L *lua.LState) int {
+	self := L.CheckTable(1)
+	message := self.RawGetString("message")
+	if message == lua.LNil {
+		message = lua.LString("")
+	}
+
+	L.Push(message)
+
+	return 1
+}
+
+// errorWithMethod returns the :with(attrs) metatable method bound to info.
+func errorWithMethod(L *lua.LState, info ErrorInfo) lua.LGFunction {
+	return func(L *lua.LState) int {
+		self := L.CheckTable(1)
+
+		attrs, decodeErr := errorTableAttrsArg(L.Get(2))
+		if decodeErr != nil {
+			return raiseLuaArgumentError(L, "errors.with", decodeErr.Error())
+		}
+
+		next := info.withAttrs(attrs)
+		L.Push(errorInfoToLuaTable(L, next, errorTableCause(self)))
 
 		return 1
-	}))
-	L.SetMetatable(table, mt)
+	}
+}
 
-	return table
+// errorWrapMethod returns the :wrap(cause) metatable method bound to info.
+func errorWrapMethod(L *lua.LState, info ErrorInfo) lua.LGFunction {
+	return func(L *lua.LState) int {
+		_ = L.CheckTable(1)
+		causeValue := L.Get(2)
+
+		var out *lua.LTable
+		if causeValue == lua.LNil {
+			// wrap(nil) returns an unwrapped copy of self.
+			out = errorInfoToLuaTable(L, info, nil)
+		} else {
+			out = errorInfoToLuaTable(L, info, causeValue)
+		}
+
+		L.Push(out)
+
+		return 1
+	}
+}
+
+// Metatable keys used for local Lua error table metadata that must not appear
+// as public table fields.
+const (
+	metaTemplateKey = "__hex_template"
+	metaCauseKey    = "__hex_cause"
+)
+
+// errorTableAttrsArg converts the attrs argument of :with into a map. An empty
+// table is an empty map; any other non-table is an argument error.
+func errorTableAttrsArg(value lua.LValue) (map[string]any, error) {
+	if value == nil || value == lua.LNil {
+		return nil, nil
+	}
+
+	tbl, ok := value.(*lua.LTable)
+	if !ok {
+		return nil, fmt.Errorf("want table, got %s", value.Type())
+	}
+
+	if tableIsEmpty(tbl) {
+		return map[string]any{}, nil
+	}
+
+	converted, err := conv.ToGo(tbl)
+	if err != nil {
+		return nil, err
+	}
+
+	attrs, ok := converted.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("want a string-keyed attrs table")
+	}
+
+	return attrs, nil
+}
+
+// tableIsEmpty reports whether tbl has no array or string-key entries.
+func tableIsEmpty(tbl *lua.LTable) bool {
+	empty := true
+	tbl.ForEach(func(_, _ lua.LValue) { empty = false })
+
+	return empty
+}
+
+// withAttrs returns a copy of info with attrs merged and the message re-rendered
+// from the template. It never mutates info. Internal errors whose table message
+// is already the generic internal message stay generic; locally-preserved plain
+// error messages keep rendering locally.
+func (info ErrorInfo) withAttrs(attrs map[string]any) ErrorInfo {
+	next := info
+
+	if len(attrs) > 0 || len(info.Attrs) > 0 {
+		merged := make(map[string]any, len(info.Attrs)+len(attrs))
+		for key, value := range info.Attrs {
+			merged[key] = value
+		}
+
+		for key, value := range attrs {
+			merged[key] = value
+		}
+
+		next.Attrs = merged
+	}
+
+	if len(attrs) == 0 {
+		return next
+	}
+
+	base := info.GoError()
+	base = base.With(sortedAttrArgs(attrs)...)
+
+	if info.Visibility == errors.VisibilityInternal && info.Message == errors.DefaultInternalMessage {
+		return next
+	}
+
+	next.Message = base.Message()
+
+	return next
+}
+
+// sortedAttrArgs flattens attrs into slog-style key/value arguments in sorted
+// key order for deterministic rendering.
+func sortedAttrArgs(attrs map[string]any) []any {
+	keys := make([]string, 0, len(attrs))
+	for key := range attrs {
+		keys = append(keys, key)
+	}
+
+	sort.Strings(keys)
+
+	args := make([]any, 0, 2*len(keys))
+	for _, key := range keys {
+		args = append(args, key, attrs[key])
+	}
+
+	return args
+}
+
+// errorTableCause reads the local wrapped cause hidden in a structured error
+// table's metatable, if any.
+func errorTableCause(table *lua.LTable) lua.LValue {
+	if table == nil {
+		return nil
+	}
+
+	mt, ok := table.Metatable.(*lua.LTable)
+	if !ok {
+		return nil
+	}
+
+	cause := mt.RawGetString(metaCauseKey)
+	if cause == lua.LNil {
+		return nil
+	}
+
+	return cause
+}
+
+// raiseLuaArgumentError raises a structured invalid_argument error table from a
+// Lua table method, preserving the error contract instead of raising a raw
+// string.
+func raiseLuaArgumentError(L *lua.LState, code string, message string) int {
+	err := errors.Invalid(errors.Code(code), message)
+	L.Error(errorInfoToLuaTable(L, ErrorInfoOf(err), nil), 1)
+
+	return 0
 }
 
 // ErrorToLua converts any Go error into the structured Lua error value seam
@@ -260,7 +531,15 @@ func ErrorFromLua(value lua.LValue) error {
 
 	if table, ok := value.(*lua.LTable); ok {
 		if info, structured := errorInfoFromTable(table); structured {
-			return info.GoError()
+			base := info.GoError()
+
+			if cause := errorTableCause(table); cause != nil {
+				if causeErr := errorFromLuaValue(cause, map[*lua.LTable]bool{table: true}, 1); causeErr != nil {
+					base = base.Wrap(causeErr)
+				}
+			}
+
+			return base
 		}
 	}
 
@@ -270,6 +549,37 @@ func ErrorFromLua(value lua.LValue) error {
 		AttrMessage, message,
 		AttrFailureKind, string(FailureRaw),
 	)
+}
+
+// errorFromLuaValue converts a wrapped Lua cause recursively, guarding against
+// accidental cyclic tables and unreasonable nesting depth.
+func errorFromLuaValue(value lua.LValue, seen map[*lua.LTable]bool, depth int) error {
+	if value == nil || value == lua.LNil || depth > 32 {
+		return nil
+	}
+
+	if table, ok := value.(*lua.LTable); ok {
+		if seen[table] {
+			return nil
+		}
+
+		if info, structured := errorInfoFromTable(table); structured {
+			seen[table] = true
+			base := info.GoError()
+
+			if cause := errorTableCause(table); cause != nil {
+				if causeErr := errorFromLuaValue(cause, seen, depth+1); causeErr != nil {
+					base = base.Wrap(causeErr)
+				}
+			}
+
+			delete(seen, table)
+
+			return base
+		}
+	}
+
+	return ErrorFromLua(value)
 }
 
 // TracebackOf returns the local Lua traceback (or Go stack for an escaped
@@ -597,6 +907,12 @@ func apiErrorToCanonical(apiErr *lua.ApiError, source string) error {
 		if info, structured := errorInfoFromTable(table); structured {
 			base := info.GoError()
 
+			if cause := errorTableCause(table); cause != nil {
+				if causeErr := errorFromLuaValue(cause, map[*lua.LTable]bool{table: true}, 1); causeErr != nil {
+					base = base.Wrap(causeErr)
+				}
+			}
+
 			return base.WithInternal(
 				AttrTraceback, stack,
 				AttrSource, source,
@@ -688,6 +1004,12 @@ func errorInfoFromTable(table *lua.LTable) (ErrorInfo, bool) {
 		Code:    errors.Code(codeVal),
 		Kind:    errors.Kind(kindVal),
 		Message: string(messageVal),
+	}
+
+	if mt, ok := table.Metatable.(*lua.LTable); ok {
+		if template, ok := mt.RawGetString(metaTemplateKey).(lua.LString); ok {
+			info.Template = string(template)
+		}
 	}
 
 	if retryable, ok := table.RawGetString("retryable").(lua.LBool); ok {
@@ -848,95 +1170,18 @@ func mapFromLuaValue(value lua.LValue) (map[string]any, bool) {
 	return out, true
 }
 
-// legacyModuleError renders a module handler error for the current pre-1.0
-// string (value, err) ABI. Plain errors keep their exact rendering; canonical
-// and custom Coded/Kinded/Fielded errors route through the structured seam,
-// keep only the local message (never a Go stack/traceback), and serialize their
-// canonical metadata in a deterministic suffix until TASK-220 switches module
-// bindings to structured error tables.
-func legacyModuleError(err error) string {
-	if err == nil {
-		return ""
-	}
-
-	text := LocalMessage(err)
-	if !hasCanonicalMetadata(err) {
-		return text
-	}
-
-	info := ErrorInfoOf(err)
-
-	var b strings.Builder
-
-	fmt.Fprintf(&b, "%s [code=%s kind=%s visibility=%s retryable=%t",
-		text, info.Code, info.Kind, info.Visibility, info.Retryable)
-
-	appendLegacyJSON(&b, "fields", info.Fields)
-	appendLegacyJSON(&b, "attrs", info.Attrs)
-	appendLegacyJSON(&b, "details", info.Details)
-
-	b.WriteString("]")
-
-	return b.String()
-}
-
-// appendLegacyJSON appends one deterministic JSON metadata field to the legacy
-// module error rendering. Empty values are omitted.
-func appendLegacyJSON(b *strings.Builder, key string, value any) {
-	if isEmptyMetadata(value) {
-		return
-	}
-
-	data, err := json.Marshal(value)
-	if err != nil {
-		return
-	}
-
-	b.WriteString(" ")
-	b.WriteString(key)
-	b.WriteString("=")
-	b.Write(data)
-}
-
-// isEmptyMetadata reports whether a legacy metadata value has no content.
-func isEmptyMetadata(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return true
-	case []errors.FieldError:
-		return len(v) == 0
-	case map[string]any:
-		return len(v) == 0
-	default:
-		return false
-	}
-}
-
-// hasCanonicalMetadata reports whether err participates in the canonical error
-// contract (a *errors.Error or a custom Coded/Kinded/Fielded error).
-func hasCanonicalMetadata(err error) bool {
+// isCanonicalError reports whether err is itself a canonical *errors.Error
+// value rather than a plain error or a contextual wrapper type such as
+// model.Error. Wrappers keep their local contextual message in the trusted Lua
+// table while preserving canonical code/kind/fields from the envelope.
+func isCanonicalError(err error) bool {
 	if err == nil {
 		return false
 	}
 
 	var canonical *errors.Error
-	if errors.As(err, &canonical) {
-		return true
-	}
 
-	var coded errors.Coded
-	if errors.As(err, &coded) {
-		return true
-	}
-
-	var kinded errors.Kinded
-	if errors.As(err, &kinded) {
-		return true
-	}
-
-	var fielded errors.Fielded
-
-	return errors.As(err, &fielded)
+	return errors.As(err, &canonical) && error(canonical) == err
 }
 
 // isKnownKind reports whether kind belongs to the canonical hex/errors

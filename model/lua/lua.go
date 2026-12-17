@@ -299,7 +299,7 @@ func (b *moduleBuilder) build() (*lua.Module, error) {
 		module.Func(fnName, b.handler(plan),
 			lua.Doc(actionDoc(b.schema, action)),
 			lua.Params(plan.params...),
-			lua.Returns(plan.returnType, "string"),
+			lua.Returns(plan.returnType, "any"),
 		)
 	}
 

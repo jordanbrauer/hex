@@ -13,8 +13,8 @@ local record log
     ---@param msg string
     ---@param attrs {string:any}
     ---@return boolean
-    ---@return string
-    debug: function(msg: string, attrs: {string:any}): (boolean, string)
+    ---@return any
+    debug: function(msg: string, attrs: {string:any}): (boolean, any)
     --- Write an `INFO` record.
     ---
     --- `attrs` is an optional table of structured key/value fields, converted with
@@ -25,12 +25,12 @@ local record log
     --- ```
     ---
     --- Returns `true` and `nil` on success. A missing or non-string message, or an
-    --- `attrs` argument that is not a table, returns `(nil, message)`.
+    --- `attrs` argument that is not a table, returns `(nil, errTable)`.
     ---@param msg string
     ---@param attrs {string:any}
     ---@return boolean
-    ---@return string
-    info: function(msg: string, attrs: {string:any}): (boolean, string)
+    ---@return any
+    info: function(msg: string, attrs: {string:any}): (boolean, any)
     --- Write a `WARN` record.
     ---
     --- `attrs` is an optional table of structured key/value fields, converted with
@@ -40,8 +40,8 @@ local record log
     ---@param msg string
     ---@param attrs {string:any}
     ---@return boolean
-    ---@return string
-    warn: function(msg: string, attrs: {string:any}): (boolean, string)
+    ---@return any
+    warn: function(msg: string, attrs: {string:any}): (boolean, any)
     --- Write an `ERROR` record.
     ---
     --- `attrs` is an optional table of structured key/value fields, converted with
@@ -55,8 +55,8 @@ local record log
     ---@param msg string
     ---@param attrs {string:any}
     ---@return boolean
-    ---@return string
-    error: function(msg: string, attrs: {string:any}): (boolean, string)
+    ---@return any
+    error: function(msg: string, attrs: {string:any}): (boolean, any)
 end
 
 return log

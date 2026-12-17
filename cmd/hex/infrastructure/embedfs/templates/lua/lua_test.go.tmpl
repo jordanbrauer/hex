@@ -71,12 +71,12 @@ func Test{{.FuncPascal}}_returnsTheValueAndErrorTuple(t *testing.T) {
 
 		local missing, missingErr = {{.Module}}.{{.Func}}()
 		if missing ~= nil or missingErr == nil then
-			error("a missing name must return (nil, message)")
+			error("a missing name must return (nil, errTable)")
 		end
 
 		local _, typeErr = {{.Module}}.{{.Func}}("World", { punctuation = 1 })
 		if typeErr == nil then
-			error("a non-string punctuation must return (nil, message)")
+			error("a non-string punctuation must return (nil, errTable)")
 		end
 	`, "lua_test.go")
 	if err != nil {

@@ -17,4 +17,4 @@ if err ~= nil then error(err) end
 Publishing is one-way: Lua cannot subscribe to a topic yet.
 
 Every function returns the `(value, err)` tuple (ADR-0026): the published
-message ID and `nil` on success, `nil` and a message on failure.
+message ID and `nil` on success, `nil` and a structured error table on failure.

@@ -10,6 +10,6 @@ return the element table so calls chain with colon syntax:
 webtest.find(".widget-card"):first():find("a"):has_attribute_value("href", "/widgets/1")
 ```
 
-Returns `(element, nil)` on success or `(nil, message)` when no driver is
+Returns `(element, nil)` on success or `(nil, errTable)` when no driver is
 configured or `selector` is not a string. A selector that matches nothing is
 not an error; use `exists` or `count` to assert the result.

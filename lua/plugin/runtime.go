@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	glua "github.com/yuin/gopher-lua"
 
+	errorslua "github.com/jordanbrauer/hex/errors/lua"
 	loglua "github.com/jordanbrauer/hex/log/lua"
 	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/lua/conv"
@@ -31,7 +32,7 @@ func WithModule(name string, loader glua.LGFunction) RuntimeOption {
 // NewRuntimeExecutor returns an Executor that runs each plugin
 // entrypoint against a fresh hex/lua Environment — one per
 // invocation, so no state leaks between commands. The environment
-// comes preloaded with the plugin runtime's module ("disk", "log")
+// comes preloaded with the plugin runtime's modules ("disk", "errors", "log")
 // and globals (argv/argc, cmd, dump, explode, sleep); opts can
 // preload additional modules.
 func NewRuntimeExecutor(opts ...RuntimeOption) Executor {
@@ -42,6 +43,10 @@ func NewRuntimeExecutor(opts ...RuntimeOption) Executor {
 		env.PreloadModule("disk", diskLoader)
 
 		if err := loglua.New(loglua.Bindings{}).Install(env); err != nil {
+			return err
+		}
+
+		if err := errorslua.New(errorslua.Bindings{}).Install(env); err != nil {
 			return err
 		}
 
@@ -336,7 +341,7 @@ func pushWriteResult(l *glua.LState, n int, err error) int {
 	l.Push(glua.LNumber(n))
 
 	if err != nil {
-		l.Push(glua.LString(err.Error()))
+		l.Push(hexlua.ErrorToLua(l, err))
 	} else {
 		l.Push(glua.LNil)
 	}
@@ -346,7 +351,7 @@ func pushWriteResult(l *glua.LState, n int, err error) int {
 
 func pushErrResult(l *glua.LState, err error) int {
 	if err != nil {
-		l.Push(glua.LString(err.Error()))
+		l.Push(hexlua.ErrorToLua(l, err))
 	} else {
 		l.Push(glua.LNil)
 	}

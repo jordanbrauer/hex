@@ -20,5 +20,5 @@ if err ~= nil then error(err) end
 Keep lifecycle callbacks fast and non-blocking; the update loop invokes them
 synchronously.
 
-Returns `true` and `nil` on success; `(nil, message)` for an unknown event, a
+Returns `true` and `nil` on success; `(nil, errTable)` for an unknown event, a
 non-function callback, or an unconfigured hook registry.

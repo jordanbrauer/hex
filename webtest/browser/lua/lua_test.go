@@ -99,9 +99,9 @@ func TestModule_httpTierGatesBrowserOnlyMethodsForCustomPageActions(t *testing.T
 
 		local function expect_unsupported(value, err, label, capability)
 			assert(value == nil, label .. " returned a value")
-			assert(type(err) == "string", label .. " returned no error")
-			assert(string.find(err, "unsupported capability", 1, true), label .. " err = " .. tostring(err))
-			assert(string.find(err, capability, 1, true), label .. " err missing " .. capability .. ": " .. tostring(err))
+			assert(type(err) == "table", label .. " returned no error table")
+			assert(string.find(tostring(err), "unsupported capability", 1, true), label .. " err = " .. tostring(err))
+			assert(string.find(tostring(err), capability, 1, true), label .. " err missing " .. capability .. ": " .. tostring(err))
 		end
 
 		local v, e = page:toggle()
@@ -268,9 +268,9 @@ func TestModule_browserCapabilityGatingMatchesDeclaredCapabilities(t *testing.T)
 
 		local function expect_unsupported(value, err, label, capability)
 			assert(value == nil, label .. " returned a value")
-			assert(type(err) == "string", label .. " returned no error")
-			assert(string.find(err, "unsupported capability", 1, true), label .. " err = " .. tostring(err))
-			assert(string.find(err, capability, 1, true), label .. " err missing " .. capability .. ": " .. tostring(err))
+			assert(type(err) == "table", label .. " returned no error table")
+			assert(string.find(tostring(err), "unsupported capability", 1, true), label .. " err = " .. tostring(err))
+			assert(string.find(tostring(err), capability, 1, true), label .. " err missing " .. capability .. ": " .. tostring(err))
 		end
 
 		local v, e = page:click("#toggle")
@@ -336,11 +336,11 @@ func TestModule_browserDiagnosticsAreBoundedOnErrorsAndDump(t *testing.T) {
 		local webtest = require("webtest")
 		local page = webtest.page("/interactions")
 		local p, err = page:click("#toggle")
-		assert(p == nil and type(err) == "string", tostring(err))
-		assert(string.find(err, "click failed", 1, true), tostring(err))
-		assert(string.find(err, "truncated", 1, true), tostring(err))
-		assert(not string.find(err, "END_MARKER", 1, true), tostring(err))
-		assert(#err <= 4096, "click error not bounded: " .. #err)
+		assert(p == nil and type(err) == "table", tostring(err))
+		assert(string.find(tostring(err), "click failed", 1, true), tostring(err))
+		assert(string.find(tostring(err), "truncated", 1, true), tostring(err))
+		assert(not string.find(tostring(err), "END_MARKER", 1, true), tostring(err))
+		assert(#err.message <= 4096, "click error not bounded: " .. #err.message)
 
 		local dump, dump_err = page:dump()
 		assert(dump_err == nil, tostring(dump_err))
@@ -409,12 +409,12 @@ func TestAdapter_emptyModuleReportsNoDriverClearly(t *testing.T) {
 	execScript(t, env, `
 		local webtest = require("webtest")
 		local page, err = webtest.page("/interactions")
-		assert(page == nil and type(err) == "string", tostring(err))
-		assert(string.find(err, "no driver configured", 1, true), tostring(err))
+		assert(page == nil and type(err) == "table", tostring(err))
+		assert(string.find(tostring(err), "no driver configured", 1, true), tostring(err))
 
 		local caps, caps_err = webtest.capabilities()
-		assert(caps == nil and type(caps_err) == "string", tostring(caps_err))
-		assert(string.find(caps_err, "no driver configured", 1, true), tostring(caps_err))
+		assert(caps == nil and type(caps_err) == "table", tostring(caps_err))
+		assert(string.find(tostring(caps_err), "no driver configured", 1, true), tostring(caps_err))
 	`)
 
 	if err := adapter.Close(); err != nil {

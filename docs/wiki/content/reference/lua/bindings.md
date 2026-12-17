@@ -174,16 +174,22 @@ PascalCase name is a descriptor bug, not a documented exception.
 ## The `(value, err)` convention
 
 Handlers return `(hexlua.Value, error)`. The module builder turns that into Lua's
-tuple: `(value, nil)` on success and `(nil, errValue)` on failure. The handler
+tuple: `(value, nil)` on success and `(nil, errTable)` on failure. The handler
 runs inside a callback boundary: a panic is recovered and becomes a canonical
 internal error (`lua.recovered_panic`) in the tuple rather than escaping, and a
 canonical `*errors.Error` or custom `Coded`/`Kinded`/`Fielded` error is converted
 through the `hex/lua` conversion seam (`ErrorInfoOf`/`ErrorToLua`/`ErrorFromLua`)
-so its code/kind metadata is preserved. Until the structured `require("errors")`
-module switches the ABI, `errValue` remains a string whose legacy rendering
-includes the canonical code/kind (for example
-`insufficient stock for A-1 [code=widget.out_of_stock kind=conflict]`); TASK-220
-replaces it with the structured Lua error table.
+into an immutable structured Lua error table preserving `code`, `kind`,
+`message`, `fields`, `attrs`, `details`, `retryability`, and `visibility`.
+Plain Go errors become internal structured tables with their local message
+for the trusted Lua caller; raw Lua errors map canonically with the traceback
+kept local and never encoded in the table.
+
+`err` moving from a string to a table is the deliberate **pre-1.0 ABI change**
+(ADR-0036/doc-15): `err ~= nil` and `tostring(err)` keep working, while code
+that used string operations must use `err.message` or `tostring(err)`.
+`require("errors")` builds and inspects the same tables (`:with`, `:wrap`,
+`errors.is`, `errors.raise`) — see [[Errors]].
 
 ```go
 // get: cache.get(key) -> (value, err)
@@ -211,7 +217,7 @@ Lua callers always read two results:
 ```lua
 local value, err = cache.get("greeting")
 if err ~= nil then
-	error(err)
+	error(err) -- err is a structured table; tostring(err) and err.message render it
 end
 ```
 
@@ -321,20 +327,20 @@ is a Teal type string, like `Param.Type`, and defaults to `any`:
 m.Func("query", b.query,
 	hexlua.Params(hexlua.Required("sql", "string")),
 	hexlua.Variadic(),           // ...: any
-	hexlua.Returns("table", "string"),
+	hexlua.Returns("table", "any"),
 )
 
 m.Func("sum", b.sum,
 	hexlua.Params(hexlua.Required("base", "integer")),
 	hexlua.Variadic("integer"),  // ...: integer
-	hexlua.Returns("integer", "string"),
+	hexlua.Returns("integer", "any"),
 )
 ```
 
 ```teal
 local record probe
-    query: function(sql: string, ...: any): (table, string)
-    sum: function(base: integer, ...: integer): (integer, string)
+    query: function(sql: string, ...: any): (table, any)
+    sum: function(base: integer, ...: integer): (integer, any)
 end
 ```
 
@@ -388,7 +394,7 @@ m.Func("current", b.current,
 ```teal
 local record env
     name: string
-    current: function(): (string, string)
+    current: function(): (string, any)
 end
 ```
 
@@ -510,8 +516,8 @@ local record config
     --- A missing key yields the empty string, not an error.
     ---@param key string
     ---@return string
-    ---@return string
-    string: function(key: string): (string, string)
+    ---@return any
+    string: function(key: string): (string, any)
 end
 
 return config
@@ -527,6 +533,12 @@ The tags are documentation only. The Teal compiler ignores comments and
 **hex**(3) renders signatures, so they add no type-checking behaviour; they keep
 the prose and type surface next to each field in the generated file. The file
 opens with a generated-code header and is never edited by hand.
+
+The error slot in a `(value, err)` stub is typed `any` (a structured Lua error
+table or `nil` at runtime). Teal auxiliary records are file-local, so the full
+`error`, `field_error`, and `options` records live in the `errors` module stub
+and are available when a script calls `local errors = require("errors")`; see
+[[Errors]].
 
 **hex**(3) is the installed-version reference for the framework surface: `man
 hex 3` lists every module, function signature, module field, and auxiliary
@@ -655,7 +667,7 @@ func (p *Provider) Register(app provider.Application) error {
 ```
 
 The soft no-op matters: a hex app that never uses Lua still boots. The
-foundational modules — `config`, `env`, `events`, and `log` — are installed by
+foundational modules — `config`, `env`, `errors`, `events`, and `log` — are installed by
 `hex/lua/provider` (with `config` a silent no-op until a `*config.Store` is
 bound); `queue` is installed by `hex/queue/provider`, and `policy` by
 `hex/policy/provider`, when a shared environment exists. The `policy` module is
@@ -728,10 +740,10 @@ it is what needs the catalogue entry, which `hex make lua` writes for you.
 | Situation | Result |
 |---|---|
 | A Lua-visible name is not snake_case | `Module.Validate` fails; `Install` returns the error and `gen lua` refuses to render the stub. |
-| A handler returns an error | The caller sees `(nil, errValue)`; canonical errors keep their code/kind through the conversion seam (legacy string includes canonical metadata until the structured errors module). |
-| A handler panics | Recovered at the callback boundary and returned as a canonical internal `(nil, err)` tuple; the panic never escapes. |
+| A handler returns an error | The caller sees `(nil, errTable)`: a structured Lua error table carrying code, kind, message, fields, attrs, details, retryability, and visibility through the conversion seam. |
+| A handler panics | Recovered at the callback boundary and returned as a canonical internal `(nil, errTable)` tuple with the local message; traceback/stack stays local and never escapes or enters the table. |
 | A raw function panics | Not tuple-wrapped (raw owns its stack); the outer protected Lua call reports `lua.callback_panic` or the last-resort recover reports `lua.recovered_panic`. |
-| A handler's return value `lua/conv` cannot represent | The caller sees `(nil, "<module>.<fn>: conv: …")`. |
+| A handler's return value `lua/conv` cannot represent | The caller sees `(nil, errTable)` whose rendered message is `"<module>.<fn>: conv: …"`. |
 | A module `Field` value `lua/conv` cannot represent | Requiring the module raises a Lua error naming the module and field. |
 | `docs/<fn>.md` is missing | `FuncDoc` panics at startup or test time; docs are build-time metadata, not runtime fallbacks. |
 | The committed stub is stale | `just lua-check` (and CI's `docs` job) fails on the `*.d.tl` status entry. |

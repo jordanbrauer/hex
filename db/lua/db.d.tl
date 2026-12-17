@@ -8,7 +8,7 @@ local record db
     --- Every row is a `{column = value}` table keyed by the query's column names, so
     --- the shape follows the statement rather than a declared schema. An empty
     --- result is an empty table, never `nil` — a query that matches nothing is not
-    --- an error, and `(nil, message)` always means the call itself failed.
+    --- an error, and `(nil, errTable)` always means the call itself failed.
     ---
     --- The positional arguments after `sql` are placeholder values:
     ---
@@ -30,12 +30,12 @@ local record db
     ---@param sql string
     ---@vararg any
     ---@return {{string:any}}
-    ---@return string
-    query: function(sql: string, ...: any): ({{string:any}}, string)
+    ---@return any
+    query: function(sql: string, ...: any): ({{string:any}}, any)
     --- Run a query and return its first row.
     ---
     --- The row is a `{column = value}` table keyed by the query's column names.
-    --- `(nil, nil)` means the query matched no rows; `(nil, message)` means the call
+    --- `(nil, nil)` means the query matched no rows; `(nil, errTable)` means the call
     --- failed. Use `nil` rather than `false` to test the result, because an empty
     --- row table is never returned.
     ---
@@ -57,8 +57,8 @@ local record db
     ---@param sql string
     ---@vararg any
     ---@return {string:any}
-    ---@return string
-    query_one: function(sql: string, ...: any): ({string:any}, string)
+    ---@return any
+    query_one: function(sql: string, ...: any): ({string:any}, any)
     --- Execute a statement and return an `exec_result` record.
     ---
     --- The record carries `rows_affected` and `last_insert_id` when the driver
@@ -81,8 +81,8 @@ local record db
     ---@param sql string
     ---@vararg any
     ---@return exec_result
-    ---@return string
-    exec: function(sql: string, ...: any): (exec_result, string)
+    ---@return any
+    exec: function(sql: string, ...: any): (exec_result, any)
     --- Run `callback` inside one transaction and return its first return value.
     ---
     --- The callback receives a `tx` table with the same `query`, `query_one` and
@@ -105,7 +105,7 @@ local record db
     --- ```
     ---
     --- Returning normally commits; throwing from the callback rolls back and
-    --- `db.transaction` returns `(nil, message)`. A returned `(nil, message)` tuple
+    --- `db.transaction` returns `(nil, errTable)`. A returned `(nil, errTable)` tuple
     --- is not a throw — it is ordinary script data, so commit it deliberately or
     --- `error(...)` it to roll back. When the callback returns nothing, the value
     --- is `true`; multiple return values collapse to the first.
@@ -118,8 +118,8 @@ local record db
     --- rather than a nested one — commit or roll back at the outermost level only.
     ---@param callback function(tx: db): any
     ---@return any
-    ---@return string
-    transaction: function(callback: function(tx: db): any): (any, string)
+    ---@return any
+    transaction: function(callback: function(tx: db): any): (any, any)
 end
 
 --- The outcome of a statement run through `db.exec`.

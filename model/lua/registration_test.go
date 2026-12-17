@@ -72,17 +72,17 @@ func assertWidgetFunctions(t *testing.T, module *hexlua.Module) {
 		}
 	}
 
-	assertFunction(t, funcs["index"], []paramSpec{{"query", "list_query", true}}, []string{"{widget}", "string"})
-	assertFunction(t, funcs["show"], []paramSpec{{"widget_id", "string", false}}, []string{"widget", "string"})
-	assertFunction(t, funcs["store"], []paramSpec{{"input", "widget_input", false}}, []string{"widget", "string"})
+	assertFunction(t, funcs["index"], []paramSpec{{"query", "list_query", true}}, []string{"{widget}", "any"})
+	assertFunction(t, funcs["show"], []paramSpec{{"widget_id", "string", false}}, []string{"widget", "any"})
+	assertFunction(t, funcs["store"], []paramSpec{{"input", "widget_input", false}}, []string{"widget", "any"})
 	assertFunction(t, funcs["update"], []paramSpec{
 		{"widget_id", "string", false},
 		{"input", "widget_update", false},
-	}, []string{"widget", "string"})
-	assertFunction(t, funcs["destroy"], []paramSpec{{"widget_id", "string", false}}, []string{"{string:any}", "string"})
-	assertFunction(t, funcs["publish"], []paramSpec{{"input", "publish_input", false}}, []string{"publish_output", "string"})
-	assertFunction(t, funcs["echo"], []paramSpec{{"value", "string", false}}, []string{"string", "string"})
-	assertFunction(t, funcs["ping"], nil, []string{"{string:any}", "string"})
+	}, []string{"widget", "any"})
+	assertFunction(t, funcs["destroy"], []paramSpec{{"widget_id", "string", false}}, []string{"{string:any}", "any"})
+	assertFunction(t, funcs["publish"], []paramSpec{{"input", "publish_input", false}}, []string{"publish_output", "any"})
+	assertFunction(t, funcs["echo"], []paramSpec{{"value", "string", false}}, []string{"string", "any"})
+	assertFunction(t, funcs["ping"], nil, []string{"{string:any}", "any"})
 
 	if funcs["publish"].Doc != "Publish a widget" {
 		t.Errorf("publish Doc = %q", funcs["publish"].Doc)

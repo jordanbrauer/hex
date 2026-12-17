@@ -111,8 +111,8 @@ func TestNew_zeroBindingsBuildsSchemaWithoutATranslator(t *testing.T) {
 				local v, err = i18n.%s()
 				if v ~= nil then error("expected nil value") end
 				if err == nil then error("expected an error") end
-				if not string.find(err, "no translator configured", 1, true) then
-					error("unexpected message: " .. err)
+				if not string.find(tostring(err), "no translator configured", 1, true) then
+					error("unexpected message: " .. tostring(err))
 				end
 			`, fn.Name), "i18n_no_translator.lua")
 		})
@@ -311,8 +311,8 @@ func TestUse_unknownLanguageIsAnError(t *testing.T) {
 		local ok, err = i18n.use("de")
 		if ok ~= nil then error("use(de) returned " .. tostring(ok)) end
 		if err == nil then error("use(de) did not fail") end
-		if not string.find(err, "not loaded", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "not loaded", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 
 		-- A failed switch leaves the active language untouched.
@@ -348,8 +348,8 @@ func TestVars_mustBeAnArrayTable(t *testing.T) {
 		local s, err = i18n.t("Hello, world", "world")
 		if s ~= nil then error("value = " .. tostring(s)) end
 		if err == nil then error("non-table vars did not fail") end
-		if not string.find(err, "expected table", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "expected table", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 	`, "i18n_vars_type.lua")
 }
@@ -363,29 +363,29 @@ func TestTN_rejectsNonIntegralCounts(t *testing.T) {
 		local s, err = i18n.tn("%d apple", "%d apples", 2.5, {2.5})
 		if s ~= nil then error("value = " .. tostring(s)) end
 		if err == nil then error("fractional n did not fail") end
-		if not string.find(err, "expected an integer", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "expected an integer", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 
 		local s, err = i18n.tn("%d apple", "%d apples", 0/0, {})
 		if s ~= nil then error("value = " .. tostring(s)) end
 		if err == nil then error("NaN n did not fail") end
-		if not string.find(err, "expected an integer", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "expected an integer", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 
 		local s, err = i18n.tn("%d apple", "%d apples", math.huge, {})
 		if s ~= nil then error("value = " .. tostring(s)) end
 		if err == nil then error("huge n did not fail") end
-		if not string.find(err, "out of range", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "out of range", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 
 		local s, err = i18n.tn("%d apple", "%d apples", 3000000000, {})
 		if s ~= nil then error("value = " .. tostring(s)) end
 		if err == nil then error("out-of-range n did not fail") end
-		if not string.find(err, "out of range", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "out of range", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 	`, "i18n_tn_non_integral.lua")
 }
@@ -399,15 +399,15 @@ func TestMissingArguments_areErrors(t *testing.T) {
 		local s, err = i18n.tn("%d apple")
 		if s ~= nil then error("value = " .. tostring(s)) end
 		if err == nil then error("missing plural did not fail") end
-		if not string.find(err, "expected string", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "expected string", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 
 		local s, err = i18n.td("errors")
 		if s ~= nil then error("value = " .. tostring(s)) end
 		if err == nil then error("missing msgid did not fail") end
-		if not string.find(err, "expected string", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "expected string", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 	`, "i18n_missing_args.lua")
 }

@@ -16,6 +16,6 @@ end
 ```
 
 A denied request is `(false, nil)`: a denial is an answer, not a failure.
-`(nil, message)` means the enforcer could not evaluate the request — for
+`(nil, errTable)` means the enforcer could not evaluate the request — for
 example the number of arguments does not match the model's request
 definition.

@@ -99,7 +99,7 @@ func TestModule_unboundCallsReturnErrorTuple(t *testing.T) {
 		local bdd = require("bdd")
 		local ok, err = bdd.given("^x$", function() end)
 		if ok ~= nil then error("ok = " .. tostring(ok)) end
-		if type(err) ~= "string" or not string.find(err, "no suite", 1, true) then
+		if type(err) ~= "table" or err.code ~= "internal" or not string.find(tostring(err), "no suite", 1, true) then
 			error("unexpected err: " .. tostring(err))
 		end
 	`, "unbound.lua")

@@ -26,7 +26,7 @@
 // a table of numbers. Lua strings hold bytes, not characters.
 //
 // Every function follows the module-wide (value, err) convention: the
-// result and nil on success, nil and a message on failure. A missing file
+// result and nil on success, nil and a structured error table on failure. A missing file
 // is an error tuple ("disk: not found"), not (nil, nil).
 package lua
 
@@ -94,7 +94,7 @@ func newModule(b Bindings, scoped bool) *hexlua.Module {
 		Func("get", b.get,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "get")),
 			hexlua.Params(hexlua.Required("path", "string")),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("put", b.put,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "put")),
@@ -102,32 +102,32 @@ func newModule(b Bindings, scoped bool) *hexlua.Module {
 				hexlua.Required("path", "string"),
 				hexlua.Required("content", "string"),
 			),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("delete", b.delete,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "delete")),
 			hexlua.Params(hexlua.Required("path", "string")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("exists", b.exists,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "exists")),
 			hexlua.Params(hexlua.Required("path", "string")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("list", b.list,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "list")),
 			hexlua.Params(hexlua.Optional("prefix", "string")),
-			hexlua.Returns("{string}", "string"),
+			hexlua.Returns("{string}", "any"),
 		).
 		Func("url", b.url,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "url")),
 			hexlua.Params(hexlua.Required("path", "string")),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("size", b.size,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "size")),
 			hexlua.Params(hexlua.Required("path", "string")),
-			hexlua.Returns("integer", "string"),
+			hexlua.Returns("integer", "any"),
 		)
 
 	if scoped {
@@ -146,7 +146,7 @@ func newModule(b Bindings, scoped bool) *hexlua.Module {
 		Func("mount", b.mount,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "mount")),
 			hexlua.Params(hexlua.Required("name", "string")),
-			hexlua.Returns("disk_handle", "string"),
+			hexlua.Returns("disk_handle", "any"),
 		)
 }
 

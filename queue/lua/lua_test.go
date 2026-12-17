@@ -132,10 +132,10 @@ func TestPublish_backendErrorIsATuple(t *testing.T) {
 
 		local id, err = queue.publish("emails", "hello")
 		if id ~= nil then error("id=" .. tostring(id)) end
-		if not string.find(err, "backend down", 1, true) then
+		if not string.find(tostring(err), "backend down", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
-		if not string.find(err, "queue.publish:", 1, true) then
+		if not string.find(tostring(err), "queue.publish:", 1, true) then
 			error("message is not qualified: " .. tostring(err))
 		end
 	`, "queue_backend_error.lua")
@@ -152,7 +152,7 @@ func TestPublish_noBackendConfiguredIsAnErrorTuple(t *testing.T) {
 
 		local id, err = queue.publish("emails", "hello")
 		if id ~= nil then error("id=" .. tostring(id)) end
-		if not string.find(err, "no backend configured", 1, true) then
+		if not string.find(tostring(err), "no backend configured", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 	`, "queue_unbound.lua")
@@ -169,19 +169,19 @@ func TestPublish_argumentErrorsAreTuples(t *testing.T) {
 
 		local id, err = queue.publish()
 		if id ~= nil then error("id not nil") end
-		if not string.find(err, "argument #1", 1, true) then
+		if not string.find(tostring(err), "argument #1", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 
 		local id2, err2 = queue.publish("emails")
 		if id2 ~= nil then error("id2 not nil") end
-		if not string.find(err2, "argument #2", 1, true) then
+		if not string.find(tostring(err2), "argument #2", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 
 		local id3, err3 = queue.publish("emails", true)
 		if id3 ~= nil then error("id3 not nil") end
-		if not string.find(err3, "expected string", 1, true) then
+		if not string.find(tostring(err3), "expected string", 1, true) then
 			error("unexpected message: " .. tostring(err3))
 		end
 	`, "queue_args.lua")

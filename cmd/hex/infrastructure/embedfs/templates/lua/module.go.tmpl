@@ -7,7 +7,7 @@
 //	local polite, err = {{.Module}}.{{.Func}}("World", { punctuation = "." })
 //
 // Every function follows the module-wide (value, err) convention: the
-// result and nil on success, nil and a message on failure.
+// result and nil on success, nil and a structured error table on failure.
 package lua
 
 import (
@@ -58,7 +58,7 @@ func New(b Bindings) *lua.Module {
 			lua.Required("name", "string"),
 			lua.Optional("options", "{{.OptionsType}}"),
 		),
-		lua.Returns("string", "string"),
+		lua.Returns("string", "any"),
 	)
 }
 

@@ -6,7 +6,8 @@ tags: [reference, errors]
 verified_until: 2027-06-17
 infobox:
   package: "`hex/errors`"
-  related: "[[Validation]], [[Model]], [[Model HTTP and OpenAPI]], [[Logging]], [[Telemetry]], [[HTTP server]]"
+  subpackages: "`hex/errors/lua`"
+  related: "[[Validation]], [[Model]], [[Model HTTP and OpenAPI]], [[Logging]], [[Telemetry]], [[HTTP server]], [[Lua runtime]], [[Lua bindings]]"
 ---
 
 # Errors
@@ -232,6 +233,101 @@ env := errors.EnvelopeOf(fmt.Errorf("database password is hunter2"))
 // code=internal, kind=internal, message="internal error", retryable=false
 ```
 
+## Lua: `require("errors")`
+
+`hex/errors/lua` is a static, hand-written descriptor-backed Lua module
+installed by `hex/lua/provider` alongside the other foundational modules
+(`config`, `env`, `events`, `log`) and by `hex/bdd/lua` into every suite
+environment. `hex(3)` and the generated `errors/lua/errors.d.tl` Teal stub
+derive from the same descriptor; the module is fixed API, not one generated
+function per application error code.
+
+```lua
+local errors = require("errors")
+
+local ErrOutOfStock = errors.conflict(
+  "widget.out_of_stock",
+  "insufficient stock for {sku}"
+)
+
+local ok, err = widgets.reserve("A-1", 3)
+if not ok then
+  return nil, ErrOutOfStock:with{
+    sku = "A-1",
+    requested = 3,
+    available = 1,
+  }
+end
+```
+
+Kind helpers mirror Go in `snake_case`: `errors.invalid`,
+`errors.unauthorized`, `errors.forbidden`, `errors.not_found`,
+`errors.conflict`, `errors.rate_limited`, `errors.timeout`,
+`errors.unavailable`, `errors.internal`, plus `errors.new(code, message, opts?)`
+for inferred or explicitly selected kinds. Every constructor takes
+`(code, message, options?)`; the optional `options` record accepts `kind`,
+`fields` (array of `field_error`), `attrs` (template values and public
+attributes), `details` (explicitly public extension data), `retryable`, and
+`visibility` (`"public"` or `"internal"`). Unknown keys and wrong value types
+fail through the `(value, err)` tuple.
+
+Lua error values are immutable structured tables:
+
+| Field | Meaning |
+|---|---|
+| `code` | Stable application code, e.g. `widget.out_of_stock`. |
+| `kind` | Canonical kind: `invalid_argument`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `rate_limited`, `timeout`, `unavailable`, `internal`. |
+| `message` | Rendered template message; `tostring(err)` returns the same text. |
+| `attrs` | Public typed attributes / template values (absent when empty). |
+| `fields` | Array of `field_error` records (`field`, `path`, `code`, `message`). |
+| `details` | Public extension details (absent when empty). |
+| `retryable` | Explicit hint or kind default (`rate_limited`, `timeout`, `unavailable` are retryable). |
+| `visibility` | `public` or `internal`; internal errors project the generic `internal error` message and suppress attrs, fields, and details in the table. |
+
+The metatable provides `__tostring` (renders `message`), `:with(attrs)` and
+`:wrap(cause)`, both returning **new** error tables without mutating the
+receiver. `:with` merges attrs and re-renders `{name}` template placeholders;
+`:wrap` attaches a local Lua cause (never a public table field) that converts
+back to a Go cause. `errors.is(err, definition_or_code)` matches by code, and
+`errors.raise(err)` raises the error table itself so protected-call boundaries
+extract its metadata instead of stringifying it. A nil error never matches
+`errors.is`; malformed `errors.is` arguments return a structured internal error
+tuple, while `errors.raise` on a non-error value raises a structured
+`invalid_argument` error table.
+
+### Go ↔ Lua conversion and the pre-1.0 ABI change
+
+`hex/lua` owns the conversion seam (`ErrorInfoOf`, `ErrorToLua`,
+`ErrorInfoToLua`, `ErrorFromLua`) that both the `errors` module and module
+bindings use:
+
+- Go module handlers returning `*errors.Error` or custom `Coded` / `Kinded` /
+  `Fielded` errors produce `(nil, errTable)` with code, kind, message, fields,
+  public attrs, details, retryability, and visibility preserved. Plain Go
+  errors normalize to internal errors while keeping their local message for the
+  trusted Lua caller; their public `ErrorEnvelope` stays generic.
+- Lua error tables crossing back to Go (returned from a callback/module or
+  raised through a protected call) become canonical `*errors.Error` values with
+  the same metadata and a wrapped local cause when `:wrap` was used.
+- Raw Lua `error("msg")` and runtime failures map to canonical internal
+  `lua.raw` / `lua.runtime` errors with the Lua traceback retained locally
+  (`lua.TracebackOf` / `lua.Report`), never encoded in a table or envelope.
+  No Go cause chains, stacks, or internal-only attributes are serialized.
+
+Moving the second `(value, err)` tuple value from a plain string to a structured
+error table is a deliberate **pre-1.0 ABI change** (ADR-0036/doc-15). `err ~= nil`
+checks and `tostring(err)` rendering keep working; code that treated `err` as a
+string must use `err.message` or `tostring(err)` (for example
+`string.find(tostring(err), "…")` instead of `string.find(err, "…")`). Module
+Teal stubs type the error slot as `any` because Teal records are file-local;
+the `require("errors")` stub declares the full `error`, `field_error`, and
+`options` records for detailed typing.
+
+Static descriptors versus dynamic model/action modules: `hex/errors/lua` is a
+fixed hand-written descriptor. Model Lua projections (`hex/model/lua`) remain
+programmatically built descriptors from the model catalog; both use the same
+conversion seam and Teal stub catalogue.
+
 ## API summary
 
 | Symbol | Signature | Notes |
@@ -251,6 +347,7 @@ env := errors.EnvelopeOf(fmt.Errorf("database password is hunter2"))
 | `EnvelopeOf`, `Envelope`, `ErrorEnvelope`, `ErrorEnvelope.Map` | wire projection | Only safe fields; no cause/stack/internal data. |
 | `NewCatalog`, `Catalog` | optional definition collection | Immutable; no global registry. |
 | `HTTPStatus`, `Is`, `As`, `Unwrap`, `Join` | compatibility helpers | `HTTPStatus` maps kind defaults; `Is`/`As`/`Unwrap`/`Join` passthrough to stdlib. |
+| `hex/errors/lua` | `require("errors")` | Static Lua module: kind helpers, error tables with `:with`/`:wrap`/`__tostring`, `errors.is`, `errors.raise`; generated `errors.d.tl`. |
 
 ## Failure modes
 
@@ -278,21 +375,25 @@ env := errors.EnvelopeOf(fmt.Errorf("database password is hunter2"))
 
 ## Next boundaries
 
-ADR-0036 assigns transport boundaries to follow-up work: Lua safe execution
-and Go↔Lua error conversion, a `require("errors")` Lua module, a shared
-`hex/web` HTTP problem+json/recovery boundary, MCP/REPL/BDD projections, and
-observability helpers. Those boundaries consume this contract's `ErrorEnvelope`
-and metadata; see the ADR and doc-15 for their planned shapes. Existing
-[[Model HTTP and OpenAPI]] problem+json responses remain the current HTTP
-projection until that shared boundary lands.
+Lua safe execution, the Go↔Lua conversion seam, and the `require("errors")`
+Lua module are in place. ADR-0036 still assigns the shared `hex/web` HTTP
+problem+json/recovery boundary (TASK-221), MCP/REPL/BDD projection conformance
+(TASK-222), and observability helpers/docs (TASK-223) to follow-up work. Those
+boundaries consume this contract's `ErrorEnvelope` and metadata; see the ADR
+and doc-15 for their planned shapes. Existing [[Model HTTP and OpenAPI]]
+problem+json responses remain the current HTTP projection until that shared
+boundary lands.
 
 ## References
 
 - GoDoc: [`hex/errors`](https://pkg.go.dev/github.com/jordanbrauer/hex/errors)
 - ADR-0036: `docs/adr/0036-error-model-and-boundary-handling.md`
 - Design: `.backlog/docs/designs/error-model/doc-15 - Error-model-and-boundary-handling.md`
+- GoDoc: [`hex/errors/lua`](https://pkg.go.dev/github.com/jordanbrauer/hex/errors/lua)
 - Tests: `errors/errors_test.go`, `errors/canonical_test.go`,
   `errors/envelope_test.go`, `errors/architecture_test.go`,
-  `validate/validate_test.go`, `model/field_error_compat_test.go`
+  `errors/lua/lua_test.go`, `errors/lua/stub_test.go`,
+  `errors/lua/integration_test.go`, `validate/validate_test.go`,
+  `model/field_error_compat_test.go`
 - Related: [[Validation]], [[Model]], [[Model HTTP and OpenAPI]],
-  [[Logging]], [[Telemetry]], [[HTTP server]]
+  [[Logging]], [[Telemetry]], [[HTTP server]], [[Lua runtime]], [[Lua bindings]]

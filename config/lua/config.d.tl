@@ -8,29 +8,29 @@ local record config
     --- A missing key yields the empty string, not an error.
     ---@param key string
     ---@return string
-    ---@return string
-    string: function(key: string): (string, string)
+    ---@return any
+    string: function(key: string): (string, any)
     --- Read `key` as an integer.
     ---
     --- A missing or non-numeric key yields `0`, not an error.
     ---@param key string
     ---@return integer
-    ---@return string
-    int: function(key: string): (integer, string)
+    ---@return any
+    int: function(key: string): (integer, any)
     --- Read `key` as a boolean.
     ---
     --- A missing key yields `false`, not an error.
     ---@param key string
     ---@return boolean
-    ---@return string
-    bool: function(key: string): (boolean, string)
+    ---@return any
+    bool: function(key: string): (boolean, any)
     --- Read `key` as a floating-point number.
     ---
     --- A missing or non-numeric key yields `0`, not an error.
     ---@param key string
     ---@return number
-    ---@return string
-    float: function(key: string): (number, string)
+    ---@return any
+    float: function(key: string): (number, any)
     --- Read `key` as a duration, in seconds.
     ---
     --- Go durations like `"30s"` or `"1m30s"` are loaded as `time.Duration`; this
@@ -40,8 +40,8 @@ local record config
     --- A missing key yields `0`, not an error.
     ---@param key string
     ---@return number
-    ---@return string
-    duration: function(key: string): (number, string)
+    ---@return any
+    duration: function(key: string): (number, any)
     --- Read `key` as a list of strings.
     ---
     --- The result is a Lua array table, empty when the key is missing. The Lua name
@@ -49,34 +49,34 @@ local record config
     --- (ADR-0026).
     ---@param key string
     ---@return {string}
-    ---@return string
-    string_slice: function(key: string): ({string}, string)
+    ---@return any
+    string_slice: function(key: string): ({string}, any)
     --- Write a runtime override for `key`.
     ---
     --- The value is converted from Lua with lua/conv, so scalars, tables, and arrays
     --- are all valid. When the namespace has a CUE schema, the override is validated
     --- against it.
     ---
-    --- Returns `true` and `nil` on success; `(nil, message)` when conversion or
+    --- Returns `true` and `nil` on success; `(nil, errTable)` when conversion or
     --- schema validation fails.
     ---@param key string
     ---@param value any
     ---@return boolean
-    ---@return string
-    set: function(key: string, value: any): (boolean, string)
+    ---@return any
+    set: function(key: string, value: any): (boolean, any)
     --- Report whether `key` is present in the loaded configuration.
     ---
     --- Returns `false` and `nil` for a missing key.
     ---@param key string
     ---@return boolean
-    ---@return string
-    has: function(key: string): (boolean, string)
+    ---@return any
+    has: function(key: string): (boolean, any)
     --- List the loaded configuration namespaces.
     ---
     --- The result is a Lua array of namespace names, one per TOML file.
     ---@return {string}
-    ---@return string
-    namespaces: function(): ({string}, string)
+    ---@return any
+    namespaces: function(): ({string}, any)
 end
 
 return config

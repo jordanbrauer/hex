@@ -7,5 +7,5 @@ through the matches, and `fields` restricts the search to named fields.
 portable scripts never set it.
 
 Returns `(results, nil)` with `{total = n, hits = {{id, score, snippet}}}`,
-or `(nil, message)` when the mode is unknown or the driver fails. No match
+or `(nil, errTable)` when the mode is unknown or the driver fails. No match
 is not an error: `total` is 0 and `hits` is empty.

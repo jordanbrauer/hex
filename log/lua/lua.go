@@ -18,7 +18,7 @@
 // slog.SetDefault and see Lua-side log calls captured.
 //
 // Every function follows the module-wide (value, err) convention recorded in
-// ADR-0026: `true` and nil on success, nil and a message on failure. A call
+// ADR-0026: `true` and nil on success, nil and a structured error table on failure. A call
 // fails when the message is missing, is not a string, or when the optional
 // attributes argument is present but is not a table.
 package lua
@@ -67,22 +67,22 @@ func New(b Bindings) *hexlua.Module {
 		Func("debug", b.debug,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "debug")),
 			hexlua.Params(attrsParam...),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("info", b.info,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "info")),
 			hexlua.Params(attrsParam...),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("warn", b.warn,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "warn")),
 			hexlua.Params(attrsParam...),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("error", b.error,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "error")),
 			hexlua.Params(attrsParam...),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		)
 }
 

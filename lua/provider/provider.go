@@ -10,12 +10,11 @@
 //	env.SetGlobal("build_version", "v1.2.3")
 //
 // As a foundational convenience, this provider also installs the
-// 'config', 'env', 'events' and 'log' Lua modules automatically — all
-// four are always-available in a hex app, so binding them here avoids
-// forcing every scaffold to wire dedicated bridge providers for
-// them. Other services (db, cache, queue, ai, ...) are
-// optional; their own providers install their Lua modules when
-// they see a shared env in the container.
+// 'config', 'env', 'errors', 'events' and 'log' Lua modules automatically —
+// all are always-available in a hex app, so binding them here avoids forcing
+// every scaffold to wire dedicated bridge providers for them. Other services
+// (db, cache, queue, ai, ...) are optional; their own providers install their
+// Lua modules when they see a shared env in the container.
 //
 // Each module is a hex/lua descriptor installed with module.Install(env)
 // (ADR-0026), so the runtime table, the Teal type stub and the hex(3)
@@ -36,6 +35,7 @@ import (
 	configlua "github.com/jordanbrauer/hex/config/lua"
 	"github.com/jordanbrauer/hex/container"
 	envlua "github.com/jordanbrauer/hex/env/lua"
+	errorslua "github.com/jordanbrauer/hex/errors/lua"
 	eventslua "github.com/jordanbrauer/hex/events/lua"
 	loglua "github.com/jordanbrauer/hex/log/lua"
 	hexlua "github.com/jordanbrauer/hex/lua"
@@ -75,7 +75,7 @@ type Provider struct {
 }
 
 // Register builds the environment, binds it into the container, and installs
-// the foundational `config`, `env`, `events` and `log` Lua modules.
+// the foundational `config`, `env`, `errors`, `events` and `log` Lua modules.
 func (p *Provider) Register(app provider.Application) error {
 	binding := p.Binding
 	if binding == "" {
@@ -97,6 +97,10 @@ func (p *Provider) Register(app provider.Application) error {
 	}
 
 	if err := p.installEnvModule(app); err != nil {
+		return err
+	}
+
+	if err := p.installErrorsModule(); err != nil {
 		return err
 	}
 
@@ -136,6 +140,12 @@ func (p *Provider) installEventsModule(app provider.Application) error {
 // the module is stateless.
 func (p *Provider) installLogModule() error {
 	return loglua.New(loglua.Bindings{}).Install(p.env)
+}
+
+// installErrorsModule installs the static 'errors' Lua module. It is
+// stateless and wraps hex/errors directly, so no container lookup is needed.
+func (p *Provider) installErrorsModule() error {
+	return errorslua.New(errorslua.Bindings{}).Install(p.env)
 }
 
 // Shutdown closes the shared Lua environment.

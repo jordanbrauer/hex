@@ -13,5 +13,5 @@ end
 
 Pass `domain` for a domain-scoped model; omit it for a model without
 domains. A user without the role returns `(false, nil)` — only a failed
-query returns `(nil, message)`. On a domain-scoped model, omitting the
+query returns `(nil, errTable)`. On a domain-scoped model, omitting the
 domain asks an unscoped question and answers `(false, nil)`.

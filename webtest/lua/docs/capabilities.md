@@ -6,5 +6,5 @@ On the HTTP tier every key is `false`. Browser-only page and element methods
 return an error wrapping `browser.ErrUnsupportedCapability` when the matching
 capability is absent, so a step can skip or branch on this map.
 
-Returns `(capabilities, nil)` on success or `(nil, message)` when no driver is
+Returns `(capabilities, nil)` on success or `(nil, errTable)` when no driver is
 configured.

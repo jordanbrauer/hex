@@ -147,7 +147,7 @@ func TestEmit_subscriberErrorIsATuple(t *testing.T) {
 
 		local ok, err = events.emit("boom")
 		if ok ~= nil then error("ok=" .. tostring(ok)) end
-		if not string.find(err, "subscriber exploded", 1, true) then
+		if not string.find(tostring(err), "subscriber exploded", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 	`, "events_subscriber_error.lua")
@@ -164,7 +164,7 @@ func TestEmit_noEmitterConfiguredIsAnErrorTuple(t *testing.T) {
 
 		local ok, err = events.emit("anything")
 		if ok ~= nil then error("ok=" .. tostring(ok)) end
-		if not string.find(err, "no emitter configured", 1, true) then
+		if not string.find(tostring(err), "no emitter configured", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 	`, "events_unbound.lua")
@@ -181,13 +181,13 @@ func TestEmit_argumentErrorsAreTuples(t *testing.T) {
 
 		local v, err = events.emit()
 		if v ~= nil then error("value not nil") end
-		if not string.find(err, "argument #1", 1, true) then
+		if not string.find(tostring(err), "argument #1", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 
 		local v2, err2 = events.emit(true)
 		if v2 ~= nil then error("value not nil") end
-		if not string.find(err2, "expected string", 1, true) then
+		if not string.find(tostring(err2), "expected string", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 	`, "events_args.lua")

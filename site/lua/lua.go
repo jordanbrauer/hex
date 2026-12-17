@@ -174,7 +174,7 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("name", "string"),
 				hexlua.Required("fn", "(function(ctx: any): string)"),
 			),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("filter", b.filter,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "filter")),
@@ -183,7 +183,7 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("fn", "(function(value: any, context: any): any)"),
 				hexlua.Optional("priority", "integer"),
 			),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("action", b.action,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "action")),
@@ -192,7 +192,7 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("fn", "(function(context: any))"),
 				hexlua.Optional("priority", "integer"),
 			),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		)
 }
 

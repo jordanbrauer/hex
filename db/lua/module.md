@@ -18,7 +18,7 @@ through, `nil` becomes SQL `NULL`, and tables become maps or slices. `?` and
 whatever hex/db/provider was configured with.
 
 Every function returns the `(value, err)` tuple: the result and `nil` on
-success, `nil` and a message on failure. `query_one` reports "no match" as
+success, `nil` and a structured error table on failure. `query_one` reports "no match" as
 `(nil, nil)`, which is how a script distinguishes "absent" from "broken".
 
 `db.transaction` runs its callback against one transaction: the callback

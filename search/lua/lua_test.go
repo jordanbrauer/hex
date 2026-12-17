@@ -137,7 +137,7 @@ func TestNew_zeroBindingsBuildsDescriptorWithoutTouchingIndex(t *testing.T) {
 		local search = require("search")
 		local n, err = search.add({{id = "a", fields = {title = "x"}}})
 		if n ~= nil then error("expected a nil count") end
-		if not string.find(err, "no index configured", 1, true) then
+		if not string.find(tostring(err), "no index configured", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 	`)
@@ -323,10 +323,10 @@ func TestSearch_modeIsValidatedExplicitly(t *testing.T) {
 
 		local res, err = search.search({text = "x", mode = "fuzzy"})
 		if res ~= nil then error("unknown mode returned a value") end
-		if not string.find(err, 'unknown mode "fuzzy"', 1, true) then
+		if not string.find(tostring(err), 'unknown mode "fuzzy"', 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
-		if not string.find(err, '"all", "any" or "phrase"', 1, true) then
+		if not string.find(tostring(err), '"all", "any" or "phrase"', 1, true) then
 			error("message does not name the accepted modes: " .. tostring(err))
 		end
 	`)
@@ -343,7 +343,7 @@ func TestSearch_rawQueryReachesTheDriver(t *testing.T) {
 
 		local res, err = search.search({raw = "anything", mode = "fuzzy"})
 		if res ~= nil then error("raw query returned a value") end
-		if not string.find(err, "Raw queries are not supported", 1, true) then
+		if not string.find(tostring(err), "Raw queries are not supported", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 	`)
@@ -357,38 +357,38 @@ func TestSearch_argumentErrorsAreTuples(t *testing.T) {
 
 		local n, err = search.add()
 		if n ~= nil then error("add() value not nil") end
-		if not string.find(err, "argument #1", 1, true) then
+		if not string.find(tostring(err), "argument #1", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 
 		local n2, err2 = search.add("not-a-table")
 		if n2 ~= nil then error("add(string) value not nil") end
-		if not string.find(err2, "expected table", 1, true) then
+		if not string.find(tostring(err2), "expected table", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 
 		local n3, err3 = search.add({{id = 42}})
 		if n3 ~= nil then error("add(number id) value not nil") end
-		if not string.find(err3, "id", 1, true) then
+		if not string.find(tostring(err3), "id", 1, true) then
 			error("message does not name the field: " .. tostring(err3))
 		end
 
 		-- Decode is strict: a misspelled key is a script bug, not ignored.
 		local n4, err4 = search.add({{id = "a", fiels = {title = "x"}}})
 		if n4 ~= nil then error("add(unknown field) value not nil") end
-		if not string.find(err4, "fiels", 1, true) then
+		if not string.find(tostring(err4), "fiels", 1, true) then
 			error("message does not name the unknown key: " .. tostring(err4))
 		end
 
 		local ok, err5 = search.delete("a")
 		if ok ~= nil then error("delete(string) value not nil") end
-		if not string.find(err5, "expected table", 1, true) then
+		if not string.find(tostring(err5), "expected table", 1, true) then
 			error("unexpected message: " .. tostring(err5))
 		end
 
 		local res, err6 = search.search("not-a-table")
 		if res ~= nil then error("search(string) value not nil") end
-		if not string.find(err6, "expected table", 1, true) then
+		if not string.find(tostring(err6), "expected table", 1, true) then
 			error("unexpected message: " .. tostring(err6))
 		end
 	`)
@@ -419,25 +419,25 @@ func TestSearch_indexErrorsAreTuples(t *testing.T) {
 
 		local n, err = search.add({{id = "a", fields = {title = "x"}}})
 		if n ~= nil or err == nil then error("add did not fail as a tuple") end
-		if not string.find(err, "search.add: backend down", 1, true) then
+		if not string.find(tostring(err), "search.add: backend down", 1, true) then
 			error("unexpected add message: " .. tostring(err))
 		end
 
 		local u, err2 = search.update({{id = "a", fields = {title = "x"}}})
 		if u ~= nil or err2 == nil then error("update did not fail as a tuple") end
-		if not string.find(err2, "search.update: backend down", 1, true) then
+		if not string.find(tostring(err2), "search.update: backend down", 1, true) then
 			error("unexpected update message: " .. tostring(err2))
 		end
 
 		local d, err3 = search.delete({"a"})
 		if d ~= nil or err3 == nil then error("delete did not fail as a tuple") end
-		if not string.find(err3, "search.delete: backend down", 1, true) then
+		if not string.find(tostring(err3), "search.delete: backend down", 1, true) then
 			error("unexpected delete message: " .. tostring(err3))
 		end
 
 		local r, err4 = search.search({text = "x"})
 		if r ~= nil or err4 == nil then error("search did not fail as a tuple") end
-		if not string.find(err4, "search.search: backend down", 1, true) then
+		if not string.find(tostring(err4), "search.search: backend down", 1, true) then
 			error("unexpected search message: " .. tostring(err4))
 		end
 	`)
@@ -472,7 +472,7 @@ func TestSearch_addRejectsDuplicateIDsAndDeleteIgnoresUnknownIDs(t *testing.T) {
 		-- Adding an existing ID is an error; the script must use update.
 		local dup, err = search.add({{id = "a", fields = {title = "Again"}}})
 		if dup ~= nil then error("duplicate add returned a count") end
-		if not string.find(err, "duplicate document ID", 1, true) then
+		if not string.find(tostring(err), "duplicate document ID", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 

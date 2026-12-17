@@ -13,7 +13,7 @@ bookkeeping. The Lua provider ships no store of its own, so with the default
 wiring every call is single-turn.
 
 Every function returns the `(value, err)` tuple: the result and `nil` on
-success, `nil` and a message on failure. A conversation-store write failure is
+success, `nil` and a structured error table on failure. A conversation-store write failure is
 the one exception to "an error means no value": the model already answered, so
 `ai.ask` logs a warning and still returns the response.
 

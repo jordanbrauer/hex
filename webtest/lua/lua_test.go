@@ -43,7 +43,7 @@ func TestModule_unboundCallsReturnErrorTuple(t *testing.T) {
 
 		local function expect_error(value, err, label)
 			if value ~= nil then error(label .. " returned a value") end
-			if type(err) ~= "string" or not string.find(err, "no driver configured", 1, true) then
+			if type(err) ~= "table" or not string.find(tostring(err), "no driver configured", 1, true) then
 				error(label .. " err = " .. tostring(err))
 			end
 		end
@@ -190,9 +190,9 @@ func TestModule_browserCapabilitiesFailClearlyOnHTTP(t *testing.T) {
 
 		local function expect_unsupported(value, err, label, capability)
 			assert(value == nil, label .. " returned a value")
-			assert(type(err) == "string", label .. " returned no error")
-			assert(string.find(err, "unsupported capability", 1, true), label .. " err = " .. tostring(err))
-			assert(string.find(err, capability, 1, true), label .. " err missing " .. capability .. ": " .. tostring(err))
+			assert(type(err) == "table", label .. " returned no error table")
+			assert(string.find(tostring(err), "unsupported capability", 1, true), label .. " err = " .. tostring(err))
+			assert(string.find(tostring(err), capability, 1, true), label .. " err missing " .. capability .. ": " .. tostring(err))
 		end
 
 		local page = webtest.page("/inprocess", "main.widgets-page")
@@ -297,33 +297,33 @@ func TestModule_errorsAreUsefulForBadArgumentsAndUnsupportedHeaders(t *testing.T
 
 		local page, err = webtest.page({})
 		assert(page == nil)
-		assert(type(err) == "string" and string.find(err, "webtest.page: argument #1", 1, true), tostring(err))
-		assert(string.find(err, "expected string, got table", 1, true), tostring(err))
+		assert(type(err) == "table" and string.find(tostring(err), "webtest.page: argument #1", 1, true), tostring(err))
+		assert(string.find(tostring(err), "expected string, got table", 1, true), tostring(err))
 
 		local p = webtest.page("/widgets", "main")
 
 		local v, e = p:find(true)
-		assert(v == nil and type(e) == "string", tostring(e))
-		assert(string.find(e, "webtest.page.find: selector", 1, true), tostring(e))
-		assert(string.find(e, "expected string, got boolean", 1, true), tostring(e))
+		assert(v == nil and type(e) == "table", tostring(e))
+		assert(string.find(tostring(e), "webtest.page.find: selector", 1, true), tostring(e))
+		assert(string.find(tostring(e), "expected string, got boolean", 1, true), tostring(e))
 
 		v, e = p:handle_dialog("yes")
-		assert(v == nil and type(e) == "string", tostring(e))
-		assert(string.find(e, "webtest.page.handle_dialog: accept", 1, true), tostring(e))
-		assert(string.find(e, "expected boolean, got string", 1, true), tostring(e))
+		assert(v == nil and type(e) == "table", tostring(e))
+		assert(string.find(tostring(e), "webtest.page.handle_dialog: accept", 1, true), tostring(e))
+		assert(string.find(tostring(e), "expected boolean, got string", 1, true), tostring(e))
 
 		v, e = p:find("a"):count("many")
-		assert(v == nil and type(e) == "string", tostring(e))
-		assert(string.find(e, "webtest.element.count: n", 1, true), tostring(e))
-		assert(string.find(e, "expected integer, got string", 1, true), tostring(e))
+		assert(v == nil and type(e) == "table", tostring(e))
+		assert(string.find(tostring(e), "webtest.element.count: n", 1, true), tostring(e))
+		assert(string.find(tostring(e), "expected integer, got string", 1, true), tostring(e))
 
 		v, e = p:header("X-Token", "abc")
-		assert(v == nil and type(e) == "string", tostring(e))
-		assert(string.find(e, "request headers require the HTTP webtest.Client driver", 1, true), tostring(e))
+		assert(v == nil and type(e) == "table", tostring(e))
+		assert(string.find(tostring(e), "request headers require the HTTP webtest.Client driver", 1, true), tostring(e))
 
 		v, e = webtest.header("X-Token", "abc")
-		assert(v == nil and type(e) == "string", tostring(e))
-		assert(string.find(e, "request headers require the HTTP webtest.Client driver", 1, true), tostring(e))
+		assert(v == nil and type(e) == "table", tostring(e))
+		assert(string.find(tostring(e), "request headers require the HTTP webtest.Client driver", 1, true), tostring(e))
 	`)
 }
 

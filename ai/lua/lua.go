@@ -27,7 +27,7 @@
 // `output_tokens`, `total_tokens`) and `steps`.
 //
 // Every function follows the module-wide (value, err) convention: the result
-// and nil on success, nil and a message on failure. A conversation-store write
+// and nil on success, nil and a structured error table on failure. A conversation-store write
 // failure does not break that convention — the module logs a warning and still
 // returns the answer, because the model already answered.
 //
@@ -136,16 +136,16 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("text", "string"),
 				hexlua.Optional("opts", "{string:any}"),
 			),
-			hexlua.Returns("ai_response", "string"),
+			hexlua.Returns("ai_response", "any"),
 		).
 		Func("tools", b.tools,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "tools")),
-			hexlua.Returns("{string}", "string"),
+			hexlua.Returns("{string}", "any"),
 		).
 		Func("forget", b.forget,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "forget")),
 			hexlua.Params(hexlua.Required("conversation_id", "string")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		)
 }
 

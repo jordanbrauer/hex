@@ -159,7 +159,7 @@ func TestProvider_installsTheFoundationalModules(t *testing.T) {
 
 	env := envAny.(*hexlua.Environment)
 
-	for _, name := range []string{"config", "env", "events", "log"} {
+	for _, name := range []string{"config", "env", "errors", "events", "log"} {
 		if env.Types()[name] == "" {
 			t.Errorf("%s has no registered Teal stub", name)
 		}
@@ -182,6 +182,13 @@ func TestProvider_installsTheFoundationalModules(t *testing.T) {
 		if not emitted then error("events.emit returned false") end
 
 		if type(require("log").info) ~= "function" then error("log.info is not a function") end
+
+		local errors = require("errors")
+		local def, derr = errors.conflict("widget.out_of_stock", "insufficient stock for {sku}")
+		if derr ~= nil then error(derr) end
+		if def:with({ sku = "A-1" }).message ~= "insufficient stock for A-1" then
+			error("errors.with message=" .. tostring(def:with({ sku = "A-1" }).message))
+		end
 	`, "foundational_modules.lua")
 	if err != nil {
 		t.Fatalf("Exec: %v", err)
@@ -213,7 +220,7 @@ func TestProvider_omitsConfigWithoutABoundStore(t *testing.T) {
 	}
 
 	// The other foundational modules do not depend on container bindings.
-	for _, name := range []string{"env", "events", "log"} {
+	for _, name := range []string{"env", "errors", "events", "log"} {
 		if env.Types()[name] == "" {
 			t.Errorf("%s has no registered Teal stub", name)
 		}

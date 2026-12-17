@@ -96,6 +96,10 @@ _Avoid_: Error type, category, class
 One structured validation failure (`field`, `path`, `code`, `message`) shared by `hex/errors`, `hex/validate`, and `hex/model` (`model.FieldError` is a type alias for `errors.FieldError`).
 _Avoid_: Validation error string, issue (that is zog's raw `Issue`)
 
+**Lua error table** (errors):
+The structured Lua value hex produces for an error in the `(value, err)` tuple and the `require("errors")` module: an immutable table carrying `code`, `kind`, `message`, `attrs`, `fields`, `details`, `retryable`, and `visibility`, with a metatable providing `__tostring`, `:with(attrs)`, and `:wrap(cause)`. `hex/lua` converts between it and canonical `*hex/errors.Error`; `err` moving from string to table is the pre-1.0 ABI change. Distinct from `ErrorEnvelope`, the wire-safe Go projection.
+_Avoid_: Error object, exception, error string.
+
 **ErrorEnvelope**:
 The wire-safe projection of an error (`code`, `kind`, rendered public `message`, `fields`, public `attrs`/`details`, `retryable`) produced by `hex/errors.EnvelopeOf`. It never carries Go cause chains, stacks, internal-only attributes, or internal metadata; adapters serialize this shape rather than `err.Error()`.
 _Avoid_: Error response body (transport-specific), error payload

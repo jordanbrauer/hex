@@ -3,7 +3,7 @@ Register a build-pipeline filter for one hook in decision-14's catalogue.
 `name` must name a **filter** hook (`entry.include`, `entry.frontmatter`,
 `markdown.source`, `markdown.html`, `page.toc`, `page.plaintext`,
 `entry.finalized`, `site.entries`, `search.document`). An unknown name or an
-action hook is a script error: the call returns `(nil, message)`.
+action hook is a script error: the call returns `(nil, errTable)`.
 
 The callback receives the hook's current value and its context table, and
 returns the replacement value:
@@ -24,8 +24,8 @@ registration order, and the default is 10.
 
 Filters are **strict**. Returning the wrong value type, or raising a Lua error
 (`error("boom")`), fails the build — output is never silently half-filtered. A
-callback may also return `value, "message"` to report a failure without
-throwing.
+callback may also return `value, errTable` (or a raw message string, which maps
+to a structured error table) to report a failure without throwing.
 
 Value shapes per hook:
 

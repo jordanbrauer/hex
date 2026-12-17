@@ -18,6 +18,6 @@ end)
 if err ~= nil then error(err) end
 ```
 
-Returns `true` and `nil` on success; `(nil, message)` when the key is invalid,
+Returns `true` and `nil` on success; `(nil, errTable)` when the key is invalid,
 the callback is not a function, the key is already registered, or no keymap
 registry is bound.

@@ -21,13 +21,13 @@ local record policy
     --- ```
     ---
     --- A denied request is `(false, nil)`: a denial is an answer, not a failure.
-    --- `(nil, message)` means the enforcer could not evaluate the request — for
+    --- `(nil, errTable)` means the enforcer could not evaluate the request — for
     --- example the number of arguments does not match the model's request
     --- definition.
     ---@vararg any
     ---@return boolean
-    ---@return string
-    enforce: function(...: any): (boolean, string)
+    ---@return any
+    enforce: function(...: any): (boolean, any)
     --- Return the roles a user holds.
     ---
     --- ```lua
@@ -48,8 +48,8 @@ local record policy
     ---@param user string
     ---@param domain string
     ---@return {string}
-    ---@return string
-    roles_for_user: function(user: string, domain: string): ({string}, string)
+    ---@return any
+    roles_for_user: function(user: string, domain: string): ({string}, any)
     --- Report whether a user holds a role.
     ---
     --- ```lua
@@ -65,14 +65,14 @@ local record policy
     ---
     --- Pass `domain` for a domain-scoped model; omit it for a model without
     --- domains. A user without the role returns `(false, nil)` — only a failed
-    --- query returns `(nil, message)`. On a domain-scoped model, omitting the
+    --- query returns `(nil, errTable)`. On a domain-scoped model, omitting the
     --- domain asks an unscoped question and answers `(false, nil)`.
     ---@param user string
     ---@param role string
     ---@param domain string
     ---@return boolean
-    ---@return string
-    has_role: function(user: string, role: string, domain: string): (boolean, string)
+    ---@return any
+    has_role: function(user: string, role: string, domain: string): (boolean, any)
 end
 
 return policy

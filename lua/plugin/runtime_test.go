@@ -97,3 +97,28 @@ func TestNewRuntimeExecutor_scriptErrorPropagates(t *testing.T) {
 		t.Fatal("expected error from failing script")
 	}
 }
+func TestNewRuntimeExecutor_errorsModuleAndStructuredDiskErrors(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "run.lua")
+
+	if err := os.WriteFile(script, []byte(`
+local errors = require("errors")
+local disk = require("disk")
+
+local def = errors.conflict("plugin.failed", "plugin failed for {name}")
+assert(def:with({ name = "demo" }).message == "plugin failed for demo")
+
+local written, err = disk.write("", "x")
+assert(written ~= nil and type(err) == "table", "expected structured disk error table")
+assert(err.code == "internal" and err.kind == "internal")
+assert(string.find(tostring(err), "no such file", 1, true), "disk error message=" .. tostring(err))
+`), 0o600); err != nil {
+		t.Fatalf("write script: %v", err)
+	}
+
+	exec := plugin.NewRuntimeExecutor()
+
+	if err := exec(script, &cobra.Command{Use: "hello"}, nil); err != nil {
+		t.Fatalf("exec: %v", err)
+	}
+}

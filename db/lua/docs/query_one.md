@@ -1,7 +1,7 @@
 Run a query and return its first row.
 
 The row is a `{column = value}` table keyed by the query's column names.
-`(nil, nil)` means the query matched no rows; `(nil, message)` means the call
+`(nil, nil)` means the query matched no rows; `(nil, errTable)` means the call
 failed. Use `nil` rather than `false` to test the result, because an empty
 row table is never returned.
 

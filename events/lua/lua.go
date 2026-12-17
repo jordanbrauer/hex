@@ -12,7 +12,7 @@
 // immediately.
 //
 // Every function follows the module-wide (value, err) convention recorded in
-// ADR-0026: `true` and nil on success, nil and a message on failure. The
+// ADR-0026: `true` and nil on success, nil and a structured error table on failure. The
 // payload, when supplied, is converted with lua/conv so Go subscribers see
 // idiomatic maps and slices.
 package lua
@@ -69,7 +69,7 @@ func New(b Bindings) *hexlua.Module {
 			hexlua.Required("name", "string"),
 			hexlua.Optional("payload", "any"),
 		),
-		hexlua.Returns("boolean", "string"),
+		hexlua.Returns("boolean", "any"),
 	)
 }
 

@@ -14,8 +14,8 @@
 // read-only boundary is deliberate, not an omission.
 //
 // Every function follows the module-wide (value, err) convention from
-// ADR-0026: the result and nil on success, nil and a message on failure. A
-// denied request is (false, nil); (nil, message) means the call itself failed
+// ADR-0026: the result and nil on success, nil and a structured error table on failure. A
+// denied request is (false, nil); (nil, errTable) means the call itself failed
 // — a malformed model request, an unparsable role query, or a missing
 // Enforcer binding.
 //
@@ -68,7 +68,7 @@ func New(b Bindings) *hexlua.Module {
 		Func("enforce", b.enforce,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "enforce")),
 			hexlua.Variadic(),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("roles_for_user", b.rolesForUser,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "roles_for_user")),
@@ -76,7 +76,7 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("user", "string"),
 				hexlua.Optional("domain", "string"),
 			),
-			hexlua.Returns("{string}", "string"),
+			hexlua.Returns("{string}", "any"),
 		).
 		Func("has_role", b.hasRole,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "has_role")),
@@ -85,7 +85,7 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("role", "string"),
 				hexlua.Optional("domain", "string"),
 			),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		)
 }
 

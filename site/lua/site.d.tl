@@ -23,14 +23,14 @@ local record site
     ---@param name string
     ---@param fn (function(ctx: any): string)
     ---@return boolean
-    ---@return string
-    block: function(name: string, fn: (function(ctx: any): string)): (boolean, string)
+    ---@return any
+    block: function(name: string, fn: (function(ctx: any): string)): (boolean, any)
     --- Register a build-pipeline filter for one hook in decision-14's catalogue.
     ---
     --- `name` must name a **filter** hook (`entry.include`, `entry.frontmatter`,
     --- `markdown.source`, `markdown.html`, `page.toc`, `page.plaintext`,
     --- `entry.finalized`, `site.entries`, `search.document`). An unknown name or an
-    --- action hook is a script error: the call returns `(nil, message)`.
+    --- action hook is a script error: the call returns `(nil, errTable)`.
     ---
     --- The callback receives the hook's current value and its context table, and
     --- returns the replacement value:
@@ -51,8 +51,8 @@ local record site
     ---
     --- Filters are **strict**. Returning the wrong value type, or raising a Lua error
     --- (`error("boom")`), fails the build — output is never silently half-filtered. A
-    --- callback may also return `value, "message"` to report a failure without
-    --- throwing.
+    --- callback may also return `value, errTable` (or a raw message string, which maps
+    --- to a structured error table) to report a failure without throwing.
     ---
     --- Value shapes per hook:
     ---
@@ -72,14 +72,14 @@ local record site
     ---@param fn (function(value: any, context: any): any)
     ---@param priority integer
     ---@return boolean
-    ---@return string
-    filter: function(name: string, fn: (function(value: any, context: any): any), priority: integer): (boolean, string)
+    ---@return any
+    filter: function(name: string, fn: (function(value: any, context: any): any), priority: integer): (boolean, any)
     --- Register a build-pipeline action for one lifecycle hook in decision-14's
     --- catalogue.
     ---
     --- `name` must name an **action** hook (`build.before`, `build.after`,
     --- `page.rendered`, `serve.started`, `site.reloaded`). An unknown name or a filter
-    --- hook is a script error: the call returns `(nil, message)`.
+    --- hook is a script error: the call returns `(nil, errTable)`.
     ---
     --- The callback receives the hook's context table and returns nothing:
     ---
@@ -99,8 +99,8 @@ local record site
     ---@param fn (function(context: any))
     ---@param priority integer
     ---@return boolean
-    ---@return string
-    action: function(name: string, fn: (function(context: any)), priority: integer): (boolean, string)
+    ---@return any
+    action: function(name: string, fn: (function(context: any)), priority: integer): (boolean, any)
 end
 
 --- One `:::name` block invocation, as its handler receives it.

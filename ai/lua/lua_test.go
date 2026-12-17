@@ -290,7 +290,7 @@ func TestAsk_rejectsAMistypedOption(t *testing.T) {
 		local ai = require("ai")
 		local response, err = ai.ask("s", "compute", { temperature = "hot" })
 		if response ~= nil then error("expected nil response on a decode error") end
-		if err == nil or not string.find(err, "temperature") then
+		if err == nil or not string.find(tostring(err), "temperature") then
 			error("err: " .. tostring(err))
 		end
 	`)
@@ -309,7 +309,7 @@ func TestAsk_requiresAnOptionsTable(t *testing.T) {
 		local ai = require("ai")
 		local response, err = ai.ask("s", "compute", 42)
 		if response ~= nil then error("expected nil response when opts is not a table") end
-		if err == nil or not string.find(err, "expected table") then
+		if err == nil or not string.find(tostring(err), "expected table") then
 			error("err: " .. tostring(err))
 		end
 	`)
@@ -378,7 +378,7 @@ func TestAsk_logsASaveFailureAndStillReturnsTheResponse(t *testing.T) {
 	exec(t, env, `
 		local ai = require("ai")
 		local response, err = ai.ask("thread-1", "hi")
-		if err ~= nil then error("save failure must not surface as an error: " .. err) end
+		if err ~= nil then error("save failure must not surface as an error: " .. tostring(err)) end
 		if response == nil or response.text ~= "answered anyway" then
 			error("expected the response to survive the save failure")
 		end
@@ -404,7 +404,7 @@ func TestAsk_reportsAHistoryLoadFailure(t *testing.T) {
 		local ai = require("ai")
 		local response, err = ai.ask("thread-1", "hi")
 		if response ~= nil then error("expected nil response on a load error") end
-		if err == nil or not string.find(err, "load history") then
+		if err == nil or not string.find(tostring(err), "load history") then
 			error("err: " .. tostring(err))
 		end
 	`)
@@ -417,7 +417,7 @@ func TestAsk_requiresAnAgent(t *testing.T) {
 		local ai = require("ai")
 		local response, err = ai.ask("s", "hi")
 		if response ~= nil then error("expected nil response without an agent") end
-		if err == nil or not string.find(err, "no agent configured") then
+		if err == nil or not string.find(tostring(err), "no agent configured") then
 			error("err: " .. tostring(err))
 		end
 	`)
@@ -433,7 +433,7 @@ func TestAsk_reportsAgentErrorsAsTuples(t *testing.T) {
 		local ai = require("ai")
 		local response, err = ai.ask("s", "hi")
 		if response ~= nil then error("response should be nil on error") end
-		if err == nil or not string.find(err, "network down") then
+		if err == nil or not string.find(tostring(err), "network down") then
 			error("bad err: " .. tostring(err))
 		end
 	`)
@@ -557,7 +557,7 @@ func TestForget_reportsStoreErrorsAsTuples(t *testing.T) {
 		local ai = require("ai")
 		local ok, err = ai.forget("thread-1")
 		if ok ~= nil then error("expected nil value on a delete error") end
-		if err == nil or not string.find(err, "permission denied") then
+		if err == nil or not string.find(tostring(err), "permission denied") then
 			error("err: " .. tostring(err))
 		end
 	`)

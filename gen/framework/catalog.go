@@ -21,6 +21,7 @@ import (
 	dblua "github.com/jordanbrauer/hex/db/lua"
 	disklua "github.com/jordanbrauer/hex/disk/lua"
 	envlua "github.com/jordanbrauer/hex/env/lua"
+	errorslua "github.com/jordanbrauer/hex/errors/lua"
 	eventslua "github.com/jordanbrauer/hex/events/lua"
 	"github.com/jordanbrauer/hex/gen"
 	i18nlua "github.com/jordanbrauer/hex/i18n/lua"
@@ -53,6 +54,7 @@ func Catalog() []gen.Entry {
 		{Module: func() *lua.Module { return dblua.New(dblua.Bindings{}) }, Target: "db/lua/db.d.tl"},
 		{Module: func() *lua.Module { return disklua.New(disklua.Bindings{}) }, Target: "disk/lua/disk.d.tl"},
 		{Module: func() *lua.Module { return envlua.New(envlua.Bindings{}) }, Target: "env/lua/env.d.tl"},
+		{Module: func() *lua.Module { return errorslua.New(errorslua.Bindings{}) }, Target: "errors/lua/errors.d.tl"},
 		{Module: func() *lua.Module { return eventslua.New(eventslua.Bindings{}) }, Target: "events/lua/events.d.tl"},
 		{Module: func() *lua.Module { return i18nlua.New(i18nlua.Bindings{}) }, Target: "i18n/lua/i18n.d.tl"},
 		{Module: func() *lua.Module { return loglua.New(loglua.Bindings{}) }, Target: "log/lua/log.d.tl"},

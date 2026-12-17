@@ -100,8 +100,10 @@ FS) before the build; explicit `Hooks`, `Blocks`, and `Scripts` options may
 replace or extend that wiring in code.
 
 `site.filter` and `site.action` return `(true, nil)` on success and
-`(nil, message)` for an unknown name, a wrong kind, a non-integer priority, a
-missing `site.hooks` binding, or a registry that is already frozen.
+`(nil, errTable)` — a structured Lua error table whose rendered message or
+`err.message` names the problem — for an unknown name, a wrong kind, a
+non-integer priority, a missing `site.hooks` binding, or a registry that is
+already frozen.
 
 Context tables are explicit, not reflected from Go structs: a `page` table
 (`slug`, `title`, `summary`, `source_path`, `section`, `meta`, `flags`, and

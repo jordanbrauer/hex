@@ -19,7 +19,7 @@
 // milliseconds by multiplying by 1000 if needed.
 //
 // Every function follows the module-wide (value, err) convention recorded in
-// ADR-0026: the result and nil on success, nil and a message on failure.
+// ADR-0026: the result and nil on success, nil and a structured error table on failure.
 // Getters fail only when the module has no store configured; a missing key is
 // not an error — it yields the zero value, exactly as the Go API does.
 // config.set surfaces conversion and CUE-schema validation failures.
@@ -69,32 +69,32 @@ func New(b Bindings) *hexlua.Module {
 		Func("string", b.string,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "string")),
 			hexlua.Params(hexlua.Required("key", "string")),
-			hexlua.Returns("string", "string"),
+			hexlua.Returns("string", "any"),
 		).
 		Func("int", b.int,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "int")),
 			hexlua.Params(hexlua.Required("key", "string")),
-			hexlua.Returns("integer", "string"),
+			hexlua.Returns("integer", "any"),
 		).
 		Func("bool", b.bool,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "bool")),
 			hexlua.Params(hexlua.Required("key", "string")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("float", b.float,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "float")),
 			hexlua.Params(hexlua.Required("key", "string")),
-			hexlua.Returns("number", "string"),
+			hexlua.Returns("number", "any"),
 		).
 		Func("duration", b.duration,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "duration")),
 			hexlua.Params(hexlua.Required("key", "string")),
-			hexlua.Returns("number", "string"),
+			hexlua.Returns("number", "any"),
 		).
 		Func("string_slice", b.stringSlice,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "string_slice")),
 			hexlua.Params(hexlua.Required("key", "string")),
-			hexlua.Returns("{string}", "string"),
+			hexlua.Returns("{string}", "any"),
 		).
 		Func("set", b.set,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "set")),
@@ -102,16 +102,16 @@ func New(b Bindings) *hexlua.Module {
 				hexlua.Required("key", "string"),
 				hexlua.Required("value", "any"),
 			),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("has", b.has,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "has")),
 			hexlua.Params(hexlua.Required("key", "string")),
-			hexlua.Returns("boolean", "string"),
+			hexlua.Returns("boolean", "any"),
 		).
 		Func("namespaces", b.namespaces,
 			hexlua.Doc(hexlua.FuncDoc(docsFS, "namespaces")),
-			hexlua.Returns("{string}", "string"),
+			hexlua.Returns("{string}", "any"),
 		)
 }
 

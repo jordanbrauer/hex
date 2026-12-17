@@ -419,7 +419,7 @@ func TestProvider_luaMountHandlesAddressNamedDisks(t *testing.T) {
 
 		local missing, err = disk.mount("archive")
 		if missing ~= nil then error("unknown mount value not nil") end
-		if not string.find(err, "unknown mount", 1, true) then
+		if not string.find(tostring(err), "unknown mount", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 	`, "disk_provider_mount.lua")

@@ -263,9 +263,9 @@ module is a silent no-op, not an error.
 
 | Function | Returns | Notes |
 |---|---|---|
-| `policy.enforce(request...)` | `(boolean, string)` | The request arguments are the model's request definition, in order. |
-| `policy.roles_for_user(user, domain?)` | `({string}, string)` | Array table of role names; empty when the user holds none. |
-| `policy.has_role(user, role, domain?)` | `(boolean, string)` | Only a failed query returns `(nil, message)`; a missing role is `(false, nil)`. |
+| `policy.enforce(request...)` | `(boolean, any)` | The request arguments are the model's request definition, in order. |
+| `policy.roles_for_user(user, domain?)` | `({string}, any)` | Array table of role names; empty when the user holds none. |
+| `policy.has_role(user, role, domain?)` | `(boolean, any)` | Only a failed query returns `(nil, errTable)`; a missing role is `(false, nil)`. |
 
 ```lua
 local policy = require("policy")

@@ -316,8 +316,9 @@ page table (and `nil` error) so calls chain; reads return `(value, nil)`.
 
 Assertions report through the driver's `testing.TB`; on HTTP a failure includes
 the last request, status, and a bounded body dump with no request or response
-headers. Argument and capability errors return `(nil, message)` with the method
-name and expected type or missing capability.
+headers. Argument and capability errors return `(nil, errTable)` — a structured
+Lua error table whose rendered message or `err.message` carries the method name
+and expected type or missing capability.
 
 ## Capability boundary
 

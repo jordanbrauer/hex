@@ -17,8 +17,8 @@ local record i18n
     ---@param msgid string
     ---@param vars {any}
     ---@return string
-    ---@return string
-    t: function(msgid: string, vars: {any}): (string, string)
+    ---@return any
+    t: function(msgid: string, vars: {any}): (string, any)
     --- Translate the plural of `singular`/`plural` for the count `n` in the active
     --- language.
     ---
@@ -36,8 +36,8 @@ local record i18n
     ---@param n integer
     ---@param vars {any}
     ---@return string
-    ---@return string
-    tn: function(singular: string, plural: string, n: integer, vars: {any}): (string, string)
+    ---@return any
+    tn: function(singular: string, plural: string, n: integer, vars: {any}): (string, any)
     --- Translate `msgid` in the active language, disambiguated by the `ctx` message
     --- context.
     ---
@@ -48,8 +48,8 @@ local record i18n
     ---@param ctx string
     ---@param vars {any}
     ---@return string
-    ---@return string
-    tc: function(msgid: string, ctx: string, vars: {any}): (string, string)
+    ---@return any
+    tc: function(msgid: string, ctx: string, vars: {any}): (string, any)
     --- Translate the plural of `singular`/`plural` for the count `n`, disambiguated
     --- by the `ctx` message context.
     ---
@@ -63,8 +63,8 @@ local record i18n
     ---@param ctx string
     ---@param vars {any}
     ---@return string
-    ---@return string
-    tnc: function(singular: string, plural: string, n: integer, ctx: string, vars: {any}): (string, string)
+    ---@return any
+    tnc: function(singular: string, plural: string, n: integer, ctx: string, vars: {any}): (string, any)
     --- Translate `msgid` in the active language from the named `domain` instead of
     --- the primary one.
     ---
@@ -75,8 +75,8 @@ local record i18n
     ---@param msgid string
     ---@param vars {any}
     ---@return string
-    ---@return string
-    td: function(domain: string, msgid: string, vars: {any}): (string, string)
+    ---@return any
+    td: function(domain: string, msgid: string, vars: {any}): (string, any)
     --- Translate the plural of `singular`/`plural` for the count `n` from the named
     --- `domain` instead of the primary one.
     ---
@@ -88,39 +88,39 @@ local record i18n
     ---@param n integer
     ---@param vars {any}
     ---@return string
-    ---@return string
-    tdn: function(domain: string, singular: string, plural: string, n: integer, vars: {any}): (string, string)
+    ---@return any
+    tdn: function(domain: string, singular: string, plural: string, n: integer, vars: {any}): (string, any)
     --- Switch the active language to `lang`.
     ---
-    --- Returns `(true, nil)` on success and `(nil, message)` when `lang` was not
+    --- Returns `(true, nil)` on success and `(nil, errTable)` when `lang` was not
     --- loaded by the application's translator. Switching affects every later
     --- translate call in the application, so it is application-wide state rather
     --- than script state.
     ---@param lang string
     ---@return boolean
-    ---@return string
-    use: function(lang: string): (boolean, string)
+    ---@return any
+    use: function(lang: string): (boolean, any)
     --- Return the active language code, e.g. `"es"`.
     ---
     --- Read-only: it changes only when `i18n.use` succeeds.
     ---@return string
-    ---@return string
-    current: function(): (string, string)
+    ---@return any
+    current: function(): (string, any)
     --- Return the fallback language code, e.g. `"en"`.
     ---
     --- The fallback is fixed when the application builds its translator and is the
     --- language used before any `use` call. It is not a second lookup: a msgid the
     --- active catalogue lacks is returned unchanged.
     ---@return string
-    ---@return string
-    fallback: function(): (string, string)
+    ---@return any
+    fallback: function(): (string, any)
     --- Return the sorted array of loaded language codes, e.g. `{"en", "es", "fr"}`.
     ---
     --- The list is fixed by the application's translator configuration, so it does
     --- not change when `i18n.use` switches the active language.
     ---@return {string}
-    ---@return string
-    languages: function(): ({string}, string)
+    ---@return any
+    languages: function(): ({string}, any)
     --- Report whether `msgid` has a non-empty translation in the active language's
     --- primary domain.
     ---
@@ -130,8 +130,8 @@ local record i18n
     --- non-plural messages.
     ---@param msgid string
     ---@return boolean
-    ---@return string
-    is_translated: function(msgid: string): (boolean, string)
+    ---@return any
+    is_translated: function(msgid: string): (boolean, any)
 end
 
 return i18n

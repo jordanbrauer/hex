@@ -9,29 +9,29 @@ local record env
     --- `"development"`, `"test"` and `"production"` are the names hex ships;
     --- `env.name` exposes the same value without a call.
     ---@return string
-    ---@return string
-    current: function(): (string, string)
+    ---@return any
+    current: function(): (string, any)
     --- Report whether the active environment is `development`.
     ---
     --- Returns `true` and `nil` on success. The predicate is a convenience wrapper
     --- around `env.current() == "development"`.
     ---@return boolean
-    ---@return string
-    is_development: function(): (boolean, string)
+    ---@return any
+    is_development: function(): (boolean, any)
     --- Report whether the active environment is `test`.
     ---
     --- Returns `true` and `nil` on success. The predicate is a convenience wrapper
     --- around `env.current() == "test"`.
     ---@return boolean
-    ---@return string
-    is_test: function(): (boolean, string)
+    ---@return any
+    is_test: function(): (boolean, any)
     --- Report whether the active environment is `production`.
     ---
     --- Returns `true` and `nil` on success. The predicate is a convenience wrapper
     --- around `env.current() == "production"`.
     ---@return boolean
-    ---@return string
-    is_production: function(): (boolean, string)
+    ---@return any
+    is_production: function(): (boolean, any)
 end
 
 return env

@@ -23,14 +23,14 @@ local record repl
     --- if err ~= nil then error(err) end
     --- ```
     ---
-    --- Returns `true` and `nil` on success; `(nil, message)` when the key is invalid,
+    --- Returns `true` and `nil` on success; `(nil, errTable)` when the key is invalid,
     --- the callback is not a function, the key is already registered, or no keymap
     --- registry is bound.
     ---@param key string
     ---@param fn (function(ctx: any): string)
     ---@return boolean
-    ---@return string
-    keymap: function(key: string, fn: (function(ctx: any): string)): (boolean, string)
+    ---@return any
+    keymap: function(key: string, fn: (function(ctx: any): string)): (boolean, any)
     --- Register a `:`-prefixed colon command with a description for `:help`.
     ---
     --- `name` is the command name without the leading colon, `description` is shown by
@@ -49,15 +49,15 @@ local record repl
     --- if err ~= nil then error(err) end
     --- ```
     ---
-    --- Returns `true` and `nil` on success; `(nil, message)` for an empty/duplicate
+    --- Returns `true` and `nil` on success; `(nil, errTable)` for an empty/duplicate
     --- name, a name reserved by a built-in command, a non-function callback, or an
     --- unconfigured command registry.
     ---@param name string
     ---@param description string
     ---@param fn (function(ctx: any, args: {string}): string)
     ---@return boolean
-    ---@return string
-    command: function(name: string, description: string, fn: (function(ctx: any, args: {string}): string)): (boolean, string)
+    ---@return any
+    command: function(name: string, description: string, fn: (function(ctx: any, args: {string}): string)): (boolean, any)
     --- Register a HUD segment whose callback returns inline markup text.
     ---
     --- `name` uniquely identifies the segment and `fn` receives a context table with
@@ -89,14 +89,14 @@ local record repl
     --- HUD segments render only in the full layout; compact mode stays hidden. Keep
     --- callbacks fast and cached: never query a database per render.
     ---
-    --- Returns `true` and `nil` on success; `(nil, message)` for an empty/duplicate
+    --- Returns `true` and `nil` on success; `(nil, errTable)` for an empty/duplicate
     --- name, a non-function callback, invalid options, or an unconfigured HUD registry.
     ---@param name string
     ---@param fn (function(ctx: any): string)
     ---@param options {string:any}
     ---@return boolean
-    ---@return string
-    hud: function(name: string, fn: (function(ctx: any): string), options: {string:any}): (boolean, string)
+    ---@return any
+    hud: function(name: string, fn: (function(ctx: any): string), options: {string:any}): (boolean, any)
     --- Subscribe a callback to a REPL UI lifecycle event.
     ---
     --- `event` is one of `start`, `submit`, `mode.change`, `reset`, or `shutdown`.
@@ -119,13 +119,13 @@ local record repl
     --- Keep lifecycle callbacks fast and non-blocking; the update loop invokes them
     --- synchronously.
     ---
-    --- Returns `true` and `nil` on success; `(nil, message)` for an unknown event, a
+    --- Returns `true` and `nil` on success; `(nil, errTable)` for an unknown event, a
     --- non-function callback, or an unconfigured hook registry.
     ---@param event string
     ---@param fn (function(ev: any))
     ---@return boolean
-    ---@return string
-    on: function(event: string, fn: (function(ev: any))): (boolean, string)
+    ---@return any
+    on: function(event: string, fn: (function(ev: any))): (boolean, any)
 end
 
 return repl

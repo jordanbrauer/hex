@@ -125,8 +125,8 @@ func TestNew_zeroBindingsBuildsTheSchemaWithoutAnEnforcer(t *testing.T) {
 		local allowed, err = policy.enforce("alice", "/data", "read")
 		if allowed ~= nil then error("expected nil value") end
 		if err == nil then error("expected an error") end
-		if not string.find(err, "no enforcer configured", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "no enforcer configured", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 	`, "policy_no_enforcer.lua")
 	if err != nil {
@@ -162,7 +162,7 @@ func TestPolicy_enforceAllowsAndDenies(t *testing.T) {
 
 		-- A denial is an answer (false, nil), not an error.
 		local bobWrite, err = policy.enforce("bob", "/data", "write")
-		if err ~= nil then error("denial returned an error: " .. err) end
+		if err ~= nil then error("denial returned an error: " .. tostring(err)) end
 		if bobWrite then error("bob should not write /data") end
 
 		local eve, err = policy.enforce("eve", "/data", "read")
@@ -178,7 +178,7 @@ func TestPolicy_enforceWrongArityIsATupleError(t *testing.T) {
 	env := newEnv(t, rbac(t))
 
 	// The RBAC model's request definition is (sub, obj, act): one argument
-	// cannot satisfy it, and the failure must arrive as (nil, message)
+	// cannot satisfy it, and the failure must arrive as (nil, errTable)
 	// rather than a Lua raise.
 	err := env.ExecString(`
 		local policy = require("policy")
@@ -186,8 +186,8 @@ func TestPolicy_enforceWrongArityIsATupleError(t *testing.T) {
 		local allowed, err = policy.enforce("alice")
 		if allowed ~= nil then error("wrong-arity value not nil") end
 		if err == nil then error("wrong-arity call did not return an error") end
-		if not string.find(err, "invalid request size", 1, true) then
-			error("unexpected message: " .. err)
+		if not string.find(tostring(err), "invalid request size", 1, true) then
+			error("unexpected message: " .. tostring(err))
 		end
 
 		local allowed2, err2 = policy.enforce()
@@ -208,25 +208,25 @@ func TestPolicy_argumentErrorsAreTuples(t *testing.T) {
 
 		local roles, err = policy.roles_for_user()
 		if roles ~= nil then error("roles_for_user() value not nil") end
-		if not string.find(err, "argument #1", 1, true) then
+		if not string.find(tostring(err), "argument #1", 1, true) then
 			error("unexpected message: " .. tostring(err))
 		end
 
 		local has, err2 = policy.has_role("alice")
 		if has ~= nil then error("has_role(user) value not nil") end
-		if not string.find(err2, "argument #2", 1, true) then
+		if not string.find(tostring(err2), "argument #2", 1, true) then
 			error("unexpected message: " .. tostring(err2))
 		end
 
 		local has2, err3 = policy.has_role("alice", "admin", true)
 		if has2 ~= nil then error("has_role(..., true) value not nil") end
-		if not string.find(err3, "expected string", 1, true) then
+		if not string.find(tostring(err3), "expected string", 1, true) then
 			error("unexpected message: " .. tostring(err3))
 		end
 
 		local allowed, err4 = policy.enforce(function() end)
 		if allowed ~= nil then error("enforce(function) value not nil") end
-		if not string.find(err4, "argument #1", 1, true) then
+		if not string.find(tostring(err4), "argument #1", 1, true) then
 			error("unexpected message: " .. tostring(err4))
 		end
 	`, "policy_args.lua")

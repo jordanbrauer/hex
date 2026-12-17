@@ -22,7 +22,7 @@ interchangeable:
 ```text
 hex.App
   └─ hex/lua/provider ──► container "lua" ──► one *lua.Environment (one *lua.LState)
-        │                                        ├─ require("config" | "env" | "log" | "events")   always
+        │                                        ├─ require("config" | "env" | "errors" | "log" | "events")   always
         │                                        ├─ require("db" | "cache" | "queue" | …)          component providers
         │                                        └─ require("payment")                             your module
         │
@@ -117,7 +117,7 @@ func Lua() *provider.Provider {
 ```
 
 `hex/lua/provider` builds one `*hexlua.Environment` during `Register`, binds it
-in the [[Container]] under `"lua"`, installs the foundational `config`, `env`,
+in the [[Container]] under `"lua"`, installs the foundational `config`, `env`, `errors`,
 `log`, and `events` modules on it, and closes it in `Shutdown`. Do not create a
 second environment: `lua.New()` in application code is for tests and standalone
 tools.
@@ -164,7 +164,7 @@ environment. `hex init` wires the modules it can from the matching flag.
 
 | Module | Installed by |
 |---|---|
-| `config`, `env`, `events`, `log` | `hex/lua/provider` — always available |
+| `config`, `env`, `errors`, `events`, `log` | `hex/lua/provider` — always available |
 | `db` | `hex/db/provider` (`--db sqlite`) |
 | `cache` | `hex/cache/provider` (`--cache`) |
 | `queue` | `hex/queue/provider` (`--queue memory`) |
@@ -371,14 +371,14 @@ func New(b Bindings) *lua.Module {
 			lua.Required("name", "string"),
 			lua.Optional("options", "{string:any}"),
 		),
-		lua.Returns("string", "string"),
+		lua.Returns("string", "any"),
 	)
 }
 ```
 
 A handler reads arguments through `lua.Call`, decodes table arguments into a Go
 struct, and returns the `(value, err)` tuple — the builder converts a non-nil
-error into `(nil, message)` for the caller:
+error into a structured Lua error table `(nil, errTable)` for the caller:
 
 ```go
 // greetOptions is the typed options table greet accepts. lua tags map
@@ -481,13 +481,13 @@ local record payment
     --- `Call.OptDecode`, so an unknown key or a non-string value is an error rather
     --- than a silently ignored argument.
     ---
-    --- Returns `(greeting, nil)` on success and `(nil, message)` when an argument is
+    --- Returns `(greeting, nil)` on success and `(nil, errTable)` when an argument is
     --- missing or has the wrong type.
     ---@param name string
     ---@param options {string:any}
     ---@return string
-    ---@return string
-    greet: function(name: string, options: {string:any}): (string, string)
+    ---@return any
+    greet: function(name: string, options: {string:any}): (string, any)
 end
 
 return payment
@@ -612,7 +612,7 @@ Teal is the exception. The same logic saved as `scripts/greet.tl`:
 
 ```teal
 local record payment
-  greet: function(name: string, options: {string:any}): (string, string)
+  greet: function(name: string, options: {string:any}): (string, any)
 end
 
 local p = require("payment")
@@ -690,7 +690,7 @@ HELLO, ALICE!
 ```
 
 The plugin gets `argv`, `argc`, `cmd.name`, `cmd.path`, `cmd.flags()`, `dump`,
-`explode`, `sleep`, plus `require("disk")` and `require("log")`. Each invocation
+`explode`, `sleep`, plus `require("disk")`, `require("errors")`, and `require("log")`. Each invocation
 builds a **fresh** environment: no state leaks between commands, and no
 application module is reachable.
 
@@ -793,6 +793,13 @@ internal errors (`lua.raw` / `lua.runtime`), Go callback panics become
 Go stack stored locally. Nothing re-panics at an application boundary. Local
 tracebacks are available for logs/reports, while public envelopes and REPL
 transcripts keep only the compact message.
+
+Module functions return structured Lua error tables in their `(value, err)`
+tuple (the pre-1.0 string→table ABI change): `err ~= nil` and `tostring(err)`
+keep working, while string operations use `err.message` or `tostring(err)`. The
+foundational `require("errors")` module builds and inspects the same tables
+(`errors.conflict(...)`, `:with`, `:wrap`, `errors.is`, `errors.raise`); see
+[[Errors]] for the full API and migration notes.
 
 Recovery only covers Go/Lua panics. It **cannot** stop infinite loops, OOM, or
 fatal runtime errors, and it does not make a `*lua.LState` concurrent-safe. Use

@@ -16,6 +16,7 @@ import (
 	glua "github.com/yuin/gopher-lua"
 
 	"github.com/jordanbrauer/hex/bdd"
+	errorslua "github.com/jordanbrauer/hex/errors/lua"
 	loglua "github.com/jordanbrauer/hex/log/lua"
 	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/lua/fennel"
@@ -316,6 +317,12 @@ func newSuite(t bdd.TestingT, fsys fs.FS, cfg config, spec suiteSpec) (*Suite, e
 		_ = s.Close()
 
 		return nil, fmt.Errorf("bdd/lua: install log module: %w", err)
+	}
+
+	if err := errorslua.New(errorslua.Bindings{}).Install(s.env); err != nil {
+		_ = s.Close()
+
+		return nil, fmt.Errorf("bdd/lua: install errors module: %w", err)
 	}
 
 	s.registerModulePreloads()

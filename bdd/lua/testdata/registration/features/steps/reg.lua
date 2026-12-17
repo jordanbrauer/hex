@@ -4,8 +4,8 @@ local function expect_error(label, ok, err)
   if ok ~= nil then
     error(label .. ": expected nil value, got " .. tostring(ok))
   end
-  if type(err) ~= "string" or err == "" then
-    error(label .. ": expected non-empty error message, got " .. tostring(err))
+  if type(err) ~= "table" or err.message == "" then
+    error(label .. ": expected non-empty structured error table, got " .. tostring(err))
   end
 end
 

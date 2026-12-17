@@ -4,7 +4,7 @@
 // The framework's `hex repl` CLI uses this against the CLI's own
 // kernel. Scaffolded applications use it against their container's
 // shared environment, so every Lua module registered by framework
-// providers (db, cache, config, disk, env, events, i18n, log, policy,
+// providers (db, cache, config, disk, env, errors, events, i18n, log, policy,
 // queue, search, site, ai, ...) and by consumer providers (domain
 // services) is available at the prompt — the Tinker / Rails console /
 // Phoenix IEx pattern for hex apps.
@@ -365,7 +365,7 @@ func Run(opts Options, programOpts ...tea.ProgramOption) error {
 
 	if isTeal {
 		bannerLines = append(bannerLines,
-			"note: framework modules (db, cache, config, log, env, events, queue) are typed globals.",
+			"note: framework modules (db, cache, config, disk, env, errors, events, i18n, log, policy, queue, search, site, ai) are typed globals.",
 			"      Your own vars need `global x: T = v` to persist across lines (locals die with the chunk).",
 			"      Pass `--mode lua` for looser Lua semantics.",
 		)

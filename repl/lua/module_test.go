@@ -97,12 +97,12 @@ func TestModule_descriptorIsSchemaOnlyAndUIOnly(t *testing.T) {
 	}
 
 	// Calling a registration function without a bound scope is a clean
-	// (nil, message) tuple, not a panic.
+	// (nil, errTable) tuple, not a panic.
 	err := env.ExecString(`
 		local repl = require("repl")
 		local ok, err = repl.hud("x", function(ctx) return "x" end)
 		if ok ~= nil then error("ok should be nil") end
-		if not string.find(err, "not bound", 1, true) then error("unexpected err: " .. tostring(err)) end
+		if not string.find(tostring(err), "not bound", 1, true) then error("unexpected err: " .. tostring(err)) end
 	`, "unbound.lua")
 	if err != nil {
 		t.Fatalf("Exec: %v", err)
@@ -531,12 +531,12 @@ func TestRequireRepl_hudOptionsOrderAlignAndUpdate(t *testing.T) {
 		if not ok2 then error(err2) end
 
 		local bad1, msg1 = repl.hud("badalign", function(ctx) return "x" end, { align = "diagonal" })
-		if bad1 ~= nil or msg1 == nil or not string.find(msg1, "align", 1, true) then
+		if bad1 ~= nil or msg1 == nil or not string.find(tostring(msg1), "align", 1, true) then
 			error("invalid align should fail: " .. tostring(msg1))
 		end
 
 		local bad2, msg2 = repl.hud("badupdate", function(ctx) return "x" end, { update = "sometimes" })
-		if bad2 ~= nil or msg2 == nil or not string.find(msg2, "update", 1, true) then
+		if bad2 ~= nil or msg2 == nil or not string.find(tostring(msg2), "update", 1, true) then
 			error("invalid update should fail: " .. tostring(msg2))
 		end
 	`, "hud_options.lua")

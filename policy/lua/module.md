@@ -8,7 +8,7 @@ a script cannot rewrite the application's authorization rules.
 
 The request arguments to `policy.enforce` are whatever the model declares —
 usually subject, object and action, but the model decides the arity and
-types. A denied request is `(false, nil)`; `(nil, message)` always means the
+types. A denied request is `(false, nil)`; `(nil, errTable)` always means the
 call itself failed, for example an argument count the model does not accept.
 
 `policy.roles_for_user` and `policy.has_role` take an optional trailing

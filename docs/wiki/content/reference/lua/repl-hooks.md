@@ -201,8 +201,10 @@ Fennel scripts use the same three-argument command and options table:
 ## `require("repl")` API
 
 Every function returns the Lua `(value, err)` tuple (ADR-0026): `true, nil` on
-success and `nil, message` on failure. Check the error and `error(err)` in a
-script if you want registration failure to abort loading.
+success and `nil, errTable` (a structured Lua error table) on failure. Check the
+error and `error(err)` (or `errors.raise(err)`) in a script if you want
+registration failure to abort loading; use `err.message` or `tostring(err)` for
+the rendered message.
 
 ### `repl.keymap(key, fn)`
 
@@ -219,7 +221,8 @@ Bind a global interactive key to `fn`.
   `ctrl-r` therefore overrides the component's built-in reverse history search;
   prefer a non-conflicting key such as `alt-x` for custom actions. Invalid keys,
   duplicate keys, non-function callbacks, and an unconfigured keymap registry
-  return `(nil, message)`.
+  return `(nil, errTable)` — a structured error table whose rendered message or
+  `err.message` names the problem.
 
 ```lua
 local repl = require("repl")
@@ -245,7 +248,8 @@ and completion.
   aliases, usage text, or argument completion.
 - Empty/duplicate names (including reserved built-ins such as `help`, `mode`,
   `env`, `models`, `hud`, `keys`, `hooks`, `reset`, and `quit`), non-function
-  callbacks, or an unconfigured command registry return `(nil, message)`.
+  callbacks, or an unconfigured command registry return `(nil, errTable)` — a structured error table whose rendered message or
+  `err.message` names the problem.
 
 ```lua
 local repl = require("repl")
@@ -276,7 +280,8 @@ Register a HUD segment whose callback returns inline markup text.
 - HUD segments render only in full view. Keep them cheap and cached; never
   query a database per render.
 - Empty/duplicate names, non-function callbacks, invalid options, or an
-  unconfigured HUD registry return `(nil, message)`.
+  unconfigured HUD registry return `(nil, errTable)` — a structured error table whose rendered message or
+  `err.message` names the problem.
 
 ```lua
 local repl = require("repl")
@@ -299,7 +304,8 @@ Subscribe a callback to a REPL UI lifecycle event.
   string, or a non-string first return value is surfaced in the REPL
   transcript.
 - Unknown events, non-function callbacks, or an unconfigured hook registry
-  return `(nil, message)`.
+  return `(nil, errTable)` — a structured error table whose rendered message or
+  `err.message` names the problem.
 
 ```lua
 local repl = require("repl")
@@ -322,7 +328,8 @@ if not ok_mode then error(err_mode) end
 The generated `repl.d.tl` record is embedded by `hex/repl/lua` (not written by an
 application's `gen lua` catalogue) and checked in tests by replaying
 `gen.RenderStub` against `NewModule`. Teal hook scripts compile against it,
-including the `(boolean, string)` return tuple for every registration call.
+including the `(boolean, any)` return tuple for every registration call (the
+error slot is a structured Lua error table or `nil`).
 
 ## Go hook seam: `repl/lua.Scope`
 

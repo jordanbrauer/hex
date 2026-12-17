@@ -69,8 +69,8 @@ func (p *replBindings) Register(app provider.Application) error {
 	// 	    name: string
 	// 	end
 	// 	local record users
-	// 	    count: function(): (integer, string)
-	// 	    find_by_email: function(email: string): (User, string)
+	// 	    count: function(): (integer, any)
+	// 	    find_by_email: function(email: string): (User, any)
 	// 	end
 	// 	return users
 	// `)
@@ -81,7 +81,7 @@ func (p *replBindings) Register(app provider.Application) error {
 	// 			n, err := users.Count(context.Background())
 	// 			if err != nil {
 	// 				L.Push(glua.LNil)
-	// 				L.Push(glua.LString(err.Error()))
+	// 				L.Push(hexlua.ErrorToLua(L, err))
 	// 				return 2
 	// 			}
 	// 			L.Push(glua.LNumber(n))

@@ -94,7 +94,7 @@ Point a browser at <http://localhost:8080>.
 | LLM agent wrapper (Anthropic/OpenAI factories) | [`ai`](./ai), [`ai/provider`](./ai/provider) |
 | Documentation/site engine + `hex gen docs` | [`site`](./site), [`site/theme`](./site/theme), [`site/render`](./site/render), [`site/provider`](./site/provider), [`site/lua`](./site/lua), [`site/export`](./site/export), [`site/preview`](./site/preview), [`site/sitecfg`](./site/sitecfg) |
 | TUI primitives, inline markup, layout DSL, console/renderer | [`tui`](./tui), [`tui/markup`](./tui/markup), [`tui/console`](./tui/console) |
-| Small utilities | [`str`](./str), [`clock`](./clock), [`id`](./id), [`errors`](./errors), [`hash`](./hash), [`retry`](./retry), [`ratelimit`](./ratelimit), [`httpx`](./httpx), [`validate`](./validate), [`env`](./env), [`build`](./build) |
+| Small utilities | [`str`](./str), [`clock`](./clock), [`id`](./id), [`errors`](./errors), [`errors/lua`](./errors/lua), [`hash`](./hash), [`retry`](./retry), [`ratelimit`](./ratelimit), [`httpx`](./httpx), [`validate`](./validate), [`env`](./env), [`build`](./build) |
 | Scaffolder CLI | [`cmd/hex`](./cmd/hex) |
 | Generated artifacts (manpages, Teal stubs, docs site) + `gen man`/`gen lua`/`gen docs` | [`gen`](./gen), [`gen/framework`](./gen/framework) |
 

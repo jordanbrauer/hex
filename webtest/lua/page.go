@@ -7,6 +7,7 @@ import (
 
 	glua "github.com/yuin/gopher-lua"
 
+	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/lua/conv"
 	"github.com/jordanbrauer/hex/webtest"
 	"github.com/jordanbrauer/hex/webtest/browser"
@@ -587,10 +588,11 @@ func pushOK(L *glua.LState, value glua.LValue) int {
 	return 2
 }
 
-// pushFail pushes a failed (nil, message) module-style tuple.
+// pushFail pushes a failed (nil, errTable) module-style tuple using the
+// canonical structured Lua error table conversion seam.
 func pushFail(L *glua.LState, message string) int {
 	L.Push(glua.LNil)
-	L.Push(glua.LString(message))
+	L.Push(hexlua.ErrorToLua(L, errors.New(message)))
 
 	return 2
 }

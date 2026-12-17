@@ -8,7 +8,7 @@ call. The same module and page API is the seam the browser tier plugs into
 through `Bindings.Browser`.
 
 Every function follows the module-wide `(value, err)` tuple: the result and
-`nil` on success, `nil` and a message on failure. Page and element methods are
+`nil` on success, `nil` and a structured error table on failure. Page and element methods are
 plain Lua functions installed on plain Lua tables — there is no class system —
 so a page module returned from a test-owned `features/pages` file adds custom
 methods by assigning them, composes shared `features/actions` modules, and
