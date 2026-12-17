@@ -4,12 +4,11 @@ title: 'model: prove the repository port with a non-SQL storage adapter'
 status: To Do
 assignee: []
 created_date: '2026-12-16T21:58:00Z'
-updated_date: '2026-12-16T21:58:00Z'
+updated_date: '2026-12-17T00:29:00Z'
 labels:
   - model
   - experiment
   - icebox
-milestone: m-14
 dependencies:
   - TASK-195
 ordinal: 197000
@@ -34,3 +33,9 @@ Follow-up experiment after the model vertical slice: implement a non-SQL storage
 <!-- SECTION:PLAN:BEGIN -->
 1. Choose a minimal non-SQL adapter and implement the example repository port. 2. Run shared action/validation/hook tests against it. 3. Document storage/migration/connection gaps and next design questions. 4. Verify SQL example and gates remain green.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner decision 2026-12-17: non-SQL storage adapter experiment is future/icebox backlog only, not part of m-14 execution.
+<!-- SECTION:NOTES:END -->
