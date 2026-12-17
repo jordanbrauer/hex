@@ -17,6 +17,8 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/charmbracelet/log v1.0.0
 	github.com/charmbracelet/x/ansi v0.11.6
+	github.com/chromedp/cdproto v0.161.4
+	github.com/chromedp/chromedp v0.24.8
 	github.com/cucumber/messages/go/v28 v28.0.0
 	github.com/go-bdd/gobdd v1.1.4
 	github.com/goforj/godump v1.9.1

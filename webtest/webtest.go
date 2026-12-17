@@ -31,11 +31,13 @@
 //
 // Server-side rendering (Go templates, Jade, Markdown) is fully
 // covered. JavaScript behaviour (Alpine, HTMX transitions on the
-// browser side) is NOT executed — for that, a follow-up will add
-// chromedp/rod bindings behind a browser driver. HTMX-triggered server routes DO get
-// exercised, since HTMX is just a normal HTTP request with special
-// headers; use Client.Header("HX-Request", "true") to simulate the
-// header the client would send.
+// browser side) is NOT executed at this tier; for real-browser
+// behaviour use hex/webtest/browser with the chromedp adapter
+// (hex/webtest/browser/chromedp), which shares the Page/Driver seam
+// and adds capability-gated browser operations. HTMX-triggered server
+// routes DO get exercised here, since HTMX is just a normal HTTP
+// request with special headers; use Client.Header("HX-Request", "true")
+// to simulate the header the client would send.
 package webtest
 
 import (

@@ -123,6 +123,14 @@ _Avoid_: Case, Example (though Scenario Outline uses "Examples" for parameter ta
 A Go function registered against a Gherkin phrase (`the user is logged in`) that runs when the scenario reaches that line. Distinct from **Job** and **Task** — a step is a test hook, not a unit of work.
 _Avoid_: Handler.
 
+**Browser driver**:
+The real-browser implementation of `hex/webtest/browser.Driver` (first adapter: `hex/webtest/browser/chromedp`, driving an installed Chrome-family browser over CDP). Embeds `webtest.Driver` so portable page objects and Gherkin steps target either the HTTP tier or a browser; browser-only operations are gated by declared **Capabilities**. Distinct from `webtest.Client` (the in-process HTTP tier).
+_Avoid_: WebDriver, headless client (only Chrome-family CDP is supported today).
+
+**Capability** (browser):
+An explicit browser-only operation advertised by a `webtest/browser.Driver` — `wait_for`, `interactions` (click/fill), `javascript`, `dialogs`, `screenshot`, `html`. Missing capabilities return `ErrUnsupportedCapability` and browser BDD steps skip clearly instead of failing; portable actions are not capabilities.
+_Avoid_: Feature, flag, permission.
+
 **Tracer** (telemetry):
 An OpenTelemetry tracer that emits spans for a bounded unit of work (usually one instrumented library, package, or component). Consumers request tracers by name from the provider hex/telemetry sets up.
 _Avoid_: Trace (a trace is a tree of spans, not the emitter).

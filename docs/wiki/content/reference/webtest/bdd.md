@@ -6,7 +6,7 @@ tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/webtest/bdd`"
-  related: "[[Web testing]], [[BDD suites]], [[App in tests]]"
+  related: "[[Web testing]], [[Browser testing]], [[BDD suites]], [[App in tests]]"
 ---
 
 # Web acceptance steps
@@ -15,7 +15,10 @@ infobox:
 [[BDD suites|hex/bdd suite]] as a fixed set of Gherkin steps. One call to
 `Register` gives a `.feature` file a browser-test-shaped vocabulary — visit a
 path, submit forms and request bodies, assert the status, assert text and
-elements — without a browser dependency.
+elements — without a browser dependency. The browser tier has its own
+registration in `hex/webtest/bdd/browser`: it mirrors the portable phrases
+over `browser.Driver` and adds capability-gated browser-only steps; see
+[[Browser testing]].
 
 The vocabulary is the client's assertion methods, not a new API: each step maps
 to one `Client` or `Selection` call. The full surface is short enough to read
@@ -29,7 +32,8 @@ below, and knowing what is *not* registered matters as much as knowing what is.
 
 Do not use it when a plain Go test would say the same thing in fewer lines —
 [[Web testing]] is the direct API, with no regexp layer. Do not use it for
-JavaScript behaviour; no step here runs a browser.
+JavaScript behaviour; use `hex/webtest/bdd/browser` ([[Browser testing]]) when
+a scenario needs a real browser.
 
 ## Register
 
@@ -171,10 +175,12 @@ These are current gaps, not planned behaviour:
   followed redirect: the client follows `3xx` responses, so the last response
   has no `Location` header. It reports `header Location = "", want "/target"`.
   Assert the destination page instead (see [[Web testing]], "Redirects").
-- **Field-fill, submit, waiting, JavaScript.** No field-fill or form-submit
-  step, wait-for step, screenshot step, or browser step. Use page objects
-  (`webtest.Page`) from Go or write custom steps; htmx requests are testable as
-  plain requests with the `HX-Request` header, but the DOM swap is not.
+- **Field-fill, submit, waiting, JavaScript.** This HTTP registration has no
+  field-fill, form-submit, wait-for, screenshot, or browser step. Use page
+  objects (`webtest.Page`) from Go, write custom steps, or register
+  `hex/webtest/bdd/browser` over a `browser.Driver` ([[Browser testing]]) for
+  click/fill/wait/form-submit/JavaScript steps. htmx requests are testable here
+  as plain requests with the `HX-Request` header, but the DOM swap is not.
 
 ## Custom steps
 
@@ -332,5 +338,5 @@ works with any provider list that binds a `*web.Server` under `"http"`.
   [`cucumber/messages`](https://pkg.go.dev/github.com/cucumber/messages/go/v28)
 - Tests: `webtest/bdd/bdd_test.go`, fixtures in
   `webtest/bdd/testdata/features/`
-- Related: [[Web testing]], [[BDD suites]], [[App in tests]], [[HTTP server]],
-  [[Testing a hex app]]
+- Related: [[Web testing]], [[Browser testing]], [[BDD suites]],
+  [[App in tests]], [[HTTP server]], [[Testing a hex app]]

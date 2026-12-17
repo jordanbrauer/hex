@@ -6,7 +6,7 @@ tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/webtest`"
-  related: "[[Web acceptance steps]], [[App in tests]], [[BDD suites]], [[HTTP server]]"
+  related: "[[Browser testing]], [[Web acceptance steps]], [[App in tests]], [[BDD suites]], [[HTTP server]]"
 ---
 
 # Web testing
@@ -39,8 +39,9 @@ holds; a **Selection** is a set of elements matched from that response's HTML.
 
 Do not use it for a handler's internal branches — `httptest.NewRecorder` around
 `Echo().ServeHTTP` is lighter and needs no app. Do not use it to test
-client-side JavaScript; no browser driver ships with hex. Do not use it as a
-load generator; it is one request at a time.
+client-side JavaScript; that is the opt-in [[Browser testing|browser tier]]
+(`hex/webtest/browser`). Do not use it as a load generator; it is one request
+at a time.
 
 ## The mental model
 
@@ -227,9 +228,9 @@ same limitation.
 
 `Page` is a small page-object/page-component helper. A page has a path, an
 optional root selector, and a `Driver`; `webtest.NewPage(driver, path, root)`
-builds one. `*webtest.Client` implements `Driver`, so the same page object runs
-over the HTTP tier today and over a future browser driver that implements the
-same portable vocabulary.
+builds one. `*webtest.Client` implements `Driver`, and
+[[Browser testing|hex/webtest/browser]]'s `browser.Driver` embeds the same
+seam, so one page object runs over either the HTTP tier or a real browser.
 
 The seam is deliberately transport-agnostic: `Driver` exposes `Visit`,
 `CurrentPath`, `Status`, `Body`, `Query`, `AssertSee`, `AssertNotSee`, and
@@ -238,7 +239,9 @@ as `Selection` (`Exists`, `Count`, `HasText`, `HasClass`, `HasAttributeValue`,
 `Attr`, `Text`, `Find`, `First`, `Nth`, …). No goquery type is required across
 the seam. `*Selection`, `Client.Find`, `Client.Doc`, and
 `Selection.Underlying()` remain the HTTP-only escape hatch to the full goquery
-API.
+API. Browser-only actions (`WaitFor`, clicks, fills, JavaScript, dialogs,
+screenshots) live on the separate `browser.Driver` capability surface, not on
+the portable seam.
 
 | Page method | Behaviour |
 |---|---|
@@ -417,12 +420,15 @@ full app, then drives every route through one client.
 ## The JavaScript boundary
 
 The client asserts on HTML as delivered by the server. It does not run
-JavaScript, so behaviour that only exists in a browser is out of reach: Alpine
-state, htmx DOM swaps, a search palette, client-side routing. No browser driver
-ships with hex.
+JavaScript, so behaviour that only exists in a browser is out of reach at this
+tier: Alpine state, htmx DOM swaps, a search palette, client-side routing. The
+opt-in [[Browser testing|browser tier]] (`hex/webtest/browser` with the
+chromedp adapter) executes JavaScript in an installed Chrome-family browser and
+shares this client's page/driver vocabulary; tests skip cleanly when no browser
+is available.
 
 htmx requests are ordinary HTTP requests with a header, so the server half is
-testable:
+still testable here:
 
 ```go
 client.Header("HX-Request", "true").Get("/partial").StatusIs(http.StatusOK)
@@ -443,8 +449,8 @@ work:
 - No accessor for the request/response cookie jar; seed with a header instead.
 - No waiting or retry helpers; a handler that needs async settling must be
   polled by the test.
-- No browser driver; JavaScript does not run (see the JavaScript boundary
-  section above).
+- No JavaScript execution at this tier; use [[Browser testing]] for Alpine,
+  htmx DOM swaps, or other browser-only behaviour.
 
 ## Failure modes
 
@@ -482,5 +488,5 @@ work:
 - Tests: `webtest/webtest_test.go`, `webtest/newurl_test.go`,
   `webtest/page_test.go`, `webtest/diagnostics_test.go`,
   `examples/swapi/main_test.go`
-- Related: [[Web acceptance steps]], [[App in tests]], [[BDD suites]],
-  [[HTTP server]], [[Views]], [[Testing a hex app]]
+- Related: [[Browser testing]], [[Web acceptance steps]], [[App in tests]],
+  [[BDD suites]], [[HTTP server]], [[Views]], [[Testing a hex app]]

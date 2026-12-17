@@ -102,7 +102,8 @@ The framework is a set of small packages that compose. Grouped by concern:
   Fennel, typed module bindings, the first-class `repl` console and embeddable
   component, and server-side template scripts for views and themes.
 - **Testing** — `bdd` for Gherkin features, `webtest` for HTTP and DOM
-  assertions, `hextest` for booting an app inside a test.
+  assertions, `webtest/browser` (chromedp) for real-browser JavaScript
+  acceptance, and `hextest` for booting an app inside a test.
 - **Content and sites** — `content` (a compatibility facade over `view`'s
   page loader), `search`, and `site`, the docs profile that builds this
   documentation, plus `mcp` transports and `ai` for LLM-backed agents.

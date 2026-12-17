@@ -51,9 +51,10 @@
 // Request steps cover GET, DELETE, url-encoded POST forms from a Gherkin data
 // table, and POST/PUT/PATCH bodies from a Gherkin doc string as JSON, text, or
 // an explicit content type. Response and DOM assertions cover status, body
-// text, headers, redirects, and selections. No step runs JavaScript, waits,
-// or drives a browser; add those as custom steps or use webtest.Client
-// directly.
+// text, headers, redirects, and selections. No step here runs JavaScript,
+// waits, or drives a browser; for real-browser scenarios use
+// hex/webtest/bdd/browser, which registers the same portable step vocabulary
+// over a browser.Driver plus capability-gated browser-only steps.
 package bdd
 
 import (

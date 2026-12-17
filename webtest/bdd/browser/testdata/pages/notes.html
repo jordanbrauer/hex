@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<head><title>Notes</title></head>
+<body>
+<main class="notes-page">
+  <h1>Notes</h1>
+  <form class="note-form" method="post" action="/notes">
+    <input type="hidden" name="csrf" value="token-123">
+    <label>Title <input type="text" name="title" value=""></label>
+    <label>Body <textarea name="body">draft body</textarea></label>
+    <button type="submit">Save</button>
+  </form>
+</main>
+</body>
+</html>

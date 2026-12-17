@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head><title>Browser BDD</title></head>
+<body>
+<h1>Browser BDD</h1>
+<div class="user-card active">Alice</div>
+<div class="user-card">Bob</div>
+<div class="user-card">Carol</div>
+<button id="add" type="button"
+  onclick="const li = document.createElement('div'); li.className = 'user-card'; li.textContent = 'Added'; document.body.appendChild(li); document.getElementById('counter').textContent = 'Clicks: ' + (Number(document.getElementById('counter').dataset.count || '0') + 1); document.getElementById('counter').dataset.count = String(Number(document.getElementById('counter').dataset.count || '0') + 1);">Add user</button>
+<p id="counter" data-count="0">Clicks: 0</p>
+<input id="name" name="name" type="text" value="">
+<p id="echo" class="echo"></p>
+<script>
+  document.getElementById('name').addEventListener('input', function (event) {
+    document.getElementById('echo').textContent = event.target.value;
+  });
+  window.setTimeout(function () {
+    const el = document.createElement('p');
+    el.className = 'delayed-visible';
+    el.textContent = 'Ready';
+    document.body.appendChild(el);
+  }, 200);
+</script>
+</body>
+</html>

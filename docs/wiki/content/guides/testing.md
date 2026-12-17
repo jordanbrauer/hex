@@ -9,7 +9,7 @@ verified_until: 2027-06-08
 
 # Testing a hex app
 
-A hex app is testable at four levels, and the levels share one property: they
+A hex app is testable at five levels, and the levels share one property: they
 drive the app through its public surface instead of reaching inside it.
 
 | Level | Tool | What it proves |
@@ -18,9 +18,10 @@ drive the app through its public surface instead of reaching inside it.
 | Kernel | [[App in tests]] | The real providers register, boot, and bind what the app needs. |
 | HTTP/DOM | [[Web testing]] | A route renders the status, cookies, and markup a browser would see. |
 | Feature | [[BDD suites]] + [[Web acceptance steps]] | A product-readable scenario still passes after a refactor. |
+| Browser | [[Browser testing]] (`hex/webtest/browser/chromedp`) | JavaScript behaviour — theme toggles, palettes, htmx swaps — works in a real Chrome-family browser, with clean skips when none is installed. |
 
 This guide builds one small notes app in a scratch module, then tests it at all
-four levels, runs a database suite, and finishes with the commands and fixture
+five levels, runs a database suite, and finishes with the commands and fixture
 rules CI enforces. Every command and output below ran against this checkout,
 except the compose recipes that need a Docker runtime (noted in the Postgres
 section); the example imports hex through a `replace` directive, so nothing
@@ -819,11 +820,110 @@ The built-in vocabulary covers `Get`/`Delete` requests, `When I post form to
 content-type bodies from Gherkin doc strings (`When I post JSON to "<path>":`,
 `When I put text to …`, `When I send a PATCH to "<path>" with content type
 "…" and body:`). It has no field-fill or form-submit step, no wait, screenshot,
-or browser step. `I should be redirected to` is registered but cannot pass on a
-followed redirect, for the same reason `LocationIs` cannot. Write the step the
-suite needs, and do not expect a browser: the JavaScript boundary is the same
-one [[Web testing]] describes. [[Web acceptance steps]] lists every registered
-phrase and the custom-step recipe in full.
+or browser step; those live in `hex/webtest/bdd/browser` over a
+`browser.Driver` ([[Browser testing]]). `I should be redirected to` is
+registered but cannot pass on a followed redirect, for the same reason
+`LocationIs` cannot. Write the step the suite needs; [[Web acceptance steps]]
+lists every registered phrase and the custom-step recipe in full.
+
+## Test JavaScript in a browser
+
+The HTTP and Gherkin tiers above do not execute JavaScript. When a scenario
+needs Alpine state, a htmx DOM swap, a search palette, or client-side routing,
+use the opt-in browser tier: `hex/webtest/browser` defines the portable
+contract and `hex/webtest/browser/chromedp` drives an installed Chrome,
+Chromium, Edge, or Brave over CDP (ADR-0035, decision-16). No browser is
+bundled or downloaded.
+
+The practical rules:
+
+- **Reuse the page object.** `webtest.NewPage` takes `webtest.Driver`;
+  `browser.Driver` embeds that seam, so the same page object runs over either
+  tier. Browser-only operations (`WaitFor`, click/fill, `Evaluate`, dialogs,
+  screenshots, HTML) are capability-gated and return an error wrapping
+  `browser.ErrUnsupportedCapability` when a driver cannot do them.
+- **Skip when no browser is installed.** `chromedp.New` returns an error
+  wrapping `chromedp.ErrBrowserUnavailable`; skip on that sentinel rather than
+  treating it as a test failure. CI's `browser` job sets
+  `HEX_REQUIRE_BROWSER=1` so missing Chrome fails loudly there.
+- **Use `WaitFor`, not sleeps.** Browser interactions are asynchronous; wait
+  for a selector or condition instead of `time.Sleep`.
+
+A minimal real-browser test against an app-style handler:
+
+```go
+package app_test
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/jordanbrauer/hex/webtest/browser/chromedp"
+)
+
+func TestCounter_runsJavaScript(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<!DOCTYPE html><html><body>
+<button id="add" onclick="document.getElementById('count').textContent = String(Number(document.getElementById('count').textContent) + 1)">Add</button>
+<p id="count">0</p>
+</body></html>`)
+	})
+
+	ts := httptest.NewServer(mux)
+	t.Cleanup(ts.Close)
+
+	driver, err := chromedp.New(t, chromedp.WithBaseURL(ts.URL))
+	if errors.Is(err, chromedp.ErrBrowserUnavailable) {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	driver.Visit("/")
+	driver.Status() // 200
+	driver.Query("#count").HasText("0")
+
+	if err := driver.Click("#add"); err != nil {
+		t.Fatalf("click: %v", err)
+	}
+
+	driver.Query("#count").HasExactText("1")
+}
+```
+
+For Gherkin, `hex/webtest/bdd/browser` registers the same portable step phrases
+over `browser.Driver` plus browser-only steps (`I click`, `I wait for`,
+`I fill`, `I submit the form`, `I evaluate script:`, dialogs, screenshot,
+element HTML). A browser-only step whose capability the driver does not
+advertise skips with the capability name in the message. The docs/wiki smoke
+scenario (`docs/wiki/smoke_test.go`) exercises the theme toggle, search
+palette, and one htmx search swap against the real documentation site; it skips
+locally until `just frontend` builds the frontend assets and a browser is
+available.
+
+Run the browser checks locally:
+
+```bash
+just frontend
+go test -race -count=1 ./webtest/browser/... ./webtest/bdd/browser ./docs/wiki
+HEX_BROWSER_HEADED=1 go test -v ./docs/wiki -run TestBrowserSmoke_docsWiki
+```
+
+CI has a dedicated `browser` job on `ubuntu-latest` (which ships Chrome). It
+verifies the browser binary, builds the docs/wiki frontend, runs the browser
+adapter/BDD tests and the docs/wiki smoke scenario with
+`HEX_REQUIRE_BROWSER=1`, retries the command **once** on failure (never a
+loop), and uploads failure artifacts: a screenshot and bounded HTML dump from
+`HEX_BROWSER_ARTIFACTS` plus both run logs. Local runs never retry. See
+[[Browser testing]] for every option (`WithHeadless`, `WithExecutablePath`,
+`WithRemoteURL`, `WithTimeout`, `WithDebug`), the capability table, and the
+full failure-mode list.
 
 ## Test the database
 
@@ -1002,9 +1102,12 @@ Fixture hygiene is part of the gate:
 - **The redirect API is one-way.** The client follows redirects and cannot be
   told to stop. `LocationIs` and `I should be redirected to` are only useful
   with a handler tested through `httptest.NewRecorder`, not through `webtest`.
-- **There is no browser.** Alpine state, an htmx DOM swap, and client-side
-  routing never run. Test the server half with `HX-Request`, and test the
-  JavaScript in the frontend toolchain (Vitest in the scaffold).
+- **HTTP and Gherkin tiers do not run JavaScript.** Alpine state, an htmx DOM
+  swap, and client-side routing never run there. Test the server half with
+  `HX-Request`, test the JavaScript in the frontend toolchain (Vitest in the
+  scaffold), or opt into the real-browser tier ([[Browser testing]]). Remember
+  browser tests skip when no Chrome-family browser is installed unless CI sets
+  `HEX_REQUIRE_BROWSER=1`.
 - **Do not wait with `time.Sleep`.** `webtest` has no polling or retry helpers,
   and a sleep is a flake with a delay. Make the handler synchronous where you
   can; for asynchronous work, inject a clock or expose completion through a
@@ -1030,6 +1133,8 @@ Fixture hygiene is part of the gate:
   the failure modes.
 - [[Web testing]] — the full `webtest` client, selections, cookies, redirects,
   and diagnostics.
+- [[Browser testing]] — the real-browser tier, chromedp options, capabilities,
+  browser BDD steps, and CI flake/screenshot policy.
 - [[BDD suites]] — gobdd's expressions, hooks, tags, outlines, and parallel
   behaviour.
 - [[Web acceptance steps]] — every registered phrase, the missing ones, and the

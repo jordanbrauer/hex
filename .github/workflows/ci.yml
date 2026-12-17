@@ -161,6 +161,78 @@ jobs:
       - name: docs site (frontend + build + artifact assertions)
         run: just docs-site
 
+  # browser: real-browser acceptance coverage (chromedp adapter, browser BDD
+  # steps, and the docs/wiki smoke scenario). GitHub's ubuntu-latest image
+  # ships Google Chrome; the browser tests skip cleanly elsewhere, but this job
+  # sets HEX_REQUIRE_BROWSER=1 so a missing browser fails loudly instead of
+  # silently skipping. Flake policy: one bounded retry of the browser command
+  # (never a loop); failure screenshots/HTML dumps from HEX_BROWSER_ARTIFACTS
+  # and both run logs are uploaded as artifacts when the job fails.
+  browser:
+    name: browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: docs/wiki/pnpm-lock.yaml
+
+      - name: setup just
+        uses: extractions/setup-just@v4
+        with:
+          just-version: '1.59.0'
+
+      - name: verify Chrome availability
+        run: |
+          if command -v google-chrome >/dev/null 2>&1; then
+            google-chrome --version
+          elif command -v chromium >/dev/null 2>&1; then
+            chromium --version
+          else
+            echo "Chrome/Chromium is required for the browser CI job" >&2
+            exit 1
+          fi
+
+      - name: docs/wiki frontend
+        run: just frontend
+
+      - name: browser tests (one retry for flakes)
+        env:
+          HEX_REQUIRE_BROWSER: "1"
+          HEX_BROWSER_ARTIFACTS: ${{ github.workspace }}/browser-artifacts
+        run: |
+          set +e
+          go test -race -count=1 ./webtest/browser/... ./webtest/bdd/browser ./docs/wiki 2>&1 | tee browser-test.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::browser tests failed on the first attempt; retrying once per browser flake policy" >&2
+            go test -race -count=1 ./webtest/browser/... ./webtest/bdd/browser ./docs/wiki 2>&1 | tee browser-test-retry.log
+            status=${PIPESTATUS[0]}
+          fi
+          exit "$status"
+
+      - name: upload browser failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failure-artifacts
+          path: |
+            browser-artifacts
+            browser-test*.log
+          if-no-files-found: ignore
+
   # build: compile every package. Runs in parallel with qa.
   build:
     name: build

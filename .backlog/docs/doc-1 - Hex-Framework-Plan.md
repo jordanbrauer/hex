@@ -67,6 +67,7 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/env` | Runtime environment (dev/test/prod) detection via `HEX_ENV`/`APP_ENV` (ADR-0016) |
 | `hex/view` | Server-side view engine (html/template) with `md` (goldmark) and `jade` preprocessors, directory template scopes, optional `view/lua` Lua/Teal/Fennel template scripts + echo renderer |
 | `hex/webtest` | supertest-style HTTP test client with DOM assertions, cookies, and BDD steps |
+| `hex/webtest/browser` | Portable browser-tier acceptance contract (`Driver`/`Element`/`Page`, capabilities) with `chromedp` first adapter over installed Chrome-family browsers (ADR-0035, decision-16), plus `webtest/bdd/browser` steps |
 | `hex/hextest` | Boot a full `hex.App` in tests with automatic shutdown |
 | `hex/ai` | LLM agent wrapper (charm.land/fantasy) with per-provider factories (`anthropic`, `openai`) + Lua bindings (ADR-0025) |
 | `hex/content` | Markdown content loading with YAML frontmatter from fs.FS; two-phase Scan/Render (ADR-0019) |

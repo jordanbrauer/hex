@@ -24,10 +24,21 @@ documented in an ADR:
 | `hex/site` | `yuin/goldmark` (through `hex/view`) | 0022/0028 |
 | `hex/config` | `spf13/viper` + `cuelang.org/go` | 0005 |
 | `hex/validate` | `Oudwins/zog` | — |
+| `hex/webtest/browser/chromedp` | `github.com/chromedp/chromedp` (installed Chrome-family browser over CDP; no bundled browser) | 0035 (decision-16) |
 | `hex/str` | `github.com/jinzhu/inflection` v1.0.0 (English singular/plural; frozen upstream, stable grammar) | decision-27 (proposed) |
 | `hex/view/md` | `yuin/goldmark` (compatibility adapter over `hex/view`) | 0028 |
 | `hex/view/jade` | `github.com/jordanbrauer/jade` v0.2.0 (maintained fork of `Joker/jade`) | decision-9 |
 | `hex/lua/fennel` | vendored `fennel-1.6.1.lua` | — |
+
+`hex/webtest/browser/chromedp` pins `github.com/chromedp/chromedp` under
+ADR-0035 (decision-16) for TASK-97: the browser acceptance tier drives an
+installed Chrome/Chromium/Edge/Brave over the Chrome DevTools Protocol and
+never bundles or downloads a browser. The dependency is pure Go; the adapter
+also imports `github.com/chromedp/cdproto` (chromedp's required protocol
+bindings, used for dialog handling), whose own transitive is the protocol's
+JSON helper. Browser tests skip cleanly when no browser is installed; CI's
+`browser` job verifies Chrome availability and applies the documented
+one-retry screenshot-trace policy.
 
 `hex/view/jade` pins `github.com/jordanbrauer/jade` v0.2.0 under decision-9
 (TASK-61): the maintained fork replaces `Joker/jade`, whose loop emission was

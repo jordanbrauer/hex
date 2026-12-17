@@ -85,7 +85,7 @@ Point a browser at <http://localhost:8080>.
 | Feature flags | [`featureflag`](./featureflag) |
 | OpenTelemetry | [`telemetry`](./telemetry) |
 | BDD / Gherkin testing | [`bdd`](./bdd) |
-| Web-app testing (HTTP + DOM) | [`webtest`](./webtest), [`webtest/bdd`](./webtest/bdd) |
+| Web-app testing (HTTP + DOM, real browser via chromedp) | [`webtest`](./webtest), [`webtest/bdd`](./webtest/bdd), [`webtest/browser`](./webtest/browser), [`webtest/browser/chromedp`](./webtest/browser/chromedp), [`webtest/bdd/browser`](./webtest/bdd/browser) |
 | App bootstrapping in tests | [`hextest`](./hextest) |
 | Content compatibility facade over `view`'s page loader | [`content`](./content), [`content/provider`](./content/provider) |
 | Fulltext search (memory, sqlite FTS5) | [`search`](./search), [`search/memory`](./search/memory), [`search/sqlite`](./search/sqlite) |
