@@ -4,10 +4,11 @@
 // The wrapper adds:
 //
 //   - Type aliases so consumers get the full gobdd API through hex.
-//   - Option re-exports for common configuration.
+//   - Option re-exports for common configuration, including WithFeaturesFS
+//     for reading features from an fs.FS through the standard constructor.
 //   - NewSuite for the typical on-disk feature-file setup.
-//   - NewSuiteFS which materialises `//go:embed`-ed features into a temp
-//     directory at test time, then points gobdd at that directory.
+//   - NewSuiteFS which reads feature files directly from an fs.FS such as
+//     an `//go:embed` filesystem.
 //
 // See ADR-0015.
 //
@@ -25,11 +26,7 @@
 package bdd
 
 import (
-	"errors"
 	"io/fs"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/go-bdd/gobdd"
 )
@@ -63,6 +60,18 @@ func RunInParallel() Option { return gobdd.RunInParallel() }
 // path. Useful when features live outside the conventional directory.
 func WithFeaturesPath(path string) Option { return gobdd.WithFeaturesPath(path) }
 
+// WithFeaturesFS makes the suite read features from f using the given
+// fs.Glob patterns relative to f's root. Use it with NewSuite when features
+// live in an fs.FS such as an `//go:embed` filesystem; NewSuiteFS is the
+// shorthand for that case.
+//
+// gobdd's fs source yields zero features when no pattern matches, so callers
+// that need an unmatched glob to fail the test must check fs.Glob themselves
+// (NewSuiteFS does).
+func WithFeaturesFS(f fs.FS, patterns ...string) Option {
+	return gobdd.WithFeaturesFS(f, patterns...)
+}
+
 // WithTags restricts execution to scenarios carrying any of the given tags.
 func WithTags(tags ...string) Option { return gobdd.WithTags(tags...) }
 
@@ -89,71 +98,39 @@ func NewSuite(t TestingT, opts ...Option) *Suite {
 	return gobdd.NewSuite(t, opts...)
 }
 
-// NewSuiteFS materialises feature files matching glob from f into a
-// temporary directory and returns a Suite pointing at that directory.
-// The temp directory is cleaned up when t completes.
+// NewSuiteFS returns a Suite that reads feature files matching glob directly
+// from f. No files are copied or written to disk.
 //
-// Use this when feature files are embedded via //go:embed so the tests
-// can run against a fully compiled binary without carrying the feature
-// files on disk at runtime.
+// Use this when feature files are embedded via //go:embed so the tests can
+// run against a fully compiled binary without carrying the feature files on
+// disk at runtime.
 //
-// glob is a fs.Glob pattern relative to f's root. Passing "" defaults to
-// "features/*.feature".
-func NewSuiteFS(t TestingTB, f fs.FS, glob string, opts ...Option) *Suite {
+// glob is an fs.Glob pattern relative to f's root. Passing "" defaults to
+// "features/*.feature". NewSuiteFS fails the test when glob is invalid or
+// matches nothing, because gobdd's fs source silently yields zero features in
+// those cases.
+func NewSuiteFS(t TestingT, f fs.FS, glob string, opts ...Option) *Suite {
 	t.Helper()
 
 	if glob == "" {
 		glob = "features/*.feature"
 	}
 
-	tmp := t.TempDir()
-
-	if err := materialiseFeatures(f, glob, tmp); err != nil {
-		t.Fatalf("bdd: materialise features: %v", err)
+	matches, err := fs.Glob(f, glob)
+	if err != nil {
+		t.Fatalf("bdd: invalid feature glob %q: %v", glob, err)
 	}
 
-	opts = append([]Option{gobdd.WithFeaturesPath(filepath.Join(tmp, filepath.Base(glob)))}, opts...)
+	if len(matches) == 0 {
+		t.Fatalf("bdd: no feature files matched glob %q", glob)
+	}
+
+	opts = append([]Option{WithFeaturesFS(f, glob)}, opts...)
 
 	return gobdd.NewSuite(t, opts...)
 }
 
-// TestingTB is the subset of *testing.T that NewSuiteFS uses. Widened
-// beyond gobdd.TestingT so we can call TempDir and Helper. Standard
-// *testing.T satisfies it.
-type TestingTB interface {
-	TestingT
-	Helper()
-	TempDir() string
-	Fatalf(format string, args ...any)
-}
-
-// materialiseFeatures walks f matching glob and writes each file into
-// dst preserving the leaf filename.
-func materialiseFeatures(f fs.FS, glob, dst string) error {
-	matches, err := fs.Glob(f, glob)
-	if err != nil {
-		return err
-	}
-
-	if len(matches) == 0 {
-		return errors.New("bdd: no feature files matched glob " + glob)
-	}
-
-	for _, path := range matches {
-		data, err := fs.ReadFile(f, path)
-		if err != nil {
-			return err
-		}
-
-		name := filepath.Base(path)
-		if !strings.HasSuffix(name, ".feature") {
-			continue
-		}
-
-		if err := os.WriteFile(filepath.Join(dst, name), data, 0o600); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
+// TestingTB is an alias for gobdd.TestingT, kept for callers that refer to
+// the name. NewSuiteFS no longer needs TempDir now that features are read
+// directly from an fs.FS.
+type TestingTB = gobdd.TestingT

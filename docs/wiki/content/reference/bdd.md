@@ -79,15 +79,16 @@ one scenario cannot leak into another. `Context` is not goroutine-safe.
 | `TestingT` | alias | `= gobdd.TestingT` — the `*testing.T` subset gobdd needs. |
 | `Option` | alias | `= func(*gobdd.SuiteOptions)`. |
 | `NewSuite` | constructor | `func NewSuite(t TestingT, opts ...Option) *Suite` — features from disk. |
-| `NewSuiteFS` | constructor | `func NewSuiteFS(t TestingTB, f fs.FS, glob string, opts ...Option) *Suite` — features from an `fs.FS`. |
-| `TestingTB` | interface | `TestingT` plus `Helper`, `TempDir`, and `Fatalf`. Standard `*testing.T` satisfies it. |
+| `NewSuiteFS` | constructor | `func NewSuiteFS(t TestingT, f fs.FS, glob string, opts ...Option) *Suite` — features read directly from an `fs.FS`. |
+| `TestingTB` | alias | `= gobdd.TestingT`, kept for callers that still name it; same as `TestingT`. |
 
 The options re-export gobdd's:
 
 | Option | Effect |
 |---|---|
 | `RunInParallel()` | Marks the suite's test as parallel (`t.Parallel()`). |
-| `WithFeaturesPath(path)` | Replaces the default `features/*.feature` glob. |
+| `WithFeaturesPath(path)` | Replaces the default `features/*.feature` glob (on disk). |
+| `WithFeaturesFS(f, patterns...)` | Reads features from an `fs.FS` using the given glob patterns; also what `NewSuiteFS` uses. |
 | `WithTags(tags ...string)` | Runs only scenarios carrying one of the tags. |
 | `WithIgnoredTags(tags ...string)` | Skips scenarios carrying one of the tags. |
 | `WithBeforeScenario(fn func(Context))` | Runs before each scenario, before its Background steps. |
@@ -155,9 +156,9 @@ suite := bdd.NewSuite(t, bdd.WithFeaturesPath("testdata/acceptance/*.feature"))
 ```
 
 `NewSuiteFS` takes any `fs.FS` and a glob relative to its root; an empty glob
-means `features/*.feature`. Feature files are copied into a temporary directory
-for the duration of the test, which is why the constructor needs `TempDir` in
-addition to gobdd's `TestingT`:
+means `features/*.feature`. Feature files are read directly from the
+filesystem through gobdd's `WithFeaturesFS` source — nothing is copied to a
+`t.TempDir()`, and the constructor needs only gobdd's `TestingT`:
 
 ```go
 //go:embed testdata/features/*.feature
@@ -166,14 +167,16 @@ var features embed.FS
 suite := bdd.NewSuiteFS(t, features, "testdata/features/*.feature")
 ```
 
+`NewSuite` can use the same source via `bdd.WithFeaturesFS(f, patterns...)`.
+
 Two behaviours matter:
 
 - `NewSuiteFS` fails the test when the glob matches nothing; `NewSuite` does
-  not. gobdd's path source yields zero features and `Run` succeeds silently, so
-  a suite that seems to run nothing usually has a bad path.
-- The embedded files are flattened into the temporary directory by leaf name. A
-  nested glob such as `features/*/*.feature` therefore collides when two
-  directories hold the same file name. Keep feature file names unique.
+  not. gobdd's fs source yields zero features and `Run` succeeds silently, so a
+  suite that seems to run nothing usually has a bad path.
+- Each match keeps its full path, so nested globs such as
+  `features/*/*.feature` run every file even when two directories hold the same
+  leaf file name.
 
 Repository convention for fixtures is a real file under `testdata/`, embedded
 with `//go:embed` — never a Gherkin string literal in Go.
@@ -296,7 +299,7 @@ remove the hook and the first step fails with `the key counter does not exist`.
 | `AddStep` gets a function without `StepTest` and `Context` first | `t.Errorf` naming the expression, then `Run` fails with "the test contains invalid step definitions". |
 | A step function panics | Recovered and reported as an error on that step. |
 | An expression does not compile | `t.Errorf` at `AddStep`; `Run` fails. |
-| `NewSuiteFS` glob matches nothing | `t.Fatalf("bdd: materialise features: bdd: no feature files matched glob …")`. |
+| `NewSuiteFS` glob matches nothing | `t.Fatalf("bdd: no feature files matched glob …")`. |
 | `NewSuite` glob matches nothing | The suite passes with zero features. |
 | A tag filter matches no scenario | The suite passes with zero scenarios. |
 | `ctx.GetInt` on a missing key, no default | Returns `the key … does not exist`. Pass a default or seed it in a hook. |
@@ -312,8 +315,8 @@ remove the hook and the first step fails with `the key counter does not exist`.
 - A step's closure is suite-scoped, not scenario-scoped. Put per-scenario state
   in `Context`; put per-suite state (the app, a client) in the closure
   deliberately.
-- Embedded features cost nothing at runtime; `NewSuiteFS` pays one copy into
-  `t.TempDir()`, which `go test` removes with the test.
+- Embedded features cost nothing at runtime; `NewSuiteFS` reads them in place
+  from the `fs.FS` without copying to disk.
 
 ## References
 

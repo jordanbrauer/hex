@@ -2,13 +2,15 @@ package bdd_test
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/jordanbrauer/hex/bdd"
 )
 
-//go:embed testdata/features/*.feature
+//go:embed testdata/features/*.feature testdata/features/nested/*/*.feature
 var featuresFS embed.FS
 
 // -- shared step definitions ---------------------------------------------
@@ -58,11 +60,18 @@ func registerCounterSteps(suite *bdd.Suite) {
 // -- tests ----------------------------------------------------------------
 
 func TestNewSuiteFS_runsScenariosFromEmbed(t *testing.T) {
-	suite := bdd.NewSuiteFS(t, featuresFS, "testdata/features/*.feature")
+	scenarios := 0
+
+	suite := bdd.NewSuiteFS(t, featuresFS, "testdata/features/*.feature",
+		bdd.WithBeforeScenario(func(bdd.Context) { scenarios++ }))
 
 	registerCounterSteps(suite)
 
 	suite.Run()
+
+	if scenarios != 3 {
+		t.Errorf("ran %d scenarios, want 3", scenarios)
+	}
 }
 
 func TestNewSuiteFS_defaultGlob(t *testing.T) {
@@ -73,10 +82,55 @@ func TestNewSuiteFS_defaultGlob(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	suite := bdd.NewSuiteFS(t, sub, "")
+	scenarios := 0
+	suite := bdd.NewSuiteFS(t, sub, "",
+		bdd.WithBeforeScenario(func(bdd.Context) { scenarios++ }))
 	registerCounterSteps(suite)
 
 	suite.Run()
+
+	if scenarios != 3 {
+		t.Errorf("ran %d scenarios, want 3", scenarios)
+	}
+}
+
+func TestNewSuiteFS_nestedGlobRunsCollidingLeafNames(t *testing.T) {
+	// Both fixtures are named counter.feature in different directories.
+	// Reading directly from the fs.FS preserves their paths, so neither
+	// overwrites the other.
+	ran := map[string]int{}
+
+	suite := bdd.NewSuiteFS(t, featuresFS, "testdata/features/nested/*/counter.feature")
+	suite.AddStep(`a counter starting at (\d+)`, startCounter)
+	suite.AddStep(`I mark "([^"]+)" as run`, func(t bdd.StepTest, ctx bdd.Context, name string) {
+		ran[name]++
+	})
+	suite.AddStep(`the counter is (\d+)`, assertCounter)
+
+	suite.Run()
+
+	for _, name := range []string{"alpha", "beta"} {
+		if ran[name] != 1 {
+			t.Errorf("scenario %q ran %d times, want 1", name, ran[name])
+		}
+	}
+}
+
+func TestWithFeaturesFS_standardConstructorReadsFromFS(t *testing.T) {
+	scenarios := 0
+
+	suite := bdd.NewSuite(t,
+		bdd.WithFeaturesFS(featuresFS, "testdata/features/*.feature"),
+		bdd.WithBeforeScenario(func(bdd.Context) { scenarios++ }),
+	)
+
+	registerCounterSteps(suite)
+
+	suite.Run()
+
+	if scenarios != 3 {
+		t.Errorf("ran %d scenarios, want 3", scenarios)
+	}
 }
 
 func TestNewSuiteFS_noMatchesFails(t *testing.T) {
@@ -86,6 +140,10 @@ func TestNewSuiteFS_noMatchesFails(t *testing.T) {
 
 	if !fake.fatal {
 		t.Errorf("expected Fatalf when no features matched")
+	}
+
+	if !strings.Contains(fake.fatalMsg, "no feature files matched glob") {
+		t.Errorf("Fatalf message = %q, want mention of unmatched glob", fake.fatalMsg)
 	}
 }
 
@@ -111,13 +169,17 @@ type captureT struct {
 	fatalMsg string
 }
 
-func (c *captureT) Helper()                                    {}
-func (c *captureT) Fatalf(format string, args ...any)          { c.fatal = true }
+func (c *captureT) Helper() {}
+
+func (c *captureT) Fatalf(format string, args ...any) {
+	c.fatal = true
+	c.fatalMsg = fmt.Sprintf(format, args...)
+}
+
 func (c *captureT) Errorf(format string, args ...any)          {}
 func (c *captureT) Fail()                                      {}
 func (c *captureT) FailNow()                                   {}
 func (c *captureT) Log(args ...any)                            {}
 func (c *captureT) Logf(format string, args ...any)            {}
-func (c *captureT) TempDir() string                            { return c.TB.TempDir() }
 func (c *captureT) Parallel()                                  {}
 func (c *captureT) Run(name string, f func(t *testing.T)) bool { return true }
