@@ -1,6 +1,4 @@
-local bdd = require("bdd")
-
-local ok, err = bdd.step("^the suite identifies itself$", function()
+Step("^the suite identifies itself$", function()
   if state.expected ~= "beta" then
     error("beta local step saw expected = " .. tostring(state.expected))
   end
@@ -8,6 +6,3 @@ local ok, err = bdd.step("^the suite identifies itself$", function()
     error("beta local page alias failed")
   end
 end)
-if not ok then
-  error(err)
-end

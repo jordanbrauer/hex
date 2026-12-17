@@ -298,10 +298,18 @@ func newSuite(t bdd.TestingT, fsys fs.FS, cfg config, spec suiteSpec) (*Suite, e
 	s.env.L.Options.IncludeGoStackTrace = true
 	t.Cleanup(func() { _ = s.Close() })
 
-	if err := New(Bindings{suite: s}).Install(s.env); err != nil {
+	bindings := Bindings{suite: s}
+
+	if err := New(bindings).Install(s.env); err != nil {
 		_ = s.Close()
 
 		return nil, fmt.Errorf("bdd/lua: install bdd module: %w", err)
+	}
+
+	if err := bindings.InstallGlobals(s.env); err != nil {
+		_ = s.Close()
+
+		return nil, fmt.Errorf("bdd/lua: install step globals: %w", err)
 	}
 
 	if err := loglua.New(loglua.Bindings{}).Install(s.env); err != nil {
@@ -647,9 +655,9 @@ func (s *Suite) loadStepFiles() error {
 }
 
 // compileSource transpiles a .tl or .fnl source to Lua source (plain .lua
-// passes through). Teal files type-check against the suite environment's
-// registered type stubs (including bdd and log) and the features tree's own
-// modules.
+// passes through). Teal files type-check against the ambient global step
+// declarations, the suite environment's registered type stubs (including bdd
+// and log), and the features tree's own modules.
 func (s *Suite) compileSource(name, source string) (string, error) {
 	switch hexlua.LanguageFor(name) {
 	case hexlua.Teal:
@@ -657,7 +665,7 @@ func (s *Suite) compileSource(name, source string) (string, error) {
 			return "", err
 		}
 
-		luaSource, err := teal.Compile(s.env.L, source, name)
+		luaSource, err := s.compileTeal(name, source)
 		if err != nil {
 			return "", fmt.Errorf("bdd/lua: typecheck %s: %w", name, err)
 		}
@@ -673,6 +681,73 @@ func (s *Suite) compileSource(name, source string) (string, error) {
 	default:
 		return source, nil
 	}
+}
+
+// compileTeal transpiles one Teal source file against the ambient global
+// step declarations plus the suite's module stubs. Each file type-checks in a
+// fresh Teal environment seeded by the GlobalTypeStub prelude, so globals are
+// always visible without require("bdd") and per-file global declarations such
+// as `global state` do not collide across step files.
+func (s *Suite) compileTeal(name, source string) (string, error) {
+	L := s.env.L
+
+	L.SetGlobal("_hex_bdd_teal_src", glua.LString(source))
+	L.SetGlobal("_hex_bdd_teal_name", glua.LString(name))
+	L.SetGlobal("_hex_bdd_teal_prelude", glua.LString(GlobalTypeStub))
+
+	defer func() {
+		L.SetGlobal("_hex_bdd_teal_src", glua.LNil)
+		L.SetGlobal("_hex_bdd_teal_name", glua.LNil)
+		L.SetGlobal("_hex_bdd_teal_prelude", glua.LNil)
+	}()
+
+	err := L.DoString(`
+		local env = tl.init_env(false, "optional", "5.1")
+		local prelude, perr = tl.process_string(_hex_bdd_teal_prelude, false, env, "bdd_globals.d.tl")
+		if perr ~= nil then
+			error("bdd_globals.d.tl: teal process: " .. tostring(perr), 0)
+		end
+		if prelude.syntax_errors and #prelude.syntax_errors > 0 then
+			local e = prelude.syntax_errors[1]
+			error("bdd_globals.d.tl:" .. tostring(e.y) .. ": " .. tostring(e.msg), 0)
+		end
+		if prelude.type_errors and #prelude.type_errors > 0 then
+			local e = prelude.type_errors[1]
+			error("bdd_globals.d.tl:" .. tostring(e.y) .. ": type error: " .. tostring(e.msg), 0)
+		end
+
+		local src = _hex_bdd_teal_src
+		local name = _hex_bdd_teal_name
+		local result, processErr = tl.process_string(src, false, env, name)
+		if processErr ~= nil then
+			error(name .. ': teal process: ' .. tostring(processErr), 0)
+		end
+		if result.syntax_errors and #result.syntax_errors > 0 then
+			local e = result.syntax_errors[1]
+			error((e.filename or name) .. ':' .. tostring(e.y) .. ': ' .. tostring(e.msg), 0)
+		end
+		if result.type_errors and #result.type_errors > 0 then
+			local e = result.type_errors[1]
+			error((e.filename or name) .. ':' .. tostring(e.y) .. ': type error: ' .. tostring(e.msg), 0)
+		end
+		local code, genErr = tl.pretty_print_ast(result.ast, "5.1")
+		if genErr ~= nil then
+			error(name .. ': teal codegen: ' .. tostring(genErr), 0)
+		end
+		_hex_bdd_teal_out = code
+	`)
+	if err != nil {
+		return "", err
+	}
+
+	out := L.GetGlobal("_hex_bdd_teal_out")
+	L.SetGlobal("_hex_bdd_teal_out", glua.LNil)
+
+	if out.Type() != glua.LTString {
+		return "", errors.New("teal: no output produced")
+	}
+
+	return out.String(), nil
 }
 
 // registerModulePreloads exposes the features tree's modules to require()

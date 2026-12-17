@@ -1,6 +1,6 @@
 ---
 title: Lua acceptance steps
-summary: "Author Gherkin steps in Lua or Teal, load a test-owned features/ tree from any fs.FS, and keep Go steps alongside them with hex/bdd/lua."
+summary: "Author Gherkin steps in Lua or Teal with global Given/When/Then/Step, load a test-owned features/ tree from any fs.FS, and keep Go steps alongside them with hex/bdd/lua."
 aliases: [bdd/lua, lua bdd, lua steps, teal steps, lua acceptance]
 tags: [reference, testing, bdd, lua]
 verified_until: 2027-06-08
@@ -12,11 +12,14 @@ infobox:
 # Lua acceptance steps
 
 `hex/bdd/lua` adds Lua and Teal step authoring to [[BDD suites|hex/bdd]].
-The authoring surface is the descriptor-backed `require("bdd")` module
-(`given`, `when`, `then`, `step`), installed into a fresh `hex/lua`
-Environment per suite. Existing Go `AddStep` definitions remain fully usable:
-a `bdd/lua.Suite` embeds `*bdd.Suite`, so Go and Lua steps coexist in the same
-feature file. decision-26 records the design; the module follows ADR-0026.
+Every suite environment installs the global step DSL — `Given(pattern, fn,
+options?)`, `When(...)`, `Then(...)`, and `Step(...)` — so step files need no
+`require("bdd")` and no `(true, err)` checks. Teal step files type-check against
+ambient declarations for the same globals plus the `step_options` record.
+Existing Go `AddStep` definitions remain fully usable: a `bdd/lua.Suite` embeds
+`*bdd.Suite`, so Go and Lua steps coexist in the same feature file.
+decision-26 records the design; `require("bdd")` remains available as an
+advanced, programmatic module under ADR-0026.
 
 Framework loaders accept any caller-provided `fs.FS` and never embed
 acceptance assets themselves.
@@ -104,30 +107,29 @@ uses the FS root. `WithRoot` overrides the detected root.
   suite-local modules shadow root ones.
 - `features/**/*.d.tl` may supply a Teal declaration for a Lua page/action;
   `.tl` page/action modules type-check directly. Teal step files type-check
-  against the generated `bdd.d.tl` stub and the installed module stubs
+  against the ambient `Given`/`When`/`Then`/`Step`/`step_options` declarations,
+  the generated `bdd.d.tl` module stub, and the installed module stubs
   in-process, with no server or network.
 
 ## Authoring steps
 
-`require("bdd")` exposes four aliases: `given`, `when`, `then`, and `step`.
-gobdd matches the expression against the Gherkin step text without the
-keyword, so the four functions are documentation for the reader rather than a
-filter. `then` is a Lua and Teal reserved word: call it with bracket syntax
-(`bdd["then"](...)`) or use `bdd.step`.
+Every suite environment has four global aliases: `Given`, `When`, `Then`, and
+`Step`, each taking `(pattern, callback, options?)`. gobdd matches the
+expression against the Gherkin step text without the keyword, so the four
+functions are documentation for the reader rather than a filter. Using `Then`
+as the global also avoids Lua and Teal's reserved `then` keyword.
 
 ```lua
 -- features/steps/counter.lua
-local bdd = require("bdd")
-
-bdd.given("^I start with (\\d+) items$", function(count)
+Given("^I start with (\\d+) items$", function(count)
   state.count = tonumber(count)
 end)
 
-bdd.when("^I add (\\d+) items$", function(delta)
+When("^I add (\\d+) items$", function(delta)
   state.count = state.count + tonumber(delta)
 end)
 
-bdd["then"]("^the item count is (\\d+)$", function(want)
+Then("^the item count is (\\d+)$", function(want)
   assert(state.count == tonumber(want),
     "item count = " .. tostring(state.count))
 end)
@@ -136,20 +138,30 @@ end)
 Capture groups arrive as strings in expression order; Lua owns coercion. The
 shim arity is derived from the expression's capture groups and bound from a
 fixed table of `func(bdd.StepTest, bdd.Context, …string)` variants so gobdd's
-strict signature checks pass without a generic `any` shim.
+strict signature checks pass without a generic `any` shim. In Teal the
+callback parameter is declared `function(...: any)`, so fixed-arity typed
+callbacks such as `function(count: string)` type-check unchanged for every
+alias including `Step`.
+
+Invalid registrations — a bad regular expression, missing or non-function
+callback, unknown or mistyped options, too many captures, or an unbound suite —
+raise an immediate Lua error carrying the calling script's path and line; the
+suite loader fails with the Lua traceback.
 
 ### Doc strings and data tables
 
 Declare optional trailing arguments at registration with `{ docstring = true }`
 and/or `{ table = true }`. The order is captures, doc string, data table —
-matching gobdd.
+matching gobdd. The options record is `step_options` with fields `docstring:
+boolean` and `table: boolean` (ambient in Teal, or declared on the
+`require("bdd")` module stub).
 
 ```lua
-bdd.when("^I submit the note:$", function(body)
+When("^I submit the note:$", function(body)
   state.body = body
 end, { docstring = true })
 
-bdd.when("^I fill the profile from:$", function(rows)
+When("^I fill the profile from:$", function(rows)
   for _, row in ipairs(rows) do
     state[row[1]] = row[2]
   end
@@ -160,10 +172,10 @@ A doc string arrives as a string. A data table arrives as an array of rows,
 each row an array of cell strings in document order (including the header row
 if the feature has one): `{ {"key", "value"}, {"name", "Ada"} }`.
 
-Teal step files type-check against `bdd.d.tl` and any installed module stubs.
-A `.tl` page/action module type-checks directly; a Lua page/action can carry a
-sibling `.d.tl` declaration (for example `pages/widgets.d.tl`) when Teal steps
-require it.
+Teal step files type-check against the ambient declarations plus any installed
+module stubs, without requiring `bdd`. A `.tl` page/action module type-checks
+directly; a Lua page/action can carry a sibling `.d.tl` declaration (for
+example `pages/widgets.d.tl`) when Teal steps require it.
 
 An undeclared doc string or data table fails pre-flight validation with a
 message naming the missing option, instead of reaching gobdd's opaque arity
@@ -195,7 +207,7 @@ terminal.
 
 | Symbol | Notes |
 |---|---|
-| `LoadFS(t, fsys, opts...) ([]*Suite, error)` | Discover and build every suite in `fsys`, in lexical path order. Each suite gets its own Environment. |
+| `LoadFS(t, fsys, opts...) ([]*Suite, error)` | Discover and build every suite in `fsys`, in lexical path order. Each suite gets its own Environment with the global step DSL installed. |
 | `NewSuiteFS(t, fsys, opts...) (*Suite, error)` | Build one explicit suite (root suite by default, or `WithSuite`). |
 | `Suite` | Embeds `*bdd.Suite`: `AddStep`, `AddRegexStep`, `AddParameterTypes`, and all hex/bdd behaviour stay available. |
 | `Suite.Run()` | Pre-flight validates every feature step, then runs gobdd. |
@@ -212,7 +224,7 @@ Options:
 | `WithFeatures(patterns...)` | Override feature glob patterns for `NewSuiteFS` (relative to `fsys` root). |
 | `WithSteps(patterns...)` | Override step-file glob patterns for `NewSuiteFS` (relative to `fsys` root). |
 | `WithEnvOptions(opts...)` | Pass `hex/lua` environment options to each fresh Environment. |
-| `WithModules(modules...)` | Install descriptor-backed Lua modules before step files load (after `bdd` and `log`). |
+| `WithModules(modules...)` | Install descriptor-backed Lua modules before step files load (after `bdd`, the step globals, and `log`). |
 | `WithSetup(fn)` | Run arbitrary setup on each fresh Environment before step files load; return an error to fail suite creation. |
 | `WithBeforeScenario` / `WithAfterScenario` / `WithBeforeStep` / `WithAfterStep` | Add Go lifecycle hooks; the Lua `state` reset always runs first. |
 | `WithTags` / `WithIgnoredTags` | Mirror the corresponding [[BDD suites]] options; pre-flight validation honours the same skip rules. |
@@ -238,16 +250,24 @@ validated, matching gobdd's skip rules. Step-registering helpers that take a
 
 ## Module descriptor
 
+`require("bdd")` remains available as an advanced, programmatic authoring
+module. It exposes the same four registrations as `given`, `when`, `then`
+(called with bracket syntax as `bdd["then"](...)`), and `step`, each returning
+the module-wide `(value, err)` tuple: `true` and `nil` on success, `nil` and a
+message for an invalid expression, non-function handler, unknown/mistyped
+options, too many capture groups, or an unbound module. The globals delegate to
+the same registration path and raise a Lua error instead of returning a tuple.
+
 `hex/bdd/lua` exposes the standard ADR-0026 descriptor surface:
 `New(Bindings{}) *lua.Module` names the module `bdd`, carries `Short`/`Long`
 from `module.md`, function docs from `docs/*.md`, a `step_options` Teal
 record, an embedded generated `bdd.d.tl` stub, and a `gen/framework` catalogue
-entry. `just lua-check` and `just man-check` keep the stub and the **hex**(3)
-module section in sync with the descriptor.
-
-Functions return the module-wide `(value, err)` tuple: `true` and `nil` on
-success, `nil` and a message for an invalid expression, non-function handler,
-unknown/mistyped options, too many capture groups, or an unbound module.
+entry. It also exports `TypeStub` (the module stub), `GlobalTypeStub` (the
+ambient global declarations rendered from the same descriptor), and
+`Bindings.InstallGlobals` (called by the suite loader; zero-value `Bindings`
+installs globals that report an unbound suite). `just lua-check` and `just
+man-check` keep the stub and the **hex**(3) module section in sync with the
+descriptor.
 
 ## References
 

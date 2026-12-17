@@ -148,9 +148,43 @@ func TestLuaErrorsAndPanicsBecomeTracebackFailures(t *testing.T) {
 	text := string(out)
 	for _, want := range []string{
 		"kaboom from lua",
-		"features/steps/boom.lua:4",
+		"features/steps/boom.lua:2",
 		"stack traceback",
 		"go binding panic",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("failure output missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestGlobalRegistrationErrorReportsTestFailureWithTraceback(t *testing.T) {
+	if os.Getenv("BDD_LUA_HELPER") == "globalerror" {
+		sub, err := fs.Sub(globalErrorsFS, "testdata/globalerrors/badregex")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = bddlua.LoadFS(t, sub)
+		if err == nil {
+			t.Fatal("LoadFS accepted an invalid global registration")
+		}
+
+		t.Fatalf("LoadFS: %v", err)
+
+		return
+	}
+
+	out, err := runHelperTest(t, "TestGlobalRegistrationErrorReportsTestFailureWithTraceback", "globalerror")
+	if err == nil {
+		t.Fatalf("helper test unexpectedly passed:\n%s", out)
+	}
+
+	text := string(out)
+	for _, want := range []string{
+		"features/steps/broken.lua:2",
+		"invalid step expression",
+		"stack traceback",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("failure output missing %q:\n%s", want, text)

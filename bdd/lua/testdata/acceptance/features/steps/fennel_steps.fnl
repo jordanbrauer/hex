@@ -1,13 +1,9 @@
-;; Fennel steps for the acceptance fixture.
-(local bdd (require :bdd))
-
-(local ok_record (bdd.when "^the Fennel step records \"([^\"]+)\"$"
+;; Fennel steps for the acceptance fixture, using the global DSL.
+(When "^the Fennel step records \"([^\"]+)\"$"
   (fn [value]
-    (set state.fennel value))))
-(when (not ok_record) (error "fennel when registration failed"))
+    (set state.fennel value)))
 
-(local ok_check (bdd.then "^the Fennel state is \"([^\"]+)\"$"
+(Then "^the Fennel state is \"([^\"]+)\"$"
   (fn [want]
     (when (not= (tostring state.fennel) want)
-      (error (.. "fennel state = " (tostring state.fennel) ", want " want))))))
-(when (not ok_check) (error "fennel then registration failed"))
+      (error (.. "fennel state = " (tostring state.fennel) ", want " want)))))

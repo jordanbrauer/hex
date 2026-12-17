@@ -4,7 +4,7 @@ title: 'docs: Lua acceptance testing, page objects, and browser tier'
 status: To Do
 assignee: []
 created_date: '2026-12-17T16:11:00Z'
-updated_date: '2026-12-17T17:31:00Z'
+updated_date: '2026-12-17T17:35:00Z'
 labels:
   - docs
   - bdd
@@ -32,5 +32,5 @@ Document the complete acceptance-testing story: test-owned fs.FS features/suites
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-1. Audit docs for current bdd/webtest/Lua/testing references and example expectations. 2. Write guide/reference covering test-owned fs.FS layout (tests/acceptance/features + _test.go embed, os.DirFS alternative), step authoring, page objects, actions, HTTP/browser selection and capability boundaries, and one-time Go harness/no-Go-edit scenario addition. 3. Add/update verified example snippets/fixtures and cross-links; update CONTEXT/README/stubs/man as needed. 4. Run docs-site/link/search/graph and repo gates, review, commit.
+1. Audit docs for current bdd/webtest/Lua/testing references and example expectations. 2. Write guide/reference covering test-owned fs.FS layout (tests/acceptance/features + _test.go embed, os.DirFS alternative), global Given/When/Then/Step Lua/Teal step authoring (no require/tuple ceremony), page objects, actions, HTTP/browser selection and capability boundaries, and one-time Go harness/no-Go-edit scenario addition. 3. Add/update verified example snippets/fixtures and cross-links; update CONTEXT/README/stubs/man as needed. 4. Run docs-site/link/search/graph and repo gates, review, commit.
 <!-- SECTION:PLAN:END -->

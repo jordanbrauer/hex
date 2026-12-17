@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	glua "github.com/yuin/gopher-lua"
+
 	"github.com/jordanbrauer/hex/bdd"
 	bddlua "github.com/jordanbrauer/hex/bdd/lua"
 	hexlua "github.com/jordanbrauer/hex/lua"
@@ -34,6 +36,12 @@ var goAPIFS embed.FS
 
 //go:embed testdata/webtest
 var webBDDFS embed.FS
+
+//go:embed testdata/globals
+var globalsFS embed.FS
+
+//go:embed testdata/globalerrors
+var globalErrorsFS embed.FS
 
 func TestNew_descriptorExposesAuthoringSurface(t *testing.T) {
 	module := bddlua.New(bddlua.Bindings{})
@@ -146,5 +154,127 @@ func TestNewSuiteFS_registrationAPIAliasesAndErrors(t *testing.T) {
 func newGoStepFunc(records *[]int) func(bdd.StepTest, bdd.Context, int) {
 	return func(_ bdd.StepTest, _ bdd.Context, n int) {
 		*records = append(*records, n)
+	}
+}
+
+func TestNewSuiteFS_globalDSLRunsAliasesOptionsStateAndModuleCompat(t *testing.T) {
+	sub, err := fs.Sub(globalsFS, "testdata/globals")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	scenarios := 0
+	suite, err := bddlua.NewSuiteFS(t, sub,
+		bddlua.WithBeforeScenario(func(bdd.Context) { scenarios++ }),
+	)
+	if err != nil {
+		t.Fatalf("NewSuiteFS: %v", err)
+	}
+
+	suite.Run()
+
+	if scenarios != 4 {
+		t.Errorf("ran %d scenarios, want 4", scenarios)
+	}
+}
+
+func TestLoadFS_installsGlobalStepDSLInEverySuiteEnvironment(t *testing.T) {
+	sub, err := fs.Sub(acceptanceFS, "testdata/acceptance")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	setups := 0
+
+	suites, err := bddlua.LoadFS(t, sub, bddlua.WithSetup(func(env *hexlua.Environment) error {
+		setups++
+
+		for _, name := range []string{"Given", "When", "Then", "Step"} {
+			if got := env.GetGlobal(name).Type(); got != glua.LTFunction {
+				t.Errorf("global %s type = %s, want function", name, got)
+			}
+		}
+
+		return nil
+	}))
+	if err != nil {
+		t.Fatalf("LoadFS: %v", err)
+	}
+
+	if setups != len(suites) || setups != 4 {
+		t.Errorf("setup ran %d times for %d suites, want 4", setups, len(suites))
+	}
+}
+
+func TestBindings_installGlobalsUnboundRaisesImmediateLuaError(t *testing.T) {
+	for _, name := range []string{"Given", "When", "Then", "Step"} {
+		t.Run(name, func(t *testing.T) {
+			env := hexlua.New()
+			t.Cleanup(func() { _ = env.Close() })
+
+			if err := (bddlua.Bindings{}).InstallGlobals(env); err != nil {
+				t.Fatalf("InstallGlobals: %v", err)
+			}
+
+			err := env.ExecString(name+`("^x$", function() end)`, "unbound.lua")
+			if err == nil {
+				t.Fatal("unbound global registration succeeded")
+			}
+
+			for _, want := range []string{"unbound.lua:1", name, "no suite", "stack traceback"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error = %v, want mention of %q", err, want)
+				}
+			}
+		})
+	}
+
+	if err := (bddlua.Bindings{}).InstallGlobals(nil); err == nil {
+		t.Error("InstallGlobals accepted a nil environment")
+	}
+}
+
+func TestNewSuiteFS_globalRegistrationErrorsFailLoadWithPathLineAndTraceback(t *testing.T) {
+	cases := map[string][]string{
+		"badregex":      {"invalid step expression", "("},
+		"missingcb":     {"expected function, got nothing"},
+		"nonfunction":   {"expected function, got string"},
+		"unknownoption": {"unknown field", "nope"},
+		"badoptiontype": {"want boolean, got string"},
+		"toomany":       {"capture groups", "at most 8"},
+	}
+
+	for name, wants := range cases {
+		t.Run(name, func(t *testing.T) {
+			sub, err := fs.Sub(globalErrorsFS, "testdata/globalerrors/"+name)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for label, load := range map[string]func() error{
+				"NewSuiteFS": func() error {
+					_, err := bddlua.NewSuiteFS(t, sub)
+					return err
+				},
+				"LoadFS": func() error {
+					_, err := bddlua.LoadFS(t, sub)
+					return err
+				},
+			} {
+				t.Run(label, func(t *testing.T) {
+					err := load()
+					if err == nil {
+						t.Fatal("expected a global registration error, got nil")
+					}
+
+					text := err.Error()
+					for _, want := range append([]string{"features/steps/broken.lua:2", "stack traceback"}, wants...) {
+						if !strings.Contains(text, want) {
+							t.Errorf("error = %v, want mention of %q", err, want)
+						}
+					}
+				})
+			}
+		})
 	}
 }

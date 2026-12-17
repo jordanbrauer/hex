@@ -150,13 +150,14 @@ mutually exclusive.
 
 Step definitions can also be written in Lua or Teal instead of Go, through
 `hex/bdd/lua`. Its `Suite` embeds `bdd.Suite` so Go `AddStep` definitions keep
-working, while `given`/`when`/`then`/`step` register from a test-owned
-`features/` tree loaded directly from an `fs.FS`. Each suite gets a fresh Lua
+working, while the global `Given`/`When`/`Then`/`Step` DSL registers steps from
+a test-owned `features/` tree loaded directly from an `fs.FS` (an advanced
+`require("bdd")` module remains available). Each suite gets a fresh Lua
 environment, `state` clears per scenario, Lua errors carry line-numbered
-tracebacks, Teal steps type-check against the generated stub, and unknown
-steps are reported together before `Run`. See [[Lua acceptance steps]] for the
-layout (`tests/acceptance/features` embedded in `_test.go` by default, or a
-top-level `features/` via `os.DirFS`), the authoring API, and the loader
+tracebacks, Teal steps type-check against the ambient global declarations, and
+unknown steps are reported together before `Run`. See [[Lua acceptance steps]]
+for the layout (`tests/acceptance/features` embedded in `_test.go` by default,
+or a top-level `features/` via `os.DirFS`), the authoring API, and the loader
 options.
 
 ## Features on disk and embedded

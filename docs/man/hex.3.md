@@ -49,7 +49,7 @@ Type stub for the `ai` Lua module installed by hex/ai/lua/provider.
 
 ## bdd
 
-Type stub for the `bdd` Lua step-authoring module installed by hex/bdd/lua.
+Type stub for the `bdd` Lua step-authoring module installed by hex/bdd/lua; suite environments also install the global Given/When/Then/Step DSL.
 
 `bdd.given`
 :   `function(expr: string, fn: (function(...: any)), options: step_options): (boolean, string)`

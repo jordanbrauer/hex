@@ -1,25 +1,24 @@
 Author Gherkin steps in Lua or Teal instead of Go.
 
-`require("bdd")` is the step-authoring surface for a
-`hex/bdd/lua` suite. A step file lives under `features/steps/`
-(or a nested suite's `steps/` directory) and registers expressions with
-`given`, `when`, `then`, or `step`. The four functions are aliases: gobdd
-matches the expression against the step text without the Gherkin keyword, so
-the choice is documentation for the reader, not a filter. Because `then` is a
-Lua and Teal reserved word, call it as `bdd["then"](...)` (or use `bdd.step`).
+Every `hex/bdd/lua` suite environment installs the global step DSL:
+`Given(pattern, fn, options?)`, `When(...)`, `Then(...)`, and `Step(...)`.
+A step file lives under `features/steps/` (or a nested suite's `steps/`
+directory) and calls those globals directly — no `require("bdd")` and no
+`(true, err)` checks. The four functions are aliases: gobdd matches the
+expression against the step text without the Gherkin keyword, so the choice is
+documentation for the reader, not a filter. Invalid registrations raise an
+immediate Lua error carrying the script path and line.
 
 ```lua
-local bdd = require("bdd")
-
-bdd.given("^I start with (\\d+) items$", function(count)
+Given("^I start with (\\d+) items$", function(count)
   state.count = tonumber(count)
 end)
 
-bdd.when("^I add (\\d+) items$", function(delta)
+When("^I add (\\d+) items$", function(delta)
   state.count = (state.count or 0) + tonumber(delta)
 end)
 
-bdd["then"]("^the item count is (\\d+)$", function(want)
+Then("^the item count is (\\d+)$", function(want)
   assert(state.count == tonumber(want), "wrong count: " .. tostring(state.count))
 end)
 ```
@@ -29,11 +28,11 @@ Captures arrive as strings in expression order; Lua owns coercion
 table declares it at registration with the options table:
 
 ```lua
-bdd.when("^I submit:$", function(body)
+When("^I submit:$", function(body)
   -- body is the doc string
 end, { docstring = true })
 
-bdd.when("^I fill the form:$", function(rows)
+When("^I fill the form:$", function(rows)
   -- rows is an array of rows, each an array of cell strings
 end, { table = true })
 ```
@@ -49,7 +48,15 @@ globals: the suite env persists across scenarios, so only `state` is
 guaranteed fresh. `print` and `log` output from a step is captured into the
 step's test log.
 
-Every function returns the `(value, err)` tuple (ADR-0026): `true` and `nil`
+Teal step files type-check against ambient global declarations for `Given`,
+`When`, `Then`, `Step`, and the `step_options` record, so they also need no
+`require("bdd")`. Declare mutable scenario state with
+`global state: {string:any}`.
+
+`require("bdd")` remains available as an advanced, programmatic authoring
+module with the same four functions (`given`, `when`, `then`, `step`) under
+the module-wide `(value, err)` tuple convention (ADR-0026): `true` and `nil`
 on success, `nil` and a message when the expression does not compile, the
 function is missing, the options table is invalid, or the module is not bound
-to a suite.
+to a suite. Because `then` is a Lua and Teal reserved word, call it as
+`bdd["then"](...)` or use `bdd.step`.
