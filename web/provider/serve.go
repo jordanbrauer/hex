@@ -26,7 +26,8 @@ import (
 // skips deferred calls.
 //
 // The command needs nothing from the kernel, so it takes no arguments —
-// consumer apps mount it next to ReplCommand/RunCommand, which do.
+// consumer apps mount it next to repl/provider.Command and
+// luaprovider.RunCommand, which do.
 func ServeCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "serve",

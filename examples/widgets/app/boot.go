@@ -34,6 +34,8 @@ func Boot(kernel *hex.App) error {
 		provider.Web(),
 		provider.ModelHTTP(),
 		// hex:providers
+
+		provider.Repl(),
 	)
 }
 

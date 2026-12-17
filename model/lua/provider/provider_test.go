@@ -16,6 +16,7 @@ import (
 	modelluaprovider "github.com/jordanbrauer/hex/model/lua/provider"
 	modelprovider "github.com/jordanbrauer/hex/model/provider"
 	hexprovider "github.com/jordanbrauer/hex/provider"
+	replprovider "github.com/jordanbrauer/hex/repl/provider"
 )
 
 func bootedApp(t *testing.T, providers ...hexprovider.Service) *hex.App {
@@ -62,6 +63,7 @@ func modelApp(t *testing.T, provider *modelluaprovider.Provider) *hex.App {
 			model.Define[Widget](model.WithRepository(repo)),
 		}},
 		provider,
+		replprovider.Repl(),
 	)
 }
 
@@ -126,7 +128,7 @@ func TestProvider_replCommandInvokesModelActionWithTealStub(t *testing.T) {
 	var out, errOut bytes.Buffer
 	luaEnvOf(t, app).SetStdout(&out)
 
-	cmd := luaprovider.ReplCommand(app)
+	cmd := replprovider.Command(app)
 
 	cmd.SetArgs([]string{"--mode", "teal"})
 	cmd.SetIn(strings.NewReader(fixture(t, "repl_input.txt")))

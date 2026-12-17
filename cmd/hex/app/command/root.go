@@ -13,6 +13,7 @@ import (
 	"github.com/jordanbrauer/hex/cli"
 	"github.com/jordanbrauer/hex/lua/plugin"
 	luaprovider "github.com/jordanbrauer/hex/lua/provider"
+	replprovider "github.com/jordanbrauer/hex/repl/provider"
 
 	"github.com/jordanbrauer/hex/cmd/hex/app/build"
 	initcmd "github.com/jordanbrauer/hex/cmd/hex/app/command/init"
@@ -54,7 +55,7 @@ func Root(app *hex.App) *cobra.Command {
 
 	// Framework-provided commands. Each framework provider that exposes
 	// a subcommand does so through its provider package.
-	root.AddCommand(luaprovider.ReplCommand(app))
+	root.AddCommand(replprovider.Command(app))
 	root.AddCommand(luaprovider.RunCommand(app))
 
 	root.AddCommand(

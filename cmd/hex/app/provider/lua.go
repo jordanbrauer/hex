@@ -9,7 +9,8 @@ import (
 // Lua wires a shared *hex/lua.Environment into the container as "lua".
 // It backs the `hex run` / `hex repl` commands (see app/command/root.go),
 // which resolve the environment from the container instead of building
-// their own — the same pattern any scaffolded hex app uses.
+// their own — the same pattern any scaffolded hex app uses. The REPL
+// provider's hook scope and adapter resolve this same environment.
 func Lua() *provider.Provider {
 	return &provider.Provider{}
 }

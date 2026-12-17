@@ -1,0 +1,2 @@
+# Test fixture that selects Lua as the configured REPL mode.
+mode = "lua"

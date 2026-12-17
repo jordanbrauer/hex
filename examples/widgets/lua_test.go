@@ -10,6 +10,7 @@ import (
 
 	luaprovider "github.com/jordanbrauer/hex/lua/provider"
 	"github.com/jordanbrauer/hex/model"
+	replprovider "github.com/jordanbrauer/hex/repl/provider"
 
 	"github.com/jordanbrauer/hex/examples/widgets/domain/widget"
 )
@@ -64,7 +65,7 @@ func TestLua_REPLAndRunCommandUseSharedDispatcher(t *testing.T) {
 
 	luaEnv.SetStdout(&out)
 
-	repl := luaprovider.ReplCommand(kernel)
+	repl := replprovider.Command(kernel)
 	repl.SetArgs([]string{"--mode", "teal"})
 	repl.SetIn(strings.NewReader(fixtureString(t, "repl_input.txt")))
 	repl.SetOut(&out)

@@ -891,8 +891,8 @@ the app's shared Lua environment. The mode comes from
 --mode, then repl.mode in the config (a scaffold ships
 "fennel"), then the Teal code fallback. Every module
 registered by framework and consumer providers is available
-via require(). Use `global x: T = v` in Teal mode to declare
-variables that persist across lines.
+via require(). The default view is a compact inline prompt;
+Ctrl+O toggles the full-screen layout and HUD.
 
 Exit with Ctrl+D, "exit", or "quit".
 

@@ -12,7 +12,8 @@ import (
 //
 // The REPL (`{{.BinaryName}} repl`) evaluates against this same
 // environment, so anything you register here shows up interactively.
-// See app/provider/repl_bindings.go for the pattern.
+// See app/provider/repl_bindings.go for Lua module bindings and
+// app/provider/repl.go for the REPL provider wiring.
 func Lua() *provider.Provider {
 	return &provider.Provider{}
 }

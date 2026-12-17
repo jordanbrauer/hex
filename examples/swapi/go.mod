@@ -12,6 +12,7 @@ require (
 
 require (
 	cuelang.org/go v0.17.0 // indirect
+	github.com/Oudwins/zog v0.22.2 // indirect
 	github.com/PuerkitoBio/goquery v1.12.0 // indirect
 	github.com/alecthomas/chroma/v2 v2.27.0 // indirect
 	github.com/andybalholm/cascadia v1.3.3 // indirect
@@ -44,6 +45,7 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/jinzhu/inflection v1.0.0 // indirect
 	github.com/joho/godotenv v1.5.1 // indirect
 	github.com/jordanbrauer/jade v0.2.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.3.0 // indirect

@@ -28,6 +28,8 @@ func Boot(kernel *hex.App) error {
 	return kernel.Register(
 		provider.Lua(),
 		// hex:providers
+
+		provider.Repl(),
 	)
 }
 

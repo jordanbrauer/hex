@@ -7,7 +7,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -561,6 +563,165 @@ func TestInit_replConfigShipsFennelDefault(t *testing.T) {
 	if !strings.Contains(repl, `mode = "fennel"`) {
 		t.Errorf("config/repl.toml does not ship the fennel default:\n%s", repl)
 	}
+}
+
+// TestInit_registersReplProviderAndMountsCommand proves generated apps use the
+// first-class hex/repl/provider lifecycle wiring: provider.Repl() boots last in
+// app/boot.go, the command mounts explicitly in app/command/root.go, the old
+// luaprovider.ReplCommand wiring is gone, the // hex:repl Go binding seam stays,
+// and no app/repl script files are generated.
+func TestInit_registersReplProviderAndMountsCommand(t *testing.T) {
+	for name, flags := range map[string][]string{
+		"minimal": {"--db", "none"},
+		"maximal": {"--web", "--frontend", "ts", "--cache", "--cron"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := runInit(t, append([]string{"example", "--yes"}, flags...)...)
+
+			assertScaffoldBootReplOrdering(t, project)
+			assertScaffoldReplProviderFile(t, project)
+			assertScaffoldRootReplWiring(t, project)
+
+			if _, err := os.Stat(filepath.Join(project, "app", "repl")); !os.IsNotExist(err) {
+				t.Errorf("scaffold generated app/repl hook scripts or directory (err=%v)", err)
+			}
+		})
+	}
+}
+
+func assertScaffoldBootReplOrdering(t *testing.T, project string) {
+	t.Helper()
+
+	boot := mustRead(t, filepath.Join(project, "app", "boot.go"))
+	for _, want := range []string{"provider.Lua(),", "provider.ReplBindings(),", "provider.Repl(),", "// hex:providers"} {
+		if !strings.Contains(boot, want) {
+			t.Errorf("app/boot.go missing %q:\n%s", want, boot)
+		}
+	}
+
+	luaAt := strings.Index(boot, "provider.Lua(),")
+	replAt := strings.Index(boot, "provider.Repl(),")
+	markerAt := strings.Index(boot, "// hex:providers")
+	if luaAt < 0 || replAt < 0 || markerAt < 0 || replAt < luaAt || replAt < markerAt {
+		t.Errorf("provider.Repl() must boot after provider.Lua() and generated providers above the marker:\n%s", boot)
+	}
+}
+
+func assertScaffoldReplProviderFile(t *testing.T, project string) {
+	t.Helper()
+
+	replProvider := mustRead(t, filepath.Join(project, "app", "provider", "repl.go"))
+	for _, want := range []string{"func Repl() *provider.Provider", "return provider.Repl()"} {
+		if !strings.Contains(replProvider, want) {
+			t.Errorf("app/provider/repl.go missing %q:\n%s", want, replProvider)
+		}
+	}
+
+	bindings := mustRead(t, filepath.Join(project, "app", "provider", "repl_bindings.go"))
+	if !strings.Contains(bindings, "// hex:repl") {
+		t.Errorf("app/provider/repl_bindings.go lost the // hex:repl marker:\n%s", bindings)
+	}
+}
+
+func assertScaffoldRootReplWiring(t *testing.T, project string) {
+	t.Helper()
+
+	root := mustRead(t, filepath.Join(project, "app", "command", "root.go"))
+	for _, want := range []string{
+		`replprovider "github.com/jordanbrauer/hex/repl/provider"`,
+		"replprovider.Command(app)",
+		"luaprovider.RunCommand(app)",
+	} {
+		if !strings.Contains(root, want) {
+			t.Errorf("app/command/root.go missing %q:\n%s", want, root)
+		}
+	}
+
+	if strings.Contains(root, "luaprovider.ReplCommand") {
+		t.Errorf("app/command/root.go still mounts retired luaprovider.ReplCommand:\n%s", root)
+	}
+}
+
+// TestInit_generatedAppCompilesAndBoots proves a fresh scaffold builds and its
+// command tree boots far enough to serve help and the mounted repl command,
+// with the module replace pointing at this checkout so the test stays hermetic.
+func TestInit_generatedAppCompilesAndBoots(t *testing.T) {
+	project := runInit(t, "example", "--yes", "--module", "example.com/demo")
+
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+
+	repo := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "..", ".."))
+
+	gomod := mustRead(t, filepath.Join(project, "go.mod"))
+	lines := strings.Split(gomod, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "github.com/jordanbrauer/hex ") {
+			lines[i] = "\tgithub.com/jordanbrauer/hex v0.0.0"
+		}
+	}
+
+	gomod = strings.Join(lines, "\n") + "\nreplace github.com/jordanbrauer/hex => " + repo + "\n"
+	if err := os.WriteFile(filepath.Join(project, "go.mod"), []byte(gomod), 0o600); err != nil {
+		t.Fatalf("rewrite go.mod: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(project, "go.sum"), []byte(mustRead(t, filepath.Join(repo, "go.sum"))), 0o600); err != nil {
+		t.Fatalf("copy go.sum: %v", err)
+	}
+
+	env := append(os.Environ(), "GOWORK=off")
+
+	tidy := exec.Command("go", "mod", "tidy")
+	tidy.Dir = project
+	tidy.Env = env
+	if output, err := tidy.CombinedOutput(); err != nil {
+		t.Fatalf("go mod tidy: %v\n%s", err, output)
+	}
+
+	build := exec.Command("go", "build", "-o", "example", ".")
+	build.Dir = project
+	build.Env = env
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, output)
+	}
+
+	helpOutput := mustOutput(t, project, env, "./example", "--help")
+	for _, want := range []string{"repl", "run"} {
+		if !strings.Contains(string(helpOutput), want) {
+			t.Errorf("generated app help missing %q", want)
+		}
+	}
+
+	replCmd := exec.Command("./example", "repl", "--mode", "lua")
+	replCmd.Dir = project
+	replCmd.Env = env
+	replCmd.Stdin = strings.NewReader(`print("generated-boot-ok")` + "\nexit\n")
+	output, err := replCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("generated app repl: %v\n%s", err, output)
+	}
+
+	if !strings.Contains(string(output), "generated-boot-ok") {
+		t.Errorf("generated app repl output = %q, want generated-boot-ok", output)
+	}
+}
+
+func mustOutput(t *testing.T, dir string, env []string, name string, args ...string) []byte {
+	t.Helper()
+
+	cmd := exec.Command(name, args...) //nolint:gosec // G204: test helper runs the generated binary or go with fixed test-controlled args
+	cmd.Dir = dir
+	cmd.Env = env
+
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s %v: %v\n%s", name, args, err, output)
+	}
+
+	return output
 }
 
 // TestInit_generatedGoIsFormatted proves every Go file a scaffold writes is

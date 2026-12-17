@@ -37,6 +37,8 @@ func Boot(kernel *hex.App) error {
 		&provider.Routes{},
 		provider.ReplBindings(),
 		// hex:providers
+
+		provider.Repl(),
 	)
 }
 
