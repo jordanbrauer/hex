@@ -55,13 +55,17 @@ func Root(app *hex.App) *cobra.Command {
 		})
 	}
 
-	root.AddCommand(luaprovider.ReplCommand(app))
+	root.AddCommand(replprovider.Command(app))
 	root.AddCommand(luaprovider.RunCommand(app))
 	root.AddCommand(webprovider.ServeCommand())
 
 	return root
 }
 ```
+
+`replprovider.Command(app)` mounts the first-class `hex/repl` console; `run`
+still comes from `hex/lua/provider` (`luaprovider.RunCommand`). See [[REPL]] and
+[[Providers]].
 
 `modelcli.New(catalog, opts)` builds the command tree; `Adapter.Mount(root)`
 adds its groups to an existing Cobra root; the package-level

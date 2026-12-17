@@ -161,8 +161,11 @@ curl -s http://localhost:8080/
 ```
 
 `go run .` without a subcommand prints the command tree and exits. The
-scaffold wires `serve`, plus `repl` and `run` from the Lua provider and
-`version` from the CLI provider.
+scaffold wires `serve` from the web provider, `repl` from `hex/repl/provider`
+(`replprovider.Command(app)` mounted in `app/command/root.go`), `run` from the
+Lua provider, and `version` from the CLI provider. `provider.Repl()` is the last
+entry in `app/boot.go` so it boots after every Lua module, model catalog, and
+contributed hook.
 
 ## The generated layout
 
@@ -191,14 +194,18 @@ quickstart/
   exits with the command's status.
 - `app/boot.go` is the provider Registry: the list order is the boot order.
   `// hex:providers` marks where new providers are inserted.
-- `app/provider/` holds one file per provider. `routes.go` owns HTTP route
-  registration above `// hex:routes`.
+- `app/provider/` holds one file per provider, including `repl.go` (the
+  first-class REPL provider) and `repl_bindings.go` (Lua module bindings above
+  the reserved `// hex:repl` marker). `routes.go` owns HTTP route registration
+  above `// hex:routes`. No `app/repl/` hook scripts are generated; embed your
+  own and pass them with `provider.WithHooks` ([[REPL Lua hooks]]).
 - `app/command/` is the cobra command tree; `root.go` carries the
   `// hex:commands` marker.
 - `app/controller/` is where `hex make controller` writes handlers.
 - `config/` holds per-namespace TOML (`app`, `database`, `log`, `repl`,
-  `server`) and `schema.cue`, where your own config constraints go. The
-  layering rules and Store API are in [[Configuration]].
+  `server`) and `schema.cue`, where your own config constraints go.
+  `config/repl.toml` carries the interactive REPL's default `mode`. The layering
+  rules and Store API are in [[Configuration]].
 - `database/` embeds the migrations (`migrations.go` plus SQL files under
   `migrations/`).
 - `domain/`, `infrastructure/`, and `lib/` are empty homes for business logic,

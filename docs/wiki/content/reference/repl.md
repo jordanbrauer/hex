@@ -1,0 +1,506 @@
+---
+title: REPL
+summary: "The first-class Teal, Lua, and Fennel console and embeddable Bubble Tea component: component API, provider lifecycle and generated-app wiring, colon commands, HUD segments, compact/full keys, the model/action browser, and architecture boundaries."
+aliases: [repl console, console, interactive shell, tinker, iex, hex/repl]
+tags: [reference, repl, tui]
+verified_until: 2027-06-08
+infobox:
+  package: "`hex/repl`"
+  subpackages: "`hex/repl/lua`, `hex/repl/provider`"
+  command: "`<app> repl`"
+  related: "[[REPL Lua hooks]], [[TUI and markup]], [[Embed and extend the REPL]], [[Lua runtime]], [[Providers]], [[Lua scripting and REPL]]"
+---
+
+# REPL
+
+`hex/repl` is hex's first-class REPL/TUI surface and a reusable Bubble Tea
+component. It renders a compact inline transcript/prompt/input view by default,
+and `Ctrl+O` expands it into a full-screen markup layout with a HUD, key hints,
+and a hidden model/action browser panel. The same component is the standalone
+`<app> repl` command and something an application can embed inside its own
+Bubble Tea screen.
+
+The package owns only the REPL UI and its registries. Language evaluation,
+Lua UI hooks, model catalogues, and provider wiring live behind seams in
+`hex/repl/lua` and `hex/repl/provider` (ADR-0034,
+`docs/adr/0034-repl-tui-architecture.md`).
+
+## Architecture boundaries
+
+The package split is deliberate: the component core stays generic, and the
+adapters keep runtime, model, and transport imports out of it.
+
+| Package | Owns | Must not own |
+|---|---|---|
+| `hex/repl` | Component (`repl.New`/`repl.Model`), runner (`repl.Run`), colon command/keymap/HUD/hook/browser registries, default layout rendering, compact/full view, browser panel | Lua runtime, model catalog imports, provider glue, transports |
+| `hex/repl/lua` | Lua/Teal/Fennel evaluator adapter, `require("repl")` hook module, `Scope` Go hook seam, embedded `app/repl/*` script loader | REPL UI rendering, model/web/CLI/MCP/provider imports |
+| `hex/repl/provider` | `Provider` lifecycle, standalone `repl` command factory, container-bound service and registries, config/model-catalog resolution | UI rendering implementation, closing the shared Lua environment |
+| `hex/lua/repl` | Lua evaluation/session adapter: `Console`, `Eval`/`EvalTo`, mode prompts, completion, history, table tabulation, scripted loop | Interactive REPL UI or provider lifecycle |
+| `hex/lua/provider` | Shared `*hex/lua.Environment` (`"lua"` binding), foundational Lua modules, config defaults (`repl.mode`), `run` command | REPL UI or command (the standalone `repl` command is `hex/repl/provider`) |
+| `hex/tui` | Generic components (`spinner`, `progress`), markup and layout DSL, renderer utilities | REPL state, Lua hooks, model catalogues |
+| `hex/tui/console` | Cobra/CLI structured output (tables, JSON/YAML/TOML/CSV), markup-aware printing, interactive prompts | The Bubble Tea REPL component |
+
+The architecture tests enforce the core boundary: `hex/repl` imports no hex
+packages internally except `hex/tui`/`hex/tui/markup` (currently
+`hex/tui/markup`) plus terminal libraries, and `hex/repl/lua` owns the Lua
+runtime imports. [[TUI and markup]] covers the generic packages in detail.
+
+## Standalone surface
+
+Every scaffolded app declares the provider and mounts its command explicitly.
+The generated wiring is three files:
+
+```go
+// app/provider/repl.go
+package provider
+
+import "github.com/jordanbrauer/hex/repl/provider"
+
+func Repl() *provider.Provider {
+	return provider.Repl()
+}
+```
+
+```go
+// app/boot.go (tail of kernel.Register)
+return kernel.Register(
+	provider.Config(),
+	provider.Log(),
+	provider.Lua(),
+	// ...generated providers above // hex:providers...
+	provider.ReplBindings(),
+	// hex:providers
+
+	// Repl boots last so it sees every provider's bindings, model catalog
+	// metadata, Lua modules, and contributed hooks.
+	provider.Repl(),
+)
+```
+
+```go
+// app/command/root.go
+import replprovider "github.com/jordanbrauer/hex/repl/provider"
+
+root.AddCommand(replprovider.Command(app))
+```
+
+`provider.Repl()` boots last on purpose: its Boot phase resolves the shared Lua
+environment, optional config store, optional model catalog, and all
+provider-contributed hooks. `hex/lua/provider` no longer ships a `ReplCommand`;
+the `run` command still comes from `luaprovider.RunCommand(app)`.
+
+## Provider lifecycle
+
+`hex/repl/provider` follows the standard **Provider** lifecycle:
+
+- **Register** binds the shared `*repl/provider.Service` under `"repl"` plus its
+  registries under `"repl.commands"`, `"repl.hud"`, `"repl.hooks"`,
+  `"repl.keymaps"`, and `"repl.browser"`. It creates the registries, starts no
+  UI or goroutine, performs no I/O, and never calls `container.Make`.
+- **Boot** resolves the shared `*hex/lua.Environment` (`"lua"`), optional
+  `*config.Store` (`"config"`), optional `*model.Catalog` (`"models"`), app
+  name, environment label, banner, and default mode. It builds the `repl/lua`
+  adapter and hook scope, installs `require("repl")`, and loads embedded
+  `app/repl/*.{lua,tl,fnl}` scripts when a hook filesystem was supplied. On any
+  failure it closes the partially-built scope and adapter before returning.
+- **Shutdown** closes the hook scope (removing registrations and uninstalling
+  `require("repl")`) and closes the adapter's sessions. It never closes the
+  shared Lua environment, which is owned by `hex/lua/provider`. It is
+  idempotent and safe before Boot; Boot can run again after Shutdown.
+
+The provider resolves the default language from, highest precedence:
+`WithMode`/`Provider.Mode`, then `repl.mode` in the config store, then Teal. The
+generated `config/repl.toml` ships `mode = "fennel"`. `WithAppName`,
+`WithBanner`, `WithCatalog`, and `WithHooks` configure the rest. Production
+environments append the warning line to the banner.
+
+Container names are configurable through `Binding`, `LuaBinding`,
+`ConfigBinding`, and `ModelBinding`; the defaults are `"repl"`, `"lua"`,
+`"config"`, and `"models"`. `Service.ComponentOptions(modeOverride)` builds the
+`repl.Options` wired to the shared registries, adapter, catalog, app/environment
+metadata, and banner; it fails before Boot or after Shutdown.
+
+### Running the command
+
+`<app> repl` opens the interactive component on a TTY and switches the active
+language through `--mode teal|lua|fennel` (aliases `tl` and `fnl`), then
+`repl.mode`, then Teal. The default view is the compact prompt; `Ctrl+O` toggles
+the full-screen layout/HUD, and `Ctrl+B` toggles the model/action browser panel
+in full view.
+
+When stdin is not a terminal (a pipe, a test, `printf ... | ./app repl`), the
+command uses `hex/lua/repl`'s plain scripted scanner/loop instead: banner,
+prompt, evaluation, `exit`/`quit`, no history, completion, HUD, or mode
+switching. That is the automation path, not the interactive UI.
+
+## Embeddable component
+
+`repl.New(opts)` returns a `repl.Model` implementing Bubble Tea's
+`Init`/`Update`/`View`. Embed it inside a host Bubble Tea program alongside
+generic `hex/tui` components:
+
+```go
+package main
+
+import (
+	"fmt"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/jordanbrauer/hex/repl"
+)
+
+func main() {
+	console := repl.New(repl.Options{
+		Prompt:    "> ",
+		AppName:   "myapp",
+		Env:       "local",
+		Evaluator: repl.EchoEvaluator(),
+		ViewMode:  repl.ViewCompact,
+		Width:     80,
+		Height:    24,
+	})
+
+	if _, err := tea.NewProgram(console).Run(); err != nil {
+		fmt.Println("repl:", err)
+	}
+}
+```
+
+`repl.Run(opts, programOpts...)` is the convenience wrapper that builds
+`repl.New(opts)` and runs it in `tea.NewProgram`, forwarding program options.
+
+### Options and seams
+
+| Option | Meaning |
+|---|---|
+| `Evaluator` | `repl.Evaluator` (`Evaluate(mode, line) Result`) called for submitted lines. `repl.EvaluatorFunc` adapts a function; `repl.EchoEvaluator()` echoes input. A nil evaluator reports an error rather than panicking. |
+| `Resetter` | Optional interface an evaluator implements; `:reset` calls `Reset()` to clear language-session state before the component clears its own transcript, history, and submissions. |
+| `Completer` | `func(mode, input string, cursorPos int) ([]Candidate, int)` for Tab completion. Colon-command completion runs before this. |
+| `Modes` | Switchable `repl.Mode` entries (`Name`, `Aliases`, `Prompt`, `ContinuationPrompt`, `PromptColor`). The first is the default; empty means single-mode with `Prompt`. |
+| `Prompt`, `ContinuationPrompt` | Single-mode prompts. Defaults to `> `; continuation defaults to the prompt. |
+| `Banner` | Optional text appended once at startup. |
+| `HistoryLimit` | In-memory history cap (zero/negative is unlimited). |
+| `AppName`, `Env` | Metadata shown by the HUD and `:env`. `AppName` defaults to `"hex"` in the component. |
+| `Catalog` | Optional cached model/action count metadata (`ModelCount`, `ActionCount`). Catalogs that also implement `ModelCatalog` supply `Models() []ModelMetadata` for the browser. Never imported from `hex/model`. |
+| `Browser` | Optional `*repl.BrowserRegistry` of provider-contributed model/action metadata; nil creates an empty registry accessible through `Model.Browser()`. |
+| `Layout` | Optional `*markup.Layout` for full view; nil uses `repl.DefaultLayout()`. |
+| `ViewMode` | Initial `ViewCompact` (zero value) or `ViewFull`. |
+| `AltScreen` | Emits Bubble Tea alternate-screen enter/exit commands when toggling views. Embedded hosts normally leave this false. |
+| `Width`, `Height` | Initial viewport size; `tea.WindowSizeMsg` updates them at runtime. |
+| `CommandRegistry`, `Commands` | Shared colon-command registry plus additional commands registered after the built-ins. |
+| `HUD` | Shared `*repl.HUDRegistry`; missing built-in segments are added automatically. |
+| `Hooks` | Shared `*repl.HookRegistry` for UI lifecycle events. |
+| `Keymaps` | Shared `*repl.KeymapRegistry` for global interactive keybindings. |
+
+`Evaluator.Result` carries `Output`, `Err`, `Exit`, and `Incomplete`.
+`Incomplete` buffers the next line onto the current input and switches to the
+mode's continuation prompt; an empty submit evaluates the buffer. A genuine
+error renders in the error style and still fires the `submit` hook with
+`HookEvent.Err` set.
+
+### Host embedding and focus
+
+- `Focus()` and `Blur()` toggle whether the component consumes key messages;
+  `Focused()` reports the state. Blur to prevent key conflicts with host
+  screens.
+- `Size()` reports the current viewport; forward `tea.WindowSizeMsg` from the
+  host so viewport clipping and HUD composition stay correct.
+- `SetViewMode(mode)` and `ViewMode()` control compact/full view;
+  `SetViewMode(ViewCompact)` also closes the browser panel.
+- `SetHistory`/`History`, `SetStyles`/`Styles`, `Submissions`, and `Echoes`
+  expose session state for hosts and tests.
+- `Commands()`, `HUD()`, `Hooks()`, `Keymaps()`, and `Browser()` return the
+  component's registries; `RegisterCommand` and `RegisterKeymap` are runtime
+  registration conveniences.
+- Unhandled messages are forwarded to the text input, so a host should route
+  only messages intended for the REPL into `Update`.
+
+## Colon commands
+
+Colon commands are a flat registry (`repl.CommandRegistry`) keyed by name and
+alias, case-insensitively, with a leading `:` trimmed. Built-ins:
+
+| Command | Behaviour |
+|---|---|
+| `:help [command]` | Lists every command with aliases, usage, and description; with an argument shows one command. |
+| `:mode [name]` | With no argument, shows the active mode and available modes. With an argument, switches to the canonical name or alias (`tl` for `teal`, `fnl` for `fennel`). Unknown modes error with the available list. |
+| `:env` | Shows app name, environment, active mode, and model/action counts when a catalog is present. |
+| `:reset` | Calls the evaluator's `Resetter` when implemented, clears transcript/history/submissions/continuation/panel state, and emits the `reset` hook. |
+| `:quit` (alias `:q`) | Emits `shutdown` and exits cleanly. |
+
+There are **no activator hotkeys** and no `.help`/`.mode`-style dot-commands:
+typing `t`, `l`, `f`, or Backspace at an empty prompt inserts text like any
+other key. Mode switching is only through `:mode`. Tab completes command names
+(`:he<TAB>` → `:help`) and `:mode` arguments, including aliases, before falling
+back to the evaluator completer. The Lua adapter still recognizes legacy
+`exit`/`quit`/`.exit`/`.quit` input lines as exit directives for compatibility;
+`:quit` and `Ctrl+D` are the UI commands.
+
+Go code registers additional commands through `Command`:
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/jordanbrauer/hex/repl"
+)
+
+func main() {
+	m := repl.New(repl.Options{
+		Evaluator: repl.EchoEvaluator(),
+		Commands: []repl.Command{
+			{
+				Name:        "models",
+				Aliases:     []string{"m"},
+				Description: "Count registered models",
+				Usage:       "[filter]",
+				Handler: func(ctx repl.CommandContext, args []string) repl.CommandResult {
+					count := 0
+					if ctx.Catalog != nil {
+						count = ctx.Catalog.ModelCount()
+					}
+
+					return repl.CommandResult{Output: fmt.Sprintf("models: %d", count)}
+				},
+			},
+		},
+	})
+
+	_ = m
+}
+```
+
+`CommandContext` carries `AppName`, `Env`, `Mode`, `Modes`, `ModeAliases`, and
+`Catalog`. `CommandResult` carries `Output`, `Err`, `Exit`, `Reset`, and `Mode`;
+handlers describe effects and the component applies them. `Command.Complete`
+supplies argument completions. Lua hooks can register commands through
+`repl.command(name, description, fn)`; see [[REPL Lua hooks]] for aliases and
+usage metadata via the Go `Scope` seam.
+
+## HUD
+
+The HUD is a registry of named `repl.HUDSegment` values rendered only in full
+view. Compact mode never renders it and never reads the catalog.
+
+Built-in segments, added automatically when missing (a caller-supplied registry
+may override a default by name):
+
+| Segment | Order | Align | Renders |
+|---|---|---|---|
+| `app` | -300 | left | `app: <name>  env: <label>` (each part omitted when empty) |
+| `mode` | -200 | left | `mode: <mode>`, or `mode: default` in single-mode |
+| `catalog` | -100 | right | `models: N  actions: M` when `Catalog` is non-nil; injected empty string otherwise |
+
+`HUDSegment` fields:
+
+- `Name` — unique non-empty identifier.
+- `Render(ctx HUDContext) string` — returns inline markup text; an empty string
+  omits the segment for that render.
+- `Order` — sorts within the alignment group, lower first; ties keep
+  registration order.
+- `Align` — `HUDAlignLeft` (default), `HUDAlignCenter`, or `HUDAlignRight`.
+- `Update` — `HUDUpdateOnChange` (default) or `HUDUpdateOnRender`.
+
+Segments sort by alignment group (left, center, right), then `Order`, then
+registration sequence. Groups are composed against `HUDContext.Width`, degrading
+to a deterministic ` | ` join when the width is unconstrained or too narrow. The
+default update policy caches rendered text until the HUD context changes, the
+registry is updated/invalidated, or a lifecycle event fires; `UpdateRender`
+recomputes every render and is only appropriate for cheap in-memory values.
+Components invalidate the registry on lifecycle events, and providers call
+`Invalidate()` after updating cached metadata. Segment data must come from
+interfaces, cached metadata, or events — never a database query per render.
+
+`HUDContext` carries `AppName`, `Env`, `Mode`, `Catalog`, and `Width`. Go
+providers and Lua hooks write into the same registry:
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/jordanbrauer/hex/repl"
+)
+
+func registerHUD(m repl.Model) error {
+	return m.HUD().Register(repl.HUDSegment{
+		Name:  "widgets",
+		Order: 10,
+		Align: repl.HUDAlignRight,
+		Render: func(ctx repl.HUDContext) string {
+			if ctx.Catalog == nil {
+				return ""
+			}
+
+			return fmt.Sprintf("<bold>widgets</bold>: %d", ctx.Catalog.ModelCount())
+		},
+	})
+}
+
+func main() {
+	_ = registerHUD(repl.New(repl.Options{Evaluator: repl.EchoEvaluator()}))
+}
+```
+
+In a provider, resolve the shared registry from the container
+(`"repl.hud"`) or use the `repl/lua` `Scope.HUD` seam; in Lua use
+`repl.hud(name, fn, options)`. `Register` rejects empty names, nil renderers,
+duplicate names, and invalid enum values; `Update` replaces a segment by name
+and clears its cache; `Unregister` removes it.
+
+## Compact and full-screen keys
+
+The default view is compact, inline transcript + prompt + input with no
+persistent HUD chrome. Keys are handled by the component before reaching the
+text input; a registered keymap wins first.
+
+| Key | Compact | Full view |
+|---|---|---|
+| `Ctrl+O` | Expand to the full markup layout/HUD | Return to compact (closes the browser panel) |
+| `Ctrl+B` | No-op | Open/close the hidden model/action browser panel |
+| `Tab` / `Shift+Tab` | Complete / cycle forward and backward | Same |
+| `Up` / `Down` | Walk history | Walk history when the browser is closed; move the browser cursor when it is open |
+| `Enter` | Submit colon command or evaluator line | Same when the browser is closed; toggle the selected model when it is open |
+| `Ctrl+C` | Abort continuation buffer, otherwise quit | Same |
+| `Ctrl+D` | Quit cleanly and emit `shutdown` | Same |
+
+The full-view footer keyhints change with panel state: closed shows
+`Ctrl+O compact  Ctrl+B models  Tab complete  Ctrl+D quit  : commands`; open
+shows `↑/↓ select  ←/→ collapse/expand  Enter toggle  Esc close  Ctrl+B hide`.
+A custom layout renders keyhints only if it includes a `keyhints` component.
+
+## Model/action browser panel
+
+The browser panel is hidden by default and only opens in full view. It renders
+model metadata and actions from two cached sources merged deterministically:
+
+- `Options.Catalog` when it implements `repl.ModelCatalog` (`Models()
+  []ModelMetadata`); and
+- `Options.Browser`, a `*repl.BrowserRegistry` of provider-contributed metadata.
+
+`ModelMetadata` carries `Name`, `Table`, `Collection`, and `Actions`;
+`ActionMetadata` carries `Name`, `Description`, `Kind`, and `Transactional`.
+Catalog entries keep catalog order; custom entries override same-named models in
+place and new custom models append in registration order. Nothing is read while
+the panel is hidden or in compact mode.
+
+Panel navigation in full view:
+
+- `Ctrl+B` toggles open/closed. Opening resets the cursor to the first row and
+  expands every model.
+- `Up`/`Down` move the selection without wrapping, clamped to the rows.
+- `Left` collapses the selected model; `Right` expands it.
+- `Enter` toggles the selected model's collapsed state.
+- `Esc` closes the panel; `Ctrl+B` also hides it.
+
+Rows show a `[-]`/`[+]` collapse marker for models, table/collection labels,
+action counts, and action rows with kind and `tx` markers plus descriptions.
+Long lists scroll to keep the selected row visible while preserving the panel
+header, input line, and footer keyhints; resizing clips to the viewport. An
+empty registry shows `No models or actions registered`.
+
+```go
+package main
+
+import "github.com/jordanbrauer/hex/repl"
+
+func newBrowser(catalog repl.Catalog) (repl.Model, error) {
+	browser := repl.NewBrowserRegistry()
+
+	if err := browser.Register(repl.ModelMetadata{
+		Name:  "Widget",
+		Table: "widgets",
+		Actions: []repl.ActionMetadata{
+			{Name: "index", Description: "List widgets", Kind: "index"},
+			{Name: "store", Description: "Create widget", Kind: "store", Transactional: true},
+		},
+	}); err != nil {
+		return repl.Model{}, err
+	}
+
+	return repl.New(repl.Options{Catalog: catalog, Browser: browser, Evaluator: repl.EchoEvaluator()}), nil
+}
+
+func main() {
+	_, _ = newBrowser(nil)
+}
+```
+
+In a hex app, `hex/repl/provider` supplies the catalog adapter and binds the
+browser registry as `"repl.browser"`; providers can register metadata during
+Boot, and `BrowserRegistry.Unregister(name)` removes an entry. Lua hook scripts
+cannot register model metadata directly in this slice; the Go provider seam and
+catalog adapter are the sources.
+
+## Full-view layout
+
+Full view renders `Options.Layout` (or `repl.DefaultLayout()`) through
+`hex/tui/markup`'s layout DSL:
+
+```xml
+<screen>
+  <header>
+    <hud id="hud" width="fill" height="1"/>
+  </header>
+  <body>
+    <console id="transcript" height="fill"/>
+    <panel id="browser" width="fill"/>
+    <console id="input" height="1"/>
+  </body>
+  <footer>
+    <keyhints id="keyhints" width="fill" height="1"/>
+  </footer>
+</screen>
+```
+
+The component supplies inline-markup content by component id:
+`hud`, `transcript`, `input`, `browser`/`panel`, `repl`/`console` (combined
+transcript plus input), and `keyhints`. Hosts can pass a parsed custom layout
+with `Options.Layout`. The DSL, static attributes, tags, slots, rendering
+rules, and inline markup compatibility are documented in [[TUI and markup]].
+Sharing the TUI layout with the HTML/Markdown/web pipeline remains a future
+investigation; the REPL uses this purpose-built DSL today.
+
+## Lua UI hooks
+
+`require("repl")` is installed in the shared app Lua environment during Boot and
+exposes the UI-only registration surface: global keymaps, `:`-prefixed commands,
+HUD segments, and UI lifecycle subscriptions. App-owned scripts live under
+`app/repl/*.{lua,tl,fnl}` and load from an embedded `fs.FS` supplied with
+`provider.WithHooks`; scaffolds do not generate hook scripts. Callbacks run in
+the trusted shared environment (so they may call app modules and models) but the
+module registers UI affordances only, not a second business runtime. See
+[[REPL Lua hooks]] for the full API, script loader, Go `Scope` seam, and the
+shared-environment trust boundary.
+
+## Limitations and future work
+
+- Hook callbacks run synchronously on the UI update loop; slow work belongs in
+  app modules/queues, and asynchronous hook execution is future work.
+- No URL-addressable or HTTP console: the REPL and its hooks are local CLI/UI
+  surfaces.
+- Sharing the TUI markup/layout pipeline with web rendering is an icebox
+  investigation; layouts stay on the fixed `hex/tui/markup` DSL for now.
+- Scripted `<app> run` stays in `hex/lua/provider`; revisiting that ownership is
+  deferred.
+
+## References
+
+- GoDoc: [`hex/repl`](https://pkg.go.dev/github.com/jordanbrauer/hex/repl),
+  [`hex/repl/lua`](https://pkg.go.dev/github.com/jordanbrauer/hex/repl/lua),
+  [`hex/repl/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/repl/provider)
+- ADR-0034 (`docs/adr/0034-repl-tui-architecture.md`) — first-class embeddable
+  REPL/TUI architecture, package boundaries, markup DSL, Lua hooks, lifecycle.
+- ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) — the `(value, err)`
+  convention and descriptors used by Lua modules.
+- Tests: `repl/component_test.go`, `repl/commands_test.go`,
+  `repl/keymap_test.go`, `repl/hud_test.go`, `repl/browser_test.go`,
+  `repl/layout_test.go`, `repl/hooks_test.go`, `repl/runner_test.go`,
+  `repl/provider/provider_test.go`, `repl/provider/command_test.go`
+- Related: [[REPL Lua hooks]], [[TUI and markup]], [[Embed and extend the REPL]],
+  [[Lua runtime]], [[Lua scripting and REPL]], [[Providers]],
+  [[Model Lua projection]]

@@ -51,19 +51,24 @@ An application can project its model actions into its own Cobra tree with
 | `hex make <generator>` | scaffolder | Adds code and wires it into an existing project. | [[hex make]] |
 | `hex publish [component]` | scaffolder | Copies a framework provider's config files into `config/`. | [[hex publish]] |
 | `hex gen man \| lua \| docs` | tool (hidden) | Regenerates manpages and Teal stubs, and builds or serves the docs site artifact. | [[hex gen]] |
-| `hex repl` | framework | Interactive Teal/Lua/Fennel console against the CLI's kernel. | [[REPL]] |
+| `hex repl` | framework | Interactive Teal/Lua/Fennel console component against the CLI's kernel. | [[REPL]] |
 | `hex run [file]` | framework | Runs a Lua/Teal/Fennel script against the CLI's kernel. | [[Lua runtime]] |
 | `hex help [command]` | Cobra | Prints help for the tree or one command. | — |
 | `hex completion <shell>` | Cobra (hidden) | Emits a shell completion script. | — |
 | `hex <plugin>` | plugin | A command discovered in `.hex/command/`. | [[Lua plugins]] |
 
-`repl` and `run` are framework-provided: `hex/lua/provider` ships
-`ReplCommand` and `RunCommand`, and any app that registers that provider gets
-them under its own binary name. `hex run --check` validates a script's
-syntax/types without executing it, and `hex repl --mode teal|lua|fennel`
-overrides the configured mode for one session (the help lists `teal (tl)`,
-`lua` and `fennel (fnl)`; an unknown value is ignored, so the next source in
-the precedence chain — the configured mode, then Teal — wins).
+`repl` and `run` are framework-provided. `hex/repl/provider` ships the
+first-class `repl` command (`replprovider.Command(app)`), while
+`hex/lua/provider` ships the scripted `run` command
+(`luaprovider.RunCommand(app)`). Generated apps register `provider.Repl()` last
+in `app/boot.go` and mount `replprovider.Command(app)` explicitly in
+`app/command/root.go`; there is no `ReplCommand` in `hex/lua/provider` any more.
+`hex run --check` validates a script's syntax/types without executing it, and
+`hex repl --mode teal|lua|fennel` overrides the configured mode for one session
+(the help lists `teal (tl)`, `lua` and `fennel (fnl)`; an unknown value is
+ignored, so the next source in the precedence chain — the configured mode, then
+Teal — wins). Inside the interactive REPL, switch modes with the colon command
+`:mode <teal|tl|lua|fennel|fnl>`; see [[REPL]].
 
 `gen` is hidden from `hex --help` because it regenerates this repository's own
 artifacts; `completion` is hidden by Cobra's default. Both still run when
@@ -72,10 +77,10 @@ subcommands are skipped with it. `gen man` and `gen lua` write committed
 sources; `gen docs` writes the `dist/wiki` build artifact, and
 `gen docs --serve` previews the same source live.
 
-The CLI's own kernel registers only the Lua and generator providers — no config
-store, no database. So `hex repl` has no `repl.mode` to read and starts in Teal
-unless you pass `--mode`; a scaffolded app, which does register a config store,
-follows `config/repl.toml`.
+The CLI's own kernel registers only the Lua, REPL, and generator providers — no
+config store, no database. So `hex repl` has no `repl.mode` to read and starts in
+Teal unless you pass `--mode`; a scaffolded app, which does register a config
+store, follows `config/repl.toml`.
 
 ## Global flags
 

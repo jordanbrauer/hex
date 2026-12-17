@@ -736,17 +736,19 @@ the caller's obligation. The runtime's threading rules are on [[Lua runtime]].
 
 A provider that installs a module on the shared `lua` environment makes it
 available to `require()` in the [[REPL]] and in any script run through the same
-environment. Generated Teal stubs are registered with `Environment.SetType`, and
-the REPL's Teal session writes them onto its `package.path`, so Teal mode
-type-checks `require("<module>")` and pre-declares each installed module as a
-typed global.
+environment, including embedded `app/repl` hook scripts. Generated Teal stubs
+are registered with `Environment.SetType`, and the REPL's Teal session writes
+them onto its `package.path`, so Teal mode type-checks `require("<module>")` and
+pre-declares each installed module as a typed global.
 
 That is a session feature, not a property of every Teal file: a `.tl` script run
 through `LoadString`/`ExecFile` (including `hex run`) does not load
 `Environment.Types()`, so `require("db")` fails to type-check outside the REPL.
 The conversion layer, session behaviour, and one-state-per-goroutine rules are on
-[[Lua runtime]]. For a command that lives in its own script and environment
-rather than the shared one, see [[Lua plugins]].
+[[Lua runtime]]. For a command that lives in its own script and environment rather than the
+shared one, see [[Lua plugins]]. The `require("repl")` module is different from
+a binding module: it is the UI-only hook surface installed by `hex/repl/lua`
+(see [[REPL Lua hooks]]), not a framework binding descriptor.
 
 ## References
 

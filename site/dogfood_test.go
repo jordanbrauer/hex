@@ -47,7 +47,7 @@ func TestHexDocs_builds(t *testing.T) {
 
 	mustHave := []string{
 		"/adr/0022-wiki-engine-in-framework",
-		"/wiki/content/reference/lua/repl",
+		"/wiki/content/reference/lua/repl-hooks",
 		"/wiki/content/operations/releasing",
 	}
 

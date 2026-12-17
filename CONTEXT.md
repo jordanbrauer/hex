@@ -195,6 +195,38 @@ _Avoid_: Unmarshal, Mapper (implies an external mapper library, which decision-1
 A component that converts hex markup into a target output format (ANSI terminal, plain text, Slack blocks, HTML). Different consumers pick different renderers; the markup is the shared IR.
 _Avoid_: Formatter, Printer (both used elsewhere for different concepts).
 
+**TUI**:
+The generic terminal UI package set in `hex/tui`: inline styling markup, the slot-based markup layout DSL, generic Bubble Tea components (spinner, progress), and renderer utilities. It knows nothing about Lua, models, or the REPL.
+_Avoid_: Console (that is `hex/tui/console`), REPL (that is `hex/repl`).
+
+**Console** (CLI):
+The Cobra/CLI structured-output and interactive-prompt API in `hex/tui/console` (Artisan-console style): markup-aware printing, tables/JSON/YAML/TOML/CSV rendering, prompts, spinners, and progress. Distinct from the Bubble Tea **REPL** component.
+_Avoid_: REPL, interactive shell.
+
+**REPL**:
+The first-class console/TUI surface and embeddable Bubble Tea component in `hex/repl` (ADR-0034). Renders a compact inline transcript/prompt/input view by default and expands to a full-screen markup layout with HUD, key hints, and a hidden model/action browser. Wired into apps by `hex/repl/provider` and adapted to Lua by `hex/repl/lua`. Distinct from **Console** (`hex/tui/console`) and from the `hex/lua/repl` evaluation/session adapter.
+_Avoid_: Console (when the REPL surface is meant), TUI shell.
+
+**REPL Component**:
+The reusable Bubble Tea model returned by `repl.New` (`repl.Model`) implementing `Init`/`Update`/`View`, with focus/blur, window sizing, compact/full views, and evaluator/command/HUD/hook/keymap/browser seams for host embedding.
+_Avoid_: Widget, pane.
+
+**Evaluator** (REPL):
+The `hex/repl` seam (`repl.Evaluator`) that evaluates one submitted line in the active mode and returns `Result` (output, error, exit, incomplete). An evaluator may also implement `repl.Resetter` for `:reset`. `hex/repl/lua.Adapter` wraps `hex/lua/repl`'s persistent console behind this seam.
+_Avoid_: Runtime, interpreter (the adapter wraps the runtime; it is not one).
+
+**UI Hook** (REPL):
+The UI-only extension surface installed in the shared Lua environment as `require("repl")`, plus its Go equivalent `repl/lua.Scope`: global keymaps, colon commands, HUD segments, and UI lifecycle subscriptions. Hook scripts live under embedded `app/repl/*.{lua,tl,fnl}` (not generated); they run in the trusted shared application environment but register UI affordances only, never a second business runtime.
+_Avoid_: Plugin, Hook (model/site), event listener.
+
+**HUD**:
+The REPL's statusline registry (`repl.HUDRegistry`): named segments with render callback, `Order`, `Align` (left/center/right), and `Update` caching policy. Rendered only in full view; built-in segments show app/environment, mode, and optional model/action catalog counts, plus provider/Lua-contributed segments. Data comes from interfaces/cached metadata, never database polling per render.
+_Avoid_: Status bar, header.
+
+**Markup layout** (TUI):
+The slot-based XML layout tree parsed by `hex/tui/markup.ParseLayout`: fixed layout tags (`screen`, `header`, `body`, `footer`, `row`, `col`, `slot`), fixed component tags (`console`, `hud`, `keyhints`, `panel`), static attributes (`id`, `name`, `width`, `height`, `focus`), and dynamic inline-markup content supplied at render time. No expressions, loops, conditionals, or component registry. Distinct from **Layout** (site) and HTML/web templates.
+_Avoid_: Template, layout (when the site **Layout** is meant).
+
 **Queue**:
 A named channel to which producers publish byte messages and from which consumers receive them, backed by a durable store (sqlite, redis, sqs) or in-process memory. Distinct from **Bus** (events): the bus is synchronous in-process pub/sub; a queue is asynchronous, durable, and cross-process.
 _Avoid_: Channel (means Go primitive), Topic (used inside a queue to name partitions).

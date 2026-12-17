@@ -196,8 +196,44 @@ these markers** — they are how **hex**(1) finds where to register new code.
     `web/public` mount on the web provider, written by **hex make frontend**.
 
 `// hex:repl`
-:   in `app/provider/repl_bindings.go` — Lua REPL module bindings. Reserved:
-    no generator writes here yet, so add bindings by hand above the marker.
+:   in `app/provider/repl_bindings.go` — Lua module bindings (`require("name")`).
+    Reserved: no generator writes here yet, so add bindings by hand above the
+    marker. REPL UI hooks (`require("repl")`) are separate hand-authored,
+    embedded `app/repl/*.{lua,tl,fnl}` scripts loaded by `hex/repl/provider`
+    during Boot; no generator creates them either.
+
+# REPL AND TUI
+
+`hex/repl` is the first-class console surface and an embeddable Bubble Tea
+component. The default view is a compact transcript/prompt/input prompt; `Ctrl+O`
+toggles the full-screen markup layout and HUD, and `Ctrl+B` toggles the hidden
+model/action browser panel in full view. Colon commands replace dot-commands and
+activator keys: `:help`, `:mode <teal|tl|lua|fennel|fnl>` (the only way to switch
+mode interactively), `:env`, `:reset`, and `:quit` (`:q`). The footer keyhints
+show the available keys (`Tab` completion, `Ctrl+D` quit, and panel keys when
+open).
+
+Generated apps wire the provider explicitly: `app/provider/repl.go` returns
+`repl/provider.Repl()`, `app/boot.go` registers `provider.Repl()` last so Boot
+sees every Lua module, catalog, and hook, and `app/command/root.go` mounts
+`replprovider.Command(app)` (`hex/lua/provider` still provides
+`luaprovider.RunCommand(app)` for scripted runs). `hex/repl/provider` binds the
+service and command/HUD/hook/keymap/browser registries during `Register`, resolves
+the shared Lua environment, optional config/model catalog, and hook scripts
+during `Boot`, and cleans up in `Shutdown` without closing the shared Lua
+environment.
+
+`hex/repl/lua` owns the Lua/Teal/Fennel evaluator adapter, the UI-only
+`require("repl")` module (`keymap`, `command`, `hud`, `on`), and embedded
+`app/repl/*.{lua,tl,fnl}` script loading (no generator or scaffold creates those
+scripts; embed them yourself and pass the FS via `provider.WithHooks`). Hook
+scripts run in the trusted shared application Lua environment, may call app
+modules, and are registration-only with fast synchronous callbacks; async hooks
+are future work. `hex/tui` stays generic (inline markup, slot-based XML layout
+DSL with fixed `console`/`hud`/`keyhints`/`panel` components, spinner/progress,
+renderer); `hex/tui/console` is the Cobra structured-output and prompt API, not
+the Bubble Tea REPL. `hex/lua/repl` remains the evaluation/session adapter
+(`Console`, `Eval`, completion, history, scripted loop).
 
 # COMMAND PLUGINS
 

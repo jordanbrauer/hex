@@ -16,8 +16,11 @@ in the scaffolded app's tree:
   rather than commented out)
 
 `// hex:repl` in `app/provider/repl_bindings.go` is **reserved**, not
-wired: no generator writes above it yet, so consumer apps add REPL
-bindings there by hand. Do not list it as a generator target until one
+wired: no generator writes above it yet, so consumer apps add Lua module
+bindings (`require("name")`) there by hand. REPL UI hooks are separate
+hand-authored `app/repl/*.{lua,tl,fnl}` scripts embedded via a small
+package at `app/repl` and passed with `provider.WithHooks` — also not
+generated. Do not list `// hex:repl` as a generator target until one
 writes to it.
 
 Rules:

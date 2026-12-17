@@ -31,8 +31,8 @@ Use the runtime directly when you are:
 - installing a consumer-owned module with `PreloadModule` or a global with
   `SetGlobal`;
 - type-checking Teal in CI with `CheckFile`/`CheckString`;
-- embedding an evaluation console in your own UI ([[REPL]] covers the shipped
-  one).
+- embedding an evaluation console in your own UI — use `hex/repl`'s component
+  ([[REPL]]) or `hex/lua/repl`'s `Console`/`Eval` adapter directly.
 
 In a hex app, do not construct a second `Environment` per component. The
 `hex/lua/provider` builds one during `Register`, binds it in the [[Container]]
@@ -147,15 +147,16 @@ teal — typed Lua; tl.lua compiled inside the same LState
 fennel — Lisp syntax; compiles to the same Lua
 ```
 
-`hex/lua/teal` also exposes a `Session`, and `hex/lua/repl` uses it to keep
-declarations alive across lines. That matters for more than the REPL:
+`hex/lua/teal` also exposes a `Session`, and `hex/lua/repl`'s `Console` uses it
+to keep declarations alive across lines. That matters for more than the REPL:
 `Environment.SetType` metadata is consumed by a Teal **session**, which writes
 each stub into a private directory on `package.path`. Plain Teal compilation
 through `LoadString`/`CheckString` does not consult `Types()` — a Teal script
 that `require`s a Go-installed module fails with `module not found` unless the
-stub is already on `package.path`. The REPL pre-declares every registered
-module as a typed global for exactly this reason; running the same script
-through `hex run` does not.
+stub is already on `package.path`. The interactive [[REPL]] (through the
+`hex/repl/lua` adapter) pre-declares every registered module as a typed global
+for exactly this reason, and embedded `app/repl/*.tl` hook scripts typecheck
+against the same stubs; running a Teal script through `hex run` does not.
 
 ## Compilation and execution
 

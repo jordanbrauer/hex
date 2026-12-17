@@ -73,7 +73,8 @@ Point a browser at <http://localhost:8080>.
 | Cobra CLI scaffolding | [`cli`](./cli) |
 | HTTP server + middleware | [`web`](./web) |
 | View engine + unified page pipeline (Go tmpl / Markdown pages / frontmatter / Jade) | [`view`](./view), [`view/md`](./view/md) (compatibility adapter), [`view/jade`](./view/jade), [`view/lua`](./view/lua) (Lua/Teal/Fennel template scripts) |
-| Embedded Lua (Lua / Teal / Fennel) + REPL | [`lua`](./lua), [`lua/conv`](./lua/conv), [`lua/teal`](./lua/teal), [`lua/fennel`](./lua/fennel), [`lua/repl`](./lua/repl) |
+| Embedded Lua (Lua / Teal / Fennel) + evaluation | [`lua`](./lua), [`lua/conv`](./lua/conv), [`lua/teal`](./lua/teal), [`lua/fennel`](./lua/fennel), [`lua/repl`](./lua/repl) (evaluation/session adapter) |
+| REPL/TUI surface, embeddable component, Lua UI hooks | [`repl`](./repl), [`repl/lua`](./repl/lua), [`repl/provider`](./repl/provider) |
 | Cache (memory, extensible) | [`cache`](./cache), [`cache/memory`](./cache/memory) |
 | Queue + jobs (memory, sqlite) | [`queue`](./queue), [`queue/memory`](./queue/memory), [`queue/sqlite`](./queue/sqlite), [`queue/jobs`](./queue/jobs) |
 | Cron scheduler | [`cron`](./cron) |
@@ -92,7 +93,7 @@ Point a browser at <http://localhost:8080>.
 | Frontend asset serving + `asset()` resolution | [`asset`](./asset) |
 | LLM agent wrapper (Anthropic/OpenAI factories) | [`ai`](./ai), [`ai/provider`](./ai/provider) |
 | Documentation/site engine + `hex gen docs` | [`site`](./site), [`site/theme`](./site/theme), [`site/render`](./site/render), [`site/provider`](./site/provider), [`site/lua`](./site/lua), [`site/export`](./site/export), [`site/preview`](./site/preview), [`site/sitecfg`](./site/sitecfg) |
-| TUI primitives | [`tui`](./tui) |
+| TUI primitives, inline markup, layout DSL, console/renderer | [`tui`](./tui), [`tui/markup`](./tui/markup), [`tui/console`](./tui/console) |
 | Small utilities | [`str`](./str), [`clock`](./clock), [`id`](./id), [`errors`](./errors), [`hash`](./hash), [`retry`](./retry), [`ratelimit`](./ratelimit), [`httpx`](./httpx), [`validate`](./validate), [`env`](./env), [`build`](./build) |
 | Scaffolder CLI | [`cmd/hex`](./cmd/hex) |
 | Generated artifacts (manpages, Teal stubs, docs site) + `gen man`/`gen lua`/`gen docs` | [`gen`](./gen), [`gen/framework`](./gen/framework) |
@@ -208,8 +209,8 @@ Runnable example apps under [`examples/`](./examples):
   and Lua/REPL projection with generated Teal stubs.
 - [`examples/bare-hex-app`](./examples/bare-hex-app) — the structural
   floor of a hex app: `main.go` and `app/` only — no config, no docs, no
-  dev tooling, no empty placeholder directories. A single `Lua`
-  provider backs the baseline `run`/`repl`/`version` commands every hex
+  dev tooling, no empty placeholder directories. `Lua` and `Repl`
+  providers back the baseline `run`/`repl`/`version` commands every hex
   app gets for free.
 - [`examples/swapi`](./examples/swapi) — a Star Wars API demo, scaffolded
   via `hex init`, serving the classic SWAPI dataset out of a SQLite file.
@@ -250,8 +251,14 @@ Runnable example apps under [`examples/`](./examples):
   — the Model/action/repository reference, plus the
   [`Build a model-first app`](./docs/wiki/content/guides/model-first-app.md)
   guide and the model HTTP/OpenAPI, Lua, CLI, and MCP projection references.
-- [`docs/wiki/content/reference/lua/repl.md`](./docs/wiki/content/reference/lua/repl.md)
-  — user-facing REPL reference.
+- [`docs/wiki/content/reference/repl.md`](./docs/wiki/content/reference/repl.md)
+  — first-class REPL/TUI reference: embeddable component, provider wiring,
+  colon commands, HUD, browser panel, and boundaries.
+- [`docs/wiki/content/reference/tui.md`](./docs/wiki/content/reference/tui.md)
+  — generic `hex/tui` primitives, inline markup, and the slot-based layout DSL.
+- [`docs/wiki/content/reference/lua/repl-hooks.md`](./docs/wiki/content/reference/lua/repl-hooks.md)
+  — `require("repl")` UI hooks, embedded `app/repl` script loading, and the
+  Lua evaluation adapter.
 - [`.backlog/docs/`](./.backlog/docs) — planning docs and design docs for
   work-in-flight proposals, tracked alongside tasks in the backlog.
 - [`CONTEXT.md`](./CONTEXT.md) — hex-specific vocabulary (App, Container,

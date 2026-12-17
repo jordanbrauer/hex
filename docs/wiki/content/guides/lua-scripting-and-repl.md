@@ -15,7 +15,8 @@ in Teal and callable at the prompt, and finishes with repo-local command
 plugins. Everything below ran against the current tree in a scratch scaffold;
 the transcripts are the output those runs printed.
 
-There are three Lua surfaces in a hex application, and they are not
+There are three Lua execution surfaces in a hex application (plus the UI-only
+`require("repl")` hook module covered separately), and they are not
 interchangeable:
 
 ```text
@@ -26,9 +27,15 @@ hex.App
         │                                        └─ require("payment")                             your module
         │
         ├─ <app> repl    prompt against that environment; Teal mode pre-declares installed modules
+        │                 hex/repl component + hex/repl/provider; require("repl") adds UI hooks
         ├─ <app> run     one script against that environment
         └─ .hex/command/ discovery for the `hex` CLI — a fresh environment per invocation
 ```
+
+The interactive console is the `hex/repl` component ([[REPL]]), wired by
+`hex/repl/provider`; `hex/lua/repl` supplies the evaluation/session adapter and
+the plain scripted loop for pipes, and `require("repl")` is the Lua UI-hook
+module documented on [[REPL Lua hooks]].
 
 ## Before you start
 
@@ -127,6 +134,9 @@ return kernel.Register(
 	provider.ReplBindings(),
 	&paymentluaprovider.Provider{},
 	// hex:providers
+
+	// Repl boots last so it sees every Lua module, catalog, and hook.
+	provider.Repl(),
 )
 ```
 
@@ -179,54 +189,52 @@ container's shared environment, so every module above is reachable.
 ./demo repl
 ```
 
-```text
-demo repl — fennel mode. Ctrl+D or "exit" to quit.
-demo(fnl)>
-```
+The interactive command opens the compact inline `hex/repl` component: just the
+transcript, prompt, and input, with the app initializing in the configured mode.
+The app logs `db/provider: ready driver=sqlite` as it boots before the prompt.
 
-The app also logs `db/provider: ready driver=sqlite` as it boots, before the
-banner. The prompt blocks below show the transcript from the banner onward.
+| Key or command | Effect |
+|---|---|
+| `Ctrl+O` | Toggle between compact and the full-screen layout + HUD |
+| `Ctrl+B` | Open/close the hidden model/action browser in full view |
+| `Tab` / `Shift+Tab` | Complete globals, table members, colon commands, and `:mode` arguments |
+| `Up` / `Down` | Walk session history |
+| `:help [command]` | List every colon command |
+| `:mode [name]` | Show or switch the active language |
+| `:env` | Show app, environment, mode, and catalog counts |
+| `:reset` | Clear the transcript, history, and language-session state |
+| `:quit` (or `:q`, `Ctrl+D`) | Exit cleanly |
 
-The mode resolves in this order: the `--mode` flag, then `repl.mode` in
-`config/repl.toml`, then Teal. The scaffold writes
-`mode = "fennel"` into `config/repl.toml`, which is why the bare command starts
-in Fennel. Override it per session:
+Modes switch **only through `:mode`**; typing `t`, `l`, `f`, or Backspace at an
+empty prompt inserts text like any other key. The mode resolves in this order:
+the `--mode` flag, then `repl.mode` in `config/repl.toml`, then Teal. The
+scaffold writes `mode = "fennel"` into `config/repl.toml`, which is why the bare
+command starts in Fennel. Override it per session or inside the prompt:
 
 ```bash
 ./demo repl --mode teal
 ./demo repl --mode lua
 ```
 
-`--mode` accepts `teal`/`tl`, `lua`, or `fennel`/`fnl`.
-
-At an **empty prompt** a single key switches language without restarting: `t`
-for Teal, `l` for Lua, `f` for Fennel, Backspace back to the mode you launched
-with. The prompt tag and colour change immediately. The active keys only fire on
-an empty line, so typing `l` in the middle of an identifier is still a letter.
-
-Interactive sessions also give you line editing, Up/Down history, and Tab
-completion of globals and their table members (`pri<TAB>` → `print`,
-`db.q<TAB>` → `db.query`). History persists per app name under
-`os.UserConfigDir` — on macOS `~/Library/Application Support/demo/repl-history`.
-Piped or scripted input (`printf … | ./demo repl`) is not a terminal, so it runs
-a plain scanner with no history, completion, or mode switching; that is the mode
-used for testing.
-
-Exit with Ctrl+D, `exit`, `quit`, `.exit`, or `.quit`.
-
-```bash
-./demo repl --mode teal
-```
-
 ```text
-demo repl — teal mode. Ctrl+D or "exit" to quit.
-note: framework modules (db, cache, config, log, env, events, queue) are typed globals.
-      Your own vars need `global x: T = v` to persist across lines (locals die with the chunk).
-      Pass `--mode lua` for looser Lua semantics.
-demo(tl)>
+demo(tl)> :mode fennel
+mode: fennel
+demo(fnl)> :mode tl
+mode: teal
 ```
 
-The full key, history, completion, and multi-line tables are on [[REPL]].
+`--mode` accepts `teal`/`tl`, `lua`, or `fennel`/`fnl`; `:mode` accepts the same
+names and aliases, case-insensitively. History persists per app name under
+`os.UserConfigDir` — on macOS `~/Library/Application Support/demo/repl-history`.
+
+Piped or scripted input (`printf … | ./demo repl`) is not a terminal, so the
+command runs `hex/lua/repl`'s plain scanner loop instead of the component: it
+prints the mode banner, evaluates one language, and has no history, completion,
+HUD, or mode switching. That path is what lets tests like
+`examples/widgets/lua_test.go` drive the command.
+
+The full component, provider, HUD, browser, and layout details are on [[REPL]];
+Lua UI hooks and `app/repl` scripts are on [[REPL Lua hooks]].
 
 ## Explore live data from the prompt
 
@@ -842,7 +850,10 @@ Use `.lua` for scripts that call modules.
   `(value, err)` tuple.
 - [[Lua bindings]] — descriptors, `Call.Decode`, records, fields, and the stub
   catalogue.
-- [[REPL]] — every mode, key, completion, and history detail.
+- [[REPL]] — component/provider API, colon commands, HUD, browser, and keys.
+- [[REPL Lua hooks]] — `require("repl")`, embedded `app/repl` scripts, and the
+  Go hook scope.
+- [[TUI and markup]] — the layout DSL and terminal markup primitives.
 - [[Lua plugins]] — the full plugin manifest and runtime surface.
 - [[AI]] — the `ai` module and the provider order it needs.
 - [[App in tests]] — booting an app (config, database, providers) inside a test;

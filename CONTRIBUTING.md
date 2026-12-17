@@ -176,7 +176,8 @@ scanning `git log`.
   API, update the package doc comment. Follow the docs style guide
   ([`docs/wiki/content/reference/style-guide.md`](./docs/wiki/content/reference/style-guide.md)).
   If you touch REPL behaviour, update
-  `docs/wiki/content/reference/lua/repl.md`. If you make a load-bearing
+  `docs/wiki/content/reference/repl.md` and
+  `docs/wiki/content/reference/lua/repl-hooks.md`. If you make a load-bearing
   decision, add an ADR under `docs/adr/`.
 
 ## Code conventions

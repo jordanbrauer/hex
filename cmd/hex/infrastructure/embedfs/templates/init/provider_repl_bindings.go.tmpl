@@ -35,6 +35,13 @@ import (
 // hypothetical UserService. Uncomment + adapt as your codebase grows.
 // No generator wires this file today: add bindings by hand above the
 // `// hex:repl` marker, and do not remove the marker.
+//
+// This file is for Lua module bindings (require("users")). REPL UI hooks
+// (keymaps, colon commands, HUD segments, lifecycle events) use the
+// require("repl") module instead: put hand-authored scripts under
+// app/repl/*.{lua,tl,fnl}, embed them with a package at app/repl, and pass
+// the FS through app/provider/repl.go with provider.WithHooks. No generator
+// creates those scripts either.
 func ReplBindings() provider.Service {
 	return &replBindings{}
 }

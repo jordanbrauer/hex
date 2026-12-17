@@ -116,19 +116,21 @@ would skip /path/to/config/server.toml (exists; use --force)
 
 ## `repl` and `run`
 
-`hex/lua/provider` ships two commands, which the CLI mounts and every scaffolded
-app gets under its own binary name:
+Two framework providers ship the interactive and scripted commands, which the
+CLI mounts and every scaffolded app gets under its own binary name:
 
-| Command | Reads | Writes |
-|---|---|---|
-| `hex repl` | stdin; `--mode` (the standalone CLI has no config store, so no `repl.mode`); the kernel's Lua modules | The history file under the OS config directory (`<app>/repl-history`). |
-| `hex run [file]` | A script file, `--code`/`-c`, or stdin (`-`), in Lua, Teal, or Fennel; `--lang` forces the language for inline or stdin source | Nothing; `--check` validates without executing. |
+| Command | Provider | Reads | Writes |
+|---|---|---|---|
+| `hex repl` | `hex/repl/provider` (`replprovider.Command(app)`) | stdin; `--mode` (the standalone CLI has no config store, so no `repl.mode`); the kernel's Lua modules | The history file under the OS config directory (`<app>/repl-history`) on an interactive TTY session. |
+| `hex run [file]` | `hex/lua/provider` (`luaprovider.RunCommand(app)`) | A script file, `--code`/`-c`, or stdin (`-`), in Lua, Teal, or Fennel; `--lang` forces the language for inline or stdin source | Nothing; `--check` validates without executing. |
 
-Neither touches a project's source tree. Their language, module, and failure
-semantics belong to [[REPL]] and [[Lua runtime]]; `hex run` inherits the same
-`(value, err)` conventions as any [[Lua bindings|binding]]. Inside a
-scaffolded app the same commands run against that app's configured kernel, so
-`repl.mode` and every provider-installed module do apply there.
+Neither touches a project's source tree. The REPL component, colon commands,
+HUD, browser, and hook surface belong to [[REPL]] and [[REPL Lua hooks]];
+`hex run` and the non-TTY scripted REPL loop use the evaluation semantics on
+[[Lua runtime]] and inherit the same `(value, err)` conventions as any
+[[Lua bindings|binding]]. Inside a scaffolded app the same commands run against
+that app's configured kernel, so `repl.mode` and every provider-installed module
+do apply there.
 
 ## Where to go next
 
@@ -141,4 +143,5 @@ scaffolded app the same commands run against that app's configured kernel, so
   commands on a scratch project.
 - [[Configuration]] — why published configs are a fallback, not a requirement.
 - [[MCP]] — the tools `hex gen docs --serve --mcp` exposes.
-- [[REPL]] and [[Lua runtime]] — the two framework commands above.
+- [[REPL]], [[REPL Lua hooks]], and [[Lua runtime]] — the two framework
+  commands above.

@@ -66,12 +66,17 @@ func Boot(kernel *hex.App) error {
 		&provider.Routes{},
 		provider.ReplBindings(),
 		// hex:providers
+
+		// Repl boots last so it sees every Lua module, catalog, and hook.
+		provider.Repl(),
 	)
 }
 ```
 
 `hex make provider` inserts new registrations above `// hex:providers`. Keep
-that marker: it is the generator's insertion point, not decoration.
+that marker: it is the generator's insertion point, not decoration. The
+first-class REPL adds one more provider, `provider.Repl()`, fixed after the
+marker so its Boot phase sees every other provider's bindings; see [[REPL]].
 
 If a `Register` hook fails, bootstrap stops at that provider and no `Boot` hook
 runs. If a `Boot` hook fails, the registry shuts down the providers that already

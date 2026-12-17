@@ -898,8 +898,10 @@ Two consequences are operational, not theoretical:
   one. `plugin.NewRuntimeExecutor` is the convenient trusted-code path, not the
   hardened one.
 
-The REPL and `run` commands are local CLI entry points, not HTTP routes. When the
-app environment is production, the REPL prints one banner line:
+The REPL and `run` commands are local CLI entry points, not HTTP routes. The
+REPL's `require("repl")` UI hooks and embedded `app/repl` scripts also run in the
+trusted shared Lua environment (same repo-local trust posture as plugins). When
+the app environment is production, the REPL prints one banner line:
 
 ```text
 ⚠  connected to PRODUCTION — writes are real.
@@ -980,7 +982,7 @@ people who already have production database credentials. See [[REPL]] and
   authority. Do not load third-party or remote Lua before sandbox mode lands.
 - **The REPL production banner is not a guardrail.** It warns, then executes
   real writes. Do not expose it, or an admin console you build, to untrusted
-  networks.
+  networks. The same applies to hook scripts under `app/repl/`.
 
 ## Where to go next
 
@@ -998,7 +1000,7 @@ people who already have production database credentials. See [[REPL]] and
 - [[Build metadata]] — how `hex/build` resolves version, commit, and date.
 - [[Releasing hex]] — the framework's tag, GoReleaser, manpage, and docs-site
   artifacts.
-- [[Lua plugins]], [[REPL]], and [[Lua scripting and REPL]] — the trust model
-  and the local scripting surfaces.
+- [[Lua plugins]], [[REPL]], [[REPL Lua hooks]], and [[Lua scripting and REPL]]
+  — the trust model and the local scripting surfaces.
 - `SECURITY.md` — the public vulnerability-reporting and Lua-plugin posture.
 - [Guides](/guides/) — the rest of the task-oriented walkthroughs.

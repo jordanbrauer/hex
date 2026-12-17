@@ -68,6 +68,9 @@ func Boot(kernel *hex.App) error {
 		&provider.Routes{},
 		provider.ReplBindings(),
 		// hex:providers
+
+		// Repl boots last so it sees every Lua module, catalog, and hook.
+		provider.Repl(),
 	)
 }
 ```
@@ -95,16 +98,16 @@ The framework is a set of small packages that compose. Grouped by concern:
   `cache`, `disk` for named filesystems, `queue` with jobs, `pool`, `cron`.
 - **Cross-cutting** — `events` (an in-process event bus), `policy` (Casbin),
   `i18n`, `featureflag`, `telemetry` (OpenTelemetry), `retry`, `ratelimit`.
-- **Scripting** — an embedded `lua` runtime for Lua, Teal, and Fennel, typed
-  module bindings, the `repl` console, and server-side template scripts for
-  views and themes.
+- **Scripting and console** — an embedded `lua` runtime for Lua, Teal, and
+  Fennel, typed module bindings, the first-class `repl` console and embeddable
+  component, and server-side template scripts for views and themes.
 - **Testing** — `bdd` for Gherkin features, `webtest` for HTTP and DOM
   assertions, `hextest` for booting an app inside a test.
 - **Content and sites** — `content` (a compatibility facade over `view`'s
   page loader), `search`, and `site`, the docs profile that builds this
   documentation, plus `mcp` transports and `ai` for LLM-backed agents.
 - **Tooling** — the `hex` CLI in `cmd/hex`, `gen` for the manpages and Teal
-  stubs generated from it, and `tui` primitives for terminal interfaces.
+  stubs generated from it, and the `tui` terminal primitives/markup layout DSL.
 - **Small utilities** — `clock`, `id`, `errors`, `hash`, and the rest of the
   helper packages.
 
@@ -134,8 +137,9 @@ deliberately not part of this content tree.
   [[hex init]], and [[hex make]].
 - [Operations](/operations/) — running hex for real: releases, telemetry,
   security.
-- [[REPL]] and [[Lua bindings]] — console into a booted app and expose your own
-  packages to Lua and Teal.
+- [[REPL]], [[REPL Lua hooks]], and [[Lua bindings]] — console into a booted
+  app, extend its UI with `require("repl")`, and expose your own packages to
+  Lua and Teal.
 - [[Template scripts]] — colocate Lua, Teal, and Fennel helpers with your
   views; [[Lua template scripts]] is the reference.
 - [[Site hooks]] — extend the build pipeline of the docs profile that renders

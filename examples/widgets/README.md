@@ -29,7 +29,7 @@ hooks, a custom action, and transaction support to the SQLite adapter.
 cd examples/widgets
 
 go run . serve      # HTTP API + /openapi.json on http://127.0.0.1:8080
-go run . repl       # Teal REPL with the generated `widgets` module
+go run . repl       # Teal REPL with the generated `widgets` module (:help, Ctrl+O, Ctrl+B)
 go run . run script.tl
 go test ./...
 ```
@@ -71,6 +71,7 @@ app/provider/
   dispatcher.go     shared *model.Dispatcher binding used by every surface
   http.go           mounts model HTTP routes + programmatic /openapi.json
   lua.go            installs the widgets Lua module + Teal stub
+  repl.go           wires hex/repl/provider (booted last for catalog/hooks)
   database.go       opens SQLite and applies the raw migration in Boot
   config.go         layers framework + app TOML/CUE config
   web.go            Echo server provider

@@ -128,10 +128,11 @@ The always-written core:
 | Path | Contents |
 |---|---|
 | `main.go` | Boots the App, runs the command tree, shuts providers down, and exits with the command's status. |
-| `app/boot.go` | Provider list in boot order, with the `// hex:providers` marker. |
-| `app/command/root.go` | Cobra root wired to the App, with the `// hex:commands` marker. |
+| `app/boot.go` | Provider list in boot order, with the `// hex:providers` marker; ends with `provider.Repl()` so the REPL boots after every other provider. |
+| `app/command/root.go` | Cobra root wired to the App, with the `// hex:commands` marker; mounts `replprovider.Command(app)` and `luaprovider.RunCommand(app)`. |
 | `app/build/build.go` | Build metadata for the generated `version` command. |
-| `app/provider/config.go`, `log.go`, `lua.go`, `repl_bindings.go` | Config, logging, Lua runtime, and REPL bindings providers; the last carries the `// hex:repl` marker. |
+| `app/provider/config.go`, `log.go`, `lua.go`, `repl_bindings.go` | Config, logging, Lua runtime, and Lua module-bindings providers; `repl_bindings.go` carries the reserved `// hex:repl` marker. |
+| `app/provider/repl.go` | `Repl()` factory returning `repl/provider.Repl()`, the first-class REPL surface + hook-scope provider. |
 | `config/app.toml`, `config/schema.cue`, `config/config.go` | App config namespace, CUE constraints, embedded config tree. |
 | `config/log.toml`, `config/repl.toml` | Published verbatim from the framework providers' embedded defaults. |
 | `justfile`, `.air.toml`, `.gitignore`, `.env.dist`, `README.md`, `AGENTS.md`, `go.mod` | Developer tooling and module definition. |
@@ -205,7 +206,7 @@ generator contract, not documentation, and never get deleted:
 | `// hex:commands` | `app/command/root.go` | `hex make command`, `hex make lua` |
 | `// hex:routes` | `app/provider/routes.go` | `hex make controller` |
 | `// hex:web-provider` | `app/provider/web.go` | `hex make frontend` |
-| `// hex:repl` | `app/provider/repl_bindings.go` | nothing yet — bind Lua REPL modules by hand |
+| `// hex:repl` | `app/provider/repl_bindings.go` | nothing — bind Lua modules for the REPL by hand; UI hooks live in embedded `app/repl` scripts, which no generator creates |
 
 A marker counts only as the first non-whitespace token on its own line. A
 mention inside a doc comment is prose, and a generator that cannot find its

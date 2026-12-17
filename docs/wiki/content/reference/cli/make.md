@@ -699,7 +699,7 @@ the rest of the file alone.
 | `// hex:commands:<group>` | `app/command/<group>/root.go` | `make command --group` |
 | `// hex:routes` | `app/provider/routes.go` | `make controller` |
 | `// hex:lua-modules` | `app/lua/catalog.go` | `make lua` |
-| `// hex:repl` | `app/provider/repl_bindings.go` | nothing — wire REPL modules by hand |
+| `// hex:repl` | `app/provider/repl_bindings.go` | nothing — wire Lua module bindings by hand; REPL UI hooks are embedded `app/repl/*.{lua,tl,fnl}` scripts (no generator), see [[REPL Lua hooks]] |
 
 Rules the generators rely on:
 

@@ -30,7 +30,7 @@ Straight from the scaffold — no extra work:
 
 ```
 ./swapi serve       # start the HTTP server
-./swapi repl        # container-aware Teal/Lua/Fennel REPL
+./swapi repl        # container-aware Teal/Lua/Fennel REPL (:help, Ctrl+O, Ctrl+B)
 ./swapi run script  # execute a script with all providers loaded
 ./swapi version
 ```

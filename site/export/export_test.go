@@ -1439,10 +1439,10 @@ func assertManifest(t *testing.T, out string) {
 }
 
 // TestExport_docsSiteSelectsTheReferenceEntryLayout builds docs/wiki — the
-// dogfood site — and checks its /reference/lua/repl entry, which lives under the
-// reference section prefix but still renders the reference branch of the shared
-// per-section entry template, so the docs theme cannot drift from the example
-// that exercises the guides branch.
+// dogfood site — and checks its /reference/lua/repl-hooks entry, which lives
+// under the reference section prefix but still renders the reference branch of
+// the shared per-section entry template, so the docs theme cannot drift from
+// the example that exercises the guides branch.
 func TestExport_docsSiteSelectsTheReferenceEntryLayout(t *testing.T) {
 	root := filepath.Join("..", "..")
 	content := filepath.Join(root, "docs", "wiki", "content")
@@ -1457,9 +1457,9 @@ func TestExport_docsSiteSelectsTheReferenceEntryLayout(t *testing.T) {
 		t.Fatalf("Export(docs): %v", err)
 	}
 
-	entry, err := os.ReadFile(filepath.Join(out, "reference", "lua", "repl", "index.html")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
+	entry, err := os.ReadFile(filepath.Join(out, "reference", "lua", "repl-hooks", "index.html")) //nolint:gosec // G304: path is built by the test itself (scratch dir or checked-in fixture)
 	if err != nil {
-		t.Fatalf("reference/lua/repl/index.html: %v", err)
+		t.Fatalf("reference/lua/repl-hooks/index.html: %v", err)
 	}
 
 	page := string(entry)

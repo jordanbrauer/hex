@@ -27,8 +27,11 @@ repository (analogous to `laravel/laravel`) will exist for consumer applications
 - `docs/adr/` — architecture decisions that are locked in. Read the ADR
   covering the area you're touching before changing it. If your change
   invalidates an ADR, propose a new ADR to supersede it in the same PR.
-- `docs/wiki/content/reference/lua/repl.md` — user-facing REPL reference;
-  keep in sync with `lua/repl/` changes.
+- `docs/wiki/content/reference/repl.md` — REPL/TUI surface and component
+  reference; `reference/tui.md` — generic `hex/tui`/markup layout DSL;
+  `reference/lua/repl-hooks.md` — `require("repl")` UI hooks and `repl/lua`
+  adapter.
+  Keep them in sync with `repl/`, `repl/lua/`, `repl/provider/`, `tui/markup/`.
 - `.agents/skills/` — Agent Skills (spec-compliant `SKILL.md`) for the
   repo's multi-step workflows: `add-hex-package`, `add-generator`,
   `cut-release`, `regen-manpages`, plus the backlog workflow:
@@ -43,11 +46,14 @@ repository (analogous to `laravel/laravel`) will exist for consumer applications
 /                       # one Go module: github.com/jordanbrauer/hex
 ├── <package>/          # top-level packages: container, provider, events,
 │                       #   config, db, log, cli, cron, cache, disk, tui,
-│                       #   web, lua, queue, pool, policy, i18n,
+│                       #   repl, web, lua, queue, pool, policy, i18n,
 │                       #   featureflag, clock, id, errors, hash, retry,
 │                       #   ratelimit, httpx, validate, telemetry, bdd,
 │                       #   view, webtest, env, build, hextest, site,
 │                       #   content, search, mcp, asset, ai, gen, model, str
+├── repl/               # first-class REPL/TUI component + registries;
+│                       #   repl/lua = evaluator adapter, require("repl") hooks,
+│                       #   app/repl loader; repl/provider = lifecycle/command
 ├── model/              # transport-neutral model runtime: tags/reflection,
 │                       #   schema, catalog, action dispatcher, hooks, transactions,
 │                       #   policy seam, errors
@@ -130,6 +136,25 @@ ModelSchema, Hook (model), Transactor, Policy seam.
   modules/plugins, template scripts, and Pug mixins are not Models.
 - `just arch` enforces the architecture coupling boundaries (doc-12).
 
+### REPL/TUI boundaries (ADR-0034)
+
+- `hex/repl` owns the embeddable Bubble Tea component (`repl.New`/`repl.Model`),
+  runner, compact/full views, colon command/keymap/HUD/hook/browser registries,
+  and the default markup layout. Internally it imports only `hex/tui` and
+  `hex/tui/markup` (currently `hex/tui/markup`) plus terminal libraries — no
+  Lua, model, web, CLI, MCP, or provider glue (`repl/architecture_test.go`).
+- `hex/repl/lua` owns the Lua/Teal/Fennel evaluator adapter, the UI-only
+  `require("repl")` module, the Go `Scope` seam, and `app/repl/*.{lua,tl,fnl}`
+  loading via `LoadFS`. `hex/lua/repl` remains the evaluation/session adapter
+  (`Console`, `Eval`, completion, history, scripted loop), not the UI owner.
+- `hex/repl/provider` owns Register/Boot/Shutdown lifecycle, config/catalog
+  resolution, and `Command(app)`. Generated apps register `provider.Repl()` last
+  in `app/boot.go` and mount `replprovider.Command(app)` in
+  `app/command/root.go`. No generator creates `app/repl` hook scripts.
+- `hex/tui` stays generic (inline markup, layout DSL, spinner/progress,
+  renderer); `hex/tui/console` is the Cobra structured-output/prompt API, not the
+  Bubble Tea REPL. Do not add REPL-specific state or Lua/model imports to `tui`.
+
 ### No import aliases
 
 Go's namespaces handle same-name imports without aliasing. Only use
@@ -181,8 +206,10 @@ hex:providers`, `// hex:commands`, `// hex:routes`,
 `// hex:web-provider`, `// hex:lua-modules`) in the scaffolded app's tree.
 `Service.WireBefore` anchors on a bare code line for order-sensitive
 wiring (the frontend's disk provider above `provider.Web()`).
-`// hex:repl` is a reserved hand-wiring point — no generator writes to it
-yet. The marker must be the first non-whitespace token
+`// hex:repl` is a reserved hand-wiring point in
+`app/provider/repl_bindings.go` for Lua module bindings — no generator writes to
+it yet. REPL UI hooks are separate embedded `app/repl/*.{lua,tl,fnl}` scripts
+loaded by `hex/repl/provider` (`WithHooks`), also not generated. The marker must be the first non-whitespace token
 on its own line — Go docstrings do not qualify. Never delete markers from
 templates or scaffolded apps. Full contract:
 `.agents/skills/add-generator/references/markers.md`.

@@ -457,6 +457,9 @@ return kernel.Register(
 	provider.Disk(),
 	provider.ReplBindings(),
 	// hex:providers
+
+	// Repl boots last so it sees every Lua module, catalog, and hook.
+	provider.Repl(),
 )
 ```
 
