@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head><title>Widgets</title></head>
+<body>
+<div class="outside-banner">Outside the page root</div>
+<main class="widgets-page">
+  <h1 class="title">Widgets</h1>
+  <p class="flash">Ready</p>
+  <ul class="widgets-list">
+    <li class="widget-card active">
+      <a href="/widgets/1">Write the guide</a>
+      <button data-action="edit">Edit</button>
+    </li>
+    <li class="widget-card">
+      <a href="/widgets/2">Ship it</a>
+      <button data-action="edit">Edit</button>
+    </li>
+  </ul>
+  <form class="widget-form" method="post" action="/widgets">
+    <input type="hidden" name="csrf" value="token-123">
+    <label>Name <input type="text" name="name" value=""></label>
+    <label>Description <textarea name="description">draft description</textarea></label>
+    <label>Status
+      <select name="status">
+        <option value="draft">Draft</option>
+        <option value="published" selected>Published</option>
+      </select>
+    </label>
+    <label><input type="checkbox" name="notify" value="yes" checked> Notify</label>
+    <label><input type="checkbox" name="pinned" value="yes"> Pin</label>
+    <label><input type="text" name="disabled-field" value="hidden" disabled></label>
+    <button type="submit" name="action" value="save">Save</button>
+  </form>
+  <form class="quick-form" method="get" action="/search">
+    <input type="text" name="q" value="initial">
+  </form>
+</main>
+</body>
+</html>

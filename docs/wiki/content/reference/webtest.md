@@ -6,7 +6,7 @@ tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/webtest`"
-  related: "[[Browser testing]], [[Web acceptance steps]], [[App in tests]], [[BDD suites]], [[HTTP server]]"
+  related: "[[Browser testing]], [[Web acceptance steps]], [[Lua page objects]], [[App in tests]], [[BDD suites]], [[HTTP server]]"
 ---
 
 # Web testing
@@ -299,6 +299,13 @@ element (or an element inside it), reads its action/method, and merges the
 form's defaults with the filled values. Pending fields reset after submit and
 on `Visit`. A selector that matches nothing or a form method other than GET or
 POST fails the test with a `webtest: submit form: …` message.
+
+The same `Driver`/`Element`/`Page` seam is available to Lua and Teal suites as
+the descriptor-backed `webtest` module in `hex/webtest/lua`: plain Lua page
+modules add custom methods, compose shared actions, and run over the same
+`*webtest.Client` (or a browser capability seam later). See
+[[Lua page objects]] for the module API, suite integration, and capability
+boundary.
 
 ## Failure diagnostics
 

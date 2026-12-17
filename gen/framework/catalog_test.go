@@ -16,7 +16,7 @@ import (
 func TestCatalog_listsEveryDescriptorBackedModuleInRequireOrder(t *testing.T) {
 	want := []string{
 		"ai", "bdd", "cache", "config", "db", "disk", "env", "events", "i18n",
-		"log", "policy", "queue", "search", "site",
+		"log", "policy", "queue", "search", "site", "webtest",
 	}
 
 	entries := framework.Catalog()

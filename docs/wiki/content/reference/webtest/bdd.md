@@ -6,7 +6,7 @@ tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/webtest/bdd`"
-  related: "[[Web testing]], [[Browser testing]], [[BDD suites]], [[App in tests]]"
+  related: "[[Web testing]], [[Browser testing]], [[Lua page objects]], [[BDD suites]], [[App in tests]]"
 ---
 
 # Web acceptance steps
@@ -180,7 +180,8 @@ These are current gaps, not planned behaviour:
   Assert the destination page instead (see [[Web testing]], "Redirects").
 - **Field-fill, submit, waiting, JavaScript.** This HTTP registration has no
   field-fill, form-submit, wait-for, screenshot, or browser step. Use page
-  objects (`webtest.Page`) from Go, write custom steps, or register
+  objects (`webtest.Page`) from Go, plain Lua page objects from
+  [[Lua page objects|hex/webtest/lua]], write custom steps, or register
   `hex/webtest/bdd/browser` over a `browser.Driver` ([[Browser testing]]) for
   click/fill/wait/form-submit/JavaScript steps. htmx requests are testable here
   as plain requests with the `HX-Request` header, but the DOM swap is not.

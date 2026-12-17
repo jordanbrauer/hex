@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head><title>Widgets</title></head>
+<body>
+<main class="widgets-page">
+  <h1 class="title">Widgets</h1>
+  <p class="flash">Saved {{.Name}}</p>
+  <ul class="widgets-list">
+    <li class="widget-card active">
+      <a href="/widgets/1">Write the guide</a>
+      <button data-action="edit">Edit</button>
+    </li>
+    <li class="widget-card">
+      <a href="/widgets/2">Ship it</a>
+      <button data-action="edit">Edit</button>
+    </li>
+    <li class="widget-card">
+      <a href="/widgets/3">{{.Name}}</a>
+      <button data-action="edit">Edit</button>
+    </li>
+  </ul>
+  <p class="field" data-name="name">name={{.Name}}</p>
+  <p class="field" data-name="description">description={{.Description}}</p>
+  <p class="field" data-name="csrf">csrf={{.CSRF}}</p>
+  <p class="field" data-name="status">status={{.Status}}</p>
+  <p class="field" data-name="notify">notify={{.Notify}}</p>
+  <p class="field" data-name="pinned">pinned={{.Pinned}}</p>
+  <p class="field" data-name="disabled-field">disabled-field={{.Disabled}}</p>
+</main>
+</body>
+</html>

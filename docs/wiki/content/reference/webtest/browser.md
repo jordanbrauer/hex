@@ -6,7 +6,7 @@ tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/webtest/browser`"
-  related: "[[Web testing]], [[Web acceptance steps]], [[Testing a hex app]], [[BDD suites]]"
+  related: "[[Web testing]], [[Web acceptance steps]], [[Lua page objects]], [[Testing a hex app]], [[BDD suites]]"
 ---
 
 # Browser testing
@@ -170,6 +170,9 @@ Depend on `webtest.Driver` in the constructor and the page works on both
 tiers. For browser-only actions, construct `browser.NewPage(driver, path,
 root)` instead; its portable methods behave the same and its `Find` returns a
 browser `Element` with `Click`/`WaitFor`/`Fill`/`HTML`.
+
+The same tier split is exposed to Lua page objects through `hex/webtest/lua`
+and its `CapabilityDriver` seam; see [[Lua page objects]].
 
 ## Gherkin steps
 

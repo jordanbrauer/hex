@@ -288,6 +288,40 @@ Type stub for the `site` Lua module installed by hex/site/lua/provider.
 `site.action`
 :   `function(name: string, fn: (function(context: any)), priority: integer): (boolean, string)`
 
+## webtest
+
+Type stub for the `webtest` Lua page-object module installed by hex/webtest/lua.
+
+`webtest.page`
+:   `function(path: string, root: string): (page, string)`
+
+`webtest.visit`
+:   `function(path: string): (boolean, string)`
+
+`webtest.current_path`
+:   `function(): (string, string)`
+
+`webtest.status`
+:   `function(): (integer, string)`
+
+`webtest.body`
+:   `function(): (string, string)`
+
+`webtest.find`
+:   `function(selector: string): (element, string)`
+
+`webtest.see`
+:   `function(text: string): (boolean, string)`
+
+`webtest.not_see`
+:   `function(text: string): (boolean, string)`
+
+`webtest.header`
+:   `function(name: string, value: string): (boolean, string)`
+
+`webtest.capabilities`
+:   `function(): ({string:boolean}, string)`
+
 # TYPES
 
 ## ai_usage
@@ -607,6 +641,125 @@ A table used by the `site` module.
 
 `entries`
 :   `{entry_summary}`
+
+## page
+
+A table used by the `webtest` module.
+
+`path`
+:   `function(self: page): (string, string)`
+
+`root`
+:   `function(self: page): (string, string)`
+
+`visit`
+:   `function(self: page): (page, string)`
+
+`component`
+:   `function(self: page, root: string): (page, string)`
+
+`find`
+:   `function(self: page, selector: string): (element, string)`
+
+`fill`
+:   `function(self: page, field: string, value: string): (page, string)`
+
+`submit`
+:   `function(self: page): (page, string)`
+
+`submit_form`
+:   `function(self: page, selector: string): (page, string)`
+
+`see`
+:   `function(self: page, text: string): (page, string)`
+
+`not_see`
+:   `function(self: page, text: string): (page, string)`
+
+`current_path`
+:   `function(self: page): (string, string)`
+
+`status`
+:   `function(self: page): (integer, string)`
+
+`body`
+:   `function(self: page): (string, string)`
+
+`header`
+:   `function(self: page, name: string, value: string): (page, string)`
+
+`wait_for`
+:   `function(self: page, selector: string): (page, string)`
+
+`click`
+:   `function(self: page, selector: string): (page, string)`
+
+`evaluate`
+:   `function(self: page, script: string): (any, string)`
+
+`handle_dialog`
+:   `function(self: page, accept: boolean): (page, string)`
+
+`screenshot`
+:   `function(self: page): (string, string)`
+
+`html`
+:   `function(self: page): (string, string)`
+
+## element
+
+A table used by the `webtest` module.
+
+`exists`
+:   `function(self: element): (element, string)`
+
+`does_not_exist`
+:   `function(self: element): (element, string)`
+
+`count`
+:   `function(self: element, n: integer): (element, string)`
+
+`has_text`
+:   `function(self: element, substring: string): (element, string)`
+
+`has_exact_text`
+:   `function(self: element, want: string): (element, string)`
+
+`has_class`
+:   `function(self: element, class: string): (element, string)`
+
+`has_attribute`
+:   `function(self: element, name: string): (element, string)`
+
+`has_attribute_value`
+:   `function(self: element, name: string, want: string): (element, string)`
+
+`attr`
+:   `function(self: element, name: string): (string, string)`
+
+`text`
+:   `function(self: element): (string, string)`
+
+`find`
+:   `function(self: element, selector: string): (element, string)`
+
+`first`
+:   `function(self: element): (element, string)`
+
+`nth`
+:   `function(self: element, n: integer): (element, string)`
+
+`wait_for`
+:   `function(self: element): (element, string)`
+
+`click`
+:   `function(self: element): (element, string)`
+
+`fill`
+:   `function(self: element, value: string): (element, string)`
+
+`html`
+:   `function(self: element): (string, string)`
 
 # ENVIRONMENT
 

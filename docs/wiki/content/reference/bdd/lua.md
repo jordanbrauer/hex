@@ -6,7 +6,7 @@ tags: [reference, testing, bdd, lua]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/bdd/lua`"
-  related: "[[BDD suites]], [[Lua bindings]], [[Lua runtime]], [[Web acceptance steps]], [[Testing a hex app]]"
+  related: "[[BDD suites]], [[Lua bindings]], [[Lua runtime]], [[Web acceptance steps]], [[Lua page objects]], [[Testing a hex app]]"
 ---
 
 # Lua acceptance steps
@@ -105,6 +105,10 @@ uses the FS root. `WithRoot` overrides the detected root.
   too (`features/pages/admin/list.lua` → `pages.admin.list`). A nested suite's
   own `pages/` and `actions/` also alias without the suite prefix, so
   suite-local modules shadow root ones.
+- Pages and actions are plain Lua/Teal/Fennel modules, not framework Go→Lua
+  descriptors. Install `hex/webtest/lua` with `WithModules` to drive them over
+  `webtest.Client`; see [[Lua page objects]] for the `require("webtest")`
+  surface, custom page methods, reusable actions, and capability boundary.
 - `features/**/*.d.tl` may supply a Teal declaration for a Lua page/action;
   `.tl` page/action modules type-check directly. Teal step files type-check
   against the ambient `Given`/`When`/`Then`/`Step`/`step_options` declarations,
@@ -224,7 +228,7 @@ Options:
 | `WithFeatures(patterns...)` | Override feature glob patterns for `NewSuiteFS` (relative to `fsys` root). |
 | `WithSteps(patterns...)` | Override step-file glob patterns for `NewSuiteFS` (relative to `fsys` root). |
 | `WithEnvOptions(opts...)` | Pass `hex/lua` environment options to each fresh Environment. |
-| `WithModules(modules...)` | Install descriptor-backed Lua modules before step files load (after `bdd`, the step globals, and `log`). |
+| `WithModules(modules...)` | Install descriptor-backed Lua modules before step files load (after `bdd`, the step globals, and `log`), such as [[Lua page objects|hex/webtest/lua]]. |
 | `WithSetup(fn)` | Run arbitrary setup on each fresh Environment before step files load; return an error to fail suite creation. |
 | `WithBeforeScenario` / `WithAfterScenario` / `WithBeforeStep` / `WithAfterStep` | Add Go lifecycle hooks; the Lua `state` reset always runs first. |
 | `WithTags` / `WithIgnoredTags` | Mirror the corresponding [[BDD suites]] options; pre-flight validation honours the same skip rules. |

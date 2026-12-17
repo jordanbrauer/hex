@@ -672,6 +672,25 @@ same page contract; `Client.Find`, `Client.Doc`, and
 `Selection.Underlying()` remain the HTTP-only goquery escape hatch.
 [[Web testing]] documents the full page and driver API.
 
+### Drive page objects from Lua
+
+Lua and Teal acceptance suites can reuse the same page vocabulary through
+`hex/webtest/lua`. Bind the module to a `webtest.Client` and pass it to
+`bdd/lua`'s `WithModules`; `features/pages/*.lua` and `features/actions/*.lua`
+load from the same test-owned `fs.FS` as the features and steps:
+
+```go
+suites, err := bddlua.LoadFS(t, features,
+	bddlua.WithModules(webtestlua.New(webtestlua.Bindings{Driver: client})),
+)
+```
+
+A page module calls `webtest.page(path, root?)`, adds custom methods to the
+plain table, and composes shared action modules; steps store the page in the
+per-scenario `state` table. Browser-only actions are capability-gated and
+return a clear error on HTTP. [[Lua page objects]] documents the API and
+layout.
+
 ## Write a Gherkin feature with bdd
 
 A unit test names a function; a feature names a behaviour a product person

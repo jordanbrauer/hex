@@ -30,6 +30,7 @@ import (
 	queuelua "github.com/jordanbrauer/hex/queue/lua"
 	searchlua "github.com/jordanbrauer/hex/search/lua"
 	sitelua "github.com/jordanbrauer/hex/site/lua"
+	webtestlua "github.com/jordanbrauer/hex/webtest/lua"
 )
 
 // Catalog returns the framework catalogue: one entry per descriptor-backed Lua
@@ -59,6 +60,7 @@ func Catalog() []gen.Entry {
 		{Module: func() *lua.Module { return queuelua.New(queuelua.Bindings{}) }, Target: "queue/lua/queue.d.tl"},
 		{Module: func() *lua.Module { return searchlua.New(searchlua.Bindings{}) }, Target: "search/lua/search.d.tl"},
 		{Module: func() *lua.Module { return sitelua.New(sitelua.Bindings{}) }, Target: "site/lua/site.d.tl"},
+		{Module: func() *lua.Module { return webtestlua.New(webtestlua.Bindings{}) }, Target: "webtest/lua/webtest.d.tl"},
 	}
 }
 

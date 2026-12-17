@@ -131,6 +131,10 @@ _Avoid_: WebDriver, headless client (only Chrome-family CDP is supported today).
 An explicit browser-only operation advertised by a `webtest/browser.Driver` — `wait_for`, `interactions` (click/fill), `javascript`, `dialogs`, `screenshot`, `html`. Missing capabilities return `ErrUnsupportedCapability` and browser BDD steps skip clearly instead of failing; portable actions are not capabilities.
 _Avoid_: Feature, flag, permission.
 
+**Page object** (webtest):
+A reusable test-owned page wrapper over the portable `webtest.Driver`/`webtest.Element`/`webtest.Page` seam — an ordinary Go struct or a plain Lua module/table whose custom methods compose shared action modules and return self for chaining. `hex/webtest/lua` exposes the same page API as the descriptor-backed `webtest` Lua module so one page object can run over the HTTP or browser tier; it is not a framework class system or registry and is loaded from the test-owned suite `fs.FS`, never embedded in production.
+_Avoid_: Page builder, screen, component registry.
+
 **Tracer** (telemetry):
 An OpenTelemetry tracer that emits spans for a bounded unit of work (usually one instrumented library, package, or component). Consumers request tracers by name from the provider hex/telemetry sets up.
 _Avoid_: Trace (a trace is a tree of spans, not the emitter).

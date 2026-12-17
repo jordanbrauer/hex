@@ -21,7 +21,8 @@
 //  3. Page objects and BDD/Gherkin — webtest.NewPage builds a transport-
 //     agnostic Page over a Driver (Client implements it), and
 //     hex/webtest/bdd.Register wires the standard Gherkin step vocabulary
-//     into a hex/bdd suite.
+//     into a hex/bdd suite. hex/webtest/lua exposes the same Driver/Element/
+//     Page vocabulary to Lua/Teal page objects and bdd/lua suites.
 //
 // New boots the app once (via httptest.NewServer wrapping the Echo
 // instance the web provider registers under "http"), then runs real
