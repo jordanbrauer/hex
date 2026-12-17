@@ -7,10 +7,10 @@ import (
 	glua "github.com/yuin/gopher-lua"
 
 	hexlua "github.com/jordanbrauer/hex/lua"
-	tuirepl "github.com/jordanbrauer/hex/tui/components/repl"
+	"github.com/jordanbrauer/hex/repl"
 )
 
-// Completer returns a tuirepl.Completer that inspects the Lua state's
+// Completer returns a repl.Completer that inspects the Lua state's
 // globals table to enumerate candidates. Called on every Tab key
 // press in the interactive REPL.
 //
@@ -27,19 +27,19 @@ import (
 // Only string keys on the receiver table are candidates. Numeric
 // keys, metatables, and special __index values are ignored (v1).
 //
-// Exported so embedders of tui/components/repl.Model (e.g. an app's
+// Exported so embedders of repl.Model (e.g. an app's
 // own Bubble Tea dashboard wanting the same completion the CLI REPL
 // gets) can wire it up without reimplementing globals/member
 // introspection.
-func Completer(env *hexlua.Environment) tuirepl.Completer {
-	return func(mode, input string, cursorPos int) ([]tuirepl.Candidate, int) {
+func Completer(env *hexlua.Environment) repl.Completer {
+	return func(mode, input string, cursorPos int) ([]repl.Candidate, int) {
 		if cursorPos > len(input) {
 			cursorPos = len(input)
 		}
 
 		chain, prefix, prefixStart := parseCompletionContext(input, cursorPos)
 
-		var cands []tuirepl.Candidate
+		var cands []repl.Candidate
 
 		if len(chain) == 0 {
 			cands = globalCandidates(env.L, prefix)
@@ -116,7 +116,7 @@ func isIdentChar(c byte) bool {
 // globalCandidates enumerates keys in the LState's globals table
 // (_G) whose names start with prefix. Sorted alphabetically for
 // deterministic cycling order.
-func globalCandidates(L *glua.LState, prefix string) []tuirepl.Candidate {
+func globalCandidates(L *glua.LState, prefix string) []repl.Candidate {
 	globals := L.Get(glua.GlobalsIndex).(*glua.LTable)
 
 	return tableCandidates(globals, prefix)
@@ -125,7 +125,7 @@ func globalCandidates(L *glua.LState, prefix string) []tuirepl.Candidate {
 // memberCandidates walks the receiver chain from _G and enumerates
 // string keys on the final table. Returns nil if any step of the
 // chain isn't a table (or doesn't exist).
-func memberCandidates(L *glua.LState, chain []string, prefix string) []tuirepl.Candidate {
+func memberCandidates(L *glua.LState, chain []string, prefix string) []repl.Candidate {
 	current := L.Get(glua.GlobalsIndex)
 
 	for _, name := range chain {
@@ -151,7 +151,7 @@ func memberCandidates(L *glua.LState, chain []string, prefix string) []tuirepl.C
 // tableCandidates collects string keys from tbl that start with
 // prefix and returns them as Candidates sorted alphabetically.
 // Skips keys starting with '_' (Lua convention for private / meta).
-func tableCandidates(tbl *glua.LTable, prefix string) []tuirepl.Candidate {
+func tableCandidates(tbl *glua.LTable, prefix string) []repl.Candidate {
 	var names []string
 
 	tbl.ForEach(func(k, v glua.LValue) {
@@ -177,9 +177,9 @@ func tableCandidates(tbl *glua.LTable, prefix string) []tuirepl.Candidate {
 
 	sort.Strings(names)
 
-	cands := make([]tuirepl.Candidate, 0, len(names))
+	cands := make([]repl.Candidate, 0, len(names))
 	for _, n := range names {
-		cands = append(cands, tuirepl.Candidate{Text: n})
+		cands = append(cands, repl.Candidate{Text: n})
 	}
 
 	return cands

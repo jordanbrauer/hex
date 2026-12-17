@@ -1,0 +1,12 @@
+<screen>
+  <header>
+    <hud id="hud" width="fill" height="1"/>
+  </header>
+  <body>
+    <console id="transcript" height="fill"/>
+    <console id="input" height="1"/>
+  </body>
+  <footer>
+    <keyhints id="keyhints" width="fill" height="1"/>
+  </footer>
+</screen>

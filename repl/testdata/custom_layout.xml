@@ -1,0 +1,8 @@
+<screen>
+  <header>
+    <hud id="top" width="fill" height="1"/>
+  </header>
+  <body>
+    <console id="repl" height="fill"/>
+  </body>
+</screen>

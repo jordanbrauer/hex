@@ -34,7 +34,7 @@ import (
 	hexlog "github.com/jordanbrauer/hex/log"
 	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/lua/teal"
-	tuirepl "github.com/jordanbrauer/hex/tui/components/repl"
+	"github.com/jordanbrauer/hex/repl"
 )
 
 // Mode selects the language the REPL evaluates.
@@ -134,7 +134,7 @@ type Options struct {
 	//     terminal features; suitable for pipes, tests, and any
 	//     non-TTY caller.
 	//
-	//   true — Bubble Tea program via hex/tui/components/repl,
+	//   true — Bubble Tea program via hex/repl,
 	//     giving arrow-key editing, command history, styled
 	//     output, and a scrollable viewport. Requires a real TTY;
 	//     the caller is responsible for detecting one (typically
@@ -403,7 +403,7 @@ func runScripted(env *hexlua.Environment, session *teal.Session, opts Options, p
 	}
 }
 
-// runInteractive drives the REPL through hex/tui/components/repl,
+// runInteractive drives the REPL through hex/repl,
 // a Bubble Tea component with arrow-key editing, history, styled
 // output, and Julia-style mode switching. Requires a TTY on stdin.
 //
@@ -448,18 +448,18 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 	//
 	// The mode argument comes from the TUI's current mode, so
 	// runtime language selection follows the visible prompt.
-	evaluator := func(mode, line string) tuirepl.Result {
+	evaluator := repl.EvaluatorFunc(func(mode, line string) repl.Result {
 		if isExitDirective(line) {
-			return tuirepl.Result{Exit: true}
+			return repl.Result{Exit: true}
 		}
 
 		var outBuf strings.Builder
 
 		// Redirect Lua's print AND hex/log's charm handler into the
-		// same buffer so both flow through Result.Output into
-		// scrollback via tea.Println. Otherwise print() writes to
-		// os.Stdout and log.info() writes to os.Stderr, both of
-		// which collide with Bubble Tea's active render.
+		// same buffer so both flow through Result.Output into the REPL
+		// transcript. Otherwise print() writes to os.Stdout and
+		// log.info() writes to os.Stderr, both of which collide with
+		// Bubble Tea's active render.
 		origStdout := env.Stdout()
 		env.SetStdout(&outBuf)
 		defer env.SetStdout(origStdout)
@@ -487,7 +487,7 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 
 		if err := evalLine(env, &outBuf, line, lang, sess); err != nil {
 			if isIncompleteError(err, lang) {
-				return tuirepl.Result{Incomplete: true}
+				return repl.Result{Incomplete: true}
 			}
 
 			msg := trimTraceback(err.Error())
@@ -499,20 +499,21 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 				}
 			}
 
-			return tuirepl.Result{Output: strings.TrimRight(outBuf.String(), "\n"), Err: errText}
+			return repl.Result{Output: strings.TrimRight(outBuf.String(), "\n"), Err: errText}
 		}
 
-		return tuirepl.Result{Output: strings.TrimRight(outBuf.String(), "\n")}
-	}
+		return repl.Result{Output: strings.TrimRight(outBuf.String(), "\n")}
+	})
 
 	modes := replModes(appName, defaultMode)
 
-	model := tuirepl.New(tuirepl.Options{
+	model := repl.New(repl.Options{
 		Banner:       banner,
 		Evaluator:    evaluator,
 		Completer:    Completer(env),
 		Modes:        modes,
 		HistoryLimit: 1000,
+		AppName:      appName,
 	})
 
 	// Load persisted history from disk. Failure is silent — first
@@ -522,10 +523,9 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 		model = model.SetHistory(hist)
 	}
 
-	// Inline mode (no alt-screen): the model only renders the input
-	// line via View, and pushes everything else into the terminal's
-	// scrollback via tea.Println. This keeps native scroll, mouse
-	// selection, and shell history working without hijacking them.
+	// Inline mode (no alt-screen): the compact component renders the
+	// transcript/prompt/input view without hijacking the terminal's
+	// scrollback.
 	prog := tea.NewProgram(model)
 
 	finalModel, err := prog.Run()
@@ -533,7 +533,7 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 	// Persist whatever history the final model accumulated. Save on
 	// error too — the user's typing shouldn't vanish because their
 	// script threw. Failure to save is again silent (best-effort).
-	if fm, ok := finalModel.(tuirepl.Model); ok {
+	if fm, ok := finalModel.(repl.Model); ok {
 		_ = SaveHistory(appName, fm.History())
 	}
 
@@ -543,8 +543,8 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 // replModes returns the three REPL modes in default-first order: the first
 // entry is what the user started with, and what Backspace-at-empty returns
 // them to. Ordering the rest only affects display.
-func replModes(appName string, defaultMode Mode) []tuirepl.Mode {
-	tealMode := tuirepl.Mode{
+func replModes(appName string, defaultMode Mode) []repl.Mode {
+	tealMode := repl.Mode{
 		Name:               "teal",
 		Activator:          't',
 		Prompt:             appName + "(tl)> ",
@@ -552,7 +552,7 @@ func replModes(appName string, defaultMode Mode) []tuirepl.Mode {
 		PromptColor:        lipgloss.Color("#3e8b9b"),
 	}
 
-	luaMode := tuirepl.Mode{
+	luaMode := repl.Mode{
 		Name:               "lua",
 		Activator:          'l',
 		Prompt:             appName + "(lua)> ",
@@ -562,7 +562,7 @@ func replModes(appName string, defaultMode Mode) []tuirepl.Mode {
 
 	// Fennel mode: Lisp-flavoured Lua compiler. Prompt in Fennel's
 	// signature cream (#fef3d7).
-	fennelMode := tuirepl.Mode{
+	fennelMode := repl.Mode{
 		Name:               "fennel",
 		Activator:          'f',
 		Prompt:             appName + "(fnl)> ",
@@ -573,14 +573,14 @@ func replModes(appName string, defaultMode Mode) []tuirepl.Mode {
 	// The FIRST mode in the slice is the default — what the user
 	// started with, and what Backspace-at-empty returns them to.
 	// Ordering the rest doesn't matter for logic, only display.
-	var modes []tuirepl.Mode
+	var modes []repl.Mode
 	switch defaultMode {
 	case ModeLua:
-		modes = []tuirepl.Mode{luaMode, tealMode, fennelMode}
+		modes = []repl.Mode{luaMode, tealMode, fennelMode}
 	case ModeFennel:
-		modes = []tuirepl.Mode{fennelMode, tealMode, luaMode}
+		modes = []repl.Mode{fennelMode, tealMode, luaMode}
 	default:
-		modes = []tuirepl.Mode{tealMode, luaMode, fennelMode}
+		modes = []repl.Mode{tealMode, luaMode, fennelMode}
 	}
 
 	return modes

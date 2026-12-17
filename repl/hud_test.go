@@ -1,0 +1,222 @@
+package repl_test
+
+import (
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/jordanbrauer/hex/repl"
+)
+
+// fakeCatalog tracks model/action metadata reads without touching a database.
+type fakeCatalog struct {
+	models  int
+	actions int
+	calls   int
+}
+
+func (c *fakeCatalog) ModelCount() int {
+	c.calls++
+
+	return c.models
+}
+
+func (c *fakeCatalog) ActionCount() int {
+	return c.actions
+}
+
+func TestHUD_defaultSegmentsShowAppEnvModeAndCatalogCounts(t *testing.T) {
+	catalog := &fakeCatalog{models: 4, actions: 11}
+
+	m := repl.New(repl.Options{
+		AppName:   "warehouse",
+		Env:       "production",
+		Modes:     []repl.Mode{{Name: "teal", Activator: 't', Prompt: "tl> "}},
+		Catalog:   catalog,
+		ViewMode:  repl.ViewFull,
+		Width:     100,
+		Height:    8,
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	view := plainView(m)
+	for _, want := range []string{
+		"app: warehouse",
+		"env: production",
+		"mode: teal",
+		"models: 4",
+		"actions: 11",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("full HUD missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestHUD_compactHidesHUDAndDoesNotReadCatalog(t *testing.T) {
+	catalog := &fakeCatalog{models: 2, actions: 5}
+
+	m := repl.New(repl.Options{
+		AppName:   "warehouse",
+		Env:       "local",
+		Catalog:   catalog,
+		Width:     80,
+		Height:    10,
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	view := plainView(m)
+	if strings.Contains(view, "app: warehouse") || strings.Contains(view, "models:") {
+		t.Errorf("compact view should hide HUD:\n%s", view)
+	}
+
+	if catalog.calls != 0 {
+		t.Errorf("compact view should not read catalog metadata, calls = %d", catalog.calls)
+	}
+
+	m = press(t, m, tea.KeyCtrlO)
+	full := plainView(m)
+
+	if !strings.Contains(full, "models: 2") {
+		t.Errorf("full view should show catalog counts:\n%s", full)
+	}
+
+	if catalog.calls == 0 {
+		t.Errorf("full view should read catalog metadata")
+	}
+
+	m = press(t, m, tea.KeyCtrlO)
+	if strings.Contains(plainView(m), "models:") {
+		t.Errorf("compact toggle should hide HUD again:\n%s", plainView(m))
+	}
+}
+
+func TestHUD_noCatalogOmitsCounts(t *testing.T) {
+	m := repl.New(repl.Options{
+		AppName:   "warehouse",
+		Env:       "local",
+		ViewMode:  repl.ViewFull,
+		Width:     80,
+		Height:    8,
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	view := plainView(m)
+	if strings.Contains(view, "models:") || strings.Contains(view, "actions:") {
+		t.Errorf("HUD without catalog should omit counts:\n%s", view)
+	}
+}
+
+func TestHUD_modeSegmentTracksActiveMode(t *testing.T) {
+	m := repl.New(repl.Options{
+		AppName: "warehouse",
+		Modes: []repl.Mode{
+			{Name: "teal", Activator: 't', Prompt: "tl> "},
+			{Name: "lua", Activator: 'l', Prompt: "lua> "},
+		},
+		ViewMode:  repl.ViewFull,
+		Width:     80,
+		Height:    8,
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	if view := plainView(m); !strings.Contains(view, "mode: teal") {
+		t.Fatalf("initial HUD missing mode: teal:\n%s", view)
+	}
+
+	m = press(t, m, tea.KeyRunes, 'l')
+
+	if view := plainView(m); !strings.Contains(view, "mode: lua") {
+		t.Errorf("HUD did not follow mode switch:\n%s", view)
+	}
+}
+
+func TestHUD_customRegistryOverridesAndExtendsSegments(t *testing.T) {
+	custom := repl.NewHUDRegistry()
+
+	err := custom.Register(repl.HUDSegment{
+		Name: "mode",
+		Render: func(ctx repl.HUDContext) string {
+			return "custom-mode: " + ctx.Mode
+		},
+	})
+	if err != nil {
+		t.Fatalf("register override: %v", err)
+	}
+
+	err = custom.Register(repl.HUDSegment{
+		Name: "widgets",
+		Render: func(ctx repl.HUDContext) string {
+			return "widgets: 9"
+		},
+	})
+	if err != nil {
+		t.Fatalf("register custom: %v", err)
+	}
+
+	m := repl.New(repl.Options{
+		AppName:   "shop",
+		Env:       "local",
+		Modes:     []repl.Mode{{Name: "teal", Prompt: "tl> "}},
+		HUD:       custom,
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	view := strings.Join(strings.Split(plainView(m.SetViewMode(repl.ViewFull)), "\n"), "\n")
+	if !strings.Contains(view, "custom-mode: teal") {
+		t.Errorf("custom override segment missing:\n%s", view)
+	}
+
+	if !strings.Contains(view, "widgets: 9") {
+		t.Errorf("custom segment missing:\n%s", view)
+	}
+
+	if strings.Count(view, "mode: teal") != 1 {
+		t.Errorf("overridden default segment should not also render:\n%s", view)
+	}
+
+	if !strings.Contains(view, "app: shop") || !strings.Contains(view, "env: local") {
+		t.Errorf("missing built-in segments should be added:\n%s", view)
+	}
+}
+
+func TestHUD_registryValidationAndRuntimeRegistration(t *testing.T) {
+	r := repl.NewHUDRegistry()
+
+	if err := r.Register(repl.HUDSegment{Render: func(repl.HUDContext) string { return "x" }}); err == nil {
+		t.Error("empty segment name should fail")
+	}
+
+	if err := r.Register(repl.HUDSegment{Name: "x"}); err == nil {
+		t.Error("nil segment renderer should fail")
+	}
+
+	if err := r.Register(repl.HUDSegment{Name: "x", Render: func(repl.HUDContext) string { return "x" }}); err != nil {
+		t.Fatalf("valid segment: %v", err)
+	}
+
+	if err := r.Register(repl.HUDSegment{Name: "x", Render: func(repl.HUDContext) string { return "y" }}); err == nil {
+		t.Error("duplicate segment name should fail")
+	}
+
+	m := repl.New(repl.Options{
+		ViewMode:  repl.ViewFull,
+		Width:     80,
+		Height:    8,
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	if err := m.HUD().Register(repl.HUDSegment{
+		Name: "runtime",
+		Render: func(repl.HUDContext) string {
+			return "runtime: ok"
+		},
+	}); err != nil {
+		t.Fatalf("runtime register: %v", err)
+	}
+
+	if view := plainView(m); !strings.Contains(view, "runtime: ok") {
+		t.Errorf("runtime HUD segment not rendered:\n%s", view)
+	}
+}

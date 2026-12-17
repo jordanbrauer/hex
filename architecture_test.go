@@ -22,9 +22,7 @@ type architectureMetric struct {
 
 // architectureExceptions records intentional boundary exceptions. Keep every
 // entry explicit and justified; remove it when the composition seam is fixed.
-var architectureExceptions = map[string]string{
-	"lua/repl": "REPL presentation uses tui/components/repl",
-}
+var architectureExceptions = map[string]string{}
 
 // TestArchitecture_couplingAndBoundaries enforces doc-12's package boundary
 // rules and reports the internal coupling baseline.
@@ -105,6 +103,21 @@ func checkArchitectureRules(t *testing.T, internal map[string][]string) {
 			}
 
 			continue
+		case rel == "repl":
+			for _, dep := range deps {
+				if dep != "tui" && dep != "tui/markup" {
+					t.Errorf("repl core may only import tui/tui/markup internally; imports: %v", deps)
+				}
+			}
+
+			continue
+		case rel == "tui" || strings.HasPrefix(rel, "tui/"):
+			for _, dep := range deps {
+				top := topLevel(dep)
+				if top == "repl" || top == "lua" || top == "model" {
+					t.Errorf("%s must stay generic; imports %s", rel, dep)
+				}
+			}
 		}
 
 		for _, dep := range deps {

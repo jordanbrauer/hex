@@ -1,96 +1,21 @@
 package repl_test
 
 import (
-	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/jordanbrauer/hex/tui/components/repl"
+	"github.com/jordanbrauer/hex/repl"
 )
 
-// ansiEscape matches the SGR sequences lipgloss emits when a colour
-// profile is active. Tests assert on the text users see, not on styling.
-var ansiEscape = regexp.MustCompile("\x1b\\[[0-9;]*m")
-
-// stripStyles returns the plain text View renders.
-func stripStyles(s string) string { return ansiEscape.ReplaceAllString(s, "") }
-
-// inputValue reads the text currently in the model's input line.
-//
-// View() is the exported rendering of the prompt line: prompt + input +
-// the cursor cell, which is a trailing space when the cursor sits at the
-// end of the line. Every case here types at the end, so dropping the
-// final cursor cell recovers the input exactly.
-func inputValue(t *testing.T, m repl.Model, prompt string) string {
+func echoModel(t *testing.T) repl.Model {
 	t.Helper()
 
-	view := stripStyles(m.View())
-
-	after, ok := strings.CutPrefix(view, prompt)
-	if !ok {
-		t.Fatalf("View() = %q, want it to start with prompt %q", view, prompt)
-	}
-
-	return strings.TrimSuffix(after, " ")
-}
-
-// emittedQuit reports whether running cmd (or anything a Batch/Sequence
-// bundles) resolves to tea.QuitMsg — the public signal that the program
-// should exit. Bubble Tea's sequence message type is unexported, so the
-// bundle is walked via reflection instead of by naming its type.
-func emittedQuit(cmd tea.Cmd) bool {
-	if cmd == nil {
-		return false
-	}
-
-	return messageQuits(cmd())
-}
-
-func messageQuits(msg tea.Msg) bool {
-	if _, ok := msg.(tea.QuitMsg); ok {
-		return true
-	}
-
-	value := reflect.ValueOf(msg)
-	if value.Kind() != reflect.Slice {
-		return false
-	}
-
-	for i := range value.Len() {
-		sub, ok := value.Index(i).Interface().(tea.Cmd)
-		if ok && emittedQuit(sub) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// press sends a KeyMsg through Update and returns the new model.
-func press(t *testing.T, m repl.Model, key tea.KeyType, runes ...rune) repl.Model {
-	t.Helper()
-
-	msg := tea.KeyMsg{Type: key}
-	if len(runes) > 0 {
-		msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: runes}
-	}
-
-	newModel, _ := m.Update(msg)
-
-	return newModel.(repl.Model)
-}
-
-func typeString(t *testing.T, m repl.Model, s string) repl.Model {
-	t.Helper()
-
-	for _, r := range s {
-		m = press(t, m, tea.KeyRunes, r)
-	}
-
-	return m
+	return repl.New(repl.Options{
+		Prompt:    "> ",
+		Evaluator: repl.EchoEvaluator(),
+	})
 }
 
 func TestEvaluatorCalledOnEnter(t *testing.T) {
@@ -98,11 +23,11 @@ func TestEvaluatorCalledOnEnter(t *testing.T) {
 
 	m := repl.New(repl.Options{
 		Prompt: "> ",
-		Evaluator: func(mode, line string) repl.Result {
+		Evaluator: repl.EvaluatorFunc(func(mode, line string) repl.Result {
 			received = line
 
 			return repl.Result{Output: "ok"}
-		},
+		}),
 	})
 
 	m = typeString(t, m, "hello")
@@ -116,19 +41,18 @@ func TestEvaluatorCalledOnEnter(t *testing.T) {
 		t.Errorf("submissions = %v, want [hello]", got)
 	}
 
-	joined := strings.Join(m.Echoes(), "\n")
-	if !strings.Contains(joined, "ok") {
+	if joined := strings.Join(m.Echoes(), "\n"); !strings.Contains(joined, "ok") {
 		t.Errorf("echoes missing evaluator output:\n%s", joined)
 	}
 }
 
 func TestEmptyLineNotSubmitted(t *testing.T) {
 	m := repl.New(repl.Options{
-		Evaluator: func(mode, line string) repl.Result {
+		Evaluator: repl.EvaluatorFunc(func(mode, line string) repl.Result {
 			t.Errorf("evaluator called with empty line: %q", line)
 
 			return repl.Result{}
-		},
+		}),
 	})
 
 	m = press(t, m, tea.KeyEnter)
@@ -140,19 +64,15 @@ func TestEmptyLineNotSubmitted(t *testing.T) {
 
 func TestExitResultQuits(t *testing.T) {
 	m := repl.New(repl.Options{
-		Evaluator: func(mode, line string) repl.Result {
+		Evaluator: repl.EvaluatorFunc(func(mode, line string) repl.Result {
 			return repl.Result{Exit: true}
-		},
+		}),
 	})
 
 	m = typeString(t, m, "exit")
 
 	newModel, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = newModel.(repl.Model)
-
-	if cmd == nil {
-		t.Fatal("expected tea.Cmd (batch with tea.Quit)")
-	}
 
 	if !emittedQuit(cmd) {
 		t.Error("exit result should schedule tea.Quit")
@@ -164,27 +84,19 @@ func TestExitResultQuits(t *testing.T) {
 }
 
 func TestCtrlDQuits(t *testing.T) {
-	m := repl.New(repl.Options{
-		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
-	})
+	m := echoModel(t)
 
-	newModel, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
-	_ = newModel.(repl.Model)
-
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
 	if !emittedQuit(cmd) {
 		t.Error("Ctrl+D should return tea.Quit")
 	}
 }
 
 func TestHistoryUpDown(t *testing.T) {
-	m := repl.New(repl.Options{
-		Prompt:    "> ",
-		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
-	})
+	m := echoModel(t)
 
 	for _, line := range []string{"one", "two", "three"} {
-		m = typeString(t, m, line)
-		m = press(t, m, tea.KeyEnter)
+		m = submitLine(t, m, line)
 	}
 
 	if got := len(m.History()); got != 3 {
@@ -214,29 +126,18 @@ func TestHistoryUpDown(t *testing.T) {
 	}
 }
 
-func TestBannerEmittedOnFirstUpdate(t *testing.T) {
-	m := repl.New(repl.Options{
-		Banner:    "welcome",
-		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
-	})
-
-	// Trigger any Update — even a no-op key.
-	m = press(t, m, tea.KeyRunes, 'x')
-
-	echoes := strings.Join(m.Echoes(), "\n")
-	if !strings.Contains(echoes, "welcome") {
-		t.Errorf("banner not emitted:\n%s", echoes)
-	}
-}
-
 func TestBannerEmittedOnce(t *testing.T) {
 	m := repl.New(repl.Options{
 		Banner:    "welcome",
-		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
+		Evaluator: repl.EchoEvaluator(),
 	})
 
 	m = press(t, m, tea.KeyRunes, 'x')
 	firstEchoes := len(m.Echoes())
+
+	if !strings.Contains(strings.Join(m.Echoes(), "\n"), "welcome") {
+		t.Fatalf("banner not emitted: %v", m.Echoes())
+	}
 
 	m = press(t, m, tea.KeyRunes, 'y')
 	if len(m.Echoes()) != firstEchoes {
@@ -247,12 +148,11 @@ func TestBannerEmittedOnce(t *testing.T) {
 func TestHistoryLimit(t *testing.T) {
 	m := repl.New(repl.Options{
 		HistoryLimit: 2,
-		Evaluator:    func(mode, line string) repl.Result { return repl.Result{} },
+		Evaluator:    repl.EchoEvaluator(),
 	})
 
 	for _, line := range []string{"a", "b", "c"} {
-		m = typeString(t, m, line)
-		m = press(t, m, tea.KeyEnter)
+		m = submitLine(t, m, line)
 	}
 
 	history := m.History()
@@ -265,19 +165,26 @@ func TestHistoryLimit(t *testing.T) {
 	}
 }
 
+func TestSetHistoryRestoresAndNavigates(t *testing.T) {
+	m := echoModel(t).SetHistory([]string{"saved"})
+	m = press(t, m, tea.KeyUp)
+
+	if got := inputValue(t, m, "> "); got != "saved" {
+		t.Errorf("restored history Up: got %q, want saved", got)
+	}
+}
+
 func TestErrorResultRenders(t *testing.T) {
 	m := repl.New(repl.Options{
-		Evaluator: func(mode, line string) repl.Result {
+		Evaluator: repl.EvaluatorFunc(func(mode, line string) repl.Result {
 			return repl.Result{Err: "boom"}
-		},
+		}),
 	})
 
-	m = typeString(t, m, "bad")
-	m = press(t, m, tea.KeyEnter)
+	m = submitLine(t, m, "bad")
 
-	echoes := strings.Join(m.Echoes(), "\n")
-	if !strings.Contains(echoes, "boom") {
-		t.Errorf("error not echoed:\n%s", echoes)
+	if !strings.Contains(plainView(m), "boom") {
+		t.Errorf("error not rendered:\n%s", plainView(m))
 	}
 }
 
@@ -289,11 +196,11 @@ func TestModes_activatorSwitchesMode(t *testing.T) {
 			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
 			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
 		},
-		Evaluator: func(mode, line string) repl.Result {
+		Evaluator: repl.EvaluatorFunc(func(mode, line string) repl.Result {
 			seen = append(seen, mode+":"+line)
 
 			return repl.Result{}
-		},
+		}),
 	})
 
 	if got := m.CurrentMode(); got != "teal" {
@@ -309,8 +216,7 @@ func TestModes_activatorSwitchesMode(t *testing.T) {
 		t.Errorf("activator rune should not be inserted; input = %q", got)
 	}
 
-	m = typeString(t, m, "x=1")
-	press(t, m, tea.KeyEnter)
+	m = submitLine(t, m, "x=1")
 
 	if len(seen) != 1 || seen[0] != "lua:x=1" {
 		t.Errorf("evaluator saw %v, want [lua:x=1]", seen)
@@ -323,7 +229,7 @@ func TestModes_activatorIgnoredMidInput(t *testing.T) {
 			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
 			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
 		},
-		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
+		Evaluator: repl.EchoEvaluator(),
 	})
 
 	m = press(t, m, tea.KeyRunes, 'x')
@@ -344,7 +250,7 @@ func TestModes_backspaceReturnsToDefault(t *testing.T) {
 			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
 			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
 		},
-		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
+		Evaluator: repl.EchoEvaluator(),
 	})
 
 	m = press(t, m, tea.KeyRunes, 'l')
@@ -364,7 +270,7 @@ func TestModes_backspaceMidInputDoesNotSwitchMode(t *testing.T) {
 			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
 			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
 		},
-		Evaluator: func(mode, line string) repl.Result { return repl.Result{} },
+		Evaluator: repl.EchoEvaluator(),
 	})
 
 	m = press(t, m, tea.KeyRunes, 'l')
@@ -386,7 +292,7 @@ func TestContinuation_incompleteBuffersAndSwitchesPrompt(t *testing.T) {
 	m := repl.New(repl.Options{
 		Prompt:             "> ",
 		ContinuationPrompt: ". ",
-		Evaluator: func(_, line string) repl.Result {
+		Evaluator: repl.EvaluatorFunc(func(_, line string) repl.Result {
 			seen = append(seen, line)
 
 			if !strings.Contains(line, "end") {
@@ -394,38 +300,31 @@ func TestContinuation_incompleteBuffersAndSwitchesPrompt(t *testing.T) {
 			}
 
 			return repl.Result{Output: "done"}
-		},
+		}),
 	})
 
-	// First line: incomplete
-	m = typeString(t, m, "function foo()")
-	m = press(t, m, tea.KeyEnter)
+	m = submitLine(t, m, "function foo()")
 
 	if !m.InContinuation() {
 		t.Fatalf("expected InContinuation after incomplete submit")
 	}
 
-	if view := m.View(); !strings.Contains(view, ". ") {
+	if view := plainView(m); !strings.Contains(view, ". ") {
 		t.Errorf("prompt should be continuation '. ', view: %q", view)
 	}
 
-	// Second line: still incomplete
-	m = typeString(t, m, "  print(1)")
-	m = press(t, m, tea.KeyEnter)
+	m = submitLine(t, m, "  print(1)")
 
 	if !m.InContinuation() {
 		t.Fatalf("still expected InContinuation after second incomplete line")
 	}
 
-	// Third line: complete
-	m = typeString(t, m, "end")
-	m = press(t, m, tea.KeyEnter)
+	m = submitLine(t, m, "end")
 
 	if m.InContinuation() {
 		t.Errorf("should have exited continuation after 'end'")
 	}
 
-	// Evaluator saw 3 calls with progressively longer joined buffers.
 	if len(seen) != 3 {
 		t.Fatalf("evaluator calls = %d, want 3: %v", len(seen), seen)
 	}
@@ -438,8 +337,6 @@ func TestContinuation_incompleteBuffersAndSwitchesPrompt(t *testing.T) {
 		t.Errorf("seen[2] = %q, want %q", seen[2], want)
 	}
 
-	// Submissions and history record the full multi-line entry as
-	// one item.
 	if got := m.Submissions(); len(got) != 1 || got[0] != seen[2] {
 		t.Errorf("submissions = %v, want [%q]", got, seen[2])
 	}
@@ -448,19 +345,17 @@ func TestContinuation_incompleteBuffersAndSwitchesPrompt(t *testing.T) {
 func TestContinuation_ctrlCAborts(t *testing.T) {
 	m := repl.New(repl.Options{
 		Prompt: "> ",
-		Evaluator: func(_, _ string) repl.Result {
+		Evaluator: repl.EvaluatorFunc(func(_, _ string) repl.Result {
 			return repl.Result{Incomplete: true}
-		},
+		}),
 	})
 
-	m = typeString(t, m, "function foo()")
-	m = press(t, m, tea.KeyEnter)
+	m = submitLine(t, m, "function foo()")
 
 	if !m.InContinuation() {
 		t.Fatalf("expected continuation state")
 	}
 
-	// Ctrl+C aborts the continuation without quitting.
 	newModel, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	m = newModel.(repl.Model)
 
@@ -474,14 +369,9 @@ func TestContinuation_ctrlCAborts(t *testing.T) {
 }
 
 func TestContinuation_ctrlCOutsideContinuationStillQuits(t *testing.T) {
-	m := repl.New(repl.Options{
-		Prompt:    "> ",
-		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
-	})
+	m := echoModel(t)
 
-	newModel, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
-	_ = newModel.(repl.Model)
-
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	if !emittedQuit(cmd) {
 		t.Errorf("Ctrl+C outside continuation should return tea.Quit")
 	}
@@ -497,13 +387,12 @@ func TestContinuation_modePromptUsedInMultiModeSetup(t *testing.T) {
 				ContinuationPrompt: "teal. ",
 			},
 		},
-		Evaluator: func(_, _ string) repl.Result { return repl.Result{Incomplete: true} },
+		Evaluator: repl.EvaluatorFunc(func(_, _ string) repl.Result { return repl.Result{Incomplete: true} }),
 	})
 
-	m = typeString(t, m, "function foo()")
-	m = press(t, m, tea.KeyEnter)
+	m = submitLine(t, m, "function foo()")
 
-	if view := m.View(); !strings.Contains(view, "teal. ") {
+	if view := plainView(m); !strings.Contains(view, "teal. ") {
 		t.Errorf("expected mode's ContinuationPrompt in view, got %q", view)
 	}
 }
@@ -511,7 +400,7 @@ func TestContinuation_modePromptUsedInMultiModeSetup(t *testing.T) {
 func TestCompletion_singleMatchInserts(t *testing.T) {
 	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Evaluator: repl.EchoEvaluator(),
 		Completer: func(_, input string, cursor int) ([]repl.Candidate, int) {
 			return []repl.Candidate{{Text: "query"}}, 0
 		},
@@ -530,7 +419,7 @@ func TestCompletion_cyclesOnRepeatedTab(t *testing.T) {
 
 	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Evaluator: repl.EchoEvaluator(),
 		Completer: func(_, input string, cursor int) ([]repl.Candidate, int) {
 			return cands, 0
 		},
@@ -553,7 +442,6 @@ func TestCompletion_cyclesOnRepeatedTab(t *testing.T) {
 		t.Errorf("third tab: %q, want quit", got)
 	}
 
-	// Wraps around.
 	m = press(t, m, tea.KeyTab)
 	if got := inputValue(t, m, "> "); got != "query" {
 		t.Errorf("fourth tab (wrap): %q, want query", got)
@@ -565,7 +453,7 @@ func TestCompletion_shiftTabCyclesBackward(t *testing.T) {
 
 	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Evaluator: repl.EchoEvaluator(),
 		Completer: func(_, _ string, _ int) ([]repl.Candidate, int) {
 			return cands, 0
 		},
@@ -585,12 +473,9 @@ func TestCompletion_shiftTabCyclesBackward(t *testing.T) {
 }
 
 func TestCompletion_prefixReplacement(t *testing.T) {
-	// Completer returns a prefixStart into an existing input string:
-	// input="db.q" cursor=4 → prefixStart=3 (after the '.') means
-	// candidates replace "q" only, not the whole thing.
 	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Evaluator: repl.EchoEvaluator(),
 		Completer: func(_, input string, cursor int) ([]repl.Candidate, int) {
 			return []repl.Candidate{{Text: "query"}, {Text: "queryOne"}}, 3
 		},
@@ -614,7 +499,7 @@ func TestCompletion_typingAfterTabCommitsAndResets(t *testing.T) {
 
 	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Evaluator: repl.EchoEvaluator(),
 		Completer: func(_, _ string, _ int) ([]repl.Candidate, int) {
 			calls++
 
@@ -629,8 +514,6 @@ func TestCompletion_typingAfterTabCommitsAndResets(t *testing.T) {
 		t.Fatalf("first tab: %q", got)
 	}
 
-	// Typing a character breaks the cycle: the next Tab starts a fresh
-	// completion against the new prefix instead of cycling.
 	m = typeString(t, m, "z")
 
 	if got := inputValue(t, m, "> "); got != "queryz" {
@@ -653,7 +536,7 @@ func TestCompletion_emptyCandidatesIsNoOp(t *testing.T) {
 
 	m := repl.New(repl.Options{
 		Prompt:    "> ",
-		Evaluator: func(_, _ string) repl.Result { return repl.Result{} },
+		Evaluator: repl.EchoEvaluator(),
 		Completer: func(_, _ string, _ int) ([]repl.Candidate, int) {
 			calls++
 
@@ -668,7 +551,6 @@ func TestCompletion_emptyCandidatesIsNoOp(t *testing.T) {
 		t.Errorf("input should be unchanged with no candidates: %q", got)
 	}
 
-	// No cycle started: the next Tab asks the completer again.
 	m = press(t, m, tea.KeyTab)
 
 	if calls != 2 {
@@ -680,26 +562,204 @@ func TestCompletion_emptyCandidatesIsNoOp(t *testing.T) {
 	}
 }
 
-func TestViewIsOnlyPromptLine(t *testing.T) {
+func TestView_compactShowsTranscriptPromptAndInput(t *testing.T) {
 	m := repl.New(repl.Options{
 		Prompt:    "> ",
 		Banner:    "welcome",
-		Evaluator: func(_, _ string) repl.Result { return repl.Result{Output: "ok"} },
+		Evaluator: repl.EchoEvaluator(),
 	})
 
-	m = typeString(t, m, "hi")
-	m = press(t, m, tea.KeyEnter)
+	m = submitLine(t, m, "hi")
 
-	view := m.View()
-	if strings.Contains(view, "welcome") {
-		t.Errorf("View should NOT contain banner; that goes to scrollback via tea.Println. View:\n%s", view)
+	view := plainView(m)
+	lines := strings.Split(view, "\n")
+
+	if len(lines) < 3 {
+		t.Fatalf("compact view should include transcript and input; got:\n%s", view)
 	}
 
-	if strings.Contains(view, "ok") {
-		t.Errorf("View should NOT contain evaluator output. View:\n%s", view)
+	if !strings.Contains(view, "welcome") {
+		t.Errorf("compact view missing banner:\n%s", view)
 	}
 
-	if !strings.Contains(view, "> ") {
-		t.Errorf("View missing prompt:\n%s", view)
+	if !strings.Contains(view, "hi") {
+		t.Errorf("compact view missing echoed input/output:\n%s", view)
+	}
+
+	if got := inputValue(t, m, "> "); got != "" {
+		t.Errorf("input should be empty after submit, got %q", got)
+	}
+}
+
+func TestModel_satisfiesTeaModelAndEmbedsInHost(t *testing.T) {
+	child := repl.New(repl.Options{Evaluator: repl.EchoEvaluator()})
+
+	var model tea.Model = child
+	if model.Init() == nil {
+		t.Error("focused component Init should return blink cmd")
+	}
+
+	host := hostModel{repl: child}
+	host.repl = typeString(t, host.repl, "a")
+	host.repl = press(t, host.repl, tea.KeyEnter)
+
+	if !strings.Contains(stripStyles(host.View()), "a") {
+		t.Errorf("embedded component view missing transcript: %q", host.View())
+	}
+}
+
+type hostModel struct {
+	repl repl.Model
+	seen int
+}
+
+func (h hostModel) Init() tea.Cmd { return h.repl.Init() }
+
+func (h hostModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, ok := msg.(tea.KeyMsg); ok {
+		h.seen++
+	}
+
+	next, cmd := h.repl.Update(msg)
+	h.repl = next.(repl.Model)
+
+	return h, cmd
+}
+
+func (h hostModel) View() string { return h.repl.View() }
+
+func TestFocusBlur_controlsKeyHandling(t *testing.T) {
+	m := repl.New(repl.Options{
+		Prompt:    "> ",
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	if !m.Focused() {
+		t.Fatal("new component should be focused")
+	}
+
+	m.Blur()
+
+	if m.Focused() {
+		t.Fatal("Blur should clear focused state")
+	}
+
+	m = typeString(t, m, "ignored")
+	if got := inputValue(t, m, "> "); got != "" {
+		t.Errorf("blurred component should ignore keys, input = %q", got)
+	}
+
+	m = sendSize(t, m, 30, 10)
+	if w, h := m.Size(); w != 30 || h != 10 {
+		t.Errorf("blurred component should still handle window size: got %dx%d", w, h)
+	}
+
+	cmd := m.Focus()
+
+	if !m.Focused() {
+		t.Fatal("Focus should set focused state")
+	}
+
+	if cmd == nil {
+		t.Error("Focus should return a blink cmd")
+	}
+
+	m = typeString(t, m, "ok")
+	if got := inputValue(t, m, "> "); got != "ok" {
+		t.Errorf("focused component should accept keys, input = %q", got)
+	}
+}
+
+func TestWindowSize_clipsCompactTranscriptAndTracksSize(t *testing.T) {
+	m := repl.New(repl.Options{
+		Prompt:    "> ",
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	for _, line := range []string{"one", "two", "three", "four", "five"} {
+		m = submitLine(t, m, line)
+	}
+
+	m = sendSize(t, m, 24, 4)
+
+	if w, h := m.Size(); w != 24 || h != 4 {
+		t.Fatalf("Size = %dx%d, want 24x4", w, h)
+	}
+
+	lines := strings.Split(plainView(m), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("compact view lines = %d, want 4:\n%s", len(lines), plainView(m))
+	}
+
+	if !strings.Contains(lines[3], "> ") {
+		t.Errorf("last line should be prompt/input, got %q", lines[3])
+	}
+
+	if strings.Contains(plainView(m), "one") || strings.Contains(plainView(m), "two") {
+		t.Errorf("expected oldest transcript lines to be clipped:\n%s", plainView(m))
+	}
+
+	if !strings.Contains(plainView(m), "five") {
+		t.Errorf("newest transcript content should remain visible:\n%s", plainView(m))
+	}
+}
+
+func TestViewToggle_ctrlOTogglesCompactAndFull(t *testing.T) {
+	m := repl.New(repl.Options{
+		Prompt:    "> ",
+		AppName:   "myapp",
+		Env:       "local",
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	if got := m.ViewMode(); got != repl.ViewCompact {
+		t.Fatalf("initial view mode = %v, want compact", got)
+	}
+
+	initial := plainView(m)
+	if strings.Contains(initial, "app: myapp") || strings.Contains(initial, "Ctrl+O") {
+		t.Errorf("compact view should hide HUD and key hints:\n%s", initial)
+	}
+
+	m = press(t, m, tea.KeyCtrlO)
+
+	if got := m.ViewMode(); got != repl.ViewFull {
+		t.Fatalf("after Ctrl+O view mode = %v, want full", got)
+	}
+
+	full := plainView(m)
+	if !strings.Contains(full, "app: myapp") || !strings.Contains(full, "env: local") {
+		t.Errorf("full view missing HUD app/env:\n%s", full)
+	}
+
+	if !strings.Contains(full, "Ctrl+O") {
+		t.Errorf("full view missing key hints:\n%s", full)
+	}
+
+	m = press(t, m, tea.KeyCtrlO)
+
+	if got := m.ViewMode(); got != repl.ViewCompact {
+		t.Fatalf("after second Ctrl+O view mode = %v, want compact", got)
+	}
+
+	if strings.Contains(plainView(m), "app: myapp") {
+		t.Errorf("compact view should hide HUD again:\n%s", plainView(m))
+	}
+}
+
+func TestAltScreenToggle_emitsAltScreenCommand(t *testing.T) {
+	m := repl.New(repl.Options{
+		Evaluator: repl.EchoEvaluator(),
+		AltScreen: true,
+	})
+
+	m, cmd := pressCmd(t, m, tea.KeyCtrlO)
+	if cmd == nil {
+		t.Fatal("full toggle with AltScreen should return enter-alt-screen cmd")
+	}
+
+	m, cmd = pressCmd(t, m, tea.KeyCtrlO)
+	if cmd == nil {
+		t.Fatal("compact toggle with AltScreen should return exit-alt-screen cmd")
 	}
 }
