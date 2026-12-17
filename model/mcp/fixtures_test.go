@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http/httptest"
+	"reflect"
 	"sort"
 	"sync"
 	"testing"
@@ -470,6 +471,39 @@ func decodeResult(t *testing.T, res *mcplib.CallToolResult) any {
 	}
 
 	return out
+}
+
+func decodeErrorPayload(t *testing.T, res *mcplib.CallToolResult) map[string]any {
+	t.Helper()
+
+	if !res.IsError {
+		t.Fatalf("tool result IsError = false: %s", resultText(t, res))
+	}
+
+	if res.StructuredContent == nil {
+		t.Fatalf("tool error has no structured content: %s", resultText(t, res))
+	}
+
+	structuredRaw, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatalf("marshal structured content: %v", err)
+	}
+
+	var structured map[string]any
+	if err := json.Unmarshal(structuredRaw, &structured); err != nil {
+		t.Fatalf("decode structured content: %v\n%s", err, structuredRaw)
+	}
+
+	var textPayload map[string]any
+	if err := json.Unmarshal([]byte(resultText(t, res)), &textPayload); err != nil {
+		t.Fatalf("decode tool error text JSON: %v\n%s", err, resultText(t, res))
+	}
+
+	if !reflect.DeepEqual(structured, textPayload) {
+		t.Fatalf("structured content = %v, text content = %v; want equivalent payloads", structured, textPayload)
+	}
+
+	return structured
 }
 
 type mcpClient = mcpclient.Client

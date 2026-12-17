@@ -33,6 +33,7 @@ func TestArchitecture_replCoreHasNoLuaModelOrProviderImports(t *testing.T) {
 	pkg := listPackage(t, "github.com/jordanbrauer/hex/repl")
 
 	allowedInternal := map[string]bool{
+		"github.com/jordanbrauer/hex/errors":     true,
 		"github.com/jordanbrauer/hex/tui":        true,
 		"github.com/jordanbrauer/hex/tui/markup": true,
 	}
@@ -46,7 +47,7 @@ func TestArchitecture_replCoreHasNoLuaModelOrProviderImports(t *testing.T) {
 		case strings.HasSuffix(imp, "/provider") || imp == "github.com/jordanbrauer/hex/provider":
 			t.Errorf("repl core must not import provider glue: %s", imp)
 		case strings.HasPrefix(imp, "github.com/jordanbrauer/hex/") && !allowedInternal[imp]:
-			t.Errorf("repl core must only import tui/tui/markup internally: %s", imp)
+			t.Errorf("repl core must only import errors/tui/tui/markup internally: %s", imp)
 		}
 	}
 }

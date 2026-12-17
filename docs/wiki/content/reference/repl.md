@@ -42,8 +42,8 @@ adapters keep runtime, model, and transport imports out of it.
 | `hex/tui/console` | Cobra/CLI structured output (tables, JSON/YAML/TOML/CSV), markup-aware printing, interactive prompts | The Bubble Tea REPL component |
 
 The architecture tests enforce the core boundary: `hex/repl` imports no hex
-packages internally except `hex/tui`/`hex/tui/markup` (currently
-`hex/tui/markup`) plus terminal libraries, and `hex/repl/lua` owns the Lua
+packages internally except `hex/errors`, `hex/tui`/`hex/tui/markup` (currently
+`hex/tui/markup`), plus terminal libraries, and `hex/repl/lua` owns the Lua
 runtime imports. [[TUI and markup]] covers the generic packages in detail.
 
 ## Standalone surface
@@ -194,11 +194,29 @@ func main() {
 | `Hooks` | Shared `*repl.HookRegistry` for UI lifecycle events. |
 | `Keymaps` | Shared `*repl.KeymapRegistry` for global interactive keybindings. |
 
-`Evaluator.Result` carries `Output`, `Err`, `Exit`, and `Incomplete`.
-`Incomplete` buffers the next line onto the current input and switches to the
-mode's continuation prompt; an empty submit evaluates the buffer. A genuine
-error renders in the error style and still fires the `submit` hook with
-`HookEvent.Err` set.
+`Evaluator.Result` carries `Output`, `Err`, `Error`, `Exit`, and
+`Incomplete`. `Incomplete` buffers the next line onto the current input and
+switches to the mode's continuation prompt; an empty submit evaluates the
+buffer. A genuine error renders in the error style and still fires the `submit`
+hook with `HookEvent.Err` (and structured `HookEvent.Error` when available).
+
+Canonical errors render compactly as message plus `code`/`kind`, optional
+`model`/`action`, structured `fields`, and public `attrs`/`details`:
+
+```text
+error: model Widget action store: validation failed: name: is required [code=invalid_argument kind=invalid_argument model=Widget action=store]
+  fields: name(required): is required
+  attrs: sku=A-1
+```
+
+`Result.Error` and `CommandResult.Error` expose the same metadata as a
+`*repl.ErrorView` (also `repl.ErrorViewOf(err)` / `repl.FormatError(err)`), and
+`Model.LastError()` returns the most recent structured error view. Plain
+`Result.Err` strings and plain Go hook errors keep their legacy text-only
+transcript rendering. Lua-backed evaluation/callback paths log the full report,
+cause, fields, attrs, and traceback locally; the Bubble Tea view never renders
+tracebacks. Panicking commands, keymaps, hooks, evaluators, and protected Lua
+callbacks are recovered into canonical internal errors so the UI keeps running.
 
 ### Host embedding and focus
 
@@ -646,10 +664,11 @@ shared-environment trust boundary.
   REPL/TUI architecture, package boundaries, markup DSL, Lua hooks, lifecycle.
 - ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) — the `(value, err)`
   convention and descriptors used by Lua modules.
-- Tests: `repl/component_test.go`, `repl/history_search_test.go`,
-  `repl/commands_test.go`, `repl/introspection_test.go`, `repl/keymap_test.go`,
-  `repl/hud_test.go`, `repl/browser_test.go`, `repl/layout_test.go`,
-  `repl/hooks_test.go`, `repl/runner_test.go`, `repl/provider/provider_test.go`,
+- Tests: `repl/errors_test.go`, `repl/component_test.go`,
+  `repl/history_search_test.go`, `repl/commands_test.go`,
+  `repl/introspection_test.go`, `repl/keymap_test.go`, `repl/hud_test.go`,
+  `repl/browser_test.go`, `repl/layout_test.go`, `repl/hooks_test.go`,
+  `repl/runner_test.go`, `repl/provider/provider_test.go`,
   `repl/provider/introspection_test.go`, `repl/provider/command_test.go`
 - Related: [[REPL Lua hooks]], [[TUI and markup]], [[Embed and extend the REPL]],
   [[Lua runtime]], [[Lua scripting and REPL]], [[Providers]],

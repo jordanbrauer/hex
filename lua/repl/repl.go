@@ -13,6 +13,10 @@
 // line remain visible on subsequent lines (see hex/lua/teal.Session).
 // Locals still die with their chunk (standard Lua semantics); use
 // `global x: T = v` to declare persistent Teal variables.
+//
+// Evaluation failures render as compact canonical error views carrying code,
+// kind, message, fields, and public attrs/details; the full local report,
+// cause, and traceback are logged rather than printed into the transcript.
 package repl
 
 import (
@@ -417,13 +421,13 @@ func runScripted(env *hexlua.Environment, session *teal.Session, opts Options, p
 		}
 
 		if err := evalLine(env, opts.Out, line, lang, session); err != nil {
-			hexlog.Error("repl: lua evaluation failed", "error", hexlua.Report(err))
+			hexlog.Error("repl: lua evaluation failed", errorLogArgs(err)...)
 
-			msg := hexlua.SummaryError(err).Error()
-			_, _ = fmt.Fprintln(opts.ErrOut, "error:", msg)
+			view := errorView(err)
+			_, _ = fmt.Fprintln(opts.ErrOut, "error:", view.String())
 
 			if lang == hexlua.Teal {
-				hint := TealErrorHint(msg)
+				hint := TealErrorHint(view.Message)
 				if hint != "" {
 					_, _ = fmt.Fprintln(opts.ErrOut, hint)
 				}
@@ -525,18 +529,18 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 			// traceback reaches logs instead of being captured into the UI
 			// transcript as script output.
 			hexlog.SetOutput(os.Stderr)
-			hexlog.Error("repl: lua evaluation failed", "error", hexlua.Report(err))
+			hexlog.Error("repl: lua evaluation failed", errorLogArgs(err)...)
 
-			msg := hexlua.SummaryError(err).Error()
-			errText := "error: " + msg
+			view := errorView(err)
+			errText := "error: " + view.String()
 
 			if lang == hexlua.Teal {
-				if hint := TealErrorHint(msg); hint != "" {
+				if hint := TealErrorHint(view.Message); hint != "" {
 					errText += "\n" + hint
 				}
 			}
 
-			return repl.Result{Output: strings.TrimRight(outBuf.String(), "\n"), Err: errText}
+			return repl.Result{Output: strings.TrimRight(outBuf.String(), "\n"), Err: errText, Error: view}
 		}
 
 		return repl.Result{Output: strings.TrimRight(outBuf.String(), "\n")}

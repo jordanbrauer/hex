@@ -31,6 +31,9 @@ type HookEvent struct {
 	Mode string
 	// Err carries a submission error, when the evaluator reported one.
 	Err error
+	// Error carries structured canonical error metadata for the event, when
+	// available.
+	Error *ErrorView
 }
 
 // HookFunc is a Go lifecycle hook callback. Returning an error surfaces the
@@ -220,10 +223,22 @@ func (r *HookRegistry) Emit(event string, ev HookEvent) []error {
 			continue
 		}
 
-		if err := entry.hook(ev); err != nil {
+		if err := invokeHook(entry.hook, ev, event); err != nil {
 			errs = append(errs, err)
 		}
 	}
 
 	return errs
+}
+
+// invokeHook runs one hook with a last-resort recover so a panicking hook
+// becomes a canonical internal error instead of crashing the UI.
+func invokeHook(hook HookFunc, ev HookEvent, event string) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = panicError("repl: "+event+" hook", recovered)
+		}
+	}()
+
+	return hook(ev)
 }

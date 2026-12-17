@@ -303,8 +303,11 @@ bindings use:
 
 - Go module handlers returning `*errors.Error` or custom `Coded` / `Kinded` /
   `Fielded` errors produce `(nil, errTable)` with code, kind, message, fields,
-  public attrs, details, retryability, and visibility preserved. Plain Go
-  errors normalize to internal errors while keeping their local message for the
+  public attrs, details, retryability, and visibility preserved. Public
+  model/action errors also carry `model` and `action` in `attrs` (and in the
+  rendered message), matching the model/action context projected by HTTP, MCP,
+  and CLI without changing the fixed error-table shape. Plain Go errors
+  normalize to internal errors while keeping their local message for the
   trusted Lua caller; their public `ErrorEnvelope` stays generic.
 - Lua error tables crossing back to Go (returned from a callback/module or
   raised through a protected call) become canonical `*errors.Error` values with
@@ -373,7 +376,7 @@ conversion seam and Teal stub catalogue.
 - `Catalog` is immutable after construction; `Definitions()` returns a copy of
   the definition slice.
 
-## HTTP boundary and next surfaces
+## HTTP boundary and projections
 
 The shared `hex/web` HTTP boundary is in place: returned errors and recovered
 panics normalize through this contract and render RFC 9457
@@ -385,10 +388,37 @@ and `hex/site/provider` overrides only 5xx HTML rendering while delegating
 normalization and reporting to the boundary. See [[HTTP server]] and
 [[Model HTTP and OpenAPI]] for the configured mapping/reporter/renderer hooks.
 
-ADR-0036 still assigns MCP/REPL/BDD projection conformance (TASK-222) and the
-full log/telemetry observability helpers and error-model reference sweep
-(TASK-223) to follow-up work. Those surfaces consume the same `ErrorEnvelope`
-and metadata; see the ADR and doc-15 for their planned shapes.
+The other projections consume the same canonical metadata:
+
+- **MCP (`hex/model/mcp`)** returns `IsError: true` tool results whose
+  `structuredContent` and equivalent JSON text fallback carry the wire-safe
+  `ErrorEnvelope` (`code`, `kind`, `message`, `fields`, public `attrs`/`details`,
+  `retryable`) plus `model`/`action`. Bind failures normalize to
+  `invalid_argument`, plain errors and recovered panics to generic internal;
+  raw Go error strings and causes are never the primary contract.
+- **REPL (`hex/repl`, `hex/repl/lua`, `hex/lua/repl`)** renders a compact
+  `ErrorView` with code/kind/message/fields/attrs (plain string/Go errors keep
+  their legacy text-only transcript). `Result.Error`, `CommandResult.Error`,
+  `HookEvent.Error`, and `Model.LastError` expose the structured metadata.
+  Lua-backed evaluation/callback paths log the full report, cause, fields,
+  attrs, and traceback locally; tracebacks never enter the transcript.
+  Panicking Go commands/keymaps/hooks/evaluators and protected Lua callbacks
+  never crash the Bubble Tea loop.
+- **BDD (`hex/bdd/lua`)** step failures include canonical code/kind/message,
+  structured fields, public attrs/details, step-expression context,
+  scenario context from gobdd, and the local traceback; structured Lua error
+  tables from `require("errors")` or module `(nil, errTable)` tuples flow
+  through unchanged.
+- **Model actions** contextualize errors as `*model.Error`; the
+  cross-projection conformance suite (`model/conformance_test.go`) verifies
+  validation, not-found, conflict, readonly/transient/relations,
+  hook/transaction failures, and policy-denial shapes across HTTP, Lua, MCP,
+  and CLI. CLI continues to bubble `*model.Error` to Cobra with metadata
+  intact.
+
+ADR-0036 still assigns the full log/telemetry observability helpers and
+keyed error reporting conventions (TASK-223) to follow-up work; those surfaces
+consume the same `ErrorEnvelope` and metadata.
 
 ## References
 
@@ -400,6 +430,7 @@ and metadata; see the ADR and doc-15 for their planned shapes.
   `errors/envelope_test.go`, `errors/architecture_test.go`,
   `errors/lua/lua_test.go`, `errors/lua/stub_test.go`,
   `errors/lua/integration_test.go`, `validate/validate_test.go`,
-  `model/field_error_compat_test.go`
+  `model/field_error_compat_test.go`, `model/conformance_test.go`,
+  `model/mcp/errors_test.go`, `repl/errors_test.go`, `bdd/lua/safety_test.go`
 - Related: [[Validation]], [[Model]], [[Model HTTP and OpenAPI]],
   [[Logging]], [[Telemetry]], [[HTTP server]], [[Lua runtime]], [[Lua bindings]]

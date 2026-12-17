@@ -52,9 +52,10 @@ non-blocking; slow work belongs behind app modules or queues. Asynchronous hook
 execution is future work — an asynchronous event/actor handler must not call
 Lua directly without an owner loop or serialization. A Lua error, Go binding
 panic, or explicit returned error value becomes a canonical error: the REPL
-transcript/HUD shows the compact message (or structured error metadata), while
-the full traceback is sent to logs and never dumped into the Bubble Tea UI. It
-never crashes the UI. App-domain lifecycle events stay in the existing
+transcript/HUD shows the compact message plus code/kind/fields/attrs (exposed
+as `Result.Error`/`CommandResult.Error`), while the full report, cause, fields,
+attrs, and traceback are sent to logs and never dumped into the Bubble Tea UI.
+It never crashes the UI. App-domain lifecycle events stay in the existing
 `events` module, not here. Lua is trusted per decision-6; recover cannot catch
 infinite loops, OOM, or fatal runtime errors, which need execution budgets or
 process isolation.

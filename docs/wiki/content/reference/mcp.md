@@ -348,8 +348,11 @@ Boot, construct `modelmcp.New(catalog, modelmcp.Options{...})`, and call
   struct inputs flatten visible `httpx` fields into one JSON object.
 - Handlers bind arguments into the action's typed input and call the shared
   `model.Dispatcher` directly. Validation, policy, hooks, transactions, and
-  typed errors stay in model core; failures return MCP tool errors (`IsError`),
-  not transport failures.
+  typed errors stay in model core; failures return structured MCP tool errors
+  (`IsError: true`) whose `structuredContent` and JSON text fallback carry the
+  canonical envelope (`code`/`kind`/`message`/`fields`/public `attrs`/`details`/
+  `retryable`) plus `model`/`action` context, not transport failures or raw Go
+  error strings.
 - Read-only actions carry read-only annotations and `destroy` carries the
   destructive annotation. Hidden (`httpx:"-"`), readonly, transient, and
   relation fields stay out of writable schemas and results.
@@ -370,7 +373,7 @@ See [[Model MCP projection]] for options, schema rules, and wiring examples.
 | Tool handler returns an error | tool error result, `isError: true` |
 | Model tool name collides with an existing tool | Model adapter mount fails before adding its tools |
 | Tool handler panics | recovered and reported as an error result |
-| Arguments fail to bind | `invalid arguments: …` tool error |
+| Model tool arguments fail to bind | structured `invalid_argument` tool error with `invalid arguments: …` and model/action context |
 | A required property is omitted | the handler runs with the field's zero value |
 
 ## Threading and ownership

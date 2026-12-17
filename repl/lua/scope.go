@@ -373,9 +373,10 @@ func (s *Scope) call(source string, fn *glua.LFunction, buildArgs func(*glua.LSt
 	return out, nil
 }
 
-// logCallbackFailure sends the full local callback failure and traceback to
-// the configured logger. The REPL UI receives only the compact message from
-// hexlua.LocalMessage.
+// logCallbackFailure sends the full local callback failure, report/cause,
+// structured fields/attrs, and traceback to the configured logger. The REPL UI
+// receives a compact canonical ErrorView with code/kind/message/fields/attrs
+// and never the traceback.
 func logCallbackFailure(source string, err error) {
 	info := hexlua.ErrorInfoOf(err)
 	message := hexlua.SummaryError(err)
@@ -385,14 +386,36 @@ func logCallbackFailure(source string, err error) {
 		messageText = message.Error()
 	}
 
-	hexlog.Error(
-		"repl/lua: callback failed",
+	args := []any{
 		"source", source,
 		"code", string(info.Code),
 		"kind", string(info.Kind),
 		"error", messageText,
+		"report", hexlua.Report(err),
 		"traceback", hexlua.TracebackOf(err),
-	)
+	}
+
+	if info.Model != "" {
+		args = append(args, "model", info.Model)
+	}
+
+	if info.Action != "" {
+		args = append(args, "action", info.Action)
+	}
+
+	if len(info.Fields) > 0 {
+		args = append(args, "fields", info.Fields)
+	}
+
+	if len(info.Attrs) > 0 {
+		args = append(args, "attrs", info.Attrs)
+	}
+
+	if len(info.Details) > 0 {
+		args = append(args, "details", info.Details)
+	}
+
+	hexlog.Error("repl/lua: callback failed", args...)
 }
 
 // uninstallModule removes the require("repl") preload binding and cached module

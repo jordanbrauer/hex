@@ -16,6 +16,15 @@
 // Or run the standalone surface:
 //
 //	if err := repl.Run(repl.Options{Evaluator: repl.EchoEvaluator()}); err != nil { ... }
+//
+// Canonical errors surface in the transcript as a compact view carrying
+// code, kind, message, fields, and public attrs/details (ErrorView), while
+// tracebacks and causes stay in local logs. Result, CommandResult, HookEvent,
+// and Model.LastError expose the structured metadata without breaking the
+// existing text Err/transcript contract; plain Go/string errors keep their
+// legacy text-only rendering. Panicking commands, keymaps, hooks, and
+// evaluators are recovered into canonical internal error views so the Bubble
+// Tea update loop never crashes.
 package repl
 
 import (
@@ -41,6 +50,10 @@ type Result struct {
 
 	// Err is error-like content, rendered in the error style.
 	Err string
+
+	// Error carries structured canonical error metadata for the result, when
+	// available. Err remains the rendered transcript text for compatibility.
+	Error *ErrorView
 
 	// Exit requests the REPL loop to terminate cleanly.
 	Exit bool
@@ -291,6 +304,7 @@ type Model struct {
 	// errors, command output); submissions tracks evaluated lines.
 	transcript  []string
 	submissions []string
+	lastError   *ErrorView
 	styles      Styles
 
 	// View/session metadata and registries.
@@ -477,7 +491,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 	if handler, ok := m.keymaps.Lookup(keyNameForMsg(msg)); ok {
 		m.resetCompletionMenu()
 
-		result := handler(m.commandContext())
+		result := invokeKeymap(handler, m.commandContext())
 		if m.applyCommandResult(result) {
 			return m, tea.Quit, true
 		}
@@ -693,7 +707,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 	full := strings.Join(m.continuationBuffer, "\n")
 
 	mode := m.currentModeName()
-	result := m.evaluate.Evaluate(mode, full)
+	result := evaluateLine(m.evaluate, mode, full)
 
 	if result.Incomplete {
 		m.inContinuation = true
@@ -710,12 +724,12 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 		m.appendOutput(result.Output)
 	}
 
-	if result.Err != "" {
-		m.appendError(result.Err)
-	}
+	m.appendResultError(result.Err, result.Error)
 
 	var hookErr error
-	if result.Err != "" {
+	if result.Error != nil {
+		hookErr = errors.New(result.Error.String())
+	} else if result.Err != "" {
 		hookErr = errors.New(result.Err)
 	}
 
@@ -723,6 +737,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 		Input: full,
 		Mode:  mode,
 		Err:   hookErr,
+		Error: result.Error,
 	}))
 	m.invalidateHUD()
 
@@ -792,9 +807,7 @@ func (m *Model) applyCommandResult(result CommandResult) bool {
 		m.appendOutput(result.Output)
 	}
 
-	if result.Err != "" {
-		m.appendError(result.Err)
-	}
+	m.appendResultError(result.Err, result.Error)
 
 	if result.Exit {
 		m.emitShutdown()
@@ -1009,13 +1022,58 @@ func (m *Model) emitShutdown() {
 	m.appendHookErrors(m.hooks.Emit(EventShutdown, HookEvent{Mode: m.currentModeName()}))
 }
 
-// appendHookErrors surfaces hook callback errors in the transcript.
+// appendHookErrors surfaces hook callback errors in the transcript using
+// compact canonical metadata when available.
 func (m *Model) appendHookErrors(errs []error) {
 	for _, err := range errs {
-		if err != nil {
-			m.appendError(err.Error())
+		if err == nil {
+			continue
+		}
+
+		m.appendResultError(FormatError(err), ErrorViewOf(err))
+	}
+}
+
+// appendResultError records structured error metadata and appends the rendered
+// transcript line. When text is empty but view is set, the compact view is
+// rendered.
+func (m *Model) appendResultError(text string, view *ErrorView) {
+	if view != nil {
+		m.lastError = view
+		if text == "" {
+			text = view.String()
 		}
 	}
+
+	if text != "" {
+		m.appendError(text)
+	}
+}
+
+// evaluateLine invokes the evaluator with a last-resort recover so a panicking
+// evaluator cannot crash the Bubble Tea update loop.
+func evaluateLine(evaluator Evaluator, mode, line string) (result Result) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			view := panicErrorView("repl: evaluator", recovered)
+			result = Result{Err: "error: " + view.String(), Error: view}
+		}
+	}()
+
+	return evaluator.Evaluate(mode, line)
+}
+
+// invokeKeymap invokes one keymap handler with a last-resort recover so a
+// panicking keymap cannot crash the Bubble Tea update loop.
+func invokeKeymap(handler KeymapHandler, ctx CommandContext) (result CommandResult) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			view := panicErrorView("repl: keymap", recovered)
+			result = CommandResult{Err: view.String(), Error: view}
+		}
+	}()
+
+	return handler(ctx)
 }
 
 // appendTranscript appends one rendered entry to the bounded transcript.
@@ -1072,6 +1130,7 @@ func tailLines(lines []string, maxLines int) []string {
 func (m *Model) resetSession() {
 	m.transcript = nil
 	m.submissions = nil
+	m.lastError = nil
 	m.history = nil
 	m.historyIdx = -1
 	m.liveInput = ""
@@ -1365,4 +1424,16 @@ func (m Model) Echoes() []string {
 	copy(out, m.transcript)
 
 	return out
+}
+
+// LastError returns the structured metadata for the most recent evaluator,
+// command, keymap, or hook failure, or nil when no failure has been recorded.
+func (m Model) LastError() *ErrorView {
+	if m.lastError == nil {
+		return nil
+	}
+
+	copyView := *m.lastError
+
+	return &copyView
 }

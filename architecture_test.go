@@ -106,8 +106,8 @@ func checkArchitectureRules(t *testing.T, internal map[string][]string) {
 			continue
 		case rel == "repl":
 			for _, dep := range deps {
-				if dep != "tui" && dep != "tui/markup" {
-					t.Errorf("repl core may only import tui/tui/markup internally; imports: %v", deps)
+				if dep != "tui" && dep != "tui/markup" && dep != "errors" {
+					t.Errorf("repl core may only import errors/tui/tui/markup internally; imports: %v", deps)
 				}
 			}
 

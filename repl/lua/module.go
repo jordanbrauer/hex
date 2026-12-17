@@ -114,7 +114,9 @@ func (b Bindings) keymap(c *hexlua.Call) (hexlua.Value, error) {
 			return []glua.LValue{commandContextTable(L, ctx)}
 		})
 		if callErr != nil {
-			return repl.CommandResult{Err: fmt.Sprintf("keymap %s: %s", key, hexlua.LocalMessage(callErr))}
+			view := errorView("keymap "+key+": ", callErr)
+
+			return repl.CommandResult{Err: view.String(), Error: view}
 		}
 
 		return repl.CommandResult{Output: out}
@@ -156,7 +158,9 @@ func (b Bindings) command(c *hexlua.Call) (hexlua.Value, error) {
 				return []glua.LValue{commandContextTable(L, ctx), stringListTable(L, args)}
 			})
 			if callErr != nil {
-				return repl.CommandResult{Err: fmt.Sprintf("command :%s: %s", name, hexlua.LocalMessage(callErr))}
+				view := errorView("command :"+name+": ", callErr)
+
+				return repl.CommandResult{Err: view.String(), Error: view}
 			}
 
 			return repl.CommandResult{Output: out}
@@ -221,7 +225,7 @@ func (b Bindings) hud(c *hexlua.Call) (hexlua.Value, error) {
 				return []glua.LValue{hudContextTable(L, ctx)}
 			})
 			if callErr != nil {
-				return fmt.Sprintf("%s: error: %s", name, hexlua.LocalMessage(callErr))
+				return errorView(name+": error: ", callErr).String()
 			}
 
 			return out

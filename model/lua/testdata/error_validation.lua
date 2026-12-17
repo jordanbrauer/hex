@@ -13,6 +13,10 @@ assert(string.find(tostring(err), "validation failed", 1, true), "missing valida
 assert(string.find(tostring(err), "name", 1, true), "missing name field: " .. tostring(err))
 assert(string.find(tostring(err), "price_cents", 1, true), "missing price_cents field: " .. tostring(err))
 assert(string.find(tostring(err), "status", 1, true), "missing status field: " .. tostring(err))
+assert(err.code == "invalid_argument", "code=" .. tostring(err.code))
+assert(err.kind == "invalid_argument", "kind=" .. tostring(err.kind))
+assert(err.attrs ~= nil and err.attrs.model == "Widget" and err.attrs.action == "store", "attrs missing model/action: " .. tostring(err.attrs))
+assert(type(err.fields) == "table" and #err.fields == 3, "fields=" .. tostring(err.fields))
 
 local publishValue, publishErr = widgets.publish({id = "w1", channel = "fax"})
 assert(publishValue == nil, "publish value should be nil")

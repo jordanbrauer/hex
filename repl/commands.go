@@ -47,6 +47,9 @@ type CommandResult struct {
 	Output string
 	// Err is error output appended to the transcript.
 	Err string
+	// Error carries structured canonical error metadata when available. When
+	// Err is empty, the component renders Error in the compact transcript form.
+	Error *ErrorView
 	// Exit requests a clean REPL exit.
 	Exit bool
 	// Reset requests the component clear its session state before showing
@@ -257,14 +260,22 @@ func (r *CommandRegistry) Unregister(name string) bool {
 }
 
 // Execute parses and runs a colon command line such as ":mode lua". Unknown
-// commands produce an error result.
-func (r *CommandRegistry) Execute(ctx CommandContext, line string) CommandResult {
+// commands produce an error result. A panicking command handler is recovered
+// into a canonical internal error result rather than crashing the UI.
+func (r *CommandRegistry) Execute(ctx CommandContext, line string) (result CommandResult) {
 	fields := strings.Fields(strings.TrimSpace(line))
 	if len(fields) == 0 {
 		return CommandResult{}
 	}
 
 	name := normalizeCommandName(fields[0])
+
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			view := panicErrorView("repl: command :"+name, recovered)
+			result = CommandResult{Err: view.String(), Error: view}
+		}
+	}()
 
 	cmd, ok := r.Lookup(name)
 	if !ok {

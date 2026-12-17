@@ -167,9 +167,14 @@ assert(err == nil, tostring(err))
 
 In Teal mode each installed model module is already declared as a typed global
 with its stub installed, so `require("widgets")` type-checks. Validation
-failures and typed model errors return `(nil, err)` with the same
-`model <Name> action <name>` context as other surfaces, and writes share the
-model transaction pipeline.
+failures and typed model errors return `(nil, err)` where `err` is a structured
+Lua error table carrying the canonical `code`, `kind`, `message`, `fields`,
+details, retryability, and public `attrs`; public model errors also carry
+`model`/`action` in `attrs` (and in the rendered message) alongside the same
+`model <Name> action <name>` context as other surfaces. Writes share the model
+transaction pipeline, and the cross-projection suite in
+`model/conformance_test.go` verifies the same canonical error metadata across
+HTTP, Lua, MCP, and CLI.
 
 ## Teal stubs and the catalogue
 
@@ -246,7 +251,7 @@ render pages. See [[Views]] and [[Site engine]].
 | Unsupported field/input type | Construction error naming the model/field. |
 | Invalid descriptor (for example non-snake_case name) | `Module.Validate` error before installation. |
 | Unknown input field | Bind error with `model <Name> action <name>` context; returns `(nil, err)`. |
-| Validation / policy / handler / rollback error | `(nil, err)` with model/action and field context; transaction rolled back. |
+| Validation / policy / handler / rollback error | `(nil, errTable)` with canonical code/kind/message/fields/attrs and model/action context; transaction rolled back. |
 | Hidden field (`lua:"-"`) | Omitted from records, stubs, and results. |
 | Missing Lua environment | Provider Boot is a silent no-op. |
 | Missing catalog binding | Provider Boot returns `model/lua/provider: resolve catalog "models": …`. |

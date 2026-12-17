@@ -68,7 +68,9 @@ func (a *Adapter) Evaluate(mode, line string) repl.Result {
 	defer a.mu.Unlock()
 
 	if a.env == nil {
-		return repl.Result{Err: "error: repl/lua: adapter has no Lua environment"}
+		view := errorView("", fmt.Errorf("repl/lua: adapter has no Lua environment"))
+
+		return repl.Result{Err: "error: " + view.String(), Error: view}
 	}
 
 	if isExitDirective(line) {
@@ -77,12 +79,16 @@ func (a *Adapter) Evaluate(mode, line string) repl.Result {
 
 	parsed, err := parseModeName(mode, a.defaultMode)
 	if err != nil {
-		return repl.Result{Err: "error: " + err.Error()}
+		view := errorView("", err)
+
+		return repl.Result{Err: "error: " + view.String(), Error: view}
 	}
 
 	console, err := a.consoleLocked(parsed)
 	if err != nil {
-		return repl.Result{Err: "error: " + err.Error()}
+		view := errorView("", err)
+
+		return repl.Result{Err: "error: " + view.String(), Error: view}
 	}
 
 	var out bytes.Buffer
@@ -102,34 +108,51 @@ func (a *Adapter) Evaluate(mode, line string) repl.Result {
 
 	if evalErr != nil {
 		// Restore the process log stream before reporting locally so the
-		// full traceback reaches logs rather than the transcript.
+		// full traceback and cause reach logs rather than the transcript.
 		hexlog.SetOutput(os.Stderr)
 
 		info := hexlua.ErrorInfoOf(evalErr)
-		summary := hexlua.SummaryError(evalErr)
-		msg := ""
+		view := errorView("", evalErr)
 
-		if summary != nil {
-			msg = summary.Error()
-		}
-
-		hexlog.Error(
-			"repl/lua: evaluation failed",
+		logArgs := []any{
 			"code", string(info.Code),
 			"kind", string(info.Kind),
-			"error", msg,
+			"error", info.Message,
+			"report", hexlua.Report(evalErr),
 			"traceback", hexlua.TracebackOf(evalErr),
-		)
+		}
 
-		errText := "error: " + msg
+		if info.Model != "" {
+			logArgs = append(logArgs, "model", info.Model)
+		}
+
+		if info.Action != "" {
+			logArgs = append(logArgs, "action", info.Action)
+		}
+
+		if len(info.Fields) > 0 {
+			logArgs = append(logArgs, "fields", info.Fields)
+		}
+
+		if len(info.Attrs) > 0 {
+			logArgs = append(logArgs, "attrs", info.Attrs)
+		}
+
+		if len(info.Details) > 0 {
+			logArgs = append(logArgs, "details", info.Details)
+		}
+
+		hexlog.Error("repl/lua: evaluation failed", logArgs...)
+
+		errText := "error: " + view.String()
 
 		if parsed == luarepl.ModeTeal {
-			if hint := luarepl.TealErrorHint(msg); hint != "" {
+			if hint := luarepl.TealErrorHint(view.Message); hint != "" {
 				errText += "\n" + hint
 			}
 		}
 
-		return repl.Result{Output: output, Err: errText}
+		return repl.Result{Output: output, Err: errText, Error: view}
 	}
 
 	return repl.Result{Output: output}

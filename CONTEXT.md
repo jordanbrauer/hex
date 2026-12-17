@@ -101,7 +101,7 @@ The structured Lua value hex produces for an error in the `(value, err)` tuple a
 _Avoid_: Error object, exception, error string.
 
 **ErrorEnvelope**:
-The wire-safe projection of an error (`code`, `kind`, rendered public `message`, `fields`, public `attrs`/`details`, `retryable`) produced by `hex/errors.EnvelopeOf`. It never carries Go cause chains, stacks, internal-only attributes, or internal metadata; adapters serialize this shape rather than `err.Error()`.
+The wire-safe projection of an error (`code`, `kind`, rendered public `message`, `fields`, public `attrs`/`details`, `retryable`) produced by `hex/errors.EnvelopeOf`. It never carries Go cause chains, stacks, internal-only attributes, or internal metadata; adapters serialize this shape rather than `err.Error()`. Model/action context (`model`/`action`) is projected alongside the envelope where a surface has a place for it (HTTP problem, MCP structured tool error, Lua public `attrs`/message, REPL/BDD views, bubbled CLI error).
 _Avoid_: Error response body (transport-specific), error payload
 
 **Catalog** (errors):

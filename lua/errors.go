@@ -82,6 +82,10 @@ type ErrorInfo struct {
 	Retryable  bool
 	Visibility errors.Visibility
 	Traceback  string
+	// Model and Action carry optional model/action context from *model.Error
+	// wrappers without importing hex/model into the Lua conversion seam.
+	Model  string
+	Action string
 }
 
 // ErrorInfoOf projects any Go error into the structured Lua conversion seam.
@@ -90,7 +94,10 @@ type ErrorInfo struct {
 // message for trusted in-process Lua callers while their public envelope stays
 // generic. The template is preserved only for an exact canonical *errors.Error
 // or a structured Lua boundary error so Lua :with can re-render named
-// placeholders without discarding contextual wrapper text.
+// placeholders without discarding contextual wrapper text. Model/action
+// wrappers expose Model/Action locally and, for public errors, add model and
+// action to the public attrs map so Lua error tables keep the same structured
+// context as HTTP/MCP/CLI without changing the fixed error table shape.
 func ErrorInfoOf(err error) ErrorInfo {
 	if err == nil {
 		return ErrorInfo{}
@@ -109,18 +116,71 @@ func ErrorInfoOf(err error) ErrorInfo {
 		message = LocalMessage(err)
 	}
 
+	visibility := errors.VisibilityOf(err)
+	modelName, actionName := modelActionContextOf(err)
+	attrs := envelope.Attrs
+
+	if visibility != errors.VisibilityInternal && (modelName != "" || actionName != "") {
+		attrs = withModelActionAttrs(attrs, modelName, actionName)
+	}
+
 	return ErrorInfo{
 		Code:       envelope.Code,
 		Kind:       envelope.Kind,
 		Message:    message,
 		Template:   template,
 		Fields:     envelope.Fields,
-		Attrs:      envelope.Attrs,
+		Attrs:      attrs,
 		Details:    envelope.Details,
 		Retryable:  envelope.Retryable,
-		Visibility: errors.VisibilityOf(err),
+		Visibility: visibility,
 		Traceback:  TracebackOf(err),
+		Model:      modelName,
+		Action:     actionName,
 	}
+}
+
+// modelActionContextOf extracts optional model/action context from wrappers
+// such as *model.Error without importing hex/model into hex/lua.
+func modelActionContextOf(err error) (string, string) {
+	var carrier interface {
+		Model() string
+		Action() string
+	}
+
+	if !errors.As(err, &carrier) {
+		return "", ""
+	}
+
+	return carrier.Model(), carrier.Action()
+}
+
+// withModelActionAttrs copies attrs and includes public model/action context
+// when not already present, so Lua error tables carry the same structured
+// context as other projections without changing the fixed error table shape.
+func withModelActionAttrs(attrs map[string]any, modelName, actionName string) map[string]any {
+	if modelName == "" && actionName == "" {
+		return attrs
+	}
+
+	out := make(map[string]any, len(attrs)+2)
+	for key, value := range attrs {
+		out[key] = value
+	}
+
+	if modelName != "" {
+		if _, exists := out["model"]; !exists {
+			out["model"] = modelName
+		}
+	}
+
+	if actionName != "" {
+		if _, exists := out["action"]; !exists {
+			out["action"] = actionName
+		}
+	}
+
+	return out
 }
 
 // boundaryLocalMessage returns the local boundary message stored in a Lua

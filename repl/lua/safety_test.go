@@ -10,7 +10,9 @@ import (
 
 	glua "github.com/yuin/gopher-lua"
 
+	"github.com/jordanbrauer/hex/errors"
 	hexlog "github.com/jordanbrauer/hex/log"
+	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/repl"
 	repllua "github.com/jordanbrauer/hex/repl/lua"
 )
@@ -51,6 +53,8 @@ func TestCallbacks_logTracebackAndKeepTranscriptCompact(t *testing.T) {
 				message = "insufficient stock",
 				visibility = "public",
 				retryable = false,
+				attrs = { sku = "A-1" },
+				fields = { { field = "sku", code = "min", message = "too few" } },
 			}
 		end)
 	`, "bad_hooks.lua")
@@ -76,8 +80,10 @@ func TestCallbacks_logTracebackAndKeepTranscriptCompact(t *testing.T) {
 	}
 
 	m = submitLine(t, m, ":structured")
-	if view := plainView(m); !strings.Contains(view, "insufficient stock") || strings.Contains(view, "stack traceback") {
-		t.Errorf("structured callback surface lost message or leaked traceback:\n%s", view)
+	if view := plainView(m); !strings.Contains(view, "insufficient stock") || strings.Contains(view, "stack traceback") ||
+		!strings.Contains(view, "code=widget.out_of_stock") || !strings.Contains(view, "kind=conflict") ||
+		!strings.Contains(view, "fields: sku(min): too few") || !strings.Contains(view, "attrs: sku=A-1") {
+		t.Errorf("structured callback surface lost metadata or leaked traceback:\n%s", view)
 	}
 
 	logged := logs.String()
@@ -110,6 +116,65 @@ func TestEvaluator_logsTracebackWithoutLeakingIntoTranscript(t *testing.T) {
 
 	if logged := logs.String(); !strings.Contains(logged, "evaluation failed") || !strings.Contains(logged, "stack traceback") {
 		t.Errorf("evaluation traceback not logged:\n%s", logged)
+	}
+}
+
+func TestEvaluator_structuredErrorsRenderMetadataAndLogLocalReport(t *testing.T) {
+	prevLevel := hexlog.GetLevel()
+	hexlog.Init(hexlog.WithLevel(hexlog.InfoLevel))
+	t.Cleanup(func() {
+		hexlog.Init(hexlog.WithLevel(prevLevel))
+		hexlog.SetOutput(os.Stderr)
+	})
+
+	logs := captureSlog(t)
+	adapter, env := newTestAdapter(t, repllua.AdapterOptions{})
+
+	probe := hexlua.NewModule("probe").Func("fail", func(*hexlua.Call) (hexlua.Value, error) {
+		return nil, errors.Conflict("widget.out_of_stock", "insufficient stock for {sku}").
+			With("sku", "A-1").
+			WithFields(errors.FieldError{Field: "sku", Code: "min", Message: "too few"}).
+			WithDetail("warehouse", "west")
+	})
+	if err := probe.Install(env); err != nil {
+		t.Fatalf("Install probe: %v", err)
+	}
+
+	result := adapter.Evaluate("lua", `local probe = require("probe"); local value, err = probe.fail(); if err ~= nil then error(err) end`)
+	if result.Error == nil {
+		t.Fatalf("Evaluate result missing structured Error: %+v", result)
+	}
+
+	if result.Error.Code != "widget.out_of_stock" || result.Error.Kind != errors.KindConflict {
+		t.Errorf("Error code/kind = %q/%q", result.Error.Code, result.Error.Kind)
+	}
+
+	if len(result.Error.Fields) != 1 || result.Error.Fields[0].Field != "sku" {
+		t.Errorf("Error fields = %+v", result.Error.Fields)
+	}
+
+	if result.Error.Attrs["sku"] != "A-1" || result.Error.Details["warehouse"] != "west" {
+		t.Errorf("Error attrs/details = %#v/%#v", result.Error.Attrs, result.Error.Details)
+	}
+
+	for _, want := range []string{
+		"code=widget.out_of_stock", `kind=conflict`, "fields: sku(min): too few",
+		"attrs: sku=A-1", "details: warehouse=west",
+	} {
+		if !strings.Contains(result.Err, want) {
+			t.Errorf("result.Err missing %q: %q", want, result.Err)
+		}
+	}
+
+	if strings.Contains(result.Err, "stack traceback") {
+		t.Errorf("result.Err leaked traceback: %q", result.Err)
+	}
+
+	logged := logs.String()
+	for _, want := range []string{"evaluation failed", "widget.out_of_stock", "stack traceback", "sku", "warehouse"} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("evaluation logs missing %q:\n%s", want, logged)
+		}
 	}
 }
 

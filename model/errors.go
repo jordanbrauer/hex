@@ -16,7 +16,10 @@ type FieldError = errors.FieldError
 // Error is the structured model/action error type. It wraps a hex/errors
 // Error so CodeOf, HTTPStatus, Is, and As from hex/errors work as usual while
 // carrying model and action context plus validation field details and optional
-// data for RFC 9457 problem mapping.
+// data for RFC 9457 problem mapping. Every projection (HTTP Problem.Model/
+// Action, MCP structured error content, Lua attrs/message, CLI bubbled error,
+// REPL/BDD views) derives from the same canonical envelope and model/action
+// context.
 type Error struct {
 	base   *errors.Error
 	model  string

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 
 	glua "github.com/yuin/gopher-lua"
@@ -299,7 +300,7 @@ func (s *luaStep) invoke(t bdd.StepTest, captures []string, doc *string, table *
 }
 
 // stepFailureReport renders a canonical step failure with its local traceback
-// and stable code/kind context for diagnostics.
+// and stable code/kind/message/fields/attrs context for diagnostics.
 func stepFailureReport(err error) string {
 	info := hexlua.ErrorInfoOf(err)
 	report := hexlua.Report(err)
@@ -308,7 +309,71 @@ func stepFailureReport(err error) string {
 		return report
 	}
 
-	return fmt.Sprintf("%s [code=%s kind=%s]", report, info.Code, info.Kind)
+	var b strings.Builder
+
+	fmt.Fprintf(&b, "%s [code=%s kind=%s]", report, info.Code, info.Kind)
+
+	_, hasModelAttr := info.Attrs["model"]
+	_, hasActionAttr := info.Attrs["action"]
+	if (info.Model != "" || info.Action != "") && (!hasModelAttr || !hasActionAttr) {
+		fmt.Fprintf(&b, "\nmodel: %s action: %s", info.Model, info.Action)
+	}
+
+	appendStepFailureFields(&b, info)
+	appendStepFailureValues(&b, "attrs", info.Attrs)
+	appendStepFailureValues(&b, "details", info.Details)
+
+	return b.String()
+}
+
+func appendStepFailureFields(b *strings.Builder, info hexlua.ErrorInfo) {
+	if len(info.Fields) == 0 {
+		return
+	}
+
+	items := make([]string, 0, len(info.Fields))
+	for _, field := range info.Fields {
+		label := field.Field
+		if label == "" && len(field.Path) > 0 {
+			label = strings.Join(field.Path, ".")
+		}
+
+		if field.Code != "" {
+			label += "(" + field.Code + ")"
+		}
+
+		if field.Message != "" {
+			label += ": " + field.Message
+		}
+
+		items = append(items, label)
+	}
+
+	b.WriteString("\nfields: ")
+	b.WriteString(strings.Join(items, "; "))
+}
+
+func appendStepFailureValues(b *strings.Builder, label string, values map[string]any) {
+	if len(values) == 0 {
+		return
+	}
+
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+
+	sort.Strings(keys)
+
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, key+"="+fmt.Sprint(values[key]))
+	}
+
+	b.WriteString("\n")
+	b.WriteString(label)
+	b.WriteString(": ")
+	b.WriteString(strings.Join(parts, " "))
 }
 
 // dataTableToLua converts a Gherkin data table into a Lua array of arrays:

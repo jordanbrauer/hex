@@ -64,9 +64,10 @@
 // avoiding gobdd's panic on undefined scenario-outline rows.
 //
 // Step and step-file callbacks run through hex/lua's protected call plus a
-// last-resort recover and fail the step with canonical error code/kind, local
-// traceback, and step-expression context (raw Lua errors, Lua runtime errors,
-// Go binding panics, and structured Lua error tables all map consistently).
+// last-resort recover and fail the step with canonical error code/kind/message,
+// structured fields and public attrs, local traceback, and step-expression
+// context (raw Lua errors, Lua runtime errors, Go binding panics, and structured
+// Lua error tables all map consistently; gobdd supplies scenario context).
 // print/log output is captured into the active step's test log. Each suite owns
 // a fresh single-goroutine Environment: scenarios never run in parallel and
 // asynchronous event/actor handlers must not call a suite's Lua state directly.

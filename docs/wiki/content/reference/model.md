@@ -456,9 +456,15 @@ Errors returned from actions are wrapped in `*model.Error`, which embeds a
 Each projection maps this taxonomy to its own response shape: HTTP returns
 `application/problem+json` through the shared `hex/web` boundary with `code`,
 `kind`, `fields`, public `attrs`/`details`, and `model`/`action` context; Lua
-returns `(nil, err)` with the same context; MCP returns a tool error; CLI
-returns the error through Cobra. The model layer never imports a transport to
-do that.
+returns `(nil, errTable)` with canonical code/kind/message/fields/attrs and
+model/action context (also in the rendered message); MCP returns a structured
+tool error (`IsError: true`) whose `structuredContent` and JSON text fallback
+carry the envelope plus `model`/`action`; CLI bubbles the `*model.Error` with
+all canonical metadata intact. The model layer never imports a transport to do
+that. `model/conformance_test.go` exercises validation, not-found, conflict,
+readonly/transient/relations, hook/transaction failures, and policy denial
+shapes across HTTP, Lua, MCP, and CLI; REPL and BDD project the same canonical
+metadata through `hex/repl` and `hex/bdd/lua`.
 
 ## Repository ports
 
@@ -531,7 +537,8 @@ return copies; treat the schema as immutable metadata.
 - Tests: `model/definition_test.go`, `model/schema_test.go`,
   `model/tags_test.go`, `model/naming_test.go`, `model/actions_test.go`,
   `model/dispatcher_test.go`, `model/lifecycle_test.go`,
-  `model/validation_test.go`, `model/provider/provider_test.go`
+  `model/validation_test.go`, `model/conformance_test.go`,
+  `model/provider/provider_test.go`
 - Example: `examples/widgets/`
 - Related: [[Model HTTP and OpenAPI]], [[Model Lua projection]],
   [[Model MCP projection]], [[Model CLI projection]], [[Providers]],

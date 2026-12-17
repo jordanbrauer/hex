@@ -55,9 +55,11 @@
 // conversion seam. A structured Lua error table carries code, kind, message,
 // fields, attrs, details, retryability, and visibility, plus an immutable
 // metatable providing __tostring, :with(attrs), and :wrap(cause); raw Lua values
-// map to canonical internal lua.raw errors. Module handlers emit the structured
-// error table in the (nil, err) tuple (the pre-1.0 string→table ABI change), and
-// the require("errors") module builds and inspects the same values.
+// map to canonical internal lua.raw errors. Public model/action context is
+// projected into the error table's attrs (model/action) and message alongside
+// the canonical metadata. Module handlers emit the structured error table in
+// the (nil, err) tuple (the pre-1.0 string→table ABI change), and the
+// require("errors") module builds and inspects the same values.
 //
 // An Environment owns one *lua.LState, which is not goroutine-safe. Serialize
 // access with an owner loop or mutex (hex/repl/lua uses invokeMu, bdd/lua uses a

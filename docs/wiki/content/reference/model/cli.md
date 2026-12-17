@@ -120,9 +120,12 @@ Handlers bind flags/arguments into the action's typed input and call
 `model.Dispatcher.Invoke`; successful outputs are JSON encoded to
 `cmd.OutOrStdout()` using `cli` surface names and visibility — never generic
 `json`/`yaml`/`toml` tags. Cyclic pointer values return an error instead of
-recursing forever. Dispatcher errors propagate unchanged with model/action and
-field context, so the application's root command error handling renders them
-consistently.
+recursing forever. Dispatcher errors propagate unchanged as `*model.Error`
+with canonical code/kind/message/fields/attrs and model/action context
+(`errors.CodeOf`, `errors.EnvelopeOf`, and `errors.As` still work on the
+bubbled error), so the application's root command error handling renders them
+consistently. The cross-projection suite verifies this context matches HTTP,
+Lua, and MCP.
 
 Example generated shape (for the `Widget` model with `publish`):
 
@@ -166,7 +169,7 @@ same action dispatcher, not a separate implementation of CRUD.
 | Mount on nil root | `modelcli: nil root command`. |
 | Existing root command has the same group name | Mount error; no groups are added. |
 | Flag/argument binding fails | Error with model/action context. |
-| Validation / policy / handler / rollback error | Dispatcher error returned unchanged with model/action context; transaction rolled back. |
+| Validation / policy / handler / rollback error | Dispatcher `*model.Error` returned unchanged with canonical code/kind/fields/attrs and model/action context; transaction rolled back. |
 | Hidden field (`cli:"-"`) | Omitted from flags and output. |
 | Cyclic pointer output | Encode error with model/action context. |
 

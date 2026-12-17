@@ -245,9 +245,11 @@ Every module function returns two Lua values: the result and a structured error
 table (or `nil`). On success the second value is `nil`; on failure the first is
 `nil` and the second is an error table carrying `code`, `kind`, `message`,
 `attrs`, `fields`, `details`, `retryable`, and `visibility`, with a metatable
-providing `__tostring`, `:with(attrs)`, and `:wrap(cause)`. Go handlers express
-that with `(lua.Value, error)` — returning a non-nil error becomes
-`(nil, errTable)` through the conversion seam.
+providing `__tostring`, `:with(attrs)`, and `:wrap(cause)`. Public model/action
+errors also carry `model` and `action` in `attrs` (and in the message), keeping
+the same structured context as HTTP/MCP/CLI. Go handlers express that with
+`(lua.Value, error)` — returning a non-nil error becomes `(nil, errTable)`
+through the conversion seam.
 
 ```lua
 local value, err = cache.get("greeting")
@@ -288,8 +290,9 @@ functions, and site hooks/blocks all cross a protected call plus a last-resort
 recover. A recovered panic becomes a canonical `internal` error with generic
 public message; the stack/traceback remains local (`lua.TracebackOf`,
 `lua.Report`, `lua.LocalMessage`) and is never serialized by `ErrorEnvelope`.
-REPL transcripts and BDD failures use the compact local message while full
-tracebacks go to logs or the failure report.
+REPL transcripts and BDD failures use the compact local message plus canonical
+code/kind/fields/attrs while full tracebacks/causes go to logs or the failure
+report.
 
 ### Go ↔ Lua conversion seam
 

@@ -34,7 +34,14 @@ func TestStep_callbackPanicAndStructuredErrorsReportTracebacks(t *testing.T) {
 			bddlua.WithSetup(func(env *hexlua.Environment) error {
 				env.L.SetGlobal("raise_structured", env.L.NewFunction(func(L *glua.LState) int {
 					value := hexlua.ErrorToLua(L, errors.Conflict("widget.out_of_stock", "insufficient stock for {sku}").
-						With("sku", "A-1"))
+						With("sku", "A-1").
+						WithFields(errors.FieldError{
+							Field:   "sku",
+							Path:    []string{"items", "sku"},
+							Code:    "min",
+							Message: "too few",
+						}).
+						WithDetail("warehouse", "west"))
 					L.Push(value)
 
 					return 1
@@ -68,6 +75,9 @@ func TestStep_callbackPanicAndStructuredErrorsReportTracebacks(t *testing.T) {
 		"insufficient stock for A-1",
 		"widget.out_of_stock",
 		"kind=conflict",
+		"fields: sku(min): too few",
+		"attrs: sku=A-1",
+		"details: warehouse=west",
 		"features/steps/panic.lua",
 		"stack traceback",
 	} {

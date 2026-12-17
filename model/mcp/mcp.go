@@ -15,18 +15,28 @@
 // their own provider after the model and MCP providers have registered, for
 // example during Boot. Existing custom and site MCP tools and resources on the
 // same server remain untouched.
+//
+// Tool failures are canonical structured MCP tool errors: IsError is true,
+// content carries JSON text, and structuredContent carries the wire-safe
+// ErrorEnvelope (code, kind, message, fields, public attrs/details, retryable)
+// plus model/action context when available. Bind failures normalize to
+// invalid_argument, plain errors and recovered panics to generic internal
+// envelopes, and Go causes or stacks are never serialized to clients.
 package modelmcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
+	"runtime/debug"
 	"time"
 	"unicode"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
+	"github.com/jordanbrauer/hex/errors"
 	"github.com/jordanbrauer/hex/model"
 	"github.com/jordanbrauer/hex/model/internal/httpfield"
 	"github.com/jordanbrauer/hex/str"
@@ -236,10 +246,21 @@ func (a *Adapter) Mount(server Server) error {
 	return nil
 }
 
-func (a *Adapter) handle(ctx context.Context, plan toolPlan, request mcp.CallToolRequest) *mcp.CallToolResult {
+func (a *Adapter) handle(ctx context.Context, plan toolPlan, request mcp.CallToolRequest) (result *mcp.CallToolResult) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err := errors.Internal(errors.CodeInternal, "modelmcp: panic recovered").
+				Wrap(fmt.Errorf("panic: %v", recovered)).
+				WithInternal("stack", string(debug.Stack()))
+
+			result = toolErrorResult(err, plan)
+		}
+	}()
+
 	input, err := bindArguments(plan, request.GetArguments())
 	if err != nil {
-		return mcp.NewToolResultError("invalid arguments: " + err.Error())
+		return toolErrorResult(errors.Invalid(errors.CodeInvalidArgument,
+			"invalid arguments: "+err.Error()), plan)
 	}
 
 	output, err := a.dispatcher.Invoke(ctx, model.Invocation{
@@ -248,18 +269,66 @@ func (a *Adapter) handle(ctx context.Context, plan toolPlan, request mcp.CallToo
 		Input:  input,
 	})
 	if err != nil {
-		return mcp.NewToolResultError(err.Error())
+		return toolErrorResult(err, plan)
 	}
 
 	encoded, err := a.encodeValue(reflect.ValueOf(output))
 	if err != nil {
-		return mcp.NewToolResultError("modelmcp: encode response: " + err.Error())
+		return toolErrorResult(errors.Internal(
+			errors.Code("model.mcp.encode_response"),
+			"modelmcp: encode response: "+err.Error(),
+		), plan)
 	}
 
-	result, err := mcp.NewToolResultJSON(encoded)
+	res, err := mcp.NewToolResultJSON(encoded)
 	if err != nil {
-		return mcp.NewToolResultError("modelmcp: encode response: " + err.Error())
+		return toolErrorResult(errors.Internal(
+			errors.Code("model.mcp.encode_response"),
+			"modelmcp: encode response: "+err.Error(),
+		), plan)
 	}
+
+	return res
+}
+
+// toolErrorResult renders a canonical error as an MCP tool error: structured
+// content carries the wire-safe ErrorEnvelope plus optional model/action
+// context, the text content is the equivalent JSON fallback, and IsError is
+// true so clients treat it as a recoverable tool error. Raw Go error strings
+// and causes are never the primary contract.
+func toolErrorResult(err error, plan toolPlan) *mcp.CallToolResult {
+	envelope := errors.EnvelopeOf(err)
+	payload := envelope.Map()
+
+	var context interface {
+		Model() string
+		Action() string
+	}
+	if errors.As(err, &context) {
+		if modelName := context.Model(); modelName != "" {
+			payload["model"] = modelName
+		}
+
+		if actionName := context.Action(); actionName != "" {
+			payload["action"] = actionName
+		}
+	}
+
+	if _, ok := payload["model"]; !ok && plan.schema != nil {
+		payload["model"] = plan.schema.Name()
+	}
+
+	if _, ok := payload["action"]; !ok && plan.action.Name != "" {
+		payload["action"] = plan.action.Name
+	}
+
+	fallback := envelope.Message
+	if data, marshalErr := json.Marshal(payload); marshalErr == nil {
+		fallback = string(data)
+	}
+
+	result := mcp.NewToolResultStructured(payload, fallback)
+	result.IsError = true
 
 	return result
 }

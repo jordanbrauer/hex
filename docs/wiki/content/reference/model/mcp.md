@@ -125,13 +125,36 @@ relation-projected fields follow the same model surface rules as HTTP.
 
 Tool handlers bind JSON arguments into the action's typed input and call
 `model.Dispatcher.Invoke`, so validation, policy, hooks, transactions, and typed
-model errors stay in model core. Bind failures, validation failures, and typed
-`hex/model`/`hex/errors` failures are returned as MCP tool errors (`IsError`),
-not transport failures, with model/action context and field messages preserved:
+model errors stay in model core. Tool failures are returned as structured MCP
+tool errors (`IsError: true`), not transport failures: `structuredContent`
+carries the wire-safe canonical `ErrorEnvelope` plus optional model/action
+context, and the text content is the equivalent JSON fallback. Raw Go error
+strings are never the primary contract:
 
-```text
-model Widget action store: validation failed: name: ...; status: ...
+```json
+{
+  "code": "invalid_argument",
+  "kind": "invalid_argument",
+  "message": "model Widget action store: validation failed: name: is required; status: string must be one of [draft published]",
+  "fields": [
+    { "field": "name", "path": ["name"], "code": "required", "message": "is required" }
+  ],
+  "attrs": { "sku": "A-1" },
+  "details": { "hint": "retry later" },
+  "retryable": false,
+  "model": "Widget",
+  "action": "store"
+}
 ```
+
+`code`, `kind`, rendered `message`, `fields`, public `attrs`/`details`, and
+`retryable` come from `hex/errors.EnvelopeOf`; `model`/`action` come from the
+dispatcher's `*model.Error` (or the tool plan for bind failures). Argument bind
+failures normalize to `code=kind=invalid_argument` with an
+`invalid arguments: ...` message. Plain Go errors normalize to the generic
+internal envelope, and a panicking action handler is recovered into a generic
+internal tool error without leaking its cause or Go stack. Local errors keep
+their full message/cause on the server side.
 
 `hex/mcp` reports the tool error to the client; the model can see it and
 recover. Successful results are JSON-encoded using `httpx` names and
@@ -156,8 +179,9 @@ fails mounting before any tool is added.
 | Duplicate or invalid tool name | Construction error naming the model/action or name. |
 | Tool name already registered on the server | Mount error; no model tools are added. |
 | Nil server or server without `MCP()` | Mount error. |
-| Arguments fail to bind | MCP tool error prefixed `invalid arguments:`. |
-| Validation / policy / handler / rollback error | MCP tool error with model/action and field context; transaction rolled back. |
+| Arguments fail to bind | Structured `invalid_argument` MCP tool error (`invalid arguments: ...`, model/action context). |
+| Validation / policy / handler / rollback error | Structured MCP tool error with canonical envelope, model/action and field context; transaction rolled back. |
+| Plain Go error or action panic | Generic internal structured tool error; cause/stack stays local and is not serialized. |
 | Hidden field in arguments or result | Ignored on input; omitted from output. |
 | Missing catalog/dispatcher binding in app wiring | The application provider's resolve error (`container: binding "…" not found`). |
 
@@ -168,6 +192,7 @@ fails mounting before any tool is added.
   ADR-0031 (`docs/adr/0031-model-mcp-adapter.md`), ADR-0021
   (`docs/adr/0021-hex-mcp.md`)
 - Tests: `model/mcp/registration_test.go`, `model/mcp/invocation_test.go`,
-  `model/mcp/lifecycle_test.go`, `model/mcp/architecture_test.go`
+  `model/mcp/errors_test.go`, `model/mcp/lifecycle_test.go`,
+  `model/mcp/architecture_test.go`, `model/conformance_test.go`
 - Related: [[Model]], [[MCP]], [[Model HTTP and OpenAPI]],
   [[Model Lua projection]], [[Model CLI projection]]

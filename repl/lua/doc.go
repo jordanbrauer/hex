@@ -35,9 +35,11 @@
 // Stored Lua callbacks (keymap, command, hud, on, and evaluated lines) run
 // through hex/lua's protected call plus a last-resort recover. Lua errors, Go
 // binding panics, and returned error values become canonical Go errors with
-// local tracebacks; the transcript/HUD receives only the compact message while
-// the full traceback is logged (tracebacks are never dumped into the Bubble Tea
-// UI). Scope.call serializes every callback and load/close with invokeMu so the
+// local tracebacks; the transcript/HUD receives a compact code/kind/message/
+// fields/attrs view (exposed structurally on Result/CommandResult) while the
+// full report, cause, fields, attrs, and traceback are logged locally
+// (tracebacks are never dumped into the Bubble Tea UI). Scope.call serializes
+// every callback and load/close with invokeMu so the
 // shared *lua.LState is never used concurrently; asynchronous event/actor
 // handlers must not call Lua directly without an owner loop/serialization. Lua
 // is trusted per decision-6; recover cannot catch infinite loops, OOM, or fatal

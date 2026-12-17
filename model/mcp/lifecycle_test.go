@@ -54,8 +54,15 @@ func TestAdapter_runsTransactionsAndHooksThroughDispatcher(t *testing.T) {
 			t.Fatal("failed store was not a tool error")
 		}
 
-		if text := resultText(t, res); !strings.Contains(text, "create failed") {
-			t.Errorf("error text = %q, want create failed", text)
+		{
+			payload := decodeErrorPayload(t, res)
+			if payload["code"] != string(errors.CodeInternal) || payload["kind"] != string(errors.KindInternal) {
+				t.Errorf("error payload = %v, want internal code/kind", payload)
+			}
+
+			if payload["message"] != errors.DefaultInternalMessage {
+				t.Errorf("error message = %v, want generic internal message", payload["message"])
+			}
 		}
 
 		begins, commits, rollbacks := repo.counts()

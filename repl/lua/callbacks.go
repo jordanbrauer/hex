@@ -57,9 +57,12 @@ func hookEventTable(L *glua.LState, ev repl.HookEvent) *glua.LTable {
 	table.RawSetString("input", glua.LString(ev.Input))
 	table.RawSetString("mode", glua.LString(ev.Mode))
 
-	if ev.Err != nil {
+	switch {
+	case ev.Error != nil:
+		table.RawSetString("error", glua.LString(ev.Error.String()))
+	case ev.Err != nil:
 		table.RawSetString("error", glua.LString(ev.Err.Error()))
-	} else {
+	default:
 		table.RawSetString("error", glua.LNil)
 	}
 

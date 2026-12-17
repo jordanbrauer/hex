@@ -218,13 +218,15 @@ Raise `error(message)` (or `assert`) to fail a step. Every Lua step invocation
 runs through a protected call plus a last-resort recover: raw Lua errors, Lua
 runtime errors, Go binding panics, and structured Lua error tables all become
 canonical step failures with the step expression, local traceback, and
-code/kind diagnostics, e.g. `features/steps/counter.lua:12: item count = 3, want
-4 ... [code=lua.raw kind=internal]`. A structured Lua error table keeps its
-application code/kind and message through the conversion seam. Each suite
-environment also installs the foundational `require("errors")` module, so steps
-can build and raise structured errors (or wrap a module's `(nil, errTable)`
-result with `errors.raise(err)`); see [[Errors]]. A Go panic from a Lua binding
-is also converted into a canonical step failure with its stack.
+code/kind/message/fields/attrs diagnostics (gobdd supplies scenario context),
+e.g. `features/steps/counter.lua:12: item count = 3, want 4 ... [code=lua.raw
+kind=internal]`. A structured Lua error table keeps its application
+code/kind/message, structured `fields`, public `attrs`/`details`, and model/action
+context through the conversion seam. Each suite environment also installs the
+foundational `require("errors")` module, so steps can build and raise structured
+errors (or wrap a module's `(nil, errTable)` result with `errors.raise(err)`);
+see [[Errors]]. A Go panic from a Lua binding is also converted into a canonical
+step failure with its stack.
 
 Each suite owns one fresh `hex/lua` Environment. Lua steps never run in
 parallel (`WithRunInParallel` is rejected), and the shared state is owned by the

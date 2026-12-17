@@ -30,6 +30,7 @@ func TestArchitecture_replCoreDependencyBoundaries(t *testing.T) {
 	}
 
 	allowedInternal := map[string]bool{
+		"github.com/jordanbrauer/hex/errors":     true,
 		"github.com/jordanbrauer/hex/tui":        true,
 		"github.com/jordanbrauer/hex/tui/markup": true,
 	}
