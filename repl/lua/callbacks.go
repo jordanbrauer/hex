@@ -9,9 +9,9 @@ import (
 )
 
 // commandContextTable builds the ctx table passed to keymap and command
-// callbacks. It mirrors repl.CommandContext and exposes models counts when a
-// cached Catalog is configured; hooks call app modules directly in the shared
-// environment rather than receiving a second runtime through this table.
+// callbacks. It exposes the stable UI subset of repl.CommandContext (app/env/
+// mode/modes and cached model counts); hooks call app modules directly in the
+// shared environment rather than receiving a second runtime through this table.
 func commandContextTable(L *glua.LState, ctx repl.CommandContext) *glua.LTable {
 	table := L.NewTable()
 	table.RawSetString("app_name", glua.LString(ctx.AppName))

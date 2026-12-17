@@ -179,7 +179,7 @@ every registration:
 -- app/repl/10_ui.lua
 local repl = require("repl")
 
-local ok_cmd, err_cmd = repl.command("models", "List registered models", function(ctx, args)
+local ok_cmd, err_cmd = repl.command("model_brief", "Show model counts", function(ctx, args)
   return "<bold>models</bold>: " .. tostring((ctx.models and ctx.models.count) or 0)
 end)
 if not ok_cmd then error(err_cmd) end
@@ -264,10 +264,12 @@ rules are on [[TUI and markup]].
 
 - `go build ./...` and `go test ./...` for the embedded component and provider
   wiring.
-- `./myapp repl` and use `:help`, `:mode lua`, `:env`, `:reset`, and `:quit`;
-  press `Ctrl+O` for the full layout/HUD and `Ctrl+B` for the model browser.
-- With hook scripts embedded, `:models` runs your Lua command and `Ctrl+R` fires
-  your keymap; a script error fails Boot with the offending `app/repl/...` path.
+- `./myapp repl` and use `:help`, `:mode lua`, `:env`, `:models`, `:hud`,
+  `:keys`, `:hooks`, `:reset`, and `:quit`; press `Ctrl+O` for the full
+  layout/HUD and `Ctrl+B` for the model browser.
+- With hook scripts embedded, `:model_brief` runs your Lua command and `Ctrl+R`
+  fires your keymap; a script error fails Boot with the offending
+  `app/repl/...` path.
 - A `.tl` hook script is compiled and type-checked against the embedded
   `repl.d.tl` stub during provider Boot, before any interactive mode is chosen;
   confirm the app boots with it loaded.

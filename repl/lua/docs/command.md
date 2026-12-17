@@ -10,11 +10,12 @@ through a `repl/lua` scope when aliases or usage metadata are needed.
 ```lua
 local repl = require("repl")
 
-local ok, err = repl.command("models", "List registered models", function(ctx, args)
+local ok, err = repl.command("model_brief", "Show model counts", function(ctx, args)
   return "<bold>models</bold>: " .. tostring(ctx.models.count or 0)
 end)
 if err ~= nil then error(err) end
 ```
 
 Returns `true` and `nil` on success; `(nil, message)` for an empty/duplicate
-name, a non-function callback, or an unconfigured command registry.
+name, a name reserved by a built-in command, a non-function callback, or an
+unconfigured command registry.

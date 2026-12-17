@@ -2,6 +2,7 @@ package repl
 
 import (
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -42,6 +43,25 @@ type HookFunc func(HookEvent) error
 type hookEntry struct {
 	id   uint64
 	hook HookFunc
+}
+
+// HookEventCount is a read-only snapshot of one lifecycle or custom hook event
+// and its current subscriber count.
+type HookEventCount struct {
+	// Event is the normalized hook event name.
+	Event string
+	// Subscribers is the number of registered callbacks for Event.
+	Subscribers int
+}
+
+// lifecycleEvents lists the built-in REPL hook events in canonical display
+// order.
+var lifecycleEvents = []string{
+	EventStart,
+	EventSubmit,
+	EventModeChange,
+	EventReset,
+	EventShutdown,
 }
 
 // HookRegistry stores lifecycle hooks by event name. It is safe for
@@ -115,6 +135,69 @@ func (r *HookRegistry) Subscribe(event string, hook HookFunc) (func(), error) {
 	}
 
 	return cancel, nil
+}
+
+// EventCounts returns a deterministic, read-only snapshot of hook subscriber
+// counts. Built-in lifecycle events are always included in canonical order,
+// followed by custom events in lexical order. It is safe for concurrent
+// registration, unsubscribe, emission, and inspection.
+func (r *HookRegistry) EventCounts() []HookEventCount {
+	counts := map[string]int{}
+
+	if r != nil {
+		r.mu.RLock()
+		for event, entries := range r.hooks {
+			counts[event] = len(entries)
+		}
+		r.mu.RUnlock()
+	}
+
+	return orderedHookEventCounts(counts)
+}
+
+// normalizedHookEventCounts folds a snapshot back into deterministic order so
+// command handlers stay pure even for manually constructed contexts.
+func normalizedHookEventCounts(snapshot []HookEventCount) []HookEventCount {
+	counts := make(map[string]int, len(snapshot))
+
+	for _, item := range snapshot {
+		if item.Event == "" {
+			continue
+		}
+
+		counts[item.Event] = item.Subscribers
+	}
+
+	return orderedHookEventCounts(counts)
+}
+
+// orderedHookEventCounts builds the canonical lifecycle plus sorted custom
+// event snapshot.
+func orderedHookEventCounts(counts map[string]int) []HookEventCount {
+	out := make([]HookEventCount, 0, len(lifecycleEvents)+len(counts))
+	seen := make(map[string]bool, len(lifecycleEvents))
+
+	for _, event := range lifecycleEvents {
+		out = append(out, HookEventCount{Event: event, Subscribers: counts[event]})
+		seen[event] = true
+	}
+
+	custom := make([]string, 0, len(counts))
+	for event := range counts {
+		if seen[event] {
+			continue
+		}
+
+		custom = append(custom, event)
+	}
+
+	sort.Strings(custom)
+
+	for _, event := range custom {
+		out = append(out, HookEventCount{Event: event, Subscribers: counts[event]})
+	}
+
+	return out
 }
 
 // Emit invokes every hook registered for event in registration order and

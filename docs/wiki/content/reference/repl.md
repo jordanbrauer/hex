@@ -225,15 +225,22 @@ alias, case-insensitively, with a leading `:` trimmed. Built-ins:
 |---|---|
 | `:help [command]` | Lists every command with aliases, usage, and description; with an argument shows one command. |
 | `:mode [name]` | With no argument, shows the active mode and available modes. With an argument, switches to the canonical name or alias (`tl` for `teal`, `fnl` for `fennel`). Unknown modes error with the available list. |
-| `:env` | Shows app name, environment, active mode, and model/action counts when a catalog is present. |
+| `:env` | Shows app name, environment, active mode, view (`compact`/`full`), panel state (`closed`/`open`), and model/action counts when a catalog is present. |
+| `:models [model]` | Lists cached model metadata from the merged `ModelCatalog` and `BrowserRegistry` sources: model name, table, collection, and action count. With a model name, shows its table/collection and each action's name, description, kind, and transactional flag; unknown models error with the available list. Lists `no models registered` or notes when only catalog counts exist, never queries a database, and completes model names on Tab. |
+| `:hud` | Lists HUD segments in deterministic render order with name, alignment, order, and update mode (`change`/`render`), including built-ins and provider/Lua contributions. It inspects metadata only and never invokes render callbacks or requires a model catalog. |
+| `:keys` (alias `:keymaps`) | Lists the component's built-in controls with descriptions (view toggle, browser panel, completion, history, navigation, quit) plus registered keymap keys in lexical order. |
+| `:hooks` | Lists the built-in lifecycle events (`start`, `submit`, `mode.change`, `reset`, `shutdown`) in canonical order plus custom events in lexical order, each with its current subscriber count from `HookRegistry.EventCounts`. |
 | `:reset` | Calls the evaluator's `Resetter` when implemented, clears transcript/history/submissions/continuation/panel state, and emits the `reset` hook. |
 | `:quit` (alias `:q`) | Emits `shutdown` and exits cleanly. |
 
 There are **no activator hotkeys** and no `.help`/`.mode`-style dot-commands:
 typing `t`, `l`, `f`, or Backspace at an empty prompt inserts text like any
 other key. Mode switching is only through `:mode`. Tab completes command names
-(`:he<TAB>` → `:help`) and `:mode` arguments, including aliases, before falling
-back to the evaluator completer. The Lua adapter still recognizes legacy
+(`:he<TAB>` → `:help`), `:mode` arguments including aliases, and `:models`
+model names before falling back to the evaluator completer. The introspection
+commands (`:models`, `:hud`, `:keys`, `:hooks`, `:env`) are read-only: they
+consume copies snapshotted from the registries under lock and never mutate
+registries or session state. The Lua adapter still recognizes legacy
 `exit`/`quit`/`.exit`/`.quit` input lines as exit directives for compatibility;
 `:quit` and `Ctrl+D` are the UI commands.
 
@@ -253,8 +260,8 @@ func main() {
 		Evaluator: repl.EchoEvaluator(),
 		Commands: []repl.Command{
 			{
-				Name:        "models",
-				Aliases:     []string{"m"},
+				Name:        "model_count",
+				Aliases:     []string{"mc"},
 				Description: "Count registered models",
 				Usage:       "[filter]",
 				Handler: func(ctx repl.CommandContext, args []string) repl.CommandResult {
@@ -273,12 +280,18 @@ func main() {
 }
 ```
 
-`CommandContext` carries `AppName`, `Env`, `Mode`, `Modes`, `ModeAliases`, and
-`Catalog`. `CommandResult` carries `Output`, `Err`, `Exit`, `Reset`, and `Mode`;
+`CommandContext` carries `AppName`, `Env`, `Mode`, `Modes`, `ModeAliases`,
+`Catalog`, `ViewMode`, `PanelOpen`, `Models`, `HUDSegments`, `KeymapKeys`, and
+`HookEvents`. The component builds read-only snapshots of merged model
+metadata, HUD segments, keymap names, and hook counts under each registry's
+lock before invoking a handler, so introspection commands stay pure and
+race-free. `CommandResult` carries `Output`, `Err`, `Exit`, `Reset`, and `Mode`;
 handlers describe effects and the component applies them. `Command.Complete`
 supplies argument completions. Lua hooks can register commands through
 `repl.command(name, description, fn)`; see [[REPL Lua hooks]] for aliases and
-usage metadata via the Go `Scope` seam.
+usage metadata via the Go `Scope` seam. Built-in command names (`help`, `mode`,
+`env`, `models`, `hud`, `keys`, `hooks`, `reset`, `quit`, and their aliases) are
+reserved and cannot be re-registered.
 
 ## HUD
 
@@ -304,6 +317,8 @@ may override a default by name):
 - `Align` — `HUDAlignLeft` (default), `HUDAlignCenter`, or `HUDAlignRight`.
 - `Update` — `HUDUpdateOnChange` (default) or `HUDUpdateOnRender`.
 
+`:hud` reports this same deterministic segment order and each segment's name,
+alignment, order, and update policy without invoking any `Render` callback.
 Segments sort by alignment group (left, center, right), then `Order`, then
 registration sequence. Groups are composed against `HUDContext.Width`, degrading
 to a deterministic ` | ` join when the width is unconstrained or too narrow. The
@@ -371,7 +386,10 @@ text input; a registered keymap wins first.
 The full-view footer keyhints change with panel state: closed shows
 `Ctrl+O compact  Ctrl+B models  Tab complete  Ctrl+D quit  : commands`; open
 shows `↑/↓ select  ←/→ collapse/expand  Enter toggle  Esc close  Ctrl+B hide`.
-A custom layout renders keyhints only if it includes a `keyhints` component.
+`:keys` (alias `:keymaps`) lists these built-in controls alongside lexically
+sorted registered keymap keys; a registered keymap still wins over a built-in
+key at dispatch time. A custom layout renders keyhints only if it includes a
+`keyhints` component.
 
 ## Model/action browser panel
 
@@ -384,9 +402,11 @@ model metadata and actions from two cached sources merged deterministically:
 
 `ModelMetadata` carries `Name`, `Table`, `Collection`, and `Actions`;
 `ActionMetadata` carries `Name`, `Description`, `Kind`, and `Transactional`.
-Catalog entries keep catalog order; custom entries override same-named models in
-place and new custom models append in registration order. Nothing is read while
-the panel is hidden or in compact mode.
+`:models [model]` renders the same merged snapshot without opening the panel or
+querying a database. Catalog entries keep catalog order; custom entries override
+same-named models in place and new custom models append in registration order.
+Nothing is read while the panel is hidden or in compact mode by rendering; the
+`:models` and `:env` commands read only cached metadata on demand.
 
 Panel navigation in full view:
 
@@ -498,9 +518,10 @@ shared-environment trust boundary.
 - ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) — the `(value, err)`
   convention and descriptors used by Lua modules.
 - Tests: `repl/component_test.go`, `repl/commands_test.go`,
-  `repl/keymap_test.go`, `repl/hud_test.go`, `repl/browser_test.go`,
-  `repl/layout_test.go`, `repl/hooks_test.go`, `repl/runner_test.go`,
-  `repl/provider/provider_test.go`, `repl/provider/command_test.go`
+  `repl/introspection_test.go`, `repl/keymap_test.go`, `repl/hud_test.go`,
+  `repl/browser_test.go`, `repl/layout_test.go`, `repl/hooks_test.go`,
+  `repl/runner_test.go`, `repl/provider/provider_test.go`,
+  `repl/provider/introspection_test.go`, `repl/provider/command_test.go`
 - Related: [[REPL Lua hooks]], [[TUI and markup]], [[Embed and extend the REPL]],
   [[Lua runtime]], [[Lua scripting and REPL]], [[Providers]],
   [[Model Lua projection]]

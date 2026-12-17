@@ -197,11 +197,15 @@ The app logs `db/provider: ready driver=sqlite` as it boots before the prompt.
 |---|---|
 | `Ctrl+O` | Toggle between compact and the full-screen layout + HUD |
 | `Ctrl+B` | Open/close the hidden model/action browser in full view |
-| `Tab` / `Shift+Tab` | Complete globals, table members, colon commands, and `:mode` arguments |
+| `Tab` / `Shift+Tab` | Complete globals, table members, colon commands, `:mode` arguments, and `:models` model names |
 | `Up` / `Down` | Walk session history |
 | `:help [command]` | List every colon command |
 | `:mode [name]` | Show or switch the active language |
-| `:env` | Show app, environment, mode, and catalog counts |
+| `:env` | Show app, environment, mode, view/panel state, and catalog counts |
+| `:models [model]` | List cached model metadata or show one model's actions |
+| `:hud` | List HUD segments with align, order, and update mode |
+| `:keys` (or `:keymaps`) | List built-in controls and registered keymap keys |
+| `:hooks` | List hook events and subscriber counts |
 | `:reset` | Clear the transcript, history, and language-session state |
 | `:quit` (or `:q`, `Ctrl+D`) | Exit cleanly |
 

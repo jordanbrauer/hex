@@ -171,7 +171,7 @@ func TestRequireRepl_registersKeymapCommandHUDAndLifecycleEvents(t *testing.T) {
 		Catalog:   modelActionCatalog{models: 7, actions: 19},
 		ViewMode:  repl.ViewFull,
 		Width:     100,
-		Height:    10,
+		Height:    16,
 		Evaluator: evaluator,
 	})
 
@@ -275,6 +275,9 @@ func TestRequireRepl_registrationErrorsAreTuples(t *testing.T) {
 
 		local ok6, err6 = repl.on("not.an.event", function(ev) end)
 		if ok6 ~= nil or err6 == nil then error("unknown event should fail") end
+
+		local ok7, err7 = repl.command("models", "Shadow built-in", function(ctx, args) return "" end)
+		if ok7 ~= nil or err7 == nil then error("built-in command name should be reserved") end
 	`, "registration_errors.lua")
 	if err != nil {
 		t.Fatalf("Exec: %v", err)

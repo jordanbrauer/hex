@@ -839,6 +839,11 @@ func (m Model) commandContext() CommandContext {
 		}
 	}
 
+	view := "compact"
+	if m.viewMode == ViewFull {
+		view = "full"
+	}
+
 	return CommandContext{
 		AppName:     m.appName,
 		Env:         m.env,
@@ -846,6 +851,12 @@ func (m Model) commandContext() CommandContext {
 		Modes:       modes,
 		ModeAliases: aliases,
 		Catalog:     m.catalog,
+		ViewMode:    view,
+		PanelOpen:   m.panelOpen,
+		Models:      mergedBrowserModels(m.catalog, m.browser),
+		HUDSegments: m.hud.Segments(),
+		KeymapKeys:  m.keymaps.Keys(),
+		HookEvents:  m.hooks.EventCounts(),
 	}
 }
 

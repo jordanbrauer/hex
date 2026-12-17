@@ -123,7 +123,7 @@ A complete embedded script that exercises every function:
 -- app/repl/10_ui.lua
 local repl = require("repl")
 
-local ok_cmd, err_cmd = repl.command("models", "List registered models", function(ctx, args)
+local ok_cmd, err_cmd = repl.command("model_brief", "Show model counts", function(ctx, args)
   local count = tostring((ctx.models and ctx.models.count) or 0)
   local actions = tostring((ctx.models and ctx.models.actions) or 0)
   return "<bold>models</bold>: " .. count .. "  <bold>actions</bold>: " .. actions
@@ -234,13 +234,14 @@ and completion.
 - Commands registered from Lua have no aliases or usage metadata. Register
   Go-side commands through a `repl/lua` `Scope` or `repl.Command` when you need
   aliases, usage text, or argument completion.
-- Empty/duplicate names, non-function callbacks, or an unconfigured command
-  registry return `(nil, message)`.
+- Empty/duplicate names (including reserved built-ins such as `help`, `mode`,
+  `env`, `models`, `hud`, `keys`, `hooks`, `reset`, and `quit`), non-function
+  callbacks, or an unconfigured command registry return `(nil, message)`.
 
 ```lua
 local repl = require("repl")
 
-local ok, err = repl.command("models", "List registered models", function(ctx, args)
+local ok, err = repl.command("model_brief", "Show model counts", function(ctx, args)
   return "<bold>models</bold>: " .. tostring((ctx.models and ctx.models.count) or 0)
 end)
 if not ok then error(err) end

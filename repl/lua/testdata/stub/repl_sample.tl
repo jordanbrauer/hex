@@ -5,7 +5,7 @@ local km_ok, km_err = repl.keymap("ctrl-r", function(ctx: any): string
     return "keymap"
 end)
 
-local cmd_ok, cmd_err = repl.command("models", "List models", function(ctx: any, args: {string}): string
+local cmd_ok, cmd_err = repl.command("model_brief", "Show model counts", function(ctx: any, args: {string}): string
     return "models"
 end)
 

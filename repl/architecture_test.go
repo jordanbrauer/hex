@@ -35,6 +35,10 @@ func TestArchitecture_replCoreDependencyBoundaries(t *testing.T) {
 	}
 
 	for _, imp := range pkg.Imports {
+		if isForbiddenCoreImport(imp) {
+			t.Errorf("repl core must not import model, Lua, provider, transport, or database packages: %q", imp)
+		}
+
 		if !strings.HasPrefix(imp, "github.com/jordanbrauer/hex/") {
 			continue
 		}
@@ -42,5 +46,33 @@ func TestArchitecture_replCoreDependencyBoundaries(t *testing.T) {
 		if !allowedInternal[imp] {
 			t.Errorf("repl core must not import internal package %q", imp)
 		}
+	}
+}
+
+// isForbiddenCoreImport reports imports explicitly outside the REPL core's
+// model/Lua/provider/transport/database boundaries.
+func isForbiddenCoreImport(imp string) bool {
+	for _, forbidden := range []string{
+		"github.com/jordanbrauer/hex/model",
+		"github.com/jordanbrauer/hex/lua",
+		"github.com/jordanbrauer/hex/provider",
+		"github.com/jordanbrauer/hex/repl/lua",
+		"github.com/jordanbrauer/hex/repl/provider",
+		"github.com/jordanbrauer/hex/web",
+		"github.com/jordanbrauer/hex/mcp",
+		"github.com/jordanbrauer/hex/cli",
+		"github.com/labstack/",
+	} {
+		if imp == forbidden || strings.HasPrefix(imp, forbidden+"/") ||
+			(strings.HasSuffix(forbidden, "/") && strings.HasPrefix(imp, forbidden)) {
+			return true
+		}
+	}
+
+	switch imp {
+	case "net/http", "database/sql":
+		return true
+	default:
+		return false
 	}
 }
