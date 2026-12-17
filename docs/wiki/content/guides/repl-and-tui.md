@@ -69,9 +69,10 @@ Inside a larger host model:
 - use `SetViewMode(repl.ViewCompact)` when you want to force the inline view
   shut, and `PanelOpen()` to inspect the browser state.
 
-`Ctrl+O` toggles compact/full view inside the component, and `Ctrl+B` toggles
-the model/action browser in full view. `repl.Run(opts)` is the standalone
-convenience wrapper when you do not need a host program.
+`Ctrl+O` toggles compact/full view inside the component, `Ctrl+B` toggles the
+model/action browser in full view, and `Ctrl+R` enters reverse incremental
+history search over the component's in-memory history. `repl.Run(opts)` is the
+standalone convenience wrapper when you do not need a host program.
 
 ## Register Go commands, HUD segments, and browser metadata
 
@@ -189,7 +190,7 @@ local ok_hud, err_hud = repl.hud("mode_badge", function(ctx)
 end, { order = 10, align = "right", update = "change" })
 if not ok_hud then error(err_hud) end
 
-local ok_key, err_key = repl.keymap("ctrl-r", function(ctx)
+local ok_key, err_key = repl.keymap("alt-x", function(ctx)
   return "mode: " .. ctx.mode
 end)
 if not ok_key then error(err_key) end
@@ -207,8 +208,10 @@ Scripts load in lexical path order during provider Boot, after
 so they may `require` your app's modules, but the API is UI-only: it registers
 keymaps, colon commands, HUD segments, and lifecycle subscriptions — business
 logic stays in your Lua modules. Keep callbacks fast; errors surface in the
-transcript rather than crashing the UI. The full API is on
-[[REPL Lua hooks]].
+transcript rather than crashing the UI. Keymaps dispatch before built-in
+controls, so binding `ctrl-r` overrides the built-in reverse history search;
+use a non-conflicting key such as `alt-x` for custom actions. The full API is
+on [[REPL Lua hooks]].
 
 ## Replace the full-screen layout
 
@@ -266,8 +269,9 @@ rules are on [[TUI and markup]].
   wiring.
 - `./myapp repl` and use `:help`, `:mode lua`, `:env`, `:models`, `:hud`,
   `:keys`, `:hooks`, `:reset`, and `:quit`; press `Ctrl+O` for the full
-  layout/HUD and `Ctrl+B` for the model browser.
-- With hook scripts embedded, `:model_brief` runs your Lua command and `Ctrl+R`
+  layout/HUD, `Ctrl+B` for the model browser, and `Ctrl+R` to search command
+  history in reverse.
+- With hook scripts embedded, `:model_brief` runs your Lua command and `Alt+X`
   fires your keymap; a script error fails Boot with the offending
   `app/repl/...` path.
 - A `.tl` hook script is compiled and type-checked against the embedded

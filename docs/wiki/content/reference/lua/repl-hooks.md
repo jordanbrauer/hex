@@ -135,7 +135,7 @@ local ok_hud, err_hud = repl.hud("mode_badge", function(ctx)
 end, { order = 10, align = "right", update = "change" })
 if not ok_hud then error(err_hud) end
 
-local ok_key, err_key = repl.keymap("ctrl-r", function(ctx)
+local ok_key, err_key = repl.keymap("alt-x", function(ctx)
   return "mode: " .. ctx.mode .. " app: " .. ctx.app_name
 end)
 if not ok_key then error(err_key) end
@@ -208,14 +208,16 @@ Bind a global interactive key to `fn`.
 - `fn(ctx)` receives `app_name`, `env`, `mode`, `modes`, and `models`
   (`models.count` and `models.actions` when a catalog is configured). Returning
   a string appends it to the transcript; returning `nil` produces no output.
-- A registration-bound keymap runs before built-in controls. Invalid keys,
+- A registration-bound keymap runs before built-in controls. Registering
+  `ctrl-r` therefore overrides the component's built-in reverse history search;
+  prefer a non-conflicting key such as `alt-x` for custom actions. Invalid keys,
   duplicate keys, non-function callbacks, and an unconfigured keymap registry
   return `(nil, message)`.
 
 ```lua
 local repl = require("repl")
 
-local ok, err = repl.keymap("ctrl-r", function(ctx)
+local ok, err = repl.keymap("alt-x", function(ctx)
   return "mode: " .. ctx.mode
 end)
 if not ok then error(err) end

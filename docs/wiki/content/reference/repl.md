@@ -16,9 +16,9 @@ infobox:
 `hex/repl` is hex's first-class REPL/TUI surface and a reusable Bubble Tea
 component. It renders a compact inline transcript/prompt/input view by default,
 and `Ctrl+O` expands it into a full-screen markup layout with a HUD, key hints,
-and a hidden model/action browser panel. The same component is the standalone
-`<app> repl` command and something an application can embed inside its own
-Bubble Tea screen.
+and a hidden model/action browser panel. `Ctrl+R` searches the in-memory command
+history in reverse. The same component is the standalone `<app> repl` command
+and something an application can embed inside its own Bubble Tea screen.
 
 The package owns only the REPL UI and its registries. Language evaluation,
 Lua UI hooks, model catalogues, and provider wiring live behind seams in
@@ -125,8 +125,8 @@ metadata, and banner; it fails before Boot or after Shutdown.
 `<app> repl` opens the interactive component on a TTY and switches the active
 language through `--mode teal|lua|fennel` (aliases `tl` and `fnl`), then
 `repl.mode`, then Teal. The default view is the compact prompt; `Ctrl+O` toggles
-the full-screen layout/HUD, and `Ctrl+B` toggles the model/action browser panel
-in full view.
+the full-screen layout/HUD, `Ctrl+B` toggles the model/action browser panel in
+full view, and `Ctrl+R` searches command history in reverse.
 
 When stdin is not a terminal (a pipe, a test, `printf ... | ./app repl`), the
 command uses `hex/lua/repl`'s plain scripted scanner/loop instead: banner,
@@ -228,7 +228,7 @@ alias, case-insensitively, with a leading `:` trimmed. Built-ins:
 | `:env` | Shows app name, environment, active mode, view (`compact`/`full`), panel state (`closed`/`open`), and model/action counts when a catalog is present. |
 | `:models [model]` | Lists cached model metadata from the merged `ModelCatalog` and `BrowserRegistry` sources: model name, table, collection, and action count. With a model name, shows its table/collection and each action's name, description, kind, and transactional flag; unknown models error with the available list. Lists `no models registered` or notes when only catalog counts exist, never queries a database, and completes model names on Tab. |
 | `:hud` | Lists HUD segments in deterministic render order with name, alignment, order, and update mode (`change`/`render`), including built-ins and provider/Lua contributions. It inspects metadata only and never invokes render callbacks or requires a model catalog. |
-| `:keys` (alias `:keymaps`) | Lists the component's built-in controls with descriptions (view toggle, browser panel, completion, history, navigation, quit) plus registered keymap keys in lexical order. |
+| `:keys` (alias `:keymaps`) | Lists the component's built-in controls with descriptions (view toggle, browser panel, reverse history search, completion, history, navigation, quit) plus registered keymap keys in lexical order. |
 | `:hooks` | Lists the built-in lifecycle events (`start`, `submit`, `mode.change`, `reset`, `shutdown`) in canonical order plus custom events in lexical order, each with its current subscriber count from `HookRegistry.EventCounts`. |
 | `:reset` | Calls the evaluator's `Resetter` when implemented, clears transcript/history/submissions/continuation/panel state, and emits the `reset` hook. |
 | `:quit` (alias `:q`) | Emits `shutdown` and exits cleanly. |
@@ -377,6 +377,7 @@ text input; a registered keymap wins first.
 |---|---|---|
 | `Ctrl+O` | Expand to the full markup layout/HUD | Return to compact (closes the browser panel) |
 | `Ctrl+B` | No-op | Open/close the hidden model/action browser panel |
+| `Ctrl+R` | Enter reverse incremental history search | Same |
 | `Tab` / `Shift+Tab` | Complete / cycle forward and backward | Same |
 | `Up` / `Down` | Walk history | Walk history when the browser is closed; move the browser cursor when it is open |
 | `Enter` | Submit colon command or evaluator line | Same when the browser is closed; toggle the selected model when it is open |
@@ -384,12 +385,43 @@ text input; a registered keymap wins first.
 | `Ctrl+D` | Quit cleanly and emit `shutdown` | Same |
 
 The full-view footer keyhints change with panel state: closed shows
-`Ctrl+O compact  Ctrl+B models  Tab complete  Ctrl+D quit  : commands`; open
+`Ctrl+O compact  Ctrl+B models  Ctrl+R search  Tab complete  Ctrl+D quit  : commands`; open
 shows `↑/↓ select  ←/→ collapse/expand  Enter toggle  Esc close  Ctrl+B hide`.
 `:keys` (alias `:keymaps`) lists these built-in controls alongside lexically
 sorted registered keymap keys; a registered keymap still wins over a built-in
 key at dispatch time. A custom layout renders keyhints only if it includes a
 `keyhints` component.
+
+### Reverse history search
+
+`Ctrl+R` enters an incremental reverse search over the component's in-memory
+history (including entries supplied through `SetHistory`, which is how
+`hex/repl/provider` loads persisted history). Entering search never mutates
+history and never calls the evaluator or submits input. While active, a status
+line above the input shows `(reverse-i-search)` with the query, the selected
+match position, and the matching entry; compact and full views both render it.
+
+- Typing appends to the query and filters entries newest-first by
+  case-sensitive substring match. An empty query matches the whole history;
+  no matches renders an explicit `no matches` status.
+- `Backspace` edits the query and reselects the newest match.
+- Repeated `Ctrl+R` or `Up` selects older matches; `Down` selects newer
+  matches. Cycling wraps around the match list deterministically.
+- `Enter` accepts the selected entry into the input line and exits search
+  without submitting it. With no matches, `Enter` exits search leaving the
+  pre-search input unchanged.
+- `Esc` or `Ctrl+C` cancels search and restores the pre-search input and cursor
+  position. `Ctrl+C` cancels search even in continuation mode instead of
+  aborting the continuation buffer; a following `Ctrl+C` keeps its normal
+  behaviour.
+- `Ctrl+O` still toggles compact/full view while search is active. Entering
+  search breaks any active completion cycle, and other keys are ignored during
+  search so evaluation, continuation, and panel state stay intact; `Ctrl+D`
+  still quits and emits `shutdown`.
+- Search state is cleared by accepting or cancelling, `:reset` (or any
+  `CommandResult.Reset`), submission, shutdown, `Blur()`, `SetHistory`, and
+  `tea.WindowSizeMsg`. A registered `ctrl-r` keymap still wins at dispatch time
+  and overrides the built-in search.
 
 ## Model/action browser panel
 
@@ -517,10 +549,10 @@ shared-environment trust boundary.
   REPL/TUI architecture, package boundaries, markup DSL, Lua hooks, lifecycle.
 - ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) — the `(value, err)`
   convention and descriptors used by Lua modules.
-- Tests: `repl/component_test.go`, `repl/commands_test.go`,
-  `repl/introspection_test.go`, `repl/keymap_test.go`, `repl/hud_test.go`,
-  `repl/browser_test.go`, `repl/layout_test.go`, `repl/hooks_test.go`,
-  `repl/runner_test.go`, `repl/provider/provider_test.go`,
+- Tests: `repl/component_test.go`, `repl/history_search_test.go`,
+  `repl/commands_test.go`, `repl/introspection_test.go`, `repl/keymap_test.go`,
+  `repl/hud_test.go`, `repl/browser_test.go`, `repl/layout_test.go`,
+  `repl/hooks_test.go`, `repl/runner_test.go`, `repl/provider/provider_test.go`,
   `repl/provider/introspection_test.go`, `repl/provider/command_test.go`
 - Related: [[REPL Lua hooks]], [[TUI and markup]], [[Embed and extend the REPL]],
   [[Lua runtime]], [[Lua scripting and REPL]], [[Providers]],

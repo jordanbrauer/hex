@@ -547,6 +547,7 @@ type keyControl struct {
 var builtinKeyControls = []keyControl{
 	{key: "ctrl-o", description: "toggle compact and full-screen views"},
 	{key: "ctrl-b", description: "toggle the model/action browser panel in full view"},
+	{key: "ctrl-r", description: "search command history in reverse"},
 	{key: "tab", description: "complete colon commands and arguments"},
 	{key: "shift-tab", description: "cycle completions backward"},
 	{key: "up", description: "walk command history (or move browser selection when open)"},

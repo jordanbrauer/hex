@@ -249,7 +249,7 @@ func (m Model) renderKeyhints() string {
 		return "<bold>↑/↓</bold> select  <bold>←/→</bold> collapse/expand  <bold>Enter</bold> toggle  <bold>Esc</bold> close  <bold>Ctrl+B</bold> hide"
 	}
 
-	return "<bold>Ctrl+O</bold> compact  <bold>Ctrl+B</bold> models  <bold>Tab</bold> complete  <bold>Ctrl+D</bold> quit  <bold>:</bold> commands"
+	return "<bold>Ctrl+O</bold> compact  <bold>Ctrl+B</bold> models  <bold>Ctrl+R</bold> search  <bold>Tab</bold> complete  <bold>Ctrl+D</bold> quit  <bold>:</bold> commands"
 }
 
 // sanitizePanelText replaces line breaks so provider metadata cannot break the

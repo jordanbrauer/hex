@@ -892,8 +892,9 @@ the app's shared Lua environment. The mode comes from
 "fennel"), then the Teal code fallback. Every module
 registered by framework and consumer providers is available
 via require(). The default view is a compact inline prompt;
-Ctrl+O toggles the full-screen layout and HUD, and Ctrl+B
-toggles the hidden model/action browser panel in full view.
+Ctrl+O toggles the full-screen layout and HUD, Ctrl+B toggles
+the hidden model/action browser panel in full view, and Ctrl+R
+searches command history in reverse.
 
 Exit with Ctrl+D, "exit", or "quit".
 

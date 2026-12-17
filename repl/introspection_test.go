@@ -268,6 +268,7 @@ func TestIntrospection_keysListsBuiltinsAndRegisteredKeymaps(t *testing.T) {
 		"built-in controls:",
 		"ctrl-o — toggle compact and full-screen views",
 		"ctrl-b — toggle the model/action browser panel in full view",
+		"ctrl-r — search command history in reverse",
 		"tab — complete colon commands and arguments",
 		"up — walk command history",
 		"down — walk command history",
@@ -278,8 +279,13 @@ func TestIntrospection_keysListsBuiltinsAndRegisteredKeymaps(t *testing.T) {
 		}
 	}
 
-	altAt := strings.Index(output, "  alt-z")
-	ctrlAt := strings.Index(output, "  ctrl-r")
+	_, registered, found := strings.Cut(output, "registered keymaps: 2")
+	if !found {
+		t.Fatalf(":keys missing registered keymap section:\n%s", output)
+	}
+
+	altAt := strings.Index(registered, "  alt-z")
+	ctrlAt := strings.Index(registered, "  ctrl-r")
 	if altAt < 0 || ctrlAt < 0 || altAt >= ctrlAt {
 		t.Errorf("registered keymaps not sorted (alt-z before ctrl-r):\n%s", output)
 	}

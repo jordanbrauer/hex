@@ -24,7 +24,7 @@ func TestCommand_factoryDefinesReplHelpAndModeFlag(t *testing.T) {
 		t.Error("repl command missing help text")
 	}
 
-	for _, want := range []string{"Teal", "Lua", "Fennel", `"fennel"`, "Ctrl+O", "Ctrl+B"} {
+	for _, want := range []string{"Teal", "Lua", "Fennel", `"fennel"`, "Ctrl+O", "Ctrl+B", "Ctrl+R"} {
 		if !strings.Contains(cmd.Long, want) {
 			t.Errorf("repl Long help missing %q:\n%s", want, cmd.Long)
 		}

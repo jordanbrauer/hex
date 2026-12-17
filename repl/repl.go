@@ -265,6 +265,9 @@ type Model struct {
 	inContinuation     bool
 	continuationBuffer []string
 
+	// Reverse incremental history search state.
+	search historySearch
+
 	// Completion state populated on Tab and walked on repeated Tabs.
 	completer         Completer
 	completionActive  bool
@@ -428,6 +431,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		m.resetHistorySearch()
 
 		return m, nil
 
@@ -448,6 +452,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			return m, nil
+		}
+
+		if m.search.active {
+			return m.handleHistorySearchKey(msg)
 		}
 
 		if m.viewMode == ViewFull && m.panelOpen {
@@ -476,6 +484,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		switch msg.Type {
+		case tea.KeyCtrlR:
+			m.beginHistorySearch()
+
+			return m, nil
+
 		case tea.KeyCtrlO:
 			return m.toggleView()
 
@@ -555,6 +568,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // handleEnter submits the current input as a colon command or evaluator line.
 func (m Model) handleEnter() (tea.Model, tea.Cmd) {
+	m.resetHistorySearch()
+
 	line := m.input.Value()
 	m.input.SetValue("")
 	m.historyIdx = -1
@@ -701,9 +716,20 @@ func (m Model) View() string {
 		return m.renderFullView()
 	}
 
+	searchLine := m.renderHistorySearch()
 	lines := m.transcriptLines()
+
+	reserved := 1
+	if searchLine != "" {
+		reserved++
+	}
+
 	if m.height > 0 {
-		lines = tailLines(lines, max(m.height-1, 0))
+		lines = tailLines(lines, max(m.height-reserved, 0))
+	}
+
+	if searchLine != "" {
+		lines = append(lines, searchLine)
 	}
 
 	lines = append(lines, m.renderPrompt()+m.input.View())
@@ -720,11 +746,22 @@ func (m Model) renderFullView() string {
 		panelLines = len(strings.Split(panel, "\n"))
 	}
 
+	searchLine := m.renderHistorySearch()
 	transcript := m.transcriptLines()
+
+	reservedChrome := 3 + panelLines
+	if searchLine != "" {
+		reservedChrome++
+	}
+
 	if m.height > 0 {
 		// Default chrome: header (1) + input (1) + footer (1), plus any
-		// visible browser panel lines.
-		transcript = tailLines(transcript, max(m.height-3-panelLines, 0))
+		// visible browser panel lines and the active search status line.
+		transcript = tailLines(transcript, max(m.height-reservedChrome, 0))
+	}
+
+	if searchLine != "" {
+		transcript = append(transcript, searchLine)
 	}
 
 	inputLine := m.renderPrompt() + m.input.View()
@@ -867,6 +904,7 @@ func (m *Model) emitShutdown() {
 	}
 
 	m.shutdown = true
+	m.resetHistorySearch()
 	m.appendHookErrors(m.hooks.Emit(EventShutdown, HookEvent{Mode: m.currentModeName()}))
 }
 
@@ -943,6 +981,7 @@ func (m *Model) resetSession() {
 	m.panelCursor = 0
 	m.collapsedModels = nil
 	m.resetCompletion()
+	m.resetHistorySearch()
 }
 
 // Focus gives the component keyboard focus and starts the cursor blink.
@@ -953,10 +992,11 @@ func (m *Model) Focus() tea.Cmd {
 }
 
 // Blur removes keyboard focus so the component ignores key messages and
-// releases cursor blink.
+// releases cursor blink. Any active history search is cleared.
 func (m *Model) Blur() {
 	m.focused = false
 	m.input.Blur()
+	m.resetHistorySearch()
 }
 
 // Focused reports whether the component currently accepts key input.
@@ -1188,6 +1228,7 @@ func (m Model) History() []string {
 func (m Model) SetHistory(h []string) Model {
 	m.history = append([]string(nil), h...)
 	m.historyIdx = -1
+	m.resetHistorySearch()
 
 	return m
 }

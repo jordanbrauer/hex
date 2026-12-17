@@ -44,8 +44,9 @@ func Command(app *hex.App) *cobra.Command {
 			"\"fennel\"), then the Teal code fallback. Every module\n" +
 			"registered by framework and consumer providers is available\n" +
 			"via require(). The default view is a compact inline prompt;\n" +
-			"Ctrl+O toggles the full-screen layout and HUD, and Ctrl+B\n" +
-			"toggles the hidden model/action browser panel in full view.\n\n" +
+			"Ctrl+O toggles the full-screen layout and HUD, Ctrl+B toggles\n" +
+			"the hidden model/action browser panel in full view, and Ctrl+R\n" +
+			"searches command history in reverse.\n\n" +
 			"Exit with Ctrl+D, \"exit\", or \"quit\".",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
