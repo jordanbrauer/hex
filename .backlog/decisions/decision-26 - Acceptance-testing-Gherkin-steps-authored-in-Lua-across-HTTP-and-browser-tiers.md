@@ -91,14 +91,33 @@ Whether they overlap enough for one to win is explicitly left open.
    step vocabulary, either transport. This decision does not choose a
    driver — `decision-16` owns that.
 
-6. **Directory convention: `features/` is the whole suite tree.**
-   `features/steps/*.lua` loads into every suite; `features/<suite>/` is one
-   suite (its own steps plus its own `.feature` files). Page modules live in
-   `features/pages/*.lua` and shared reusable actions in `features/actions/*.lua`,
-   loaded from the same embedded `fs.FS` via require-compatible names. Per-suite
+6. **Directory convention: test-owned `features/` tree, never production
+   embedding.** The default consumer layout keeps the one-time Go test harness
+   and its assets together:
+
+   ```text
+   tests/acceptance/
+   ├── acceptance_test.go       // //go:embed features
+   └── features/
+       ├── *.feature
+       ├── steps/*.{lua,tl,fnl}
+       ├── pages/*.{lua,tl,fnl}
+       └── actions/*.{lua,tl,fnl}
+   ```
+
+   `//go:embed features` lives in `_test.go` so it is compiled only into the
+   test binary; `go build` of the application never includes acceptance assets.
+   Consumers are not required to use `testdata/` for acceptance features/steps/
+   pages/actions. Adding a feature or Lua/Teal step/page/action requires only
+   adding files under `features/` once the harness exists — no Go edits or step
+   registration. A top-level `features/` tree loaded via `os.DirFS(...)` is the
+   supported alternative when a repo-root Codeception-style layout is preferred.
+   Framework loaders (`hex/bdd/lua`, `hex/webtest/lua`) accept any caller-provided
+   `fs.FS` and never embed acceptance assets themselves; framework-only unit
+   fixtures may still use the repo's `testdata/` convention. Per-suite
    registration means identical expressions in two suites cannot collide.
-   Explicit suite constructors are the first API; a suite-tree loader lands with
-   TASK-212.
+   Explicit suite constructors are the first API; the suite-tree loader lands
+   with TASK-212.
 
 7. **Teal step files type-check in `check`.** `Environment.LanguageFor` plus
    `CheckFile` compile `.tl` steps against the generated stub, in-process with
@@ -159,8 +178,13 @@ Whether they overlap enough for one to win is explicitly left open.
 - **Browser driver.** Resolved by accepted `decision-16` (2026-12-17):
   chromedp-first driver-agnostic `webtest/browser` interface; TASK-97 builds the
   first adapter, TASK-214 exposes it to Lua page objects.
-- **Discovery vs explicitness.** Explicit suite construction first; the embedded
-  suite-tree loader is TASK-212.
+- **Discovery vs explicitness.** Explicit suite construction first; the
+  test-owned `fs.FS` suite-tree loader is TASK-212. The one-time Go harness
+  (`//go:embed features` in `_test.go`, or `os.DirFS` for a root `features/`)
+  can be scaffolded later; adding new scenarios must not require Go edits.
+- **Asset ownership.** Acceptance features/steps/pages/actions are test assets,
+  not runtime app assets: default `tests/acceptance/features` embedded only in
+  `_test.go`; no production-binary embedding and no required `testdata/` path.
 - **`bdd.NewSuiteFS` path flattening.** Resolved by TASK-93 (direct fs.FS
   features source preserving nested paths).
 - **Scope of the v1 vocabulary.** The 18 HTTP steps plus page-object action /

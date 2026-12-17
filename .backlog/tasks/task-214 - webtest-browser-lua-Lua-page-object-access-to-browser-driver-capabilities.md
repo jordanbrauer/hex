@@ -4,7 +4,7 @@ title: 'webtest/browser/lua: Lua page-object access to browser driver capabiliti
 status: To Do
 assignee: []
 created_date: '2026-12-17T16:11:00Z'
-updated_date: '2026-12-17T16:11:00Z'
+updated_date: '2026-12-17T16:20:00Z'
 labels:
   - webtest
   - lua
@@ -20,14 +20,14 @@ ordinal: 214000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Expose the TASK-97 chromedp browser driver to Lua through the same portable page API from webtest/lua, plus capability-gated browser-only methods (wait_for, JS-backed interactions, dialogs/screenshot/HTML extraction where supported). The same Gherkin features, Lua steps, and Lua page objects should run by selecting HTTP or browser driver; browser-only operations must be capability-gated and fail/skip clearly on HTTP. Reuse TASK-97 driver interfaces; no new driver dependency.
+Expose the TASK-97 chromedp browser driver to Lua through the same portable page API from webtest/lua, plus capability-gated browser-only methods (wait_for, JS-backed interactions, dialogs/screenshot/HTML extraction where supported). The same Gherkin features, Lua steps, and Lua page objects run by selecting HTTP or browser driver; browser-only operations must be capability-gated and fail/skip clearly on HTTP. Reuse TASK-97 driver interfaces; no new driver dependency; acceptance assets remain test-owned fs.FS content (no production embedding).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 hex/webtest/browser/lua (or equivalent webtest/lua browser module/adapter) binds TASK-97 browser driver to the portable page API so the same features/Lua steps/Lua page objects run on HTTP or browser by driver selection.
 - [ ] #2 Browser-only capabilities (wait_for, JS-backed interactions, dialogs/screenshot/HTML as implemented) are explicit/capability-gated; HTTP tier reports unsupported capabilities clearly; custom page actions remain portable unless using browser-only methods.
-- [ ] #3 Embedded suite/page/action loading integrates with bdd/lua + webtest/lua; generated Teal stubs/LuaDoc/catalogue/drift checks cover new methods; errors/diagnostics are useful and cleanup closes browser resources.
+- [ ] #3 Test-owned fs.FS suite/page/action loading integrates with bdd/lua + webtest/lua (default tests/acceptance/features _test.go embed; os.DirFS alternative); generated Teal stubs/LuaDoc/catalogue/drift checks cover new methods; errors/diagnostics are useful and cleanup closes browser resources.
 - [ ] #4 Black-box tests cover shared page objects across HTTP/browser when Chrome is available, capability gating, JS/wait/diagnostic flows, and clean skip behavior when Chrome is absent; no new driver dependency.
 - [ ] #5 gofmt/vet/build/race/arch/lint/lua-check/docs checks pass.
 <!-- AC:END -->
