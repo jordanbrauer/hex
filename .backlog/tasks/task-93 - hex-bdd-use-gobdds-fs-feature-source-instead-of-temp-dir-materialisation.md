@@ -4,11 +4,11 @@ title: 'hex/bdd: use gobdd''s fs feature source instead of temp-dir materialisat
 status: To Do
 assignee: []
 created_date: '2026-12-06T21:16:00Z'
-updated_date: '2026-12-06T21:18:00Z'
+updated_date: '2026-12-17T16:11:00Z'
 labels:
-  - icebox
   - bdd
-milestone: m-1
+  - chore
+milestone: m-18
 dependencies: []
 references:
   - docs/adr/0015-bdd-wraps-gobdd.md

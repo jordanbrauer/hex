@@ -1,10 +1,10 @@
 ---
 id: decision-26
 title: >-
-  Acceptance testing: Gherkin steps authored in Lua, across HTTP and browser
+  Acceptance testing: Lua-authored steps and page objects across HTTP and browser
   tiers
 date: '2026-12-08T16:20:00Z'
-status: proposed
+status: accepted
 ---
 ## Context
 
@@ -19,7 +19,8 @@ hex ships an acceptance-testing stack that only a Go programmer can extend:
 Two things stop this from becoming the Codeception-style acceptance stack
 `decision-16` describes (an HTTP "PhpBrowser" tier plus a real-browser
 "WebDriver" tier, sharing page objects): every new step is a Go function
-plus a recompile, and the browser tier is now settled by accepted decision-16 (chromedp-first driver-agnostic `webtest/browser` interface).
+plus a recompile; the browser tier is now settled by accepted `decision-16`
+(chromedp-first driver-agnostic `webtest/browser` interface).
 
 Meanwhile hex already carries a complete scripting runtime —
 `hex/lua` (gopher-lua), module descriptors with generated Teal stubs
@@ -41,16 +42,17 @@ cannot be reached through one generic shim.
 
 ## Decision
 
-**Pending — needs the owner.** The recommendation under review: step
-definitions may be written in Lua (and Teal) instead of Go, against a
-tier-agnostic vocabulary, so the same Gherkin features can run over the
-in-process HTTP client today and a driven browser later. Nothing is built
-until this is ratified; the points below are the proposal.
+Accepted (2026-12-17). Step definitions may be written in Lua (and Teal)
+instead of Go, against a tier-agnostic vocabulary, so the same Gherkin features
+can run over the in-process HTTP client today and a driven browser later.
+Page objects and reusable actions are also authored as plain Lua modules/tables
+over the same portable page/driver API (Codeception-style), with custom methods
+and composable action modules. Go steps and Lua steps coexist.
 
 This is **not** positioned as a replacement for the hurl black-box suite in
 `decision-25`. The two answer different questions — hurl runs declarative
 entries against a deployed service it does not control; this runs Gherkin
-in-process (and, if `decision-16` lands a driver, against a real browser).
+in-process and, via `decision-16`'s browser driver, against a real browser.
 Whether they overlap enough for one to win is explicitly left open.
 
 1. **Lua steps are an option, not a replacement.** `AddStep` with a Go
@@ -62,7 +64,7 @@ Whether they overlap enough for one to win is explicitly left open.
 2. **Steps register through descriptor-backed modules.** `hex/bdd/lua`
    provides the authoring surface (`given`, `when`, `then`, step loading);
    the tier vocabulary stays with its package (`hex/webtest/lua` for HTTP,
-   a browser module if and when `decision-16` picks a driver). Both are
+   `hex/webtest/browser/lua` later for browser capabilities). Both are
    ordinary `lua.Module` descriptors subject to ADR-0026: `Params`/`Returns`
    metadata, a `gen/framework` catalogue entry, a generated `.d.tl` stub,
    and the `just lua-check` drift gate. The step API is a documented public
@@ -91,10 +93,12 @@ Whether they overlap enough for one to win is explicitly left open.
 
 6. **Directory convention: `features/` is the whole suite tree.**
    `features/steps/*.lua` loads into every suite; `features/<suite>/` is one
-   suite (its own steps plus its own `.feature` files), discovered by a
-   `bdd.RunDir`-style helper and run as a subtest. Per-suite registration
-   means identical expressions in two suites cannot collide — isolation the
-   current single-suite API does not provide.
+   suite (its own steps plus its own `.feature` files). Page modules live in
+   `features/pages/*.lua` and shared reusable actions in `features/actions/*.lua`,
+   loaded from the same embedded `fs.FS` via require-compatible names. Per-suite
+   registration means identical expressions in two suites cannot collide.
+   Explicit suite constructors are the first API; a suite-tree loader lands with
+   TASK-212.
 
 7. **Teal step files type-check in `check`.** `Environment.LanguageFor` plus
    `CheckFile` compile `.tl` steps against the generated stub, in-process with
@@ -125,7 +129,18 @@ Whether they overlap enough for one to win is explicitly left open.
     to a solution for the seeding gap that blocks `e2e/flows/` in
     `decision-25`.
 
-**Rejected in the recommendation:**
+11. **Page objects and reusable actions are plain Lua modules/tables.**
+    A page module returns a table/factory over the portable page API exposed by
+    `hex/webtest/lua`; methods are ordinary Lua functions (`Widgets:create(...)`),
+    can compose shared `features/actions/*.lua` modules, and can expose custom
+    assertions/actions returning page selections for chaining. There is no
+    class/registry architecture: pages are user test code loaded from the
+    embedded suite FS, not framework Go→Lua descriptors. Only the framework
+    `webtest` Lua module is descriptor-backed and stub/drift-checked. Common
+    actions work over HTTP and browser drivers; browser-only methods
+    (`wait_for`, JS interactions, dialogs/screenshots) are capability-gated.
+
+**Rejected alternatives:**
 
 - **One generic `func(...any)` shim.** Structurally impossible: gobdd's
   arity check and `paramType` both reject it.
@@ -139,35 +154,38 @@ Whether they overlap enough for one to win is explicitly left open.
 
 ## Open items
 
-- **Relationship to hurl e2e (`decision-25`).** Complementary in principle
-  (deployed vs in-process/browser), overlapping in practice if both ship.
-  Needs the owner's call on whether both land, and which one owns the
-  "acceptance testing" story in the docs.
-- **Browser driver.** `decision-16` is still open (chromedp / playwright-go /
-  rod / HTTP-only). This record assumes only that the step vocabulary sits
-  behind an interface; the driver decision can land first, after, or not at
-  all.
-- **Discovery vs explicitness.** `RunDir` auto-discovery is convenient but
-  magic; explicit per-suite calls in Go are predictable but reintroduce Go
-  for every new suite. Lean: ship explicit first, discovery once the
-  directory convention has proven stable.
-- **`bdd.NewSuiteFS` flattens paths.** `materialiseFeatures` writes
-  `filepath.Base(name)` into one temp dir, so `features/*/*.feature` would
-  collide two suites' same-named files. Directory-as-suite needs preserved
-  subpaths or the fs-backed source from TASK-93.
-- **Scope of the v1 vocabulary.** The 18 definitions in `hex/webtest/bdd` are
-  the obvious Lua mirror; whether page objects (`find(sel).has_text(…)`
-  chains) arrive in v1 or later is unsettled.
+- **Relationship to hurl e2e (`decision-25`).** Still an owner call on whether
+  both land and which one owns the "acceptance testing" story in docs.
+- **Browser driver.** Resolved by accepted `decision-16` (2026-12-17):
+  chromedp-first driver-agnostic `webtest/browser` interface; TASK-97 builds the
+  first adapter, TASK-214 exposes it to Lua page objects.
+- **Discovery vs explicitness.** Explicit suite construction first; the embedded
+  suite-tree loader is TASK-212.
+- **`bdd.NewSuiteFS` path flattening.** Resolved by TASK-93 (direct fs.FS
+  features source preserving nested paths).
+- **Scope of the v1 vocabulary.** The 18 HTTP steps plus page-object action /
+  assertion vocabulary are in scope; `hex/webtest/lua` + Lua page objects land
+  in TASK-212/213, browser capabilities in TASK-214.
 - **hex does not dogfood gobdd.** ADR-0015 is explicit that hex's own tests
   stay standard `go test`; this feature's tests are Go tests of the glue, so
   the meta-note survives unchanged.
-- **Docs.** `reference/bdd.md` and `reference/webtest.md` gain the Lua
-  authoring path; CONTEXT.md gains step/authoring terms; the eventual guide
-  is TASK-150 ("testing a hex app").
+- **Docs.** Reference/guide examples and cross-links land in TASK-215.
+
+## Taskout
+
+Milestone `m-18` (Acceptance testing stack):
+
+- `TASK-93` — direct fs.FS feature source in hex/bdd.
+- `TASK-96` — HTTP webtest acceptance tier + portable page/driver seam.
+- `TASK-97` — chromedp-first browser driver behind `webtest/browser`.
+- `TASK-212` — `hex/bdd/lua` step authoring + embedded suite/page/action loader.
+- `TASK-213` — `hex/webtest/lua` tier-agnostic Lua page objects + HTTP bindings.
+- `TASK-214` — `webtest/browser/lua` browser capabilities for Lua page objects.
+- `TASK-215` — docs, guide, and verified example for Lua acceptance testing.
 
 ## Consequences
 
-If the recommendation is accepted:
+With this decision accepted:
 
 - Acceptance tests become authorable without Go, while Go steps keep their
   type safety — the two coexist in one suite.
