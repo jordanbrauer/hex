@@ -182,6 +182,64 @@ func TestIntrospection_modelsArgumentCompletionUsesMergedModels(t *testing.T) {
 	}
 }
 
+func TestIntrospection_modelsArgumentCompletionFuzzyMatchesRanksAndRespectsCase(t *testing.T) {
+	newModel := func() repl.Model {
+		browser := repl.NewBrowserRegistry()
+		if err := browser.Register(repl.ModelMetadata{Name: "Audit", Table: "audits"}); err != nil {
+			t.Fatalf("register Audit: %v", err)
+		}
+
+		return repl.New(repl.Options{
+			Catalog:   testMetadataCatalog(),
+			Browser:   browser,
+			Evaluator: repl.EchoEvaluator(),
+		})
+	}
+
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"middle-of-word Widget fragment", ":models get", ":models Widget"},
+		{"middle-of-word Audit fragment", ":models dit", ":models Audit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newModel()
+			m = typeString(t, m, tc.input)
+			m = press(t, m, tea.KeyTab)
+
+			if got := inputValue(t, m, "> "); got != tc.want {
+				t.Errorf("completion = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	ranked := newModel()
+	ranked = typeString(t, ranked, ":models e")
+	ranked = press(t, ranked, tea.KeyTab)
+	if got := inputValue(t, ranked, "> "); got != ":models User" {
+		t.Fatalf("first fuzzy model completion = %q, want :models User", got)
+	}
+
+	ranked = press(t, ranked, tea.KeyTab)
+	if got := inputValue(t, ranked, "> "); got != ":models Widget" {
+		t.Errorf("second fuzzy model completion = %q, want :models Widget", got)
+	}
+
+	ranked = press(t, ranked, tea.KeyShiftTab)
+	if got := inputValue(t, ranked, "> "); got != ":models User" {
+		t.Errorf("shift-tab fuzzy model completion = %q, want :models User", got)
+	}
+
+	caseSensitive := newModel()
+	caseSensitive = typeString(t, caseSensitive, ":models widget")
+	caseSensitive = press(t, caseSensitive, tea.KeyTab)
+	if got := inputValue(t, caseSensitive, "> "); got != ":models widget" {
+		t.Errorf("case-mismatched model completion changed input to %q", got)
+	}
+}
+
 func TestIntrospection_hudListsSegmentsWithoutRendering(t *testing.T) {
 	hud := repl.NewHUDRegistry()
 	renderCalls := 0

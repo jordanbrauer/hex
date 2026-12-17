@@ -216,6 +216,37 @@ error renders in the error style and still fires the `submit` hook with
 - Unhandled messages are forwarded to the text input, so a host should route
   only messages intended for the REPL into `Update`.
 
+### Tab completion
+
+`Tab` computes candidates from the colon-command registry when the input starts
+with `:` (command names, or `:mode`/`:models` arguments through their
+`CommandCompleter`s), and otherwise from `Options.Completer`. A colon command
+whose completer is missing or returns nothing does not fall back to the
+evaluator completer.
+
+Matching is fzf-style and deterministic across evaluator and built-in colon
+completion:
+
+- Lua identifier and table-member completion remains case-sensitive and hides
+  underscore-prefixed names.
+- Colon command names and `:mode` arguments match case-insensitively (normalized
+  lowercase); `:models` model-name completion remains case-sensitive.
+- Query text can match an exact name, a prefix, a contiguous middle-of-word
+  substring, or a non-contiguous subsequence. Ranking puts exact matches before
+  prefixes, prefixes before contiguous substrings, and substrings before
+  subsequences; earlier match starts and tighter spans rank ahead, and equal
+  scores keep the deterministic source order (Lua globals/members are sorted
+  alphabetically first; commands, modes, and models keep registration/catalog
+  order). An empty query lists all candidates in that source order.
+- The component replaces only the token range from the completer's
+  `prefixStart` to the cursor, so surrounding input and cursor position are
+  preserved. A single candidate inserts immediately; multiple candidates cycle
+  forward on subsequent `Tab` presses and backward on `Shift+Tab`; no match
+  leaves input unchanged.
+
+`repl.RankCandidates(query, candidates, foldCase)` exposes the same
+matching/ranking helper for custom `CommandCompleter` implementations.
+
 ## Colon commands
 
 Colon commands are a flat registry (`repl.CommandRegistry`) keyed by name and
@@ -235,13 +266,14 @@ alias, case-insensitively, with a leading `:` trimmed. Built-ins:
 
 There are **no activator hotkeys** and no `.help`/`.mode`-style dot-commands:
 typing `t`, `l`, `f`, or Backspace at an empty prompt inserts text like any
-other key. Mode switching is only through `:mode`. Tab completes command names
-(`:he<TAB>` → `:help`), `:mode` arguments including aliases, and `:models`
-model names before falling back to the evaluator completer. The introspection
-commands (`:models`, `:hud`, `:keys`, `:hooks`, `:env`) are read-only: they
-consume copies snapshotted from the registries under lock and never mutate
-registries or session state. The Lua adapter still recognizes legacy
-`exit`/`quit`/`.exit`/`.quit` input lines as exit directives for compatibility;
+other key. Mode switching is only through `:mode`. Tab fuzzily completes
+command names (`:he<TAB>` → `:help`), `:mode` arguments including aliases, and
+`:models` model names; non-colon input uses the evaluator completer. The
+introspection commands (`:models`, `:hud`, `:keys`, `:hooks`, `:env`) are
+read-only: they consume copies snapshotted from the registries under lock and
+never mutate registries or session state. The Lua adapter still recognizes
+legacy `exit`/`quit`/`.exit`/`.quit` input lines as exit directives for
+compatibility;
 `:quit` and `Ctrl+D` are the UI commands.
 
 Go code registers additional commands through `Command`:

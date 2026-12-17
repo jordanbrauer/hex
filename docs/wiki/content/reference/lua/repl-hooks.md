@@ -457,7 +457,7 @@ and for non-TTY scripted runs:
 | `repl.NewConsole(env, mode)` / `Console.Eval` / `Console.EvalTo` | Persistent evaluation over an environment, with per-mode state (Teal session, typed globals). |
 | `repl.Eval(env, mode, line)` | One-shot sessionless evaluation (Teal declarations do not persist). |
 | `repl.Modes(appName, defaultMode)` | Mode prompt/alias definitions reused by the adapter. |
-| `repl.Completer(env)` | Globals/table-member completion adapter. |
+| `repl.Completer(env)` | Globals/table-member fuzzy completion adapter. |
 | `repl.LoadHistory` / `repl.SaveHistory` | History file under `os.UserConfigDir`. |
 | `repl.Run(opts)` | Plain scripted scanner loop (and compatibility interactive path) used for pipes, tests, and non-TTY `<app> repl`. |
 

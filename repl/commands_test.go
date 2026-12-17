@@ -1,6 +1,7 @@
 package repl_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -420,5 +421,255 @@ func TestCommandCompletion_customArgumentCompleter(t *testing.T) {
 
 	if got := inputValue(t, m, "> "); got != ":pick alpha" {
 		t.Errorf("custom arg completion = %q, want :pick alpha", got)
+	}
+}
+
+func TestCommandCompletion_fuzzyMatchesCommandNamesWithRankingAndTies(t *testing.T) {
+	noop := func(repl.CommandContext, []string) repl.CommandResult { return repl.CommandResult{} }
+
+	m := repl.New(repl.Options{
+		Evaluator: repl.EchoEvaluator(),
+		Commands: []repl.Command{
+			{Name: "ztie_b", Handler: noop},
+			{Name: "ztie_a", Handler: noop},
+			{Name: "xzqx", Handler: noop},
+			{Name: "zq_extra", Handler: noop},
+			{Name: "z_q", Handler: noop},
+			{Name: "zq", Handler: noop},
+		},
+	})
+
+	cases := []struct {
+		name      string
+		input     string
+		want      []string
+		wantStart int
+	}{
+		{
+			name:  "exact prefix substring subsequence",
+			input: ":zq",
+			want:  []string{":zq", ":zq_extra", ":xzqx", ":z_q"},
+		},
+		{
+			name:  "case-normalized query",
+			input: ":ZQ",
+			want:  []string{":zq", ":zq_extra", ":xzqx", ":z_q"},
+		},
+		{
+			name:  "stable registration ties",
+			input: ":tie",
+			want:  []string{":ztie_b", ":ztie_a"},
+		},
+		{
+			name:  "no match",
+			input: ":nonexistent",
+			want:  []string{},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cands, start, handled := m.Commands().Complete(repl.CommandContext{}, tc.input, len(tc.input))
+			if !handled {
+				t.Fatal("colon command input should be handled")
+			}
+
+			if start != tc.wantStart {
+				t.Errorf("prefixStart = %d, want %d", start, tc.wantStart)
+			}
+
+			got := make([]string, len(cands))
+			for i, cand := range cands {
+				got[i] = cand.Text
+
+				if cand.Kind != "command" {
+					t.Errorf("candidate %q kind = %q, want command", cand.Text, cand.Kind)
+				}
+			}
+
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("candidates = %v, want %v", got, tc.want)
+			}
+
+			if _, _, handled := m.Commands().Complete(repl.CommandContext{}, "zq", 2); handled {
+				t.Error("non-colon input should not be handled by command completion")
+			}
+		})
+	}
+}
+
+func TestCommandCompletion_fuzzyMatchesModeArgumentsWithRankingAndTies(t *testing.T) {
+	m := repl.New(repl.Options{
+		Modes: []repl.Mode{
+			{Name: "teal", Aliases: []string{"tl"}, Prompt: "tl> "},
+			{Name: "lua", Prompt: "lua> "},
+			{Name: "fennel", Aliases: []string{"fnl"}, Prompt: "fnl> "},
+		},
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	ctx := repl.CommandContext{
+		Modes: []string{"teal", "lua", "fennel"},
+		ModeAliases: map[string][]string{
+			"teal":   {"tl"},
+			"fennel": {"fnl"},
+		},
+	}
+
+	cases := []struct {
+		name      string
+		input     string
+		want      []string
+		wantStart int
+	}{
+		{
+			name:      "interior fragment ranks substring ahead of subsequence",
+			input:     ":mode el",
+			want:      []string{"fennel", "teal"},
+			wantStart: 6,
+		},
+		{
+			name:      "case-normalized argument query",
+			input:     ":mode EL",
+			want:      []string{"fennel", "teal"},
+			wantStart: 6,
+		},
+		{
+			name:      "interior fragment single match",
+			input:     ":mode nn",
+			want:      []string{"fennel"},
+			wantStart: 6,
+		},
+		{
+			name:      "equal-score ties keep mode order",
+			input:     ":mode e",
+			want:      []string{"teal", "fennel"},
+			wantStart: 6,
+		},
+		{
+			name:      "no match",
+			input:     ":mode zzz",
+			want:      []string{},
+			wantStart: 6,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cands, start, handled := m.Commands().Complete(ctx, tc.input, len(tc.input))
+			if !handled {
+				t.Fatal("colon mode input should be handled")
+			}
+
+			if start != tc.wantStart {
+				t.Errorf("prefixStart = %d, want %d", start, tc.wantStart)
+			}
+
+			got := make([]string, len(cands))
+			for i, cand := range cands {
+				got[i] = cand.Text
+			}
+
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("candidates = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCommandCompletion_fuzzyPrefixReplacementCyclingAndSingleCandidate(t *testing.T) {
+	m := repl.New(repl.Options{
+		Prompt: "> ",
+		Modes: []repl.Mode{
+			{Name: "teal", Prompt: "tl> "},
+			{Name: "lua", Prompt: "lua> "},
+			{Name: "fennel", Prompt: "fnl> "},
+		},
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	m = typeString(t, m, ":mode el")
+	m = press(t, m, tea.KeyTab)
+	if got := inputValue(t, m, "tl> "); got != ":mode fennel" {
+		t.Fatalf("first fuzzy mode completion = %q, want :mode fennel", got)
+	}
+
+	m = press(t, m, tea.KeyTab)
+	if got := inputValue(t, m, "tl> "); got != ":mode teal" {
+		t.Errorf("second fuzzy mode completion = %q, want :mode teal", got)
+	}
+
+	m = press(t, m, tea.KeyShiftTab)
+	if got := inputValue(t, m, "tl> "); got != ":mode fennel" {
+		t.Errorf("shift-tab fuzzy mode completion = %q, want :mode fennel", got)
+	}
+
+	noop := func(repl.CommandContext, []string) repl.CommandResult { return repl.CommandResult{} }
+	single := repl.New(repl.Options{
+		Prompt:    "> ",
+		Evaluator: repl.EchoEvaluator(),
+		Commands: []repl.Command{
+			{Name: "run_alpha", Handler: noop},
+			{Name: "run_beta", Handler: noop},
+		},
+	})
+
+	single = typeString(t, single, ":lph")
+	single = press(t, single, tea.KeyTab)
+	if got := inputValue(t, single, "> "); got != ":run_alpha" {
+		t.Errorf("single fuzzy command completion = %q, want :run_alpha", got)
+	}
+
+	single = press(t, single, tea.KeyTab)
+	if got := inputValue(t, single, "> "); got != ":run_alpha" {
+		t.Errorf("single-candidate second tab = %q, want :run_alpha", got)
+	}
+}
+
+func TestCommandCompletion_colonInputsDoNotFallBackToEvaluator(t *testing.T) {
+	var colonCalls int
+
+	colon := repl.New(repl.Options{
+		Prompt:    "> ",
+		Evaluator: repl.EchoEvaluator(),
+		Completer: func(_, _ string, _ int) ([]repl.Candidate, int) {
+			colonCalls++
+
+			return []repl.Candidate{{Text: "evaluator_match"}}, 0
+		},
+	})
+
+	colon = typeString(t, colon, ":nonexistent")
+	colon = press(t, colon, tea.KeyTab)
+
+	if got := inputValue(t, colon, "> "); got != ":nonexistent" {
+		t.Errorf("colon no-match completion changed input to %q", got)
+	}
+
+	if colonCalls != 0 {
+		t.Errorf("colon input called evaluator completer %d times, want 0", colonCalls)
+	}
+
+	var plainCalls int
+
+	plain := repl.New(repl.Options{
+		Prompt:    "> ",
+		Evaluator: repl.EchoEvaluator(),
+		Completer: func(_, _ string, _ int) ([]repl.Candidate, int) {
+			plainCalls++
+
+			return []repl.Candidate{{Text: "evaluator_match"}}, 0
+		},
+	})
+
+	plain = typeString(t, plain, "zq")
+	plain = press(t, plain, tea.KeyTab)
+
+	if got := inputValue(t, plain, "> "); got != "evaluator_match" {
+		t.Errorf("non-colon completion = %q, want evaluator_match", got)
+	}
+
+	if plainCalls != 1 {
+		t.Errorf("non-colon input called evaluator completer %d times, want 1", plainCalls)
 	}
 }

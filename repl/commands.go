@@ -297,21 +297,26 @@ func (r *CommandRegistry) Complete(ctx CommandContext, input string, cursorPos i
 		prefix := rest[1:]
 
 		for _, cmd := range r.All() {
-			if strings.HasPrefix(cmd.Name, prefix) {
-				display := ":" + cmd.Name
-				if cmd.Description != "" {
-					display += " — " + cmd.Description
-				}
-
-				candidates = append(candidates, Candidate{
-					Text:    ":" + cmd.Name,
-					Display: display,
-					Kind:    "command",
-				})
+			display := ":" + cmd.Name
+			if cmd.Description != "" {
+				display += " — " + cmd.Description
 			}
+
+			// Rank bare command names so exact and prefix matches are not
+			// demoted by the leading colon; restore the colon afterwards.
+			candidates = append(candidates, Candidate{
+				Text:    cmd.Name,
+				Display: display,
+				Kind:    "command",
+			})
 		}
 
-		return candidates, 0, true
+		ranked := RankCandidates(prefix, candidates, true)
+		for i := range ranked {
+			ranked[i].Text = ":" + ranked[i].Text
+		}
+
+		return ranked, 0, true
 	}
 
 	cmdName := rest[1:space]
@@ -425,7 +430,7 @@ func registerBuiltinCommands(r *CommandRegistry) {
 
 			add := func(name string) {
 				key := normalizeCommandName(name)
-				if seen[key] || !strings.HasPrefix(name, prefix) {
+				if seen[key] {
 					return
 				}
 
@@ -441,7 +446,7 @@ func registerBuiltinCommands(r *CommandRegistry) {
 				}
 			}
 
-			return cands
+			return RankCandidates(prefix, cands, true)
 		},
 	})
 	_ = r.registerBuiltin(Command{
@@ -624,7 +629,8 @@ func runModelsCommand(ctx CommandContext, args []string) CommandResult {
 	return CommandResult{Output: strings.Join(lines, "\n")}
 }
 
-// completeModelsCommand suggests model names for the :models argument.
+// completeModelsCommand suggests model names for the :models argument using
+// case-sensitive fuzzy matching.
 func completeModelsCommand(ctx CommandContext, args []string, prefix string) []Candidate {
 	if len(args) > 0 {
 		return nil
@@ -632,14 +638,10 @@ func completeModelsCommand(ctx CommandContext, args []string, prefix string) []C
 
 	var candidates []Candidate
 	for _, meta := range ctx.Models {
-		if !strings.HasPrefix(meta.Name, prefix) {
-			continue
-		}
-
 		candidates = append(candidates, Candidate{Text: meta.Name, Display: meta.Name, Kind: "model"})
 	}
 
-	return candidates
+	return RankCandidates(prefix, candidates, false)
 }
 
 // runHUDCommand lists registered HUD segment metadata without invoking render

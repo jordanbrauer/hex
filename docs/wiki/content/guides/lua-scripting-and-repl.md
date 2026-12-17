@@ -197,7 +197,7 @@ The app logs `db/provider: ready driver=sqlite` as it boots before the prompt.
 |---|---|
 | `Ctrl+O` | Toggle between compact and the full-screen layout + HUD |
 | `Ctrl+B` | Open/close the hidden model/action browser in full view |
-| `Tab` / `Shift+Tab` | Complete globals, table members, colon commands, `:mode` arguments, and `:models` model names |
+| `Tab` / `Shift+Tab` | Fuzzy-complete globals, table members, colon commands, `:mode` arguments, and `:models` model names |
 | `Up` / `Down` | Walk session history |
 | `:help [command]` | List every colon command |
 | `:mode [name]` | Show or switch the active language |
@@ -208,6 +208,10 @@ The app logs `db/provider: ready driver=sqlite` as it boots before the prompt.
 | `:hooks` | List hook events and subscriber counts |
 | `:reset` | Clear the transcript, history, and language-session state |
 | `:quit` (or `:q`, `Ctrl+D`) | Exit cleanly |
+
+Completion matches exact names and prefixes first, then middle-of-word
+substrings and subsequences; `Tab` inserts the best match and further
+`Tab`/`Shift+Tab` presses cycle through candidates.
 
 Modes switch **only through `:mode`**; typing `t`, `l`, `f`, or Backspace at an
 empty prompt inserts text like any other key. The mode resolves in this order:

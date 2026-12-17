@@ -16,16 +16,18 @@ import (
 //
 // Recognised contexts (walked backwards from the cursor):
 //
-//	pri<TAB>          bare identifier prefix "pri" \u2192 all globals
-//	                   starting with "pri" (print, primary_db, ...)
+//	pri<TAB>          bare identifier query "pri" \u2192 globals matching
+//	                   "pri" fuzzily (print, primary_db, ...)
 //
-//	db.q<TAB>         member access: get _G.db, list keys starting
-//	                   with "q" (query, query_one).
+//	db.q<TAB>         member access: get _G.db, list matching keys
+//	                   (query, query_one, ...).
 //
 //	obj.a.b<TAB>      chained access: walk _G.obj.a, list keys.
 //
-// Only string keys on the receiver table are candidates. Numeric
-// keys, metatables, and special __index values are ignored (v1).
+// Matching is case-sensitive fuzzy matching over globals and table members
+// (exact, prefix, then middle-of-word substrings/subsequences via
+// repl.RankCandidates). Only string keys on the receiver table are candidates.
+// Numeric keys, metatables, and special __index values are ignored (v1).
 //
 // Exported so embedders of repl.Model (e.g. an app's
 // own Bubble Tea dashboard wanting the same completion the CLI REPL
@@ -113,9 +115,9 @@ func isIdentChar(c byte) bool {
 	return false
 }
 
-// globalCandidates enumerates keys in the LState's globals table
-// (_G) whose names start with prefix. Sorted alphabetically for
-// deterministic cycling order.
+// globalCandidates enumerates keys in the LState's globals table (_G) that
+// fuzzy-match prefix. Candidates are sorted alphabetically before ranking so
+// empty queries and equal scores have deterministic cycling order.
 func globalCandidates(L *glua.LState, prefix string) []repl.Candidate {
 	globals := L.Get(glua.GlobalsIndex).(*glua.LTable)
 
@@ -148,8 +150,8 @@ func memberCandidates(L *glua.LState, chain []string, prefix string) []repl.Cand
 	return tableCandidates(tbl, prefix)
 }
 
-// tableCandidates collects string keys from tbl that start with
-// prefix and returns them as Candidates sorted alphabetically.
+// tableCandidates collects string keys from tbl that fuzzy-match prefix and
+// returns them as Candidates ranked with prefix-first deterministic ordering.
 // Skips keys starting with '_' (Lua convention for private / meta).
 func tableCandidates(tbl *glua.LTable, prefix string) []repl.Candidate {
 	var names []string
@@ -168,10 +170,6 @@ func tableCandidates(tbl *glua.LTable, prefix string) []repl.Candidate {
 			return
 		}
 
-		if prefix != "" && !strings.HasPrefix(name, prefix) {
-			return
-		}
-
 		names = append(names, name)
 	})
 
@@ -182,5 +180,5 @@ func tableCandidates(tbl *glua.LTable, prefix string) []repl.Candidate {
 		cands = append(cands, repl.Candidate{Text: n})
 	}
 
-	return cands
+	return repl.RankCandidates(prefix, cands, false)
 }

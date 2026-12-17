@@ -2,12 +2,14 @@ package repl_test
 
 import (
 	"reflect"
+	"sort"
 	"testing"
 
 	glua "github.com/yuin/gopher-lua"
 
 	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/lua/repl"
+	hexrepl "github.com/jordanbrauer/hex/repl"
 )
 
 // seededEnv builds a Lua environment with the globals the completion
@@ -225,5 +227,244 @@ func TestCompleter_endToEnd(t *testing.T) {
 
 	if cands[0].Text != "query" || cands[1].Text != "queryOne" {
 		t.Errorf("cands = %v, want [query queryOne]", cands)
+	}
+}
+
+// fuzzyEnv builds an environment whose globals and nested tables exercise
+// exact, prefix, middle-of-word, and non-contiguous subsequence matches.
+func fuzzyEnv(t *testing.T) *hexlua.Environment {
+	t.Helper()
+
+	env := hexlua.New()
+	t.Cleanup(func() { _ = env.Close() })
+
+	for _, name := range []string{
+		"zneedle",
+		"zneedle_extra",
+		"xzneedlex",
+		"z_n_e_e_d_l_e",
+		"look",
+		"lookup_alpha",
+		"alpha_lookup",
+		"lxoxok",
+		"_look_hidden",
+	} {
+		env.L.SetGlobal(name, glua.LString("marker"))
+	}
+
+	db := env.L.NewTable()
+	for _, name := range []string{"query_one", "run_query", "z_lookup", "exec", "_query_hidden"} {
+		env.L.SetField(db, name, glua.LString("marker"))
+	}
+
+	env.L.SetGlobal("zdb", db)
+
+	inner := env.L.NewTable()
+	for _, name := range []string{"query_builder", "builder_query", "other"} {
+		env.L.SetField(inner, name, glua.LString("marker"))
+	}
+
+	outer := env.L.NewTable()
+	env.L.SetField(outer, "inner", inner)
+	env.L.SetGlobal("zouter", outer)
+
+	return env
+}
+
+// completionTexts extracts candidate text in result order.
+func completionTexts(cands []hexrepl.Candidate) []string {
+	out := make([]string, len(cands))
+	for i, cand := range cands {
+		out[i] = cand.Text
+	}
+
+	return out
+}
+
+// TestCompleter_fuzzyGlobalsRankExactPrefixSubstringAndSubsequence proves
+// fzf-style matching ranks exact and prefix matches ahead of fuzzy matches.
+func TestCompleter_fuzzyGlobalsRankExactPrefixSubstringAndSubsequence(t *testing.T) {
+	env := fuzzyEnv(t)
+
+	cands, prefixStart := repl.Completer(env)("teal", "zneedle", len("zneedle"))
+	if prefixStart != 0 {
+		t.Errorf("prefixStart = %d, want 0", prefixStart)
+	}
+
+	want := []string{"zneedle", "zneedle_extra", "xzneedlex", "z_n_e_e_d_l_e"}
+	if got := completionTexts(cands); !reflect.DeepEqual(got, want) {
+		t.Errorf("candidates = %v, want %v", got, want)
+	}
+}
+
+// TestCompleter_fuzzyGlobalsMatchInteriorAndSubsequence proves middle-of-word
+// substrings and non-contiguous subsequences match globals while hiding
+// underscore-prefixed names.
+func TestCompleter_fuzzyGlobalsMatchInteriorAndSubsequence(t *testing.T) {
+	env := fuzzyEnv(t)
+
+	cands, prefixStart := repl.Completer(env)("teal", "look", len("look"))
+	if prefixStart != 0 {
+		t.Errorf("prefixStart = %d, want 0", prefixStart)
+	}
+
+	want := []string{"look", "lookup_alpha", "alpha_lookup", "lxoxok"}
+	if got := completionTexts(cands); !reflect.DeepEqual(got, want) {
+		t.Errorf("candidates = %v, want %v", got, want)
+	}
+
+	cands, _ = repl.Completer(env)("teal", "kup", len("kup"))
+	if got := completionTexts(cands); !reflect.DeepEqual(got, []string{"lookup_alpha", "alpha_lookup"}) {
+		t.Errorf("middle-of-word candidates = %v, want [lookup_alpha alpha_lookup]", got)
+	}
+}
+
+// TestCompleter_fuzzyMembersMatchInteriorAndSubsequence proves table members
+// use the same fuzzy matching, ranking, and replacement range.
+func TestCompleter_fuzzyMembersMatchInteriorAndSubsequence(t *testing.T) {
+	env := fuzzyEnv(t)
+
+	cands, prefixStart := repl.Completer(env)("teal", "zdb.ery", len("zdb.ery"))
+	if prefixStart != 4 {
+		t.Errorf("prefixStart = %d, want 4", prefixStart)
+	}
+
+	want := []string{"query_one", "run_query"}
+	if got := completionTexts(cands); !reflect.DeepEqual(got, want) {
+		t.Errorf("candidates = %v, want %v", got, want)
+	}
+
+	cands, prefixStart = repl.Completer(env)("teal", "zdb.uery", len("zdb.uery"))
+	if prefixStart != 4 {
+		t.Errorf("prefixStart = %d, want 4", prefixStart)
+	}
+
+	if got := completionTexts(cands); !reflect.DeepEqual(got, want) {
+		t.Errorf("candidates = %v, want %v", got, want)
+	}
+
+	cands, _ = repl.Completer(env)("teal", "zdb.rq", len("zdb.rq"))
+	if got := completionTexts(cands); !reflect.DeepEqual(got, []string{"run_query"}) {
+		t.Errorf("subsequence candidates = %v, want [run_query]", got)
+	}
+}
+
+// TestCompleter_fuzzyChainedMembers proves chained member completion shares
+// fuzzy matching and the prefix replacement offset.
+func TestCompleter_fuzzyChainedMembers(t *testing.T) {
+	env := fuzzyEnv(t)
+
+	input := "zouter.inner.ild"
+	cands, prefixStart := repl.Completer(env)("teal", input, len(input))
+	if prefixStart != len("zouter.inner.") {
+		t.Errorf("prefixStart = %d, want %d", prefixStart, len("zouter.inner."))
+	}
+
+	want := []string{"builder_query", "query_builder"}
+	if got := completionTexts(cands); !reflect.DeepEqual(got, want) {
+		t.Errorf("candidates = %v, want %v", got, want)
+	}
+}
+
+// TestCompleter_fuzzyMatchingPreservesCaseAndHidesInternals proves Lua
+// identifier completion stays case-sensitive and never exposes underscore
+// names through fuzzy matching.
+func TestCompleter_fuzzyMatchingPreservesCaseAndHidesInternals(t *testing.T) {
+	env := hexlua.New()
+	t.Cleanup(func() { _ = env.Close() })
+
+	env.L.SetGlobal("ZCase", glua.LString("marker"))
+	env.L.SetGlobal("zcase", glua.LString("marker"))
+	env.L.SetGlobal("_zcase_private", glua.LString("marker"))
+
+	table := env.L.NewTable()
+	env.L.SetField(table, "ZCase", glua.LString("marker"))
+	env.L.SetField(table, "zcase", glua.LString("marker"))
+	env.L.SetField(table, "_zcase_private", glua.LString("marker"))
+	env.L.SetGlobal("zdb", table)
+
+	cands, _ := repl.Completer(env)("teal", "zcase", len("zcase"))
+	if got := completionTexts(cands); !reflect.DeepEqual(got, []string{"zcase"}) {
+		t.Errorf("lowercase global query = %v, want [zcase]", got)
+	}
+
+	cands, _ = repl.Completer(env)("teal", "ZCase", len("ZCase"))
+	if got := completionTexts(cands); !reflect.DeepEqual(got, []string{"ZCase"}) {
+		t.Errorf("uppercase global query = %v, want [ZCase]", got)
+	}
+
+	cands, _ = repl.Completer(env)("teal", "zdb.zcase", len("zdb.zcase"))
+	if got := completionTexts(cands); !reflect.DeepEqual(got, []string{"zcase"}) {
+		t.Errorf("lowercase member query = %v, want [zcase]", got)
+	}
+
+	cands, _ = repl.Completer(env)("teal", "zdb.ZCase", len("zdb.ZCase"))
+	if got := completionTexts(cands); !reflect.DeepEqual(got, []string{"ZCase"}) {
+		t.Errorf("uppercase member query = %v, want [ZCase]", got)
+	}
+}
+
+// TestCompleter_fuzzyNoMatchReturnsNoCandidates proves unmatched queries yield
+// no candidates while keeping the replacement offset for the current token.
+func TestCompleter_fuzzyNoMatchReturnsNoCandidates(t *testing.T) {
+	env := fuzzyEnv(t)
+
+	cases := []struct {
+		name       string
+		input      string
+		wantPrefix int
+	}{
+		{"global", "zzzznotfound", 0},
+		{"member", "zdb.zzzznotfound", 4},
+		{"call argument", "foo(zzzznotfound", 4},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cands, prefixStart := repl.Completer(env)("teal", tc.input, len(tc.input))
+			if len(cands) != 0 {
+				t.Errorf("expected no candidates, got %v", cands)
+			}
+
+			if prefixStart != tc.wantPrefix {
+				t.Errorf("prefixStart = %d, want %d", prefixStart, tc.wantPrefix)
+			}
+		})
+	}
+}
+
+// TestCompleter_emptyPrefixKeepsSortedAllCandidates proves an empty query
+// returns every visible global in deterministic lexical order.
+func TestCompleter_emptyPrefixKeepsSortedAllCandidates(t *testing.T) {
+	env := fuzzyEnv(t)
+
+	cands, prefixStart := repl.Completer(env)("teal", "", 0)
+	if prefixStart != 0 {
+		t.Errorf("prefixStart = %d, want 0", prefixStart)
+	}
+
+	texts := completionTexts(cands)
+	if !sort.StringsAreSorted(texts) {
+		t.Errorf("empty-prefix candidates are not sorted: %v", texts)
+	}
+
+	for _, text := range texts {
+		if len(text) > 0 && text[0] == '_' {
+			t.Errorf("underscore-prefixed candidate should be hidden: %q", text)
+		}
+	}
+
+	for _, want := range []string{"look", "zneedle", "zouter", "zdb"} {
+		found := false
+
+		for _, text := range texts {
+			if text == want {
+				found = true
+			}
+		}
+
+		if !found {
+			t.Errorf("empty-prefix candidates %v missing global %q", texts, want)
+		}
 	}
 }
