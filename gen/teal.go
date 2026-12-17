@@ -151,7 +151,7 @@ func RenderLuaManpage(entries []Entry, intro, footer Text) (string, error) {
 			}
 
 			for _, fld := range r.Fields {
-				fmt.Fprintf(&b, "`%s.%s`\n:   `%s`\n\n", m.Key, fld.Name, fld.Type)
+				fmt.Fprintf(&b, "`%s`\n:   `%s`\n\n", luaFieldReference(m.Key, fld.Name), fld.Type)
 			}
 		}
 	}
@@ -203,4 +203,15 @@ func parseCatalogue(entries []Entry) ([]tealModule, error) {
 	sort.Slice(modules, func(i, j int) bool { return modules[i].Key < modules[j].Key })
 
 	return modules, nil
+}
+
+// luaFieldReference formats a module member name for the Lua API manpage.
+// Reserved-word members render in bracket form (bdd["then"]); all others use
+// dot notation (cache.get).
+func luaFieldReference(module, field string) string {
+	if strings.HasPrefix(field, `["`) && strings.HasSuffix(field, `"]`) {
+		return module + field
+	}
+
+	return module + "." + field
 }

@@ -146,6 +146,19 @@ Add your own with `AddParameterTypes` before the steps that use it. The
 expression is rewritten to the replacement regexps, so keep the alternatives
 mutually exclusive.
 
+## Lua and Teal steps
+
+Step definitions can also be written in Lua or Teal instead of Go, through
+`hex/bdd/lua`. Its `Suite` embeds `bdd.Suite` so Go `AddStep` definitions keep
+working, while `given`/`when`/`then`/`step` register from a test-owned
+`features/` tree loaded directly from an `fs.FS`. Each suite gets a fresh Lua
+environment, `state` clears per scenario, Lua errors carry line-numbered
+tracebacks, Teal steps type-check against the generated stub, and unknown
+steps are reported together before `Run`. See [[Lua acceptance steps]] for the
+layout (`tests/acceptance/features` embedded in `_test.go` by default, or a
+top-level `features/` via `os.DirFS`), the authoring API, and the loader
+options.
+
 ## Features on disk and embedded
 
 `NewSuite` uses gobdd's default `features/*.feature` glob, resolved against the
@@ -324,5 +337,5 @@ remove the hook and the first step fails with `the key counter does not exist`.
   [`go-bdd/gobdd`](https://pkg.go.dev/github.com/go-bdd/gobdd)
 - ADR: `docs/adr/0015-bdd-wraps-gobdd.md`
 - Tests: `bdd/bdd_test.go`, fixtures in `bdd/testdata/features/`
-- Related: [[Web acceptance steps]], [[Web testing]], [[App in tests]],
-  [[Container]], [[Providers]], [[Testing a hex app]]
+- Related: [[Lua acceptance steps]], [[Web acceptance steps]], [[Web testing]],
+  [[App in tests]], [[Container]], [[Providers]], [[Testing a hex app]]

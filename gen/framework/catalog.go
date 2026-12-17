@@ -9,12 +9,13 @@
 //
 // It is a subpackage of hex/gen on purpose: hex/gen itself imports only
 // hex/lua, so an application that mounts the generators does not have to import
-// all thirteen binding packages. An app starts from the framework entries it
+// all binding packages. An app starts from the framework entries it
 // wants and appends its own.
 package framework
 
 import (
 	ailua "github.com/jordanbrauer/hex/ai/lua"
+	bddlua "github.com/jordanbrauer/hex/bdd/lua"
 	cachelua "github.com/jordanbrauer/hex/cache/lua"
 	configlua "github.com/jordanbrauer/hex/config/lua"
 	dblua "github.com/jordanbrauer/hex/db/lua"
@@ -45,6 +46,7 @@ import (
 func Catalog() []gen.Entry {
 	return []gen.Entry{
 		{Module: func() *lua.Module { return ailua.New(ailua.Bindings{}) }, Target: "ai/lua/ai.d.tl"},
+		{Module: func() *lua.Module { return bddlua.New(bddlua.Bindings{}) }, Target: "bdd/lua/bdd.d.tl"},
 		{Module: func() *lua.Module { return cachelua.New(cachelua.Bindings{}) }, Target: "cache/lua/cache.d.tl"},
 		{Module: func() *lua.Module { return configlua.New(configlua.Bindings{}) }, Target: "config/lua/config.d.tl"},
 		{Module: func() *lua.Module { return dblua.New(dblua.Bindings{}) }, Target: "db/lua/db.d.tl"},

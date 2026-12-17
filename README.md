@@ -84,7 +84,7 @@ Point a browser at <http://localhost:8080>.
 | Internationalisation | [`i18n`](./i18n) |
 | Feature flags | [`featureflag`](./featureflag) |
 | OpenTelemetry | [`telemetry`](./telemetry) |
-| BDD / Gherkin testing | [`bdd`](./bdd) |
+| BDD / Gherkin testing | [`bdd`](./bdd), [`bdd/lua`](./bdd/lua) |
 | Web-app testing (HTTP + DOM, real browser via chromedp) | [`webtest`](./webtest), [`webtest/bdd`](./webtest/bdd), [`webtest/browser`](./webtest/browser), [`webtest/browser/chromedp`](./webtest/browser/chromedp), [`webtest/bdd/browser`](./webtest/bdd/browser) |
 | App bootstrapping in tests | [`hextest`](./hextest) |
 | Content compatibility facade over `view`'s page loader | [`content`](./content), [`content/provider`](./content/provider) |

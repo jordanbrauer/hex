@@ -494,3 +494,29 @@ func TestRenderStub_rejectsBlankVariadicType(t *testing.T) {
 		t.Error("Render accepted a blank variadic type")
 	}
 }
+
+func TestRenderStub_quotesReservedKeywordMembers(t *testing.T) {
+	m := lua.NewModule("probe")
+	m.StubDoc = "Type stub for the `probe` Lua module."
+	m.Func("then", noop, lua.Params(lua.Required("expr", "string")))
+
+	got, err := gen.RenderStub(m)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+
+	if !strings.Contains(got, `["then"]: function(expr: string)`) {
+		t.Errorf("stub does not quote reserved keyword member:\n%s", got)
+	}
+
+	L := gopherlua.NewState()
+	t.Cleanup(L.Close)
+
+	if err := teal.Load(L); err != nil {
+		t.Fatalf("teal.Load: %v", err)
+	}
+
+	if err := teal.Check(L, got, "probe.d.tl"); err != nil {
+		t.Fatalf("quoted stub is not valid Teal: %v", err)
+	}
+}

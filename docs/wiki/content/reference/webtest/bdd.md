@@ -38,11 +38,14 @@ a scenario needs a real browser.
 ## Register
 
 ```go
-func Register(suite *bdd.Suite, factory func() *webtest.Client)
+func Register(suite bdd.StepRegistrar, factory func() *webtest.Client)
 ```
 
 `Register` adds every step below to `suite` and returns. It does not run the
-suite; add your own steps, then call `suite.Run()`.
+suite; add your own steps, then call `suite.Run()`. `suite` is any
+`bdd.StepRegistrar` — both `*bdd.Suite` and `*bdd/lua.Suite` satisfy it, so the
+same vocabulary works in Go and Lua step suites and Lua pre-flight validation
+sees every registered expression.
 
 The client lifecycle is the one detail to get right:
 

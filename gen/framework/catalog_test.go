@@ -15,7 +15,7 @@ import (
 // about the repository layout, not an incidental detail.
 func TestCatalog_listsEveryDescriptorBackedModuleInRequireOrder(t *testing.T) {
 	want := []string{
-		"ai", "cache", "config", "db", "disk", "env", "events", "i18n",
+		"ai", "bdd", "cache", "config", "db", "disk", "env", "events", "i18n",
 		"log", "policy", "queue", "search", "site",
 	}
 

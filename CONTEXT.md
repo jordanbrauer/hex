@@ -120,7 +120,7 @@ A single given/when/then example inside a Feature file. Each step in a scenario 
 _Avoid_: Case, Example (though Scenario Outline uses "Examples" for parameter tables).
 
 **Step** (bdd):
-A Go function registered against a Gherkin phrase (`the user is logged in`) that runs when the scenario reaches that line. Distinct from **Job** and **Task** — a step is a test hook, not a unit of work.
+A Go function, or a Lua/Teal/Fennel function registered through `hex/bdd/lua`'s `require("bdd")` authoring module, matched to a Gherkin phrase (`the user is logged in`) and run when the scenario reaches that line. Go steps stay typed and coexist with Lua steps in one suite. Distinct from **Job** and **Task** — a step is a test hook, not a unit of work.
 _Avoid_: Handler.
 
 **Browser driver**:

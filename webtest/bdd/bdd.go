@@ -73,7 +73,7 @@ import (
 //
 // Register does not run the suite — callers call suite.Run() when
 // they've added any additional app-specific steps.
-func Register(suite *bdd.Suite, factory func() *webtest.Client) {
+func Register(suite bdd.StepRegistrar, factory func() *webtest.Client) {
 	// Client lifecycle. The holder is created once per Register call, so
 	// the first step that runs builds the client and every later step —
 	// in every scenario of this suite — reuses it.
@@ -88,7 +88,7 @@ func Register(suite *bdd.Suite, factory func() *webtest.Client) {
 	registerDOMSteps(suite, current)
 }
 
-func registerNavigationSteps(suite *bdd.Suite, current *clientHolder) {
+func registerNavigationSteps(suite bdd.StepRegistrar, current *clientHolder) {
 	suite.AddStep(`^I visit "([^"]+)"$`, func(t bdd.StepTest, ctx bdd.Context, path string) {
 		current.get().Get(path)
 	})
@@ -106,7 +106,7 @@ func registerNavigationSteps(suite *bdd.Suite, current *clientHolder) {
 	})
 }
 
-func registerFormStep(suite *bdd.Suite, current *clientHolder) {
+func registerFormStep(suite bdd.StepRegistrar, current *clientHolder) {
 	suite.AddStep(`^I post form to "([^"]+)":?$`, func(t bdd.StepTest, ctx bdd.Context, path string, table messages.DataTable) {
 		form := url.Values{}
 
@@ -122,7 +122,7 @@ func registerFormStep(suite *bdd.Suite, current *clientHolder) {
 	})
 }
 
-func registerJSONBodySteps(suite *bdd.Suite, current *clientHolder) {
+func registerJSONBodySteps(suite bdd.StepRegistrar, current *clientHolder) {
 	suite.AddStep(`^I post JSON to "([^"]+)":?$`, func(t bdd.StepTest, ctx bdd.Context, path, body string) {
 		current.get().Post(path, strings.NewReader(body), "application/json")
 	})
@@ -136,7 +136,7 @@ func registerJSONBodySteps(suite *bdd.Suite, current *clientHolder) {
 	})
 }
 
-func registerTextBodySteps(suite *bdd.Suite, current *clientHolder) {
+func registerTextBodySteps(suite bdd.StepRegistrar, current *clientHolder) {
 	suite.AddStep(`^I post text to "([^"]+)":?$`, func(t bdd.StepTest, ctx bdd.Context, path, body string) {
 		current.get().Post(path, strings.NewReader(body), "text/plain")
 	})
@@ -150,7 +150,7 @@ func registerTextBodySteps(suite *bdd.Suite, current *clientHolder) {
 	})
 }
 
-func registerRawBodyStep(suite *bdd.Suite, current *clientHolder) {
+func registerRawBodyStep(suite bdd.StepRegistrar, current *clientHolder) {
 	suite.AddStep(`^I send a (POST|PUT|PATCH) to "([^"]+)" with content type "([^"]*)" and body:?$`, func(t bdd.StepTest, ctx bdd.Context, method, path, contentType, body string) {
 		client := current.get()
 
@@ -165,7 +165,7 @@ func registerRawBodyStep(suite *bdd.Suite, current *clientHolder) {
 	})
 }
 
-func registerResponseSteps(suite *bdd.Suite, current *clientHolder) {
+func registerResponseSteps(suite bdd.StepRegistrar, current *clientHolder) {
 	suite.AddStep(`^the response status should be (\d+)$`, func(t bdd.StepTest, ctx bdd.Context, code int) {
 		current.get().StatusIs(code)
 	})
@@ -187,7 +187,7 @@ func registerResponseSteps(suite *bdd.Suite, current *clientHolder) {
 	})
 }
 
-func registerDOMSteps(suite *bdd.Suite, current *clientHolder) {
+func registerDOMSteps(suite bdd.StepRegistrar, current *clientHolder) {
 	suite.AddStep(`^"([^"]+)" should exist$`, func(t bdd.StepTest, ctx bdd.Context, selector string) {
 		current.get().Find(selector).Exists()
 	})

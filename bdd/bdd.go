@@ -48,6 +48,14 @@ type TestingT = gobdd.TestingT
 // StepTest is the interface for gobdd's step-level assertions.
 type StepTest = gobdd.StepTest
 
+// StepRegistrar is the AddStep surface shared by bdd.Suite and higher-level
+// suites such as hex/bdd/lua.Suite. Step-registering helpers accept it so they
+// can install Go steps on either suite while keeping Lua-suite pre-flight
+// validation aware of every expression.
+type StepRegistrar interface {
+	AddStep(expr string, step any)
+}
+
 // Option is a functional option for the suite.
 type Option = func(*gobdd.SuiteOptions)
 

@@ -41,7 +41,7 @@ import (
 // Register attaches the standard browser-tier step vocabulary to suite.
 // factory is invoked lazily, once per suite, to build the Driver bound to the
 // browser under test; every scenario in the suite shares it.
-func Register(suite *bdd.Suite, factory func() browser.Driver) {
+func Register(suite bdd.StepRegistrar, factory func() browser.Driver) {
 	current := &driverHolder{factory: factory}
 
 	registerNavigationSteps(suite, current)
@@ -51,7 +51,7 @@ func Register(suite *bdd.Suite, factory func() browser.Driver) {
 	registerBrowserOnlySteps(suite, current)
 }
 
-func registerNavigationSteps(suite *bdd.Suite, current *driverHolder) {
+func registerNavigationSteps(suite bdd.StepRegistrar, current *driverHolder) {
 	suite.AddStep(`^I visit "([^"]+)"$`, func(t bdd.StepTest, ctx bdd.Context, path string) {
 		current.get().Visit(path)
 	})
@@ -61,7 +61,7 @@ func registerNavigationSteps(suite *bdd.Suite, current *driverHolder) {
 	})
 }
 
-func registerResponseSteps(suite *bdd.Suite, current *driverHolder) {
+func registerResponseSteps(suite bdd.StepRegistrar, current *driverHolder) {
 	suite.AddStep(`^the response status should be (\d+)$`, func(t bdd.StepTest, ctx bdd.Context, code int) {
 		driver := current.get()
 
@@ -79,7 +79,7 @@ func registerResponseSteps(suite *bdd.Suite, current *driverHolder) {
 	})
 }
 
-func registerDOMSteps(suite *bdd.Suite, current *driverHolder) {
+func registerDOMSteps(suite bdd.StepRegistrar, current *driverHolder) {
 	suite.AddStep(`^"([^"]+)" should exist$`, func(t bdd.StepTest, ctx bdd.Context, selector string) {
 		current.get().Query(selector).Exists()
 	})
@@ -117,7 +117,7 @@ func registerDOMSteps(suite *bdd.Suite, current *driverHolder) {
 	})
 }
 
-func registerFormSteps(suite *bdd.Suite, current *driverHolder) {
+func registerFormSteps(suite bdd.StepRegistrar, current *driverHolder) {
 	suite.AddStep(`^I submit the form "([^"]+)"$`, func(t bdd.StepTest, ctx bdd.Context, selector string) {
 		current.get().SubmitForm(selector, nil)
 	})
@@ -127,7 +127,7 @@ func registerFormSteps(suite *bdd.Suite, current *driverHolder) {
 	})
 }
 
-func registerBrowserOnlySteps(suite *bdd.Suite, current *driverHolder) {
+func registerBrowserOnlySteps(suite bdd.StepRegistrar, current *driverHolder) {
 	suite.AddStep(`^I click "([^"]+)"$`, func(t bdd.StepTest, ctx bdd.Context, selector string) {
 		driver := current.get()
 

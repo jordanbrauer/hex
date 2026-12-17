@@ -47,6 +47,22 @@ Type stub for the `ai` Lua module installed by hex/ai/lua/provider.
 `ai.forget`
 :   `function(conversation_id: string): (boolean, string)`
 
+## bdd
+
+Type stub for the `bdd` Lua step-authoring module installed by hex/bdd/lua.
+
+`bdd.given`
+:   `function(expr: string, fn: (function(...: any)), options: step_options): (boolean, string)`
+
+`bdd.when`
+:   `function(expr: string, fn: (function(...: any)), options: step_options): (boolean, string)`
+
+`bdd["then"]`
+:   `function(expr: string, fn: (function(...: any)), options: step_options): (boolean, string)`
+
+`bdd.step`
+:   `function(expr: string, fn: (function(...: any)), options: step_options): (boolean, string)`
+
 ## cache
 
 Type stub for the `cache` Lua module installed by hex/cache/provider.
@@ -299,6 +315,16 @@ A table used by the `ai` module.
 
 `steps`
 :   `integer`
+
+## step_options
+
+A table used by the `bdd` module.
+
+`docstring`
+:   `boolean`
+
+`table`
+:   `boolean`
 
 ## exec_result
 

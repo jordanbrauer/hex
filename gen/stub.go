@@ -92,7 +92,7 @@ func RenderStub(module *lua.Module) (string, error) {
 			return "", fmt.Errorf("gen: module %q has a field with no name or type", module.Name)
 		}
 
-		fmt.Fprintf(&b, "%s%s: %s\n", stubIndent, field.Name, field.Type)
+		fmt.Fprintf(&b, "%s%s: %s\n", stubIndent, stubFieldName(field.Name), field.Type)
 	}
 
 	for _, fn := range module.Functions() {
@@ -158,7 +158,7 @@ func renderStubRecord(rec *lua.Record) (string, error) {
 		}
 
 		b.WriteString(stubIndent)
-		b.WriteString(field.Name)
+		b.WriteString(stubFieldName(field.Name))
 		b.WriteString(": ")
 		b.WriteString(field.Type)
 		b.WriteByte('\n')
@@ -243,11 +243,35 @@ func renderStubFunction(moduleName string, fn *lua.Function) (string, error) {
 		params = append(params, "...: "+fn.VariadicType)
 	}
 
-	sig := fn.Name + ": function(" + strings.Join(params, ", ") + ")"
+	sig := stubFieldName(fn.Name) + ": function(" + strings.Join(params, ", ") + ")"
 
 	if len(fn.Returns) > 0 {
 		sig += ": (" + strings.Join(fn.Returns, ", ") + ")"
 	}
 
 	return sig, nil
+}
+
+// tealKeywords are the Lua/Teal reserved words that cannot appear as a bare
+// record field name after a dot. Function and field names remain snake_case
+// (ADR-0026); a reserved word such as the bdd module's `then` function renders
+// in bracket-string form so the generated Teal stub stays valid and callable
+// as bdd["then"](...).
+var tealKeywords = map[string]bool{
+	"and": true, "break": true, "do": true, "else": true, "elseif": true,
+	"end": true, "false": true, "for": true, "function": true, "goto": true,
+	"if": true, "in": true, "local": true, "nil": true, "not": true,
+	"or": true, "repeat": true, "return": true, "then": true, "true": true,
+	"until": true, "while": true,
+}
+
+// stubFieldName renders a Lua-visible member name for a Teal record field,
+// quoting reserved words as ["name"] so the stub parses and Teal callers can
+// address the member with bracket syntax.
+func stubFieldName(name string) string {
+	if tealKeywords[name] {
+		return `["` + name + `"]`
+	}
+
+	return name
 }
