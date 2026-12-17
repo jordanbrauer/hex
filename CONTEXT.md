@@ -84,6 +84,26 @@ _Avoid_: Authorization (generic), Guard, Gate
 A surface adapter over the shared **Dispatcher**: HTTP/OpenAPI (`hex/model/http`), Lua/REPL (`hex/model/lua`), CLI (`hex/model/cli`), or MCP (`hex/model/mcp`). A projection binds/encodes its surface and maps errors but does not reimplement action logic. Distinct from a persistence adapter and from rendering (**Views**, **Site**).
 _Avoid_: Controller, binding (that is DI), endpoint
 
+**Error** (errors):
+A canonical `*hex/errors.Error` value: an immutable structured error carrying a stable `Code`, bounded `Kind`, static/template message, typed `Attrs`, structured `FieldError`s, safe `Details`, local Go `Cause`, `Visibility`, and `Retryable` metadata. App code defines one-line sentinels with kind helpers (`errors.Conflict(...)`, `errors.NotFound(...)`, and so on); `.With(...)` and `.Wrap(cause)` return new instances without mutating the sentinel. Plain Go errors normalize to `internal`. Distinct from `*model.Error`, which adds model/action context around a canonical error.
+_Avoid_: Error code string, exception, throwable
+
+**Kind** (errors):
+The bounded error taxonomy (`invalid_argument`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `rate_limited`, `timeout`, `unavailable`, `internal`) used for default mapping, policy, and retryability hints. Distinct from `Code`, which is the stable app-defined identifier.
+_Avoid_: Error type, category, class
+
+**FieldError**:
+One structured validation failure (`field`, `path`, `code`, `message`) shared by `hex/errors`, `hex/validate`, and `hex/model` (`model.FieldError` is a type alias for `errors.FieldError`).
+_Avoid_: Validation error string, issue (that is zog's raw `Issue`)
+
+**ErrorEnvelope**:
+The wire-safe projection of an error (`code`, `kind`, rendered public `message`, `fields`, public `attrs`/`details`, `retryable`) produced by `hex/errors.EnvelopeOf`. It never carries Go cause chains, stacks, internal-only attributes, or internal metadata; adapters serialize this shape rather than `err.Error()`.
+_Avoid_: Error response body (transport-specific), error payload
+
+**Catalog** (errors):
+An optional, immutable `*errors.Catalog` collection of error definitions for docs, REPL introspection, or API listings. Hex creates no global error catalog and requires no registration. Not the model **Catalog** or the generation **Catalogue**.
+_Avoid_: Error registry, error list
+
 **Catalogue** (generation):
 The explicit list of `gen.Entry` values that opts Lua modules into Teal stub generation and the lua-check drift gate. Each entry pairs a `func() *lua.Module` descriptor constructor with the stub's target path; an entry with no target is read-only — documented in the Lua reference but never written, because its stub is committed and embedded elsewhere. The framework's own catalogue lives in `hex/gen/framework` (`Catalog()` carries the committed targets, `ReadOnly()` drops them); a consumer app's catalogue is `app/lua/catalog.go`, which starts from `framework.ReadOnly()` and appends its own entries above the `hex:lua-modules` marker.
 _Avoid_: Catalog (that's the model **Catalog**; the generation list is Catalogue), module list, registry (that's providers)

@@ -471,6 +471,16 @@ func assertValidationError(t *testing.T, err error, modelName, actionName string
 		}
 	}
 
+	extracted := errors.FieldsOf(err)
+	if len(extracted) != len(fields) {
+		t.Errorf("errors.FieldsOf = %#v, want shared %d field errors", extracted, len(fields))
+	}
+
+	envelope := errors.EnvelopeOf(err)
+	if envelope.Kind != errors.KindInvalidArgument || len(envelope.Fields) != len(fields) {
+		t.Errorf("errors.EnvelopeOf = %#v, want invalid_argument envelope with fields", envelope)
+	}
+
 	data := modelErr.Data()
 	if data["model"] != modelName || data["action"] != actionName {
 		t.Errorf("Data context = %#v", data)

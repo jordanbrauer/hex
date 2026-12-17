@@ -7,19 +7,11 @@ import (
 	"github.com/jordanbrauer/hex/errors"
 )
 
-// FieldError is one structured input validation failure. Its JSON shape is
-// deliberately transport-neutral but directly usable as an RFC 9457
-// problem+json extension member.
-type FieldError struct {
-	// Field is the canonical model field name (or snake_case input field name).
-	Field string `json:"field"`
-	// Path is the full validation path, with the first segment canonicalized.
-	Path []string `json:"path,omitempty"`
-	// Code is the validation rule/issue code, for example "required" or "min".
-	Code string `json:"code,omitempty"`
-	// Message is a human-readable validation message safe to expose.
-	Message string `json:"message"`
-}
+// FieldError is one structured input validation failure shared with
+// hex/errors. It is a type alias so validation helpers and model actions
+// expose the exact same field shape, transport-neutral and directly usable as
+// an RFC 9457 problem+json extension member.
+type FieldError = errors.FieldError
 
 // Error is the structured model/action error type. It wraps a hex/errors
 // Error so CodeOf, HTTPStatus, Is, and As from hex/errors work as usual while
@@ -90,13 +82,83 @@ func (e *Error) Action() string {
 }
 
 // Fields returns a copy of the structured validation field errors, or nil when
-// the error is not a validation failure.
+// the error is not a validation failure. When no model-level fields were
+// attached it falls back to the wrapped canonical error's fields.
 func (e *Error) Fields() []FieldError {
-	if e == nil || len(e.fields) == 0 {
+	if e == nil {
 		return nil
 	}
 
-	return cloneFieldErrors(e.fields)
+	if len(e.fields) > 0 {
+		return cloneFieldErrors(e.fields)
+	}
+
+	if e.base != nil {
+		return e.base.Fields()
+	}
+
+	return nil
+}
+
+// PublicMessage returns the contextualized message without the local cause
+// chain, using the shared internal message when the underlying error is
+// internal-only.
+func (e *Error) PublicMessage() string {
+	if e == nil || e.base == nil {
+		return ""
+	}
+
+	message := e.base.PublicMessage()
+	if e.base.Visibility() == errors.VisibilityInternal {
+		return message
+	}
+
+	context := e.contextLabel()
+
+	switch {
+	case context == "":
+		return message
+	case message == "":
+		return context
+	default:
+		return context + ": " + message
+	}
+}
+
+// Visibility returns the underlying hex/errors visibility.
+func (e *Error) Visibility() errors.Visibility {
+	if e == nil || e.base == nil {
+		return errors.VisibilityInternal
+	}
+
+	return e.base.Visibility()
+}
+
+// Attrs returns a copy of the underlying error's public attributes.
+func (e *Error) Attrs() map[string]any {
+	if e == nil || e.base == nil {
+		return nil
+	}
+
+	return e.base.Attrs()
+}
+
+// Details returns a copy of the underlying error's public details.
+func (e *Error) Details() map[string]any {
+	if e == nil || e.base == nil {
+		return nil
+	}
+
+	return e.base.Details()
+}
+
+// IsRetryable returns the underlying error's effective retryability hint.
+func (e *Error) IsRetryable() bool {
+	if e == nil || e.base == nil {
+		return false
+	}
+
+	return e.base.IsRetryable()
 }
 
 // Data returns a fresh map with the model/action context, structured field
@@ -121,8 +183,7 @@ func (e *Error) Data() map[string]any {
 		data["action"] = e.action
 	}
 
-	if len(e.fields) > 0 {
-		fields := cloneFieldErrors(e.fields)
+	if fields := e.Fields(); len(fields) > 0 {
 		data["fields"] = fields
 	}
 
@@ -145,10 +206,26 @@ func (e *Error) contextLabel() string {
 func newModelError(code errors.Code, model, action, message string, cause error) *Error {
 	var base *errors.Error
 
-	if cause != nil {
-		base = errors.Wrap(cause, errors.New(code, ""), "%s", message)
-	} else {
+	switch {
+	case cause == nil:
 		base = errors.New(code, message)
+	case message == "":
+		var canonical *errors.Error
+		switch {
+		case errors.As(cause, &canonical) && cause == error(canonical):
+			base = canonical
+		case errors.As(cause, &canonical):
+			base = errors.Wrap(cause, canonical, "")
+		default:
+			base = errors.Normalize(cause)
+		}
+	default:
+		var target *errors.Error
+		if errors.As(cause, &target) {
+			base = errors.Wrap(cause, target, "%s", message)
+		} else {
+			base = errors.Wrap(cause, errors.New(code, ""), "%s", message)
+		}
 	}
 
 	return &Error{

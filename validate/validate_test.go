@@ -123,6 +123,63 @@ func TestToError_nilOnEmptyIssues(t *testing.T) {
 	}
 }
 
+func TestToError_attachesSharedStructuredFields(t *testing.T) {
+	schema := validate.Struct(validate.Shape{
+		"email": validate.String().Required().Email(),
+		"age":   validate.Int().Required().GTE(18),
+	})
+
+	var out struct {
+		Email string
+		Age   int
+	}
+
+	issues := schema.Parse(map[string]any{"email": "not-an-email", "age": 12}, &out)
+	err := validate.ToError(issues)
+	if err == nil {
+		t.Fatal("ToError(issues) = nil")
+	}
+
+	if got := hexerrors.KindOf(err); got != hexerrors.KindInvalidArgument {
+		t.Errorf("KindOf = %q, want KindInvalidArgument", got)
+	}
+
+	fields := hexerrors.FieldsOf(err)
+	if len(fields) != 2 {
+		t.Fatalf("FieldsOf = %#v, want 2 field errors", fields)
+	}
+
+	byField := make(map[string]hexerrors.FieldError, len(fields))
+	for _, field := range fields {
+		if field.Field == "" || len(field.Path) == 0 || field.Code == "" || field.Message == "" {
+			t.Errorf("incomplete FieldError: %+v", field)
+		}
+
+		byField[field.Field] = field
+	}
+
+	for _, want := range []string{"email", "age"} {
+		field, ok := byField[want]
+		if !ok {
+			t.Errorf("fields = %#v, missing %q", fields, want)
+			continue
+		}
+
+		if len(field.Path) != 1 || field.Path[0] != want {
+			t.Errorf("field %q path = %#v, want [%q]", want, field.Path, want)
+		}
+	}
+
+	env := hexerrors.EnvelopeOf(err)
+	if len(env.Fields) != 2 {
+		t.Errorf("EnvelopeOf fields = %#v, want 2", env.Fields)
+	}
+
+	if env.Message == "" {
+		t.Error("EnvelopeOf message is empty")
+	}
+}
+
 func TestToError_joinsMultipleIssues(t *testing.T) {
 	schema := validate.Struct(validate.Shape{
 		"a": validate.String().Required().Min(5),

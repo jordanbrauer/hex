@@ -34,7 +34,7 @@ import (
 
 	z "github.com/Oudwins/zog"
 
-	hexerrors "github.com/jordanbrauer/hex/errors"
+	"github.com/jordanbrauer/hex/errors"
 )
 
 // -- Re-exports: types ---------------------------------------------------
@@ -92,9 +92,9 @@ func Struct(shape Shape) *z.StructSchema {
 // -- hex/errors integration ----------------------------------------------
 
 // ToError converts a zog issue list into a hex/errors typed error carrying
-// CodeInvalidArgument. Multiple issues are joined with a semicolon so the
-// resulting Error message reads naturally in logs; consumers who want
-// per-field detail should walk the raw Issues.
+// CodeInvalidArgument, KindInvalidArgument, and structured FieldError values.
+// Multiple issues are joined with a semicolon so the resulting Error message
+// reads naturally in logs while fields preserve per-input detail.
 //
 // Returns nil if issues is empty — callers can:
 //
@@ -107,11 +107,31 @@ func ToError(issues Issues) error {
 	}
 
 	parts := make([]string, 0, len(issues))
+	fields := make([]errors.FieldError, 0, len(issues))
+
 	for _, iss := range issues {
 		parts = append(parts, formatIssue(iss))
+
+		path := append([]string(nil), iss.Path...)
+		field := ""
+		if len(path) > 0 {
+			field = path[len(path)-1]
+		}
+
+		message := iss.Message
+		if message == "" {
+			message = "invalid"
+		}
+
+		fields = append(fields, errors.FieldError{
+			Field:   field,
+			Path:    path,
+			Code:    string(iss.Code),
+			Message: message,
+		})
 	}
 
-	return hexerrors.New(hexerrors.CodeInvalidArgument, strings.Join(parts, "; "))
+	return errors.Invalid(errors.CodeInvalidArgument, strings.Join(parts, "; ")).WithFields(fields...)
 }
 
 // formatIssue renders one issue as "path.to.field: message". Zog's Path

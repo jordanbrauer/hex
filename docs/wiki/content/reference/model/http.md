@@ -143,12 +143,16 @@ RFC 9457 `application/problem+json` with this shape:
 ```
 
 `Model`, `Action`, and `Fields` are populated from `*model.Error`; `Instance` is
-the request path. Binding failures (malformed JSON, wrong types, missing path
+the request path. `Fields` uses the shared `hex/errors.FieldError` shape
+(see [[Errors]]). Binding failures (malformed JSON, wrong types, missing path
 parameters, non-object bodies) are `400`. Status mapping follows `hex/errors`:
 validation failures are `422`, typed codes map to `400`, `401`, `403`, `404`,
 `409`, `429`, `500`, `503`, or `504`, and unknown failures fall back to `500`.
 The generated OpenAPI operations document these problem responses through the
-`Problem` and `FieldError` component schemas.
+`Problem` and `FieldError` component schemas. ADR-0036 plans a shared `hex/web`
+error/recovery boundary that reuses `hex/errors` normalization and the
+wire-safe `ErrorEnvelope`; this adapter keeps its current problem writer until
+that boundary lands.
 
 ## Programmatic OpenAPI 3.1
 

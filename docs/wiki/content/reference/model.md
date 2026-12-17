@@ -432,7 +432,9 @@ enforcement remain a separate future concern; see [[Policy]] for Casbin.
 
 Field `validate` tags build `hex/validate` (zog) schemas at registration and are
 run by the dispatcher before policy or persistence. Model input validation
-produces structured `FieldError` values (`field`, `path`, `code`, `message`).
+produces structured `FieldError` values (`field`, `path`, `code`, `message`);
+`model.FieldError` is a type alias for `hex/errors.FieldError`, so validation
+helpers, model actions, and wire envelopes share one field shape.
 Lua rejects unknown input fields, HTTP and MCP ignore unknown JSON body/argument
 keys not described by the schema, and CLI relies on Cobra rejecting unknown
 flags. Validation failures carry every field issue rather than stopping at the
@@ -446,7 +448,8 @@ Errors returned from actions are wrapped in `*model.Error`, which embeds a
 |---|---|
 | `Code()` | The underlying `hex/errors.Code` (for example `invalid_argument`, `not_found`, `conflict`). |
 | `Model()`, `Action()` | Model and action context. |
-| `Fields()` | Copy of structured validation `FieldError`s, or nil. |
+| `Fields()` | Copy of structured validation `FieldError`s, or nil; also extracted by `hex/errors.FieldsOf`. |
+| `PublicMessage()`, `Visibility()`, `Attrs()`, `Details()`, `IsRetryable()` | Wire-safe projection helpers delegating to the canonical error. |
 | `Data()` | Fresh map with `model`, `action`, `fields` (when present), and optional data — ready for RFC 9457 extension members. |
 | `Unwrap()` | The underlying `hex/errors` error. |
 
@@ -469,8 +472,11 @@ type Repository interface {
 }
 ```
 
-Use `hex/errors` sentinels such as `ErrNotFound` with `CodeNotFound` so every
-surface maps missing rows consistently. Adapters live in
+Use `hex/errors` sentinels so every surface maps missing rows consistently:
+prefer kind helpers such as `errors.NotFound("widget.not_found", "widget not found")`
+or `errors.Conflict(...)`; legacy `errors.New(errors.CodeNotFound, ...)` remains
+supported. See [[Errors]] for the canonical contract, attributes, and
+`ErrorEnvelope`. Adapters live in
 `infrastructure/<dialect>/`, may implement `model.Transactor`, and compile-check
 the port with `var _ widget.Repository = (*WidgetRepository)(nil)`. `hex make
 model` scaffolds this port and, with `--adapter sqlite|postgres`, a basic CRUD
@@ -489,7 +495,7 @@ adapter. See [[hex make]] and [[Database]].
 | `Hooks`, `HookCall`, `HookFunc` | lifecycle callbacks. | Before/after inside transaction; after_commit/rollback outside. |
 | `Transactor`, `Transaction`, `TransactionFromContext`, `RunInTransaction` | transaction boundary. | Optional repository capability. |
 | `Policy`, `PolicyFunc`, `PolicyRequest` | authorization seam. | Called after validation, before transaction/hooks. |
-| `Error`, `FieldError` | structured model error and field issues. | Wraps `hex/errors`; JSON-ready extension data. |
+| `Error`, `FieldError` | structured model error and field issues. | Wraps `hex/errors`; `FieldError` aliases `errors.FieldError`; JSON-ready extension data. |
 | `provider.Provider`, `provider.Contribution` | catalog provider and contribution seam. | `*model.Catalog` bound as `"models"`. |
 
 The `ModelSchema` accessors (`Name`, `Table`, `Collection`, `Fields`, `Field`,

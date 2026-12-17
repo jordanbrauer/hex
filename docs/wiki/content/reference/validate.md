@@ -1,6 +1,6 @@
 ---
 title: Validation
-summary: "The zog-backed schema validator: builders, Parse and Validate, issue shapes, ToError and hex/errors codes, and mapping validation failures to HTTP 400."
+summary: "The zog-backed schema validator: builders, Parse and Validate, issue shapes, ToError with shared FieldErrors and hex/errors codes, and mapping validation failures to HTTP 400."
 aliases: [validate, hex/validate, validation, schema, validator, zog, input validation]
 tags: [reference, validation]
 verified_until: 2027-06-08
@@ -16,7 +16,8 @@ infobox:
 Zog is already idiomatic Go, so the wrapper is thin by design: it re-exports the
 common builder functions and issue types for a stable import path, and adds one
 hex-specific helper, `ToError`, that turns an issue list into a typed
-`hex/errors` error carrying `CodeInvalidArgument`.
+`hex/errors` error carrying `CodeInvalidArgument`, `KindInvalidArgument`, and
+one shared `FieldError` per issue.
 
 The expressive API — `Required`, `Email`, `Min`, `OneOf`, `Transform`, custom
 tests — is zog's. The wrapper does not wrap each method; it hands you zog's own
@@ -102,7 +103,7 @@ Types are aliases of zog's, so values pass freely between the two packages.
 | `Issues` | alias | `= z.ZogIssueList` (a `[]*z.ZogIssue`) |
 | `Shape` | alias | `= z.Shape`, a `map[string]z.ZogSchema` |
 | `Schema` | alias | `= z.ZogSchema`, the interface every schema implements. |
-| `ToError` | func | `func ToError(issues Issues) error` — `nil` on an empty list, otherwise a `*hex/errors.Error`. |
+| `ToError` | func | `func ToError(issues Issues) error` — `nil` on an empty list, otherwise a `*hex/errors.Error` with structured `FieldError`s. |
 
 There is no `Time`, `Uint`, `Any`, or `Map` re-export. Use zog's constructors
 directly for those; a `zog` schema is accepted anywhere `validate.Schema` is.
@@ -127,7 +128,10 @@ One issue carries the failure, not just a string:
 | `Params` | The test's parameters, when it has any. |
 | `Err` | The wrapped error for a coercion failure, or nil. |
 
-`ToError` reads `Path` and `Message` and discards the rest. Its format is:
+`ToError` turns each issue into a shared `hex/errors.FieldError` (the same
+shape `model.FieldError` aliases), using the leaf path segment as `Field`, the
+full path as `Path`, the issue `Code`, and `Message` (falling back to
+`"invalid"`). Its joined message format is:
 
 ```text
 email: must be a valid email; age: number must be greater than or equal to 18
@@ -136,13 +140,15 @@ email: must be a valid email; age: number must be greater than or equal to 18
 Path segments are joined with dots (`profile.email`). The rules per issue:
 `path: message` normally; `message` when the path is empty; `path: invalid` when
 the message is empty; `invalid` when both are empty.
-Multiple issues are joined with `"; "`. The result is a
-`*hex/errors.Error` with `CodeInvalidArgument` and no wrapped cause, so
-`errors.Is`/`errors.As` and `hex/errors.CodeOf` behave as for any other typed
-error.
+Multiple issues are joined with `"; "` for the rendered message. The result is
+a `*hex/errors.Error` with `CodeInvalidArgument`, `KindInvalidArgument`,
+`VisibilityPublic`, no wrapped cause, and the structured fields attached, so
+`errors.Is`/`errors.As`, `hex/errors.CodeOf`, and `hex/errors.FieldsOf` behave
+as for any other typed error; `hex/errors.EnvelopeOf(err)` includes the fields.
 
-For per-field detail — a form that highlights each input — walk the raw
-`Issues` and group by `Path` instead of calling `ToError`:
+For per-field detail from the raw issue list — for example when you need zog's
+`Dtype`/`Params` — walk the raw `Issues` and group by `Path` instead of calling
+`ToError`:
 
 ```go
 package handler
@@ -171,8 +177,10 @@ keep an issue list for later, hand it back when you are done with
 
 ## Mapping to HTTP
 
-`hex/errors.HTTPStatus` maps `CodeInvalidArgument` to 400. `hex/web` does not
-install a code-to-status mapper, so the handler does it explicitly:
+`hex/errors.HTTPStatus` maps `CodeInvalidArgument` (kind `invalid_argument`) to 400. `hex/web` does not
+currently install a code-to-status mapper, so the handler does it explicitly
+(ADR-0036's planned shared HTTP boundary will reuse `hex/errors` directly; see
+[[Errors]]):
 
 ```go
 package handler
@@ -295,6 +303,7 @@ response: 400 {"message":"email: must be a valid email; age: number must be grea
 | Several fields fail | One issue list with one entry per failure. |
 | `ToError(nil)` or `ToError(empty)` | `nil`. |
 | `ToError` result inspected with `hex/errors.CodeOf` | `invalid_argument`. |
+| `ToError` result inspected with `hex/errors.FieldsOf` | One `FieldError` per issue with field, path, code, and message. |
 | Handler returns the raw issue list as an error | It is not an `error`; the handler must call `ToError` first. |
 | Handler returns the error unmodified | Echo renders a 500, not a 400 — map the code to a status yourself. |
 
@@ -317,6 +326,6 @@ response: 400 {"message":"email: must be a valid email; age: number must be grea
   [`hex/errors`](https://pkg.go.dev/github.com/jordanbrauer/hex/errors)
 - Upstream: [zog documentation](https://zog.dev/),
   [zog API](https://pkg.go.dev/github.com/Oudwins/zog)
-- Tests: `validate/validate_test.go`, `errors/errors_test.go`
-- Related: [[HTTP server]], [[Configuration]], [[Providers]], [[Container]],
-  [[Model]]
+- Tests: `validate/validate_test.go`, `errors/errors_test.go`, `errors/canonical_test.go`
+- Related: [[Errors]], [[HTTP server]], [[Configuration]], [[Providers]],
+  [[Container]], [[Model]]
