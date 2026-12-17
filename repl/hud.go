@@ -77,6 +77,28 @@ func (r *HUDRegistry) Register(seg HUDSegment) error {
 	return nil
 }
 
+// Unregister removes the segment named name and reports whether one existed.
+func (r *HUDRegistry) Unregister(name string) bool {
+	if r == nil {
+		return false
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for i, seg := range r.segments {
+		if seg.Name != name {
+			continue
+		}
+
+		r.segments = append(r.segments[:i], r.segments[i+1:]...)
+
+		return true
+	}
+
+	return false
+}
+
 // Segments returns a copy of the registered segments in render order.
 func (r *HUDRegistry) Segments() []HUDSegment {
 	if r == nil {

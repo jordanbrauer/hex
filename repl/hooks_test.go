@@ -115,7 +115,7 @@ func TestHooks_modeChangeOnlyFiresForExplicitSwitch(t *testing.T) {
 		t.Fatalf("typed rune/backspace emitted mode.change: %+v", events)
 	}
 
-	m = submitLine(t, m, ":mode lua")
+	_ = submitLine(t, m, ":mode lua")
 
 	if len(events) != 1 || events[0].Mode != "lua" {
 		t.Fatalf("explicit :mode lua events = %+v, want one lua mode.change", events)

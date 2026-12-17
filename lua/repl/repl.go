@@ -220,6 +220,19 @@ func (c *Console) Eval(line string) (output string, incomplete bool, err error) 
 	return eval(c.env, c.session, c.mode, line)
 }
 
+// EvalTo evaluates one line like Eval, writing normal Lua print/expression
+// output to out instead of returning it as a string. It is the adapter seam for
+// hosts that want to merge print output with other writers (for example the
+// hex/log handler) into one stream. incomplete is true for syntactically
+// unfinished input; err is nil in that case.
+func (c *Console) EvalTo(line string, out io.Writer) (incomplete bool, err error) {
+	if out == nil {
+		return false, errors.New("repl: EvalTo requires a non-nil writer")
+	}
+
+	return evalTo(c.env, c.session, c.mode, line, out)
+}
+
 // Mode returns the console's evaluation mode.
 func (c *Console) Mode() Mode { return c.mode }
 
@@ -239,21 +252,31 @@ func (c *Console) Close() error {
 func eval(env *hexlua.Environment, session *teal.Session, mode Mode, line string) (string, bool, error) {
 	var buf bytes.Buffer
 
+	incomplete, err := evalTo(env, session, mode, line, &buf)
+	if incomplete {
+		return "", true, nil
+	}
+
+	return buf.String(), false, err
+}
+
+// evalTo is the shared body behind eval and Console.EvalTo.
+func evalTo(env *hexlua.Environment, session *teal.Session, mode Mode, line string, out io.Writer) (bool, error) {
 	prev := env.Stdout()
-	env.SetStdout(&buf)
+	env.SetStdout(out)
 	defer env.SetStdout(prev)
 
 	lang := mode.toLanguage()
 
-	if evalErr := evalLine(env, &buf, line, lang, session); evalErr != nil {
+	if evalErr := evalLine(env, out, line, lang, session); evalErr != nil {
 		if isIncompleteError(evalErr, lang) {
-			return "", true, nil
+			return true, nil
 		}
 
-		return buf.String(), false, errors.New(trimTraceback(evalErr.Error()))
+		return false, errors.New(trimTraceback(evalErr.Error()))
 	}
 
-	return buf.String(), false, nil
+	return false, nil
 }
 
 // Run executes the read-eval-print loop with the given options and
@@ -398,7 +421,7 @@ func runScripted(env *hexlua.Environment, session *teal.Session, opts Options, p
 			_, _ = fmt.Fprintln(opts.ErrOut, "error:", msg)
 
 			if lang == hexlua.Teal {
-				hint := tealErrorHint(msg)
+				hint := TealErrorHint(msg)
 				if hint != "" {
 					_, _ = fmt.Fprintln(opts.ErrOut, hint)
 				}
@@ -500,7 +523,7 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 			errText := "error: " + msg
 
 			if lang == hexlua.Teal {
-				if hint := tealErrorHint(msg); hint != "" {
+				if hint := TealErrorHint(msg); hint != "" {
 					errText += "\n" + hint
 				}
 			}
@@ -511,7 +534,7 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 		return repl.Result{Output: strings.TrimRight(outBuf.String(), "\n")}
 	})
 
-	modes := replModes(appName, defaultMode)
+	modes := Modes(appName, defaultMode)
 
 	model := repl.New(repl.Options{
 		Banner:       banner,
@@ -546,9 +569,10 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 	return err
 }
 
-// replModes returns the three REPL modes in default-first order: the first
+// Modes returns the three REPL modes in default-first order: the first
 // entry is what the user started with. Ordering the rest only affects display.
-func replModes(appName string, defaultMode Mode) []repl.Mode {
+// It is exported so hex/repl/lua can reuse the same mode/prompt definitions.
+func Modes(appName string, defaultMode Mode) []repl.Mode {
 	tealMode := repl.Mode{
 		Name:               "teal",
 		Aliases:            []string{"tl"},
@@ -664,11 +688,11 @@ func SaveHistory(appName string, history []string) error {
 	return os.Rename(tmp, path)
 }
 
-// tealErrorHint maps a Teal error message to a friendly one-line hint,
+// TealErrorHint maps a Teal error message to a friendly one-line hint,
 // or the empty string when nothing useful applies. Keeps the REPL's
 // error output focused: one hint at most, targeted at the specific
-// stumble.
-func tealErrorHint(msg string) string {
+// stumble. Exported so the hex/repl/lua adapter surfaces the same hint.
+func TealErrorHint(msg string) string {
 	switch {
 	case strings.Contains(msg, "unknown variable"):
 		return "hint: prefix with `global` to declare, e.g. `global foo: number = 12`"

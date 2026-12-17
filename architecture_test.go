@@ -82,6 +82,7 @@ func loadArchitecturePackages(t *testing.T) []architecturePackage {
 	return packages
 }
 
+//nolint:gocognit // flat package-boundary rule switch; branches are independent policy entries.
 func checkArchitectureRules(t *testing.T, internal map[string][]string) {
 	t.Helper()
 

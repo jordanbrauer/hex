@@ -764,7 +764,7 @@ func TestAltScreenToggle_emitsAltScreenCommand(t *testing.T) {
 		t.Fatal("full toggle with AltScreen should return enter-alt-screen cmd")
 	}
 
-	m, cmd = pressCmd(t, m, tea.KeyCtrlO)
+	_, cmd = pressCmd(t, m, tea.KeyCtrlO)
 	if cmd == nil {
 		t.Fatal("compact toggle with AltScreen should return exit-alt-screen cmd")
 	}

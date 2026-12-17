@@ -189,6 +189,12 @@ type Options struct {
 	Width  int
 	Height int
 
+	// CommandRegistry, when non-nil, is used as the component's colon command
+	// registry. Missing built-in commands are added automatically. Callers can
+	// pre-populate the registry (or share it with an adapter) after adding
+	// built-ins.
+	CommandRegistry *CommandRegistry
+
 	// Commands registers additional colon commands after the built-ins.
 	Commands []Command
 
@@ -198,6 +204,10 @@ type Options struct {
 
 	// Hooks, when non-nil, is used as the component's lifecycle hook registry.
 	Hooks *HookRegistry
+
+	// Keymaps, when non-nil, is used as the component's global keybinding
+	// registry.
+	Keymaps *KeymapRegistry
 }
 
 // Styles groups the lipgloss styles the component uses.
@@ -275,6 +285,7 @@ type Model struct {
 	commands  *CommandRegistry
 	hud       *HUDRegistry
 	hooks     *HookRegistry
+	keymaps   *KeymapRegistry
 	focused   bool
 }
 
@@ -336,7 +347,11 @@ func New(opts Options) Model {
 		}
 	}
 
-	m.commands = NewCommandRegistry()
+	m.commands = opts.CommandRegistry
+	if m.commands == nil {
+		m.commands = NewCommandRegistry()
+	}
+
 	registerBuiltinCommands(m.commands)
 
 	for _, cmd := range opts.Commands {
@@ -355,6 +370,11 @@ func New(opts Options) Model {
 	m.hooks = opts.Hooks
 	if m.hooks == nil {
 		m.hooks = NewHookRegistry()
+	}
+
+	m.keymaps = opts.Keymaps
+	if m.keymaps == nil {
+		m.keymaps = NewKeymapRegistry()
 	}
 
 	return m
@@ -400,6 +420,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Any key that isn't Tab / Shift+Tab breaks a completion cycle.
 		if msg.Type != tea.KeyTab && msg.Type != tea.KeyShiftTab {
 			m.resetCompletion()
+		}
+
+		if handler, ok := m.keymaps.Lookup(keyNameForMsg(msg)); ok {
+			result := handler(m.commandContext())
+			if m.applyCommandResult(result) {
+				return m, tea.Quit
+			}
+
+			return m, nil
 		}
 
 		switch msg.Type {
@@ -563,8 +592,12 @@ func (m Model) toggleView() (tea.Model, tea.Cmd) {
 // executeCommand runs a colon command line and applies its effects. It reports
 // whether the component should quit.
 func (m *Model) executeCommand(line string) bool {
-	result := m.commands.Execute(m.commandContext(), line)
+	return m.applyCommandResult(m.commands.Execute(m.commandContext(), line))
+}
 
+// applyCommandResult applies a command/keymap result to the component and
+// reports whether the component should quit.
+func (m *Model) applyCommandResult(result CommandResult) bool {
 	if result.Mode != "" {
 		if idx, ok := m.modeIndex(result.Mode); ok {
 			m.setMode(idx)
@@ -893,6 +926,20 @@ func (m Model) HUD() *HUDRegistry {
 // Hooks returns the component's lifecycle hook registry.
 func (m Model) Hooks() *HookRegistry {
 	return m.hooks
+}
+
+// Keymaps returns the component's global keymap registry.
+func (m Model) Keymaps() *KeymapRegistry {
+	return m.keymaps
+}
+
+// RegisterKeymap binds a global key on the component's keymap registry.
+func (m Model) RegisterKeymap(key string, handler KeymapHandler) error {
+	if m.keymaps == nil {
+		return errors.New("repl: model has no keymap registry")
+	}
+
+	return m.keymaps.Register(key, handler)
 }
 
 // RegisterCommand registers an extension colon command on the component's

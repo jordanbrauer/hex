@@ -163,6 +163,33 @@ func (r *CommandRegistry) All() []Command {
 	return out
 }
 
+// Unregister removes the command named name (or any of its aliases) and
+// reports whether a command was removed. It is the cleanup seam adapters use
+// when a REPL hook scope shuts down.
+func (r *CommandRegistry) Unregister(name string) bool {
+	if r == nil {
+		return false
+	}
+
+	idx, ok := r.index[normalizeCommandName(name)]
+	if !ok {
+		return false
+	}
+
+	r.commands = append(r.commands[:idx], r.commands[idx+1:]...)
+	r.index = map[string]int{}
+
+	for i, cmd := range r.commands {
+		r.index[cmd.Name] = i
+
+		for _, alias := range cmd.Aliases {
+			r.index[alias] = i
+		}
+	}
+
+	return true
+}
+
 // Execute parses and runs a colon command line such as ":mode lua". Unknown
 // commands produce an error result.
 func (r *CommandRegistry) Execute(ctx CommandContext, line string) CommandResult {
@@ -264,6 +291,8 @@ func resolveModeName(ctx CommandContext, name string) (string, bool) {
 }
 
 // registerBuiltinCommands registers the built-in colon command set.
+//
+//nolint:gocognit,funlen // flat built-in command registration block; each closure is an independent command.
 func registerBuiltinCommands(r *CommandRegistry) {
 	_ = r.Register(Command{
 		Name:        "help",
