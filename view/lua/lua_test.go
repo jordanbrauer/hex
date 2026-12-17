@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/jordanbrauer/hex/errors"
 	"github.com/jordanbrauer/hex/view"
 	"github.com/jordanbrauer/hex/view/jade"
 	"github.com/jordanbrauer/hex/view/lua"
@@ -301,6 +302,79 @@ func TestFunctions_applyValueErrConventionAndIdentifyErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestFunctions_structuredLuaErrorPreservesCanonicalCode(t *testing.T) {
+	loader, fsys := loadFS(t, "bridge")
+	engine := bundleEngine(t, fsys, loader, nil)
+
+	var buf bytes.Buffer
+
+	err := engine.Render(nil, &buf, "structured_error", nil)
+	if err == nil {
+		t.Fatal("structured Lua error did not reach the template caller")
+	}
+
+	for _, want := range []string{"script.lua", "structuredFail", "insufficient stock for A-1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("structured error = %q, want it to mention %q", err, want)
+		}
+	}
+
+	if got := errors.CodeOf(err); got != "widget.out_of_stock" {
+		t.Errorf("CodeOf = %q, want widget.out_of_stock", got)
+	}
+
+	if got := errors.KindOf(err); got != errors.KindConflict {
+		t.Errorf("KindOf = %q, want conflict", got)
+	}
+
+	if got := errors.AttrsOf(err); got["sku"] != "A-1" {
+		t.Errorf("AttrsOf = %+v, want sku=A-1", got)
+	}
+}
+
+func TestFunctions_concurrentLuaErrorsStayIsolated(t *testing.T) {
+	loader, fsys := loadFS(t, "bridge")
+	engine := bundleEngine(t, fsys, loader, nil)
+
+	const goroutines = 16
+
+	var wg sync.WaitGroup
+
+	failures := make(chan error, goroutines)
+
+	for range goroutines {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			var buf bytes.Buffer
+			if err := engine.Render(nil, &buf, "structured_error", nil); err == nil {
+				failures <- fmt.Errorf("structured error unexpectedly succeeded")
+			} else if errors.CodeOf(err) != "widget.out_of_stock" {
+				failures <- fmt.Errorf("CodeOf = %q", errors.CodeOf(err))
+			}
+
+			buf.Reset()
+
+			if err := engine.Render(nil, &buf, "runtime_error", nil); err == nil {
+				failures <- fmt.Errorf("runtime error unexpectedly succeeded")
+			} else if errors.CodeOf(err) != luaErrorRawCode {
+				failures <- fmt.Errorf("runtime CodeOf = %q", errors.CodeOf(err))
+			}
+		}()
+	}
+
+	wg.Wait()
+	close(failures)
+
+	for err := range failures {
+		t.Errorf("concurrent Lua error render: %v", err)
+	}
+}
+
+const luaErrorRawCode = "lua.raw"
 
 func TestFunctions_safeHTMLIsTrustedWhileOrdinaryStringsEscape(t *testing.T) {
 	loader, fsys := loadFS(t, "bridge")

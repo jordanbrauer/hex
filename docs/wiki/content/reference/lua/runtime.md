@@ -167,7 +167,7 @@ against the same stubs; running a Teal script through `hex run` does not.
 | `Script.Name` | `func (s *Script) Name() string` | The source name. |
 | `Environment.LoadString` | `func (e *Environment) LoadString(source, name string, lang Language) (*Script, error)` | Compiles source as Lua/Teal/Fennel, routing Teal and Fennel through their embedded compilers. |
 | `Environment.LoadFile` | `func (e *Environment) LoadFile(path string) (*Script, error)` | Reads the file and detects the language by extension. |
-| `Environment.Exec` | `func (e *Environment) Exec(script *Script) error` | Runs a compiled script. A script error returns an error wrapping the Lua traceback. |
+| `Environment.Exec` | `func (e *Environment) Exec(script *Script) error` | Runs a compiled script through a protected call plus a last-resort recover. Script errors return canonical errors with the local Lua traceback; escaped panics become canonical internal errors and never re-panic. |
 | `Environment.ExecString` | `func (e *Environment) ExecString(source, name string) error` | Lua-only convenience: `Compile` + `Exec`. |
 | `Environment.ExecFile` | `func (e *Environment) ExecFile(path string) error` | `LoadFile` + `Exec`; handles all three languages. |
 | `Environment.CheckFile` | `func (e *Environment) CheckFile(path string) error` | Validates without executing: Lua parses, Teal type-checks, Fennel compiles. |
@@ -259,6 +259,68 @@ Multiple logical results travel in one table (`lua.Values`), not extra tuple
 elements. The descriptor rules and the `Call` accessors that read arguments are
 on [[Lua bindings]]; this page owns the conversion layer they sit on.
 
+## Errors, panic boundaries, and limits
+
+Compilation and validation are separated from execution and return canonical
+`hex/errors` errors before any script runs:
+
+| Situation | Canonical code / kind | Local metadata |
+|---|---|---|
+| Parse, Teal type-check, Fennel compile, load/validation | `lua.compile` / `invalid_argument` | Source name; no traceback |
+| Lua runtime failure raised as a string | `lua.runtime` / `internal` | Lua traceback (`TracebackOf`) |
+| Explicit raw `error("msg")` or returned raw value | `lua.raw` / `internal` | Lua traceback |
+| Go callback panic caught by protected call | `lua.callback_panic` / `internal` | Lua traceback (and Go stack when enabled) |
+| Escaped panic caught by last-resort recover | `lua.recovered_panic` / `internal` | Go stack (`debug.Stack`) |
+| Structured Lua error table raised/returned | the table's code/kind (e.g. `conflict`) | Lua traceback attached locally |
+
+`Environment.Exec`, module callbacks, BDD steps, REPL callbacks, view template
+functions, and site hooks/blocks all cross a protected call plus a last-resort
+recover. A recovered panic becomes a canonical `internal` error with generic
+public message; the stack/traceback remains local (`lua.TracebackOf`,
+`lua.Report`, `lua.LocalMessage`) and is never serialized by `ErrorEnvelope`.
+REPL transcripts and BDD failures use the compact local message while full
+tracebacks go to logs or the failure report.
+
+### Go ↔ Lua conversion seam
+
+`hex/lua` exports the conversion seam that the structured `require("errors")`
+module and boundary adapters build on:
+
+- `ErrorInfo` / `ErrorInfoOf(err)` project any Go error (including custom
+  `Coded`/`Kinded`/`Fielded` errors) to code, kind, public message, fields, attrs,
+  details, retryability, visibility, and local traceback.
+- `ErrorToLua(L, err)` / `ErrorInfoToLua(L, info)` render the structured Lua
+  error table shape (`code`, `kind`, `message`, `fields`, `attrs`, `details`,
+  `retryable`, `visibility`, `__tostring`). Traceback, cause, and internal-only
+  attributes are never encoded.
+- `ErrorFromLua(value)` converts a structured table back to a canonical Go
+  error; raw strings/values map to `lua.raw` internal errors. `lua.Nil` maps to
+  nil.
+
+Module `Handler` errors currently keep the pre-1.0 string `(value, err)` ABI
+while routing through the seam, preserving canonical code/kind in the legacy
+string; the `require("errors")` table ABI and module-binding switch land in a
+follow-up structured errors task. `lua.Raw` functions own their own stack/error behavior inside the
+protected VM call.
+
+### Trusted Lua and recover limits
+
+Lua is **trusted** per decision-6: scripts are repo-local code with the full
+standard library and any installed Go bindings; there is no sandbox for
+untrusted authors. `recover` at a Lua boundary cannot catch:
+
+- infinite loops or long-running computations (use execution budgets,
+  cancellation, or process isolation);
+- out-of-memory or fatal Go runtime failures (use process isolation/resource
+  limits);
+- unsynchronized concurrent access to one `*lua.LState` (serialize with an
+  owner loop or mutex — see below).
+
+Asynchronous event/actor handlers must not call Lua directly without such an
+owner loop/serialization step. Hex's own adapters serialize access: REPL
+`Scope` holds `invokeMu`, BDD creates one fresh environment per suite and
+rejects parallel scenarios, and view scripts pool one state per concurrent call.
+
 ## Lifetimes and threading
 
 - **One environment per goroutine.** `*lua.LState` is not safe for concurrent
@@ -274,6 +336,12 @@ on [[Lua bindings]]; this page owns the conversion layer they sit on.
 - **`SetStdout` is live.** `print` writes to the current writer, so a host can
   redirect output per evaluation (the REPL does this). The setting is not
   synchronised; redirect around a call, not while another goroutine prints.
+- **Async handlers need an owner loop.** Event subscribers, actor mailboxes, or
+  background workers must not call Lua directly on a shared environment;
+  marshal work to the owner goroutine or serialize it explicitly.
+- **Recover has limits.** Panic recovery cannot stop infinite loops, OOM, fatal
+  runtime errors, or unsynchronized state corruption; those require budgets,
+  process isolation, or serialization.
 - **A `Script` name is diagnostic.** Pass the file path or a synthetic name
   (`"<inline>"`, `"<repl>"`); it is what the error and traceback show.
 
@@ -281,11 +349,14 @@ on [[Lua bindings]]; this page owns the conversion layer they sit on.
 
 | Situation | Result |
 |---|---|
-| Lua syntax error | `Compile`/`LoadString` returns `lua: parse <name>: …` |
-| Teal type error | `LoadString`/`CheckString` returns `lua: compile teal <name>: …: type error: …` |
-| Fennel syntax error | `LoadString`/`CheckString` returns `lua: compile fennel <name>: …` |
-| Lua runtime error | `Exec` returns `lua: exec <name>: …` with the Lua traceback |
-| `Exec(nil)` | `lua: nil script` |
+| Lua syntax error | `Compile`/`LoadString` returns canonical `lua.compile` error (`lua: parse <name>: …`) |
+| Teal type error | `LoadString`/`CheckString` returns canonical `lua.compile` (`lua: compile teal <name>: …: type error: …`) |
+| Fennel syntax error | `LoadString`/`CheckString` returns canonical `lua.compile` (`lua: compile fennel <name>: …`) |
+| Lua runtime error | `Exec` returns canonical internal `lua.runtime` error with the Lua traceback locally |
+| Raw `error("msg")` | `Exec` returns canonical internal `lua.raw` error; traceback available via `TracebackOf` |
+| Go binding panic | `Exec` returns canonical internal `lua.callback_panic`; never re-panics |
+| Escaped panic | `Exec` returns canonical internal `lua.recovered_panic` with Go stack locally |
+| `Exec(nil)` | canonical internal error `lua: nil script` |
 | `SetGlobal` with an unsupported Go type | `lua: set global "<name>": conv: unsupported …` |
 | A cyclic table or slice | `conv: cyclic table` / `conv: cyclic slice` / `conv: cyclic map` |
 | Teal `require` of a Go module outside a session | `type error: module not found: '<name>'` — the stub is only on a Teal session's path |

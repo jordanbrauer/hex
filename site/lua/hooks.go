@@ -6,48 +6,72 @@ import (
 
 	glua "github.com/yuin/gopher-lua"
 
+	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/lua/conv"
 	"github.com/jordanbrauer/hex/site/hooks"
 )
 
-// callFilter invokes one Lua filter: push the value and its context, expect
-// (value, err) back, and translate the result into the hook's Go value. The
-// context is read-only by convention; only the value threads.
-func callFilter(L *glua.LState, name string, fn *glua.LFunction, value, ctx any) (any, error) {
-	valueLua, err := valueToLua(L, name, value)
+// callFilter invokes one Lua filter under a protected call plus a last-resort
+// recover: push the value and its context, expect (value, err) back, and
+// translate the result into the hook's Go value. The returned error slot accepts
+// raw strings and structured Lua error tables through the canonical conversion
+// seam. The context is read-only by convention; only the value threads.
+func callFilter(L *glua.LState, name string, fn *glua.LFunction, value, ctx any) (result any, err error) {
+	source := "site.filter " + name
+
+	err = hexlua.Protect(source, func() error {
+		valueLua, convErr := valueToLua(L, name, value)
+		if convErr != nil {
+			return convErr
+		}
+
+		ctxLua, convErr := contextToLua(L, name, ctx)
+		if convErr != nil {
+			return convErr
+		}
+
+		if callErr := hexlua.CallProtected(L, fn, 2, source, valueLua, ctxLua); callErr != nil {
+			return callErr
+		}
+
+		reported := L.Get(-1)
+		ret := L.Get(-2)
+		L.Pop(2)
+
+		if reported != glua.LNil {
+			return hexlua.ErrorFromLua(reported)
+		}
+
+		converted, convErr := valueFromLua(name, ret, value)
+		if convErr != nil {
+			return convErr
+		}
+
+		result = converted
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	ctxLua, err := contextToLua(L, name, ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := L.CallByParam(glua.P{Fn: fn, NRet: 2, Protect: true}, valueLua, ctxLua); err != nil {
-		return nil, err
-	}
-
-	reported := L.Get(-1)
-	ret := L.Get(-2)
-	L.Pop(2)
-
-	if reported != glua.LNil {
-		return nil, fmt.Errorf("%v", reported)
-	}
-
-	return valueFromLua(name, ret, value)
+	return result, nil
 }
 
-// callAction invokes one Lua action: push the context, ignore the result. A
-// Lua error is returned to the registry, which logs it and keeps going.
+// callAction invokes one Lua action under a protected call plus a last-resort
+// recover: push the context, ignore the result. A Lua error is returned to the
+// registry, which logs it and keeps going.
 func callAction(L *glua.LState, name string, fn *glua.LFunction, ctx any) error {
-	ctxLua, err := contextToLua(L, name, ctx)
-	if err != nil {
-		return err
-	}
+	source := "site.action " + name
 
-	return L.CallByParam(glua.P{Fn: fn, NRet: 0, Protect: true}, ctxLua)
+	return hexlua.Protect(source, func() error {
+		ctxLua, convErr := contextToLua(L, name, ctx)
+		if convErr != nil {
+			return convErr
+		}
+
+		return hexlua.CallProtected(L, fn, 0, source, ctxLua)
+	})
 }
 
 // valueToLua converts a hook's Go value into the Lua value its callback

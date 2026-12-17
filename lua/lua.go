@@ -38,6 +38,36 @@
 //	if err != nil { return err }
 //	if err := env.Exec(script); err != nil { return err }
 //
+// # Errors, panic boundaries, and limits
+//
+// Compile, LoadString, LoadFile, CheckString, and CheckFile return canonical
+// *errors.Error values with code lua.compile (kind invalid_argument) before any
+// script executes. Exec/ExecString/ExecFile run through a protected call plus a
+// last-resort recover: Lua runtime and raw error("msg") failures become
+// internal canonical errors (lua.runtime / lua.raw), Go callback panics become
+// lua.callback_panic, and escaped panics become lua.recovered_panic with the Go
+// stack stored in local metadata. Nothing re-panics at an application boundary.
+// Local tracebacks are readable with TracebackOf/Report, while ErrorEnvelope
+// and the default public message stay generic and never expose stack, cause, or
+// internal attributes.
+//
+// ErrorInfo, ErrorInfoOf, ErrorToLua, and ErrorFromLua are the canonical Go↔Lua
+// conversion seam. A structured Lua error table carries code, kind, message,
+// fields, attrs, details, retryability, and visibility; raw Lua values map to
+// canonical internal lua.raw errors. Module handlers currently keep the
+// pre-1.0 string (value, err) ABI while preserving canonical code/kind through
+// the seam; the structured errors module and table tuple switch land in a
+// follow-up task.
+//
+// An Environment owns one *lua.LState, which is not goroutine-safe. Serialize
+// access with an owner loop or mutex (hex/repl/lua uses invokeMu, bdd/lua uses a
+// fresh environment per suite, view/lua pools one state per concurrent call).
+// Asynchronous event or actor handlers must not call Lua directly without such
+// an owner loop/serialization. Lua is trusted per decision-6 (not a sandbox for
+// untrusted code); recover cannot catch infinite loops, out-of-memory, fatal
+// runtime errors, or unsynchronized state corruption — those need execution
+// budgets, process isolation, or owner-loop design.
+//
 // The zero value is not usable; call New.
 package lua
 
@@ -47,7 +77,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strings"
 	"sync"
 
@@ -346,12 +375,12 @@ func Compile(source, name string) (*Script, error) {
 
 	chunk, err := parse.Parse(reader, name)
 	if err != nil {
-		return nil, fmt.Errorf("lua: parse %s: %w", name, err)
+		return nil, compileCauseError(name, fmt.Sprintf("lua: parse %s", name), err)
 	}
 
 	proto, err := lua.Compile(chunk, name)
 	if err != nil {
-		return nil, fmt.Errorf("lua: compile %s: %w", name, err)
+		return nil, compileCauseError(name, fmt.Sprintf("lua: compile %s", name), err)
 	}
 
 	return &Script{proto: proto, name: name}, nil
@@ -362,7 +391,7 @@ func Compile(source, name string) (*Script, error) {
 func CompileFile(path string) (*Script, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // G304: scripts are loaded by path, by design
 	if err != nil {
-		return nil, fmt.Errorf("lua: read %s: %w", path, err)
+		return nil, compileCauseError(path, fmt.Sprintf("lua: read %s", path), err)
 	}
 
 	abs, absErr := filepath.Abs(path)
@@ -373,30 +402,32 @@ func CompileFile(path string) (*Script, error) {
 	return Compile(string(data), abs)
 }
 
-// Exec runs a compiled script against the environment. Any Lua panic is
-// converted into an error with the stack trace attached.
-func (e *Environment) Exec(script *Script) error {
+// Exec runs a compiled script against the environment through a protected
+// call plus a last-resort recover. Compile/load errors are returned before
+// execution; Lua runtime errors, Go callback panics, and escaped panics become
+// canonical Go errors with the Lua/Go traceback stored locally, and no panic
+// escapes the application boundary. Returned script values remain on the Lua
+// stack on success, matching gopher-lua's PCall behavior.
+func (e *Environment) Exec(script *Script) (err error) {
 	if script == nil || script.proto == nil {
-		return errors.New("lua: nil script")
+		return boundaryInternalError("", CodeRuntime, FailureRuntime, "lua: nil script")
 	}
 
-	defer func() {
-		if r := recover(); r != nil {
-			// gopher-lua's PCall already traps most panics; a bare panic
-			// here indicates a bug in a Go binding or the runtime itself.
-			// Re-panic with a wrapped stack so the caller sees it.
-			panic(fmt.Errorf("lua: exec panic: %v\n%s", r, debug.Stack()))
-		}
-	}()
-
-	fn := e.L.NewFunctionFromProto(script.proto)
-	e.L.Push(fn)
-
-	if err := e.L.PCall(0, lua.MultRet, nil); err != nil {
-		return fmt.Errorf("lua: exec %s: %w", script.name, err)
+	if e == nil || e.L == nil {
+		return boundaryInternalError(script.name, CodeRuntime, FailureRuntime, "lua: nil environment")
 	}
 
-	return nil
+	var fn *lua.LFunction
+
+	if err := Protect(script.name, func() error {
+		fn = e.L.NewFunctionFromProto(script.proto)
+
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	return CallProtected(e.L, fn, lua.MultRet, script.name)
 }
 
 // ExecString compiles source once and executes it. For scripts that will
@@ -436,7 +467,7 @@ func (e *Environment) LoadFile(path string) (*Script, error) {
 
 	data, err := os.ReadFile(path) //nolint:gosec // G304: scripts are loaded by path, by design
 	if err != nil {
-		return nil, fmt.Errorf("lua: read %s: %w", path, err)
+		return nil, compileCauseError(path, fmt.Sprintf("lua: read %s", path), err)
 	}
 
 	abs, absErr := filepath.Abs(path)
@@ -455,24 +486,24 @@ func (e *Environment) LoadString(source, name string, lang Language) (*Script, e
 	switch lang {
 	case Teal:
 		if err := e.ensureTeal(); err != nil {
-			return nil, err
+			return nil, compileCauseError(name, "", err)
 		}
 
 		luaSrc, err := teal.Compile(e.L, source, name)
 		if err != nil {
-			return nil, fmt.Errorf("lua: compile teal %s: %w", name, err)
+			return nil, compileCauseError(name, fmt.Sprintf("lua: compile teal %s", name), err)
 		}
 
 		return Compile(luaSrc, name)
 
 	case Fennel:
 		if err := e.ensureFennel(); err != nil {
-			return nil, err
+			return nil, compileCauseError(name, "", err)
 		}
 
 		luaSrc, err := fennel.Compile(e.L, source, name)
 		if err != nil {
-			return nil, fmt.Errorf("lua: compile fennel %s: %w", name, err)
+			return nil, compileCauseError(name, fmt.Sprintf("lua: compile fennel %s", name), err)
 		}
 
 		return Compile(luaSrc, name)
@@ -519,7 +550,7 @@ func (e *Environment) CheckFile(path string) error {
 
 	data, err := os.ReadFile(path) //nolint:gosec // G304: scripts are loaded by path, by design
 	if err != nil {
-		return fmt.Errorf("lua: read %s: %w", path, err)
+		return compileCauseError(path, fmt.Sprintf("lua: read %s", path), err)
 	}
 
 	abs, absErr := filepath.Abs(path)
@@ -537,19 +568,25 @@ func (e *Environment) CheckString(source, name string, lang Language) error {
 	switch lang {
 	case Teal:
 		if err := e.ensureTeal(); err != nil {
-			return err
+			return compileCauseError(name, "", err)
 		}
 
-		return teal.Check(e.L, source, name)
+		if err := teal.Check(e.L, source, name); err != nil {
+			return compileCauseError(name, "", err)
+		}
+
+		return nil
 
 	case Fennel:
 		if err := e.ensureFennel(); err != nil {
-			return err
+			return compileCauseError(name, "", err)
 		}
 
-		_, err := fennel.Compile(e.L, source, name)
+		if _, err := fennel.Compile(e.L, source, name); err != nil {
+			return compileCauseError(name, "", err)
+		}
 
-		return err
+		return nil
 
 	default:
 		_, err := Compile(source, name)

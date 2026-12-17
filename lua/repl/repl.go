@@ -273,7 +273,7 @@ func evalTo(env *hexlua.Environment, session *teal.Session, mode Mode, line stri
 			return true, nil
 		}
 
-		return false, errors.New(trimTraceback(evalErr.Error()))
+		return false, hexlua.SummaryError(evalErr)
 	}
 
 	return false, nil
@@ -417,7 +417,9 @@ func runScripted(env *hexlua.Environment, session *teal.Session, opts Options, p
 		}
 
 		if err := evalLine(env, opts.Out, line, lang, session); err != nil {
-			msg := trimTraceback(err.Error())
+			hexlog.Error("repl: lua evaluation failed", "error", hexlua.Report(err))
+
+			msg := hexlua.SummaryError(err).Error()
 			_, _ = fmt.Fprintln(opts.ErrOut, "error:", msg)
 
 			if lang == hexlua.Teal {
@@ -519,7 +521,13 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 				return repl.Result{Incomplete: true}
 			}
 
-			msg := trimTraceback(err.Error())
+			// Restore the process log stream before reporting locally so the
+			// traceback reaches logs instead of being captured into the UI
+			// transcript as script output.
+			hexlog.SetOutput(os.Stderr)
+			hexlog.Error("repl: lua evaluation failed", "error", hexlua.Report(err))
+
+			msg := hexlua.SummaryError(err).Error()
 			errText := "error: " + msg
 
 			if lang == hexlua.Teal {
@@ -888,18 +896,6 @@ func execAndPrint(env *hexlua.Environment, out io.Writer, script *hexlua.Script)
 	env.L.SetTop(before)
 
 	return nil
-}
-
-// trimTraceback strips gopher-lua's default stack trace tail so REPL
-// errors read as one-liners. The trace is still useful when
-// scripting, but in the REPL every error would otherwise triple in
-// height.
-func trimTraceback(msg string) string {
-	if i := strings.Index(msg, "\nstack traceback:"); i >= 0 {
-		return strings.TrimSpace(msg[:i])
-	}
-
-	return strings.TrimSpace(msg)
 }
 
 // formatValue renders a Lua value for display in the REPL.

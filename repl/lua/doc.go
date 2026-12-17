@@ -30,6 +30,19 @@
 // adapters call business operations through their own Lua modules, not through
 // this UI module.
 //
+// # Callback errors, serialization, and limits
+//
+// Stored Lua callbacks (keymap, command, hud, on, and evaluated lines) run
+// through hex/lua's protected call plus a last-resort recover. Lua errors, Go
+// binding panics, and returned error values become canonical Go errors with
+// local tracebacks; the transcript/HUD receives only the compact message while
+// the full traceback is logged (tracebacks are never dumped into the Bubble Tea
+// UI). Scope.call serializes every callback and load/close with invokeMu so the
+// shared *lua.LState is never used concurrently; asynchronous event/actor
+// handlers must not call Lua directly without an owner loop/serialization. Lua
+// is trusted per decision-6; recover cannot catch infinite loops, OOM, or fatal
+// runtime errors, which need execution budgets or process isolation.
+//
 // The shared environment is owned by hex/lua/provider and outlives any REPL
 // session. Scope.Close only removes this scope's registrations and preloaded
 // module binding; it never calls Environment.Close.

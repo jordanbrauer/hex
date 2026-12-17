@@ -9,6 +9,7 @@ import (
 
 	glua "github.com/yuin/gopher-lua"
 
+	hexlog "github.com/jordanbrauer/hex/log"
 	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/repl"
 )
@@ -308,9 +309,11 @@ func (s *Scope) readyLocked() error {
 
 // call invokes one stored Lua callback under the scope's serialization lock,
 // builds the callback arguments on the live state, and returns an optional
-// string result. A Lua error or an explicit second-return error string is
-// converted to a Go error; callers surface it without crashing the UI.
-func (s *Scope) call(fn *glua.LFunction, buildArgs func(*glua.LState) []glua.LValue) (string, error) {
+// string result. The call runs through a protected PCall plus a last-resort
+// recover: a Lua error, returned error value, or panic becomes a canonical Go
+// error, its traceback is logged locally, and callers surface the compact
+// message without crashing the UI.
+func (s *Scope) call(source string, fn *glua.LFunction, buildArgs func(*glua.LState) []glua.LValue) (string, error) {
 	if s == nil || fn == nil {
 		return "", errors.New("repl/lua: nil callback")
 	}
@@ -327,30 +330,69 @@ func (s *Scope) call(fn *glua.LFunction, buildArgs func(*glua.LState) []glua.LVa
 	L := s.env.L
 	s.mu.Unlock()
 
-	args := buildArgs(L)
-
-	if err := L.CallByParam(glua.P{Fn: fn, NRet: 2, Protect: true}, args...); err != nil {
-		return "", errors.New(trimTraceback(err.Error()))
+	if source == "" {
+		source = "repl callback"
 	}
 
-	reported := L.Get(-1)
-	ret := L.Get(-2)
-	L.Pop(2)
+	var out string
 
-	if reported != glua.LNil {
-		return "", errors.New(trimTraceback(reported.String()))
+	err := hexlua.Protect(source, func() error {
+		args := buildArgs(L)
+
+		if err := hexlua.CallProtected(L, fn, 2, source, args...); err != nil {
+			return err
+		}
+
+		reported := L.Get(-1)
+		ret := L.Get(-2)
+		L.Pop(2)
+
+		if reported != glua.LNil {
+			return hexlua.ErrorFromLua(reported)
+		}
+
+		if ret == nil || ret == glua.LNil {
+			return nil
+		}
+
+		str, ok := ret.(glua.LString)
+		if !ok {
+			return fmt.Errorf("callback returned %s, want string", ret.Type())
+		}
+
+		out = string(str)
+
+		return nil
+	})
+	if err != nil {
+		logCallbackFailure(source, err)
+
+		return "", err
 	}
 
-	if ret == nil || ret == glua.LNil {
-		return "", nil
+	return out, nil
+}
+
+// logCallbackFailure sends the full local callback failure and traceback to
+// the configured logger. The REPL UI receives only the compact message from
+// hexlua.LocalMessage.
+func logCallbackFailure(source string, err error) {
+	info := hexlua.ErrorInfoOf(err)
+	message := hexlua.SummaryError(err)
+	messageText := ""
+
+	if message != nil {
+		messageText = message.Error()
 	}
 
-	str, ok := ret.(glua.LString)
-	if !ok {
-		return "", fmt.Errorf("callback returned %s, want string", ret.Type())
-	}
-
-	return string(str), nil
+	hexlog.Error(
+		"repl/lua: callback failed",
+		"source", source,
+		"code", string(info.Code),
+		"kind", string(info.Kind),
+		"error", messageText,
+		"traceback", hexlua.TracebackOf(err),
+	)
 }
 
 // uninstallModule removes the require("repl") preload binding and cached module

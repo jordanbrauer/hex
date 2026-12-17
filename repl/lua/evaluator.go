@@ -101,7 +101,26 @@ func (a *Adapter) Evaluate(mode, line string) repl.Result {
 	output := strings.TrimRight(out.String(), "\n")
 
 	if evalErr != nil {
-		msg := evalErr.Error()
+		// Restore the process log stream before reporting locally so the
+		// full traceback reaches logs rather than the transcript.
+		hexlog.SetOutput(os.Stderr)
+
+		info := hexlua.ErrorInfoOf(evalErr)
+		summary := hexlua.SummaryError(evalErr)
+		msg := ""
+
+		if summary != nil {
+			msg = summary.Error()
+		}
+
+		hexlog.Error(
+			"repl/lua: evaluation failed",
+			"code", string(info.Code),
+			"kind", string(info.Kind),
+			"error", msg,
+			"traceback", hexlua.TracebackOf(evalErr),
+		)
+
 		errText := "error: " + msg
 
 		if parsed == luarepl.ModeTeal {

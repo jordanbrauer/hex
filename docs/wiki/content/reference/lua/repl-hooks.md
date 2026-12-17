@@ -45,12 +45,19 @@ register domain operations, transports, HTTP routes, jobs, or background work.
 Application behavior belongs in application Lua modules; hooks call those
 modules and present UI.
 
-Callbacks run synchronously on the Bubble Tea update loop. Keep them fast and
+Callbacks run synchronously on the Bubble Tea update loop through a protected
+call plus a last-resort recover, serialized by the scope's `invokeMu` so the
+shared `*lua.LState` is never used concurrently. Keep them fast and
 non-blocking; slow work belongs behind app modules or queues. Asynchronous hook
-execution is future work. A Lua error in a callback (or an explicit second
-return string) is surfaced in the REPL transcript or inline in a HUD segment;
-it never crashes the UI. App-domain lifecycle events stay in the existing
-`events` module, not here.
+execution is future work — an asynchronous event/actor handler must not call
+Lua directly without an owner loop or serialization. A Lua error, Go binding
+panic, or explicit returned error value becomes a canonical error: the REPL
+transcript/HUD shows the compact message (or structured error metadata), while
+the full traceback is sent to logs and never dumped into the Bubble Tea UI. It
+never crashes the UI. App-domain lifecycle events stay in the existing
+`events` module, not here. Lua is trusted per decision-6; recover cannot catch
+infinite loops, OOM, or fatal runtime errors, which need execution budgets or
+process isolation.
 
 The shared `*hex/lua.Environment` is owned by `hex/lua/provider` and outlives any
 REPL session or provider shutdown. Closing a hook scope only removes that
@@ -441,7 +448,9 @@ environment for the component:
 - `Evaluate(mode, line)` runs `lua/repl`'s persistent console per mode. Lua
   `print` and `hex/log` output both land in `Result.Output` (tables are
   tabulated), incomplete input sets `Result.Incomplete`, errors are trimmed and
-  prefixed with `error:`, and Teal errors include the `lua/repl` hint.
+  prefixed with `error:`, and Teal errors include the `lua/repl` hint. The full
+  evaluation traceback is logged locally instead of entering `Result.Output` or
+  `Result.Err`.
 - `Reset()` closes persistent Teal sessions without touching shared Lua/Fennel
   globals; `Close()` releases adapter-owned sessions but never closes the shared
   environment.

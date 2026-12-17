@@ -63,6 +63,17 @@
 // and Lua expressions and reports all unknown or mismatched steps together,
 // avoiding gobdd's panic on undefined scenario-outline rows.
 //
+// Step and step-file callbacks run through hex/lua's protected call plus a
+// last-resort recover and fail the step with canonical error code/kind, local
+// traceback, and step-expression context (raw Lua errors, Lua runtime errors,
+// Go binding panics, and structured Lua error tables all map consistently).
+// print/log output is captured into the active step's test log. Each suite owns
+// a fresh single-goroutine Environment: scenarios never run in parallel and
+// asynchronous event/actor handlers must not call a suite's Lua state directly.
+// Lua is trusted per decision-6; recover cannot catch infinite loops, OOM, or
+// fatal runtime errors, so suites rely on test budgets/process isolation rather
+// than panic recovery for those.
+//
 // See decision-26 and ADR-0026 for the design.
 package lua
 

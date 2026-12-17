@@ -214,10 +214,21 @@ declared before use.
 
 ### Errors, output, and print/log capture
 
-Raise `error(message)` (or `assert`) to fail a step. The failure reports the
-step expression plus gopher-lua's line-numbered traceback, e.g.
-`features/steps/counter.lua:12: item count = 3, want 4`. A Go panic from a Lua
-binding is also converted into a step failure with a Go stack.
+Raise `error(message)` (or `assert`) to fail a step. Every Lua step invocation
+runs through a protected call plus a last-resort recover: raw Lua errors, Lua
+runtime errors, Go binding panics, and structured Lua error tables all become
+canonical step failures with the step expression, local traceback, and
+code/kind diagnostics, e.g. `features/steps/counter.lua:12: item count = 3, want
+4 ... [code=lua.raw kind=internal]`. A structured Lua error table keeps its
+application code/kind and message through the conversion seam. A Go panic from
+a Lua binding is also converted into a canonical step failure with its stack.
+
+Each suite owns one fresh `hex/lua` Environment. Lua steps never run in
+parallel (`WithRunInParallel` is rejected), and the shared state is owned by the
+test goroutine; asynchronous event/actor handlers must not call it directly
+without an owner loop or serialization. Lua step files are trusted per
+decision-6, and recover cannot stop infinite loops, OOM, or fatal runtime
+errors — those need test budgets or process isolation.
 
 `print` and the framework `log` module (`require("log")`, installed by
 default into each suite environment) are routed into the active step's

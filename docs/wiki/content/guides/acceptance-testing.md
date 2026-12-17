@@ -546,8 +546,12 @@ suites, err := bddlua.LoadFS(t, features,
 
 `print` and the framework `log` module (`require("log")`, installed by default)
 route into the active step's test log, so script output is visible under
-`go test -v` without writing to the terminal. A Lua `error` fails the step with
-the step expression and a line-numbered traceback.
+`go test -v` without writing to the terminal. A Lua `error`, a runtime error, a
+Go binding panic, or a structured Lua error table fails the step with the step
+expression, a line-numbered traceback, and canonical code/kind diagnostics. Each
+suite owns a fresh single-goroutine Lua environment; scenarios never run in
+parallel, and Lua is trusted per decision-6 (recover cannot stop infinite loops,
+OOM, or fatal runtime errors).
 
 ## Pre-flight validation
 

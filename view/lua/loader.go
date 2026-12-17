@@ -20,6 +20,15 @@
 // directory scope pools Lua states and borrows one per function call, so no
 // gopher-lua LState is shared across goroutines. Close the loader when the
 // engine is no longer used.
+//
+// Runtime, conversion, and returned errors from a script cross a protected
+// call plus a last-resort recover and surface as canonical errors: raw Lua
+// errors and Go binding panics become internal canonical errors with local
+// tracebacks, while a structured Lua error table in the (value, err) second
+// slot keeps its code/kind/fields/attrs. Scripts are trusted server-side app
+// code, not a sandbox (decision-6); recover cannot catch infinite loops, OOM,
+// or fatal runtime errors, and asynchronous event/actor handlers must not call
+// a pooled state directly without an owner loop.
 package lua
 
 import (

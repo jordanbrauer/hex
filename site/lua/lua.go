@@ -43,6 +43,16 @@
 // replacement value; a context is read-only by convention. A page's rendered
 // artifacts (html, plaintext, toc) appear only in the hook that owns them, and
 // HTML versus TOC/plaintext stay independent.
+//
+// Lua hook and block callbacks run through hex/lua's protected call plus a
+// last-resort recover. A filter or block failure (raw Lua error, runtime error,
+// Go binding panic, or structured Lua error table) fails the build with a
+// canonical error preserving code/kind/attrs and a local traceback; an action
+// failure is logged with its traceback and the remaining actions still run.
+// Scripts and hooks run synchronously at build/reload time — never per request —
+// and asynchronous event/actor handlers must not call a Lua state directly
+// without an owner loop/serialization. Lua is trusted per decision-6; recover
+// cannot catch infinite loops, OOM, or fatal runtime errors.
 package lua
 
 import (
@@ -213,7 +223,7 @@ func (b Bindings) block(c *hexlua.Call) (hexlua.Value, error) {
 		table.RawSetString("args", glua.LString(ctx.Args))
 		table.RawSetString("body", glua.LString(ctx.Body))
 
-		return callString(L, fn, table)
+		return callString(L, "site.block "+name, fn, table)
 	})
 
 	return true, nil
@@ -327,21 +337,31 @@ func checkHook(name string, kind hooks.Kind) error {
 	return fmt.Errorf("unknown hook %q", name)
 }
 
-// callString invokes a block handler and requires a string result.
-func callString(L *glua.LState, fn *glua.LFunction, args ...glua.LValue) (string, error) {
-	if err := L.CallByParam(glua.P{Fn: fn, NRet: 1, Protect: true}, args...); err != nil {
+// callString invokes a block handler under a protected call plus a last-resort
+// recover and requires a string result.
+func callString(L *glua.LState, source string, fn *glua.LFunction, args ...glua.LValue) (out string, err error) {
+	err = hexlua.Protect(source, func() error {
+		if callErr := hexlua.CallProtected(L, fn, 1, source, args...); callErr != nil {
+			return callErr
+		}
+
+		ret := L.Get(-1)
+		L.Pop(1)
+
+		result, ok := ret.(glua.LString)
+		if !ok {
+			return fmt.Errorf("handler returned %s, want string HTML", ret.Type())
+		}
+
+		out = string(result)
+
+		return nil
+	})
+	if err != nil {
 		return "", err
 	}
 
-	ret := L.Get(-1)
-	L.Pop(1)
-
-	out, ok := ret.(glua.LString)
-	if !ok {
-		return "", fmt.Errorf("handler returned %s, want string HTML", ret.Type())
-	}
-
-	return string(out), nil
+	return out, nil
 }
 
 // LoadFS executes every *.lua file under fsys in lexical path order, so

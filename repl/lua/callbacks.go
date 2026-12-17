@@ -1,8 +1,6 @@
 package lua
 
 import (
-	"strings"
-
 	glua "github.com/yuin/gopher-lua"
 
 	"github.com/jordanbrauer/hex/repl"
@@ -66,14 +64,4 @@ func hookEventTable(L *glua.LState, ev repl.HookEvent) *glua.LTable {
 	}
 
 	return table
-}
-
-// trimTraceback strips gopher-lua's stack trace tail so callback errors read
-// cleanly in the REPL transcript.
-func trimTraceback(msg string) string {
-	if i := strings.Index(msg, "\nstack traceback:"); i >= 0 {
-		return strings.TrimSpace(msg[:i])
-	}
-
-	return strings.TrimSpace(msg)
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"runtime/debug"
 	"strings"
 
 	glua "github.com/yuin/gopher-lua"
@@ -258,7 +257,8 @@ func (s *luaStep) step8DocTable(t bdd.StepTest, _ bdd.Context, a, b, c, d, e, f,
 
 // invoke calls the Lua step function with the captures, optional doc string,
 // optional data table, captures print/log output into the step's test log, and
-// turns any Lua error or panic into a test failure with the traceback.
+// turns any Lua error or panic into a canonical test failure with the
+// traceback and step-expression context.
 func (s *luaStep) invoke(t bdd.StepTest, captures []string, doc *string, table *messages.DataTable) {
 	if s == nil || s.env == nil || s.fn == nil {
 		t.Fatalf("bdd/lua: step %q is not bound to a Lua environment", s.expr)
@@ -267,19 +267,6 @@ func (s *luaStep) invoke(t bdd.StepTest, captures []string, doc *string, table *
 	}
 
 	L := s.env.L
-	args := make([]glua.LValue, 0, len(captures)+2)
-
-	for _, capture := range captures {
-		args = append(args, glua.LString(capture))
-	}
-
-	if doc != nil {
-		args = append(args, glua.LString(*doc))
-	}
-
-	if table != nil {
-		args = append(args, dataTableToLua(L, *table))
-	}
 
 	prevStdout := s.env.Stdout()
 	s.env.SetStdout(testLogWriter{t: t})
@@ -289,15 +276,39 @@ func (s *luaStep) invoke(t bdd.StepTest, captures []string, doc *string, table *
 	slog.SetDefault(slog.New(testLogHandler{t: t}))
 	defer slog.SetDefault(prevLogger)
 
-	defer func() {
-		if r := recover(); r != nil {
-			t.Fatalf("bdd/lua: step %q panicked: %v\n%s", s.expr, r, debug.Stack())
-		}
-	}()
+	err := hexlua.Protect(s.expr, func() error {
+		args := make([]glua.LValue, 0, len(captures)+2)
 
-	if err := L.CallByParam(glua.P{Fn: s.fn, NRet: 0, Protect: true}, args...); err != nil {
-		t.Fatalf("bdd/lua: step %q failed: %v", s.expr, err)
+		for _, capture := range captures {
+			args = append(args, glua.LString(capture))
+		}
+
+		if doc != nil {
+			args = append(args, glua.LString(*doc))
+		}
+
+		if table != nil {
+			args = append(args, dataTableToLua(L, *table))
+		}
+
+		return hexlua.CallProtected(L, s.fn, 0, s.expr, args...)
+	})
+	if err != nil {
+		t.Fatalf("bdd/lua: step %q failed: %s", s.expr, stepFailureReport(err))
 	}
+}
+
+// stepFailureReport renders a canonical step failure with its local traceback
+// and stable code/kind context for diagnostics.
+func stepFailureReport(err error) string {
+	info := hexlua.ErrorInfoOf(err)
+	report := hexlua.Report(err)
+
+	if info.Code == "" && info.Kind == "" {
+		return report
+	}
+
+	return fmt.Sprintf("%s [code=%s kind=%s]", report, info.Code, info.Kind)
 }
 
 // dataTableToLua converts a Gherkin data table into a Lua array of arrays:

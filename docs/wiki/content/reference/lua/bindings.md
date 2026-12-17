@@ -174,7 +174,16 @@ PascalCase name is a descriptor bug, not a documented exception.
 ## The `(value, err)` convention
 
 Handlers return `(hexlua.Value, error)`. The module builder turns that into Lua's
-tuple: `(value, nil)` on success, `(nil, message)` on failure.
+tuple: `(value, nil)` on success and `(nil, errValue)` on failure. The handler
+runs inside a callback boundary: a panic is recovered and becomes a canonical
+internal error (`lua.recovered_panic`) in the tuple rather than escaping, and a
+canonical `*errors.Error` or custom `Coded`/`Kinded`/`Fielded` error is converted
+through the `hex/lua` conversion seam (`ErrorInfoOf`/`ErrorToLua`/`ErrorFromLua`)
+so its code/kind metadata is preserved. Until the structured `require("errors")`
+module switches the ABI, `errValue` remains a string whose legacy rendering
+includes the canonical code/kind (for example
+`insufficient stock for A-1 [code=widget.out_of_stock kind=conflict]`); TASK-220
+replaces it with the structured Lua error table.
 
 ```go
 // get: cache.get(key) -> (value, err)
@@ -453,12 +462,14 @@ m.Func("transaction", nil,
 )
 ```
 
-A raw function owns its own push count and error handling, but it must still
-declare `Params` and `Returns`: those are the only way the generator can describe
-its surface, and without them the stub would claim the function takes no
-arguments and returns nothing. `Function.IsRaw` exposes the distinction, and the
-framework catalogue test rejects a catalogued raw function that declares no
-`Params`/`Returns`.
+A raw function owns its own push count, error handling, and panic behavior: it
+is invoked inside the caller's protected Lua call, but `Module.bind` does not add
+tuple recovery around it, so it must not let a panic or stack imbalance escape.
+It must still declare `Params` and `Returns`: those are the only way the
+generator can describe its surface, and without them the stub would claim the
+function takes no arguments and returns nothing. `Function.IsRaw` exposes the
+distinction, and the framework catalogue test rejects a catalogued raw function
+that declares no `Params`/`Returns`.
 
 Raw is the exception, not a shortcut around the convention. If a typed handler
 can express the behaviour, write one — the tuple, `Decode`, and the error
@@ -717,7 +728,9 @@ it is what needs the catalogue entry, which `hex make lua` writes for you.
 | Situation | Result |
 |---|---|
 | A Lua-visible name is not snake_case | `Module.Validate` fails; `Install` returns the error and `gen lua` refuses to render the stub. |
-| A handler returns an error | The caller sees `(nil, message)`; the message is the handler's, usually prefixed with `Call.Errorf`. |
+| A handler returns an error | The caller sees `(nil, errValue)`; canonical errors keep their code/kind through the conversion seam (legacy string includes canonical metadata until the structured errors module). |
+| A handler panics | Recovered at the callback boundary and returned as a canonical internal `(nil, err)` tuple; the panic never escapes. |
+| A raw function panics | Not tuple-wrapped (raw owns its stack); the outer protected Lua call reports `lua.callback_panic` or the last-resort recover reports `lua.recovered_panic`. |
 | A handler's return value `lua/conv` cannot represent | The caller sees `(nil, "<module>.<fn>: conv: …")`. |
 | A module `Field` value `lua/conv` cannot represent | Requiring the module raises a Lua error naming the module and field. |
 | `docs/<fn>.md` is missing | `FuncDoc` panics at startup or test time; docs are build-time metadata, not runtime fallbacks. |
@@ -730,7 +743,11 @@ not safe for concurrent use, so an app that lets more than one goroutine call a
 module must serialise those calls. `ai` and `db` expose a `Bindings.Mutex` for
 exactly this: the module locks around each backend call while the surrounding
 `Environment` stays shared. A module that does not expose such a guard inherits
-the caller's obligation. The runtime's threading rules are on [[Lua runtime]].
+the caller's obligation; asynchronous event/actor handlers must marshal calls to
+an owner loop instead of touching Lua directly. Lua is trusted per decision-6,
+and recover cannot stop infinite loops, OOM, fatal runtime errors, or
+unsynchronized state access — use budgets, isolation, or serialization. The
+runtime's threading rules and limits are on [[Lua runtime]].
 
 ## Runtime, REPL, and scripts
 

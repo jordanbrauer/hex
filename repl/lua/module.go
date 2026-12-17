@@ -110,11 +110,11 @@ func (b Bindings) keymap(c *hexlua.Call) (hexlua.Value, error) {
 	}
 
 	err = scope.Keymap(key, func(ctx repl.CommandContext) repl.CommandResult {
-		out, callErr := scope.call(fn, func(L *glua.LState) []glua.LValue {
+		out, callErr := scope.call("repl.keymap "+key, fn, func(L *glua.LState) []glua.LValue {
 			return []glua.LValue{commandContextTable(L, ctx)}
 		})
 		if callErr != nil {
-			return repl.CommandResult{Err: fmt.Sprintf("keymap %s: %v", key, callErr)}
+			return repl.CommandResult{Err: fmt.Sprintf("keymap %s: %s", key, hexlua.LocalMessage(callErr))}
 		}
 
 		return repl.CommandResult{Output: out}
@@ -152,11 +152,11 @@ func (b Bindings) command(c *hexlua.Call) (hexlua.Value, error) {
 		Name:        name,
 		Description: description,
 		Handler: func(ctx repl.CommandContext, args []string) repl.CommandResult {
-			out, callErr := scope.call(fn, func(L *glua.LState) []glua.LValue {
+			out, callErr := scope.call("repl.command "+name, fn, func(L *glua.LState) []glua.LValue {
 				return []glua.LValue{commandContextTable(L, ctx), stringListTable(L, args)}
 			})
 			if callErr != nil {
-				return repl.CommandResult{Err: fmt.Sprintf("command :%s: %v", name, callErr)}
+				return repl.CommandResult{Err: fmt.Sprintf("command :%s: %s", name, hexlua.LocalMessage(callErr))}
 			}
 
 			return repl.CommandResult{Output: out}
@@ -217,11 +217,11 @@ func (b Bindings) hud(c *hexlua.Call) (hexlua.Value, error) {
 		Align:  align,
 		Update: update,
 		Render: func(ctx repl.HUDContext) string {
-			out, callErr := scope.call(fn, func(L *glua.LState) []glua.LValue {
+			out, callErr := scope.call("repl.hud "+name, fn, func(L *glua.LState) []glua.LValue {
 				return []glua.LValue{hudContextTable(L, ctx)}
 			})
 			if callErr != nil {
-				return fmt.Sprintf("%s: error: %v", name, callErr)
+				return fmt.Sprintf("%s: error: %s", name, hexlua.LocalMessage(callErr))
 			}
 
 			return out
@@ -252,11 +252,11 @@ func (b Bindings) on(c *hexlua.Call) (hexlua.Value, error) {
 	}
 
 	err = scope.On(event, func(ev repl.HookEvent) error {
-		_, callErr := scope.call(fn, func(L *glua.LState) []glua.LValue {
+		_, callErr := scope.call("repl.on "+event, fn, func(L *glua.LState) []glua.LValue {
 			return []glua.LValue{hookEventTable(L, ev)}
 		})
 		if callErr != nil {
-			return fmt.Errorf("%s hook: %w", ev.Name, callErr)
+			return fmt.Errorf("%s hook: %w", ev.Name, hexlua.SummaryError(callErr))
 		}
 
 		return nil

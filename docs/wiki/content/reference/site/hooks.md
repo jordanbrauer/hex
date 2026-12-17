@@ -213,9 +213,20 @@ map back to.
 
 - **Filters are strict.** A filter error fails the build, wrapped with the hook
   name; a filter that returns the wrong value type is reported the same way. No
-  partial or half-filtered site is published.
-- **Actions are tolerant.** A failing action is logged and the remaining actions
-  still run; it cannot fail the build.
+  partial or half-filtered site is published. Lua filter callbacks run through a
+  protected call plus a last-resort recover; raw Lua errors, runtime errors, Go
+  binding panics, and structured Lua error tables all surface as canonical
+  failures preserving code/kind/attrs; raised/runtime/panic failures carry a
+  local traceback (a returned error table carries its metadata without one).
+- **Actions are tolerant.** A failing action is logged with its traceback and
+  the remaining actions still run; it cannot fail the build.
+- **Blocks fail the build.** A `:::name` Lua block callback panic or error
+  fails rendering with a canonical error and local traceback.
+- **Synchronous and trusted.** Lua hooks load and run synchronously at
+  build/reload time, never per request; asynchronous event/actor handlers must
+  not call the hook environment directly without an owner loop. Lua is trusted
+  per decision-6, and recover cannot catch infinite loops, OOM, or fatal runtime
+  errors.
 - **HTML, TOC and plaintext are independent.** The outline and plaintext derive
   from the parsed AST, so `markdown.html` filters never silently change them. A
   script that changes document structure must adjust `page.toc` and

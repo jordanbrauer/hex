@@ -772,15 +772,32 @@ same authority as a Makefile, a git hook, or a test helper in the same
 repository. There is no sandbox, and `hex/lua/plugin` is not a boundary for
 untrusted code.
 
-That posture is recorded in ADR-0017 (`docs/adr/0017-lua-plugin-discovery.md`),
-restated in `SECURITY.md`, and accepted for 1.0 with opt-in sandbox mode
-scheduled as post-1.0 work. The tripwire that comes with it: a feature that
-would load Lua which is **not** repo-local — a plugin registry, a generator that
-installs third-party plugins, a config-publish flow that downloads scripts —
-must not land before that sandbox mode does. Hardening today is the host's job:
-`hex/lua`'s `WithoutStandardLibraries()` plus a hand-written
-`plugin.Executor` builds a locked-down runtime, while
+That posture is recorded in ADR-0017 (`docs/adr/0017-lua-plugin-discovery.md`)
+and decision-6, restated in `SECURITY.md`, and accepted for 1.0 with opt-in
+sandbox mode scheduled as post-1.0 work. The tripwire that comes with it: a
+feature that would load Lua which is **not** repo-local — a plugin registry, a
+generator that installs third-party plugins, a config-publish flow that
+downloads scripts — must not land before that sandbox mode does. Hardening
+today is the host's job: `hex/lua`'s `WithoutStandardLibraries()` plus a
+hand-written `plugin.Executor` builds a locked-down runtime, while
 `plugin.NewRuntimeExecutor` stays the convenient trusted-code path.
+
+### Errors, panics, and limits
+
+Compile/load/check failures return canonical `lua.compile` Go errors before
+execution. Top-level script execution, module callbacks, BDD steps, REPL hooks,
+view template scripts, and site hooks/blocks run under a protected Lua call plus
+a last-resort recover: raw `error("msg")` and runtime failures become canonical
+internal errors (`lua.raw` / `lua.runtime`), Go callback panics become
+`lua.callback_panic`, and escaped panics become `lua.recovered_panic` with the
+Go stack stored locally. Nothing re-panics at an application boundary. Local
+tracebacks are available for logs/reports, while public envelopes and REPL
+transcripts keep only the compact message.
+
+Recovery only covers Go/Lua panics. It **cannot** stop infinite loops, OOM, or
+fatal runtime errors, and it does not make a `*lua.LState` concurrent-safe. Use
+execution budgets, process isolation, and an owner loop/serialization for async
+event or actor handlers; each environment is owned by one goroutine at a time.
 
 ### Plugin or binding?
 

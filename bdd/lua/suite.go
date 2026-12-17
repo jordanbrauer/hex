@@ -641,14 +641,17 @@ func (s *Suite) loadStepFiles() error {
 			return err
 		}
 
-		fn, err := s.env.L.Load(strings.NewReader(luaSource), p)
+		script, err := s.env.LoadString(luaSource, p, hexlua.Lua)
 		if err != nil {
 			return fmt.Errorf("bdd/lua: compile step file %s: %w", p, err)
 		}
 
-		if err := s.env.L.CallByParam(glua.P{Fn: fn, NRet: 0, Protect: true}); err != nil {
+		top := s.env.L.GetTop()
+		if err := s.env.Exec(script); err != nil {
 			return fmt.Errorf("bdd/lua: exec step file %s: %w", p, err)
 		}
+
+		s.env.L.SetTop(top)
 	}
 
 	return nil
@@ -785,8 +788,8 @@ func (s *Suite) moduleLoader(mod fsModule) glua.LGFunction {
 			return 0
 		}
 
-		if err := L.CallByParam(glua.P{Fn: fn, NRet: 1, Protect: true}); err != nil {
-			L.RaiseError("bdd/lua: module %q: %v", mod.name, err)
+		if err := hexlua.CallProtected(L, fn, 1, mod.path); err != nil {
+			L.RaiseError("bdd/lua: module %q: %s", mod.name, hexlua.Report(err))
 
 			return 0
 		}

@@ -249,7 +249,12 @@ view/lua: pages/helpers.lua: tag_link: label is required
 
 A Lua `error(...)` raises through the bridge the same way, naming the script
 and function (for example
-`view/lua: pages/helpers.lua: tag_link: ...`).
+`view/lua: pages/helpers.lua: tag_link: ...`). The bridge runs under a protected
+call plus a last-resort recover: raw Lua errors and Go binding panics map to
+canonical internal errors with local tracebacks, while a structured Lua error
+table in the second `(value, err)` slot keeps its code/kind/fields/attrs through
+the conversion seam (`hexlua.ErrorFromLua`); a returned table has no Lua
+traceback attached (raised/runtime/panic failures do).
 
 ## SafeHTML and escaping
 
@@ -463,7 +468,11 @@ HTMX/Alpine or other browser assets; template scripts never execute there.
 - **Server-side only:** scripts format HTML during rendering; they never run
   in the browser.
 - **Safe libraries only:** no `os`, `io`, `require`, or Go framework bindings.
-  Scripts are trusted app code, not a sandbox for untrusted authors.
+  Scripts are trusted app code, not a sandbox for untrusted authors (decision-6).
+- **Recover has limits:** panic recovery at the bridge cannot stop infinite
+  loops, OOM, or fatal runtime errors; use execution budgets or process
+  isolation. Concurrent renders borrow separate pooled states; async
+  event/actor handlers must not call a pooled state directly.
 
 ## API
 

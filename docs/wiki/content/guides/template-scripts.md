@@ -292,6 +292,12 @@ labels = labels
 - **Server-side only:** template scripts render HTML on the server; they never
   execute in the browser.
 - **Safe libraries only:** no `os`, `io`, `require`, or Go framework bindings.
+- **Errors are bounded:** Lua errors and Go binding panics in template scripts
+  become canonical template errors with local tracebacks; a structured Lua error
+  table in the second `(value, err)` slot keeps its code/kind/metadata. Recover
+  cannot stop infinite loops, OOM, or fatal runtime errors; scripts are trusted
+  app code per decision-6 (not a sandbox), and async handlers must not call a
+  pooled Lua state directly without serialization.
 
 ## Where to go next
 

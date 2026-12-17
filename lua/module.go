@@ -23,10 +23,16 @@ type Values []any
 // Handler is the typed shape of a module function. It receives the call's
 // arguments and returns the single value to push plus an error.
 //
-// The module builder emits Lua's (value, err) tuple for every typed
-// function: an error becomes (nil, message); success pushes (value, nil).
-// Handlers that need full control over the stack use the Raw function
-// option instead.
+// The module builder emits Lua's (value, err) tuple for every typed function:
+// an error becomes (nil, errValue); success pushes (value, nil). The error goes
+// through the canonical Lua/Go conversion seam (ErrorInfoOf/legacyModuleError)
+// so canonical *errors.Error and Coded/Kinded/Fielded errors keep their
+// code/kind; until the structured errors module switches the tuple to tables,
+// the value is still the pre-1.0 string rendering with its canonical code/kind
+// preserved. A panic in a typed handler is recovered at the callback boundary
+// and returned as the same canonical internal error tuple, never escaping.
+// Handlers that need full control over the stack use the Raw function option
+// instead; raw functions own their stack and error behavior.
 type Handler func(c *Call) (Value, error)
 
 // Param describes one function argument for schema and stub generation.
@@ -128,9 +134,12 @@ func Variadic(types ...string) FuncOption {
 	}
 }
 
-// Raw installs a raw gopher-lua function in place of a typed Handler. Use
-// it for functions whose stack behaviour the (value, err) convention
-// cannot express; the function owns its own push count and error handling.
+// Raw installs a raw gopher-lua function in place of a typed Handler. Use it
+// for functions whose stack behaviour the (value, err) convention cannot
+// express; the function owns its own push count, error handling, and panic
+// behavior. It is invoked inside the caller's protected Lua call, but bind does
+// not add tuple recovery around a raw function, so it must not let a panic or
+// stack imbalance escape.
 func Raw(fn lua.LGFunction) FuncOption {
 	return func(f *Function) { f.raw = fn }
 }
@@ -403,19 +412,43 @@ func (m *Module) bind(fn *Function) lua.LGFunction {
 		return fn.raw
 	}
 
+	label := m.Name + "." + fn.Name
+
 	return func(L *lua.LState) int {
-		value, err := fn.handler(&Call{L: L, fn: m.Name + "." + fn.Name})
+		value, err := invokeModuleCallback(L, label, fn.handler)
 		if err != nil {
-			return pushTuple(L, lua.LNil, lua.LString(err.Error()))
+			return pushTuple(L, lua.LNil, lua.LString(legacyModuleError(err)))
 		}
 
-		lv, convErr := conv.ToLua(L, value)
-		if convErr != nil {
-			return pushTuple(L, lua.LNil, lua.LString(fmt.Sprintf("%s.%s: %v", m.Name, fn.Name, convErr)))
-		}
-
-		return pushTuple(L, lv, lua.LNil)
+		return pushTuple(L, value, lua.LNil)
 	}
+}
+
+// invokeModuleCallback runs one typed module callback end to end (handler,
+// value conversion, and tuple preparation) under a last-resort recover so a Go
+// callback panic becomes a canonical internal error in the (nil, err) tuple
+// rather than escaping the module boundary. Raw functions do not pass through
+// here: they own their stack and error behavior and rely on the outer protected
+// VM call.
+func invokeModuleCallback(L *lua.LState, label string, handler Handler) (value lua.LValue, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			value = nil
+			err = RecoveredPanicError(label, recovered)
+		}
+	}()
+
+	result, handlerErr := handler(&Call{L: L, fn: label})
+	if handlerErr != nil {
+		return nil, handlerErr
+	}
+
+	lv, convErr := conv.ToLua(L, result)
+	if convErr != nil {
+		return nil, fmt.Errorf("%s: %v", label, convErr)
+	}
+
+	return lv, nil
 }
 
 // pushTuple pushes a module function's (value, err) pair.
