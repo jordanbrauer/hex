@@ -1,0 +1,2 @@
+local widget, err = widgets.show("w1"); print(widget.name, err)
+exit

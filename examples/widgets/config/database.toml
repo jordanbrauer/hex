@@ -1,0 +1,8 @@
+# The example uses an in-memory SQLite database with a single pooled connection
+# so migrations, repository queries, and action transactions all see the same
+# database. Every boot starts from a clean migrated schema.
+driver = "sqlite"
+dsn = ":memory:"
+
+[pool]
+max_open_conns = 1

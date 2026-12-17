@@ -1,0 +1,2 @@
+# hex/lua REPL defaults. Namespace is "repl".
+mode = "teal"

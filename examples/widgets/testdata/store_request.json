@@ -1,0 +1,7 @@
+{
+  "id": "w1",
+  "name": "Sprocket",
+  "price_cents": 1200,
+  "status": "draft",
+  "secret": "hidden-from-surfaces"
+}
