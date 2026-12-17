@@ -6,7 +6,7 @@ tags: [reference, testing, lua, webtest]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/webtest/lua`"
-  related: "[[Web testing]], [[Web acceptance steps]], [[Lua acceptance steps]], [[Browser testing]]"
+  related: "[[Acceptance testing with Lua]], [[Web testing]], [[Web acceptance steps]], [[Lua acceptance steps]], [[Browser testing]]"
 ---
 
 # Lua page objects
@@ -27,8 +27,8 @@ and returns `self` so actions and assertions chain. The same page API is the
 seam the [[Browser testing|browser tier]] plugs into through
 `Bindings.Browser`: browser-only operations are capability-gated and report a
 clear unsupported-capability error on HTTP instead of panicking. The
-`hex/webtest/browser/lua` binding supplies that seam for a TASK-97
-`browser.Driver` without changing the `webtest` module or page API.
+`hex/webtest/browser/lua` binding supplies that seam for a `browser.Driver`
+without changing the `webtest` module or page API.
 
 ## When to use it
 
@@ -42,7 +42,8 @@ clear unsupported-capability error on HTTP instead of panicking. The
 
 Do not use it to replace typed Go steps or Go page structs; both remain
 first-class. For JavaScript-only behaviour use the real browser tier through
-the browser capability seam.
+the browser capability seam. [[Acceptance testing with Lua]] is the complete
+worked example with a one-time harness and shared features across both tiers.
 
 ## Install into a suite
 
@@ -152,7 +153,7 @@ func TestAcceptanceBrowser(t *testing.T) {
 when `chromedp.New`'s `t.Cleanup` already owns the driver lifecycle.
 `browserlua.NewAdapter(driver)` exposes `Module()`, `Close()` (idempotent;
 closes the driver when it implements `io.Closer`), `Dump()`, `Capabilities()`,
-and `Driver()`. The adapter wraps TASK-97 driver queries so narrowed elements
+and `Driver()`. The adapter wraps browser driver queries so narrowed elements
 keep browser operations, bounds `Dump` to 2048 bytes plus a truncation marker,
 and appends that bounded diagnostic to failed browser interactions.
 
@@ -259,7 +260,9 @@ end)
 ## Module reference
 
 Every module function returns the standard `(value, err)` tuple: the result
-and `nil` on success, `nil` and a message on failure.
+and `nil` on success, `nil` and a message on failure. Page and element methods
+follow the same tuple shape; assertions return the page/element table so colon
+calls chain, and reads return the value.
 
 | Function | Returns | Notes |
 |---|---|---|
@@ -383,5 +386,6 @@ page method changes. `hex/webtest/browser/lua` implements both interfaces over
   `webtest/lua/stub_test.go`, `webtest/browser/lua/lua_test.go`,
   `webtest/browser/lua/bdd_test.go`, `webtest/browser/lua/stub_test.go`,
   fixtures in `webtest/lua/testdata/` and `webtest/browser/lua/testdata/`
-- Related: [[Web testing]], [[Web acceptance steps]], [[Lua acceptance steps]],
-  [[Browser testing]], [[BDD suites]], [[Lua bindings]]
+- Related: [[Acceptance testing with Lua]], [[Web testing]],
+  [[Web acceptance steps]], [[Lua acceptance steps]], [[Browser testing]],
+  [[BDD suites]], [[Lua bindings]]

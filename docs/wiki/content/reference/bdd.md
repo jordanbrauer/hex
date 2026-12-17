@@ -6,7 +6,7 @@ tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/bdd`"
-  related: "[[Web acceptance steps]], [[Web testing]], [[App in tests]]"
+  related: "[[Acceptance testing with Lua]], [[Lua acceptance steps]], [[Web acceptance steps]], [[Web testing]], [[App in tests]]"
 ---
 
 # BDD suites
@@ -73,6 +73,7 @@ one scenario cannot leak into another. `Context` is not goroutine-safe.
 | Symbol | Kind | Notes |
 |---|---|---|
 | `Suite` | alias | `= gobdd.Suite` — the runner. |
+| `StepRegistrar` | interface | The `AddStep(expr string, step any)` surface shared by `*bdd.Suite` and `*bdd/lua.Suite`; helpers such as `webtest/bdd.Register` accept it. |
 | `SuiteOptions` | alias | `= gobdd.SuiteOptions` — the option bag. |
 | `Context` | alias | `= gobdd.Context` — per-scenario state. |
 | `StepTest` | alias | `= gobdd.StepTest`, a `testing.TB`. First parameter of every step function. |
@@ -146,9 +147,10 @@ Add your own with `AddParameterTypes` before the steps that use it. The
 expression is rewritten to the replacement regexps, so keep the alternatives
 mutually exclusive.
 
-## Lua and Teal steps
+## Lua, Teal, and Fennel steps
 
-Step definitions can also be written in Lua or Teal instead of Go, through
+Step definitions can also be written in Lua, Teal, or Fennel instead of Go,
+through
 `hex/bdd/lua`. Its `Suite` embeds `bdd.Suite` so Go `AddStep` definitions keep
 working, while the global `Given`/`When`/`Then`/`Step` DSL registers steps from
 a test-owned `features/` tree loaded directly from an `fs.FS` (an advanced
@@ -158,7 +160,8 @@ tracebacks, Teal steps type-check against the ambient global declarations, and
 unknown steps are reported together before `Run`. See [[Lua acceptance steps]]
 for the layout (`tests/acceptance/features` embedded in `_test.go` by default,
 or a top-level `features/` via `os.DirFS`), the authoring API, and the loader
-options.
+options, and [[Acceptance testing with Lua]] for the complete worked example
+with page objects and the browser tier.
 
 ## Features on disk and embedded
 
@@ -192,8 +195,11 @@ Two behaviours matter:
   `features/*/*.feature` run every file even when two directories hold the same
   leaf file name.
 
-Repository convention for fixtures is a real file under `testdata/`, embedded
-with `//go:embed` — never a Gherkin string literal in Go.
+Repository convention for framework fixtures is a real file under `testdata/`,
+embedded with `//go:embed` — never a Gherkin string literal in Go. Consumer
+acceptance suites keep their test-owned `.feature`, step, page, and action tree
+under `tests/acceptance/features` (or a top-level `features/` tree loaded via
+`os.DirFS`) rather than `testdata/`; see [[Acceptance testing with Lua]].
 
 ## Tags
 
@@ -239,7 +245,7 @@ parallel suite its own app and its own client.
 
 ## Example
 
-`testdata/features/counter.feature`:
+`testdata/features/counter.feature` (an example fixture):
 
 ```gherkin
 Feature: counter
@@ -338,5 +344,6 @@ remove the hook and the first step fails with `the key counter does not exist`.
   [`go-bdd/gobdd`](https://pkg.go.dev/github.com/go-bdd/gobdd)
 - ADR: `docs/adr/0015-bdd-wraps-gobdd.md`
 - Tests: `bdd/bdd_test.go`, fixtures in `bdd/testdata/features/`
-- Related: [[Lua acceptance steps]], [[Web acceptance steps]], [[Web testing]],
-  [[App in tests]], [[Container]], [[Providers]], [[Testing a hex app]]
+- Related: [[Acceptance testing with Lua]], [[Lua acceptance steps]],
+  [[Web acceptance steps]], [[Web testing]], [[App in tests]], [[Container]],
+  [[Providers]], [[Testing a hex app]]

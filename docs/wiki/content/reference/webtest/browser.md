@@ -6,7 +6,7 @@ tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/webtest/browser`"
-  related: "[[Web testing]], [[Web acceptance steps]], [[Lua page objects]], [[Testing a hex app]], [[BDD suites]]"
+  related: "[[Acceptance testing with Lua]], [[Web testing]], [[Web acceptance steps]], [[Lua page objects]], [[Testing a hex app]], [[BDD suites]]"
 ---
 
 # Browser testing
@@ -50,6 +50,10 @@ t.Cleanup(ts.Close)
 
 driver, err := chromedp.New(t, chromedp.WithBaseURL(ts.URL))
 if errors.Is(err, chromedp.ErrBrowserUnavailable) {
+	if os.Getenv("HEX_REQUIRE_BROWSER") == "1" {
+		t.Fatalf("browser required but unavailable: %v", err)
+	}
+
 	t.Skip(err)
 }
 if err != nil {
@@ -70,7 +74,8 @@ driver, err := chromedp.New(t, chromedp.WithBaseURL(client.URL()))
 Always check `ErrBrowserUnavailable` before treating another error as fatal;
 that is the documented skip path on machines without a browser. CI's browser
 job sets `HEX_REQUIRE_BROWSER=1` so a missing browser fails loudly instead of
-silently skipping.
+silently skipping. [[Acceptance testing with Lua]] shows the same skip pattern
+wrapped around a browser-tier Lua suite.
 
 ## Options
 
@@ -180,6 +185,10 @@ binding:
 ```go
 driver, err := chromedp.New(t, chromedp.WithBaseURL(baseURL))
 if errors.Is(err, chromedp.ErrBrowserUnavailable) {
+	if os.Getenv("HEX_REQUIRE_BROWSER") == "1" {
+		t.Fatalf("browser required but unavailable: %v", err)
+	}
+
 	t.Skip(err)
 }
 if err != nil {
@@ -202,7 +211,7 @@ the driver's capabilities and return unsupported-capability errors on HTTP.
 `adapter.Close()` is idempotent and closes the driver when it implements
 `io.Closer`; failed browser interactions append the bounded `Dump` diagnostic.
 See [[Lua page objects]] for the capability matrix and driver-selection
-snippet.
+snippet, and [[Acceptance testing with Lua]] for the complete shared suite.
 
 ## Gherkin steps
 
@@ -312,7 +321,7 @@ To see the docs smoke scenario fail with artifacts, set
 
 | Situation | Result |
 |---|---|
-| No Chrome/Chromium/Edge/Brave installed | `chromedp.New` returns an error wrapping `ErrBrowserUnavailable`; callers skip. |
+| No Chrome/Chromium/Edge/Brave installed | `chromedp.New` returns an error wrapping `ErrBrowserUnavailable`; callers skip locally and fail when `HEX_REQUIRE_BROWSER=1`. |
 | Explicit `ExecutablePath` missing | `ErrBrowserUnavailable` before launch. |
 | Relative `Visit` path with no `BaseURL` | Fatal `webtest/browser/chromedp: visit … requires BaseURL`. |
 | Unsupported browser capability | Error wrapping `browser.ErrUnsupportedCapability`; browser BDD steps skip. |
@@ -335,5 +344,6 @@ To see the docs smoke scenario fail with artifacts, set
   `webtest/browser/lua/lua_test.go`, `webtest/browser/lua/bdd_test.go`,
   `webtest/browser/lua/stub_test.go`,
   `webtest/bdd/browser/browser_test.go`, `docs/wiki/smoke_test.go`
-- Related: [[Web testing]], [[Web acceptance steps]], [[Testing a hex app]],
-  [[BDD suites]], [[App in tests]]
+- Related: [[Acceptance testing with Lua]], [[Web testing]],
+  [[Web acceptance steps]], [[Testing a hex app]], [[BDD suites]],
+  [[App in tests]]

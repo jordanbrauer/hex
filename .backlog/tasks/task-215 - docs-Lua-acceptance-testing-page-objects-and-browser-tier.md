@@ -1,10 +1,10 @@
 ---
 id: TASK-215
 title: 'docs: Lua acceptance testing, page objects, and browser tier'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-17T16:11:00Z'
-updated_date: '2026-12-17T17:35:00Z'
+updated_date: '2026-12-17T18:34:00Z'
 labels:
   - docs
   - bdd
@@ -26,11 +26,26 @@ Document the complete acceptance-testing story: test-owned fs.FS features/suites
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 docs/wiki has a complete guide and reference updates covering test-owned fs.FS suite layout (tests/acceptance/features default with _test.go embed, os.DirFS root alternative), no testdata requirement/no production embedding, global Given/When/Then/Step Lua/Teal steps, Lua page objects/custom methods/reusable actions, Go/Lua coexistence, HTTP vs browser drivers, capability-gated browser-only actions, and clean skip/CI expectations.
+- [x] #1 docs/wiki has a complete guide and reference updates covering test-owned fs.FS suite layout (tests/acceptance/features default with _test.go embed, os.DirFS root alternative), no testdata requirement/no production embedding, global Given/When/Then/Step Lua/Teal steps, Lua page objects/custom methods/reusable actions, Go/Lua coexistence, HTTP vs browser drivers, capability-gated browser-only actions, and clean skip/CI expectations.
 <!-- AC:END -->
 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-1. Audit docs for current bdd/webtest/Lua/testing references and example expectations. 2. Write guide/reference covering test-owned fs.FS layout (tests/acceptance/features + _test.go embed, os.DirFS alternative), global Given/When/Then/Step Lua/Teal step authoring (no require/tuple ceremony), page objects, actions, HTTP/browser selection and capability boundaries, and one-time Go harness/no-Go-edit scenario addition. 3. Add/update verified example snippets/fixtures and cross-links; update CONTEXT/README/stubs/man as needed. 4. Run docs-site/link/search/graph and repo gates, review, commit.
+1. Audit implemented bdd/lua, webtest, webtest/lua, browser/lua APIs and existing references/guides.
+2. Build and run a temp-module worked acceptance example (tests/acceptance harness, features/steps/pages/actions, Teal/Fennel, HTTP and browser tiers) to verify every snippet.
+3. Write docs/wiki/content/guides/acceptance-testing.md and update reference docs (bdd, bdd/lua, webtest, webtest/bdd, webtest/lua, webtest/browser, testing guide, README/CONTEXT as needed).
+4. Run docs-site/docs-site graph/search/link checks, lua-check, man-check, architecture tests, lint, vet, race tests; independent review; commit.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built docs/wiki/content/guides/acceptance-testing.md covering test-owned fs.FS layout (tests/acceptance/features + _test.go //go:embed; top-level features/ via os.DirFS), one-time Go harness with HTTP (webtest.New + webtest/lua) and browser (chromedp + browser/lua adapter with ErrBrowserUnavailable skip and HEX_REQUIRE_BROWSER=1), worked features/steps/pages/actions, Teal ambient/type-check plus .d.tl sibling, Fennel, per-scenario state, preflight error examples, no testdata requirement/no production embedding, and the no-Go-edit extension loop. Updated bdd, bdd/lua, webtest, webtest/bdd, webtest/lua, webtest/browser, testing guide, README, and CONTEXT; fixed browser skip snippets and Submit/SubmitForm path wording; cross-linked the new guide. Verified snippets in /tmp/hex-acceptance-example (HTTP, os.DirFS, Fennel/Teal, Go step, real Brave browser), /tmp/hex-acceptance-snippets (WithSetup + .d.tl page), and preflight transcripts in /tmp/hex-acceptance-preflight. No production embed or API/generator changes. Round-2 independent reviewer: no blocking findings.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Changed: added the acceptance-testing guide and updated reference, testing-guide, README, and CONTEXT docs with cross-links and corrected boundary/skip/API claims. Why: document the completed Lua/Teal/Fennel acceptance stack, page objects, and HTTP/browser tiers end to end. Verification: gofmt clean, go build ./..., go vet ./..., go test -race -count=1 ./... (all packages; Brave installed and real-browser + docs/wiki smoke tests ran), architecture tests, golangci-lint run ./... (0 issues), just lua-check, just man-check, just docs-site, just example-site, docs search/graph/index checks, plus temp worked-example runs. Risks: docs-only change; no API or behavior changes.
+<!-- SECTION:FINAL_SUMMARY:END -->

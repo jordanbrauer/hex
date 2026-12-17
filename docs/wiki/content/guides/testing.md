@@ -1,7 +1,7 @@
 ---
 title: Testing a hex app
 summary: "Test a hex app at every level: black-box unit tests, a booted kernel with hextest, HTTP and DOM acceptance with webtest, Gherkin features with bdd, plus the database suite and the gates CI runs."
-aliases: [testing guide, test a hex app, how to test a hex app, acceptance testing guide, bdd guide, test conventions]
+aliases: [testing guide, test a hex app, how to test a hex app, bdd guide, test conventions]
 tags: [guides, testing]
 owner: "@jordanbrauer"
 verified_until: 2027-06-08
@@ -19,6 +19,11 @@ drive the app through its public surface instead of reaching inside it.
 | HTTP/DOM | [[Web testing]] | A route renders the status, cookies, and markup a browser would see. |
 | Feature | [[BDD suites]] + [[Web acceptance steps]] | A product-readable scenario still passes after a refactor. |
 | Browser | [[Browser testing]] (`hex/webtest/browser/chromedp`) | JavaScript behaviour — theme toggles, palettes, htmx swaps — works in a real Chrome-family browser, with clean skips when none is installed. |
+
+For the complete acceptance suite — a test-owned features tree, global Lua/Teal
+Gherkin steps, plain Lua page objects and actions, and one feature tree running
+over HTTP or a browser — see [[Acceptance testing with Lua]]. This guide's
+feature and browser sections cover the Go-only paths.
 
 This guide builds one small notes app in a scratch module, then tests it at all
 five levels, runs a database suite, and finishes with the commands and fixture
@@ -114,6 +119,12 @@ Go's build ignores a directory named `testdata` when it matches packages, and an
 The fixture is still a plain file a person can open, diff, and syntax-highlight.
 Never inline a feature file or a migration as a Go string literal, and never
 write into `testdata/` at run time: use `t.TempDir()` for anything mutable.
+
+Consumer acceptance assets are the one test-owned tree that does not need
+`testdata/`: keep `.feature` files, steps, pages, and actions under
+`tests/acceptance/features/` embedded only in `_test.go` (or a top-level
+`features/` tree loaded with `os.DirFS`), with no production-binary embedding.
+[[Acceptance testing with Lua]] shows that layout and harness.
 
 Test names state the guarantee: `TestNew_trimsAndValidates`, not `TestNew`.
 Subtests use sentence case: `t.Run("rejects an empty title", ...)`.
@@ -664,13 +675,13 @@ func TestNotesPage(t *testing.T) {
 ```
 
 `Fill` keys values by each input's `name` attribute. `Submit()` posts the filled
-values to the page path; `SubmitForm(selector)` resolves the form's `action`
-and `method`, collects its default fields (hidden inputs, selected options,
-textareas, checked checkboxes), and overlays the filled values. No goquery type
-crosses the `Driver`/`Element` seam, so a future browser driver can satisfy the
-same page contract; `Client.Find`, `Client.Doc`, and
-`Selection.Underlying()` remain the HTTP-only goquery escape hatch.
-[[Web testing]] documents the full page and driver API.
+values to the driver's last request path (the page path after `Visit()`);
+`SubmitForm(selector)` resolves the form's `action` and `method`, collects its
+default fields (hidden inputs, selected options, textareas, checked checkboxes),
+and overlays the filled values. No goquery type crosses the `Driver`/`Element`
+seam, so a browser driver satisfies the same page contract;
+`Client.Find`, `Client.Doc`, and `Selection.Underlying()` remain the HTTP-only
+goquery escape hatch. [[Web testing]] documents the full page and driver API.
 
 ### Drive page objects from Lua
 
@@ -691,7 +702,9 @@ per-scenario `state` table. Browser-only actions are capability-gated and
 return a clear error on HTTP. The same features, steps, pages, and actions run
 over the browser tier by installing `hex/webtest/browser/lua` with a
 `browser.Driver` instead of the HTTP module; [[Lua page objects]] documents
-the driver selection, capability matrix, and cleanup.
+the driver selection, capability matrix, and cleanup, and
+[[Acceptance testing with Lua]] has the full test-owned layout and one-time
+harness.
 
 ## Write a Gherkin feature with bdd
 
@@ -700,7 +713,10 @@ recognises. `hex/bdd` runs Gherkin files through gobdd, and `hex/webtest/bdd`
 registers a browser-shaped vocabulary over a `webtest.Client`: visit a path,
 assert the status, assert text and elements.
 
-Keep the feature under `testdata/` and embed it:
+This Go-only example keeps the feature under `testdata/` and embeds it, which
+is fine for a package fixture. The default consumer acceptance layout is a
+test-owned `tests/acceptance/features/` tree with no `testdata/` requirement,
+shown in [[Acceptance testing with Lua]].
 
 `app/testdata/features/notes.feature`:
 
@@ -880,6 +896,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/jordanbrauer/hex/webtest/browser/chromedp"
@@ -900,6 +917,10 @@ func TestCounter_runsJavaScript(t *testing.T) {
 
 	driver, err := chromedp.New(t, chromedp.WithBaseURL(ts.URL))
 	if errors.Is(err, chromedp.ErrBrowserUnavailable) {
+		if os.Getenv("HEX_REQUIRE_BROWSER") == "1" {
+			t.Fatalf("browser required but unavailable: %v", err)
+		}
+
 		t.Skip(err)
 	}
 	if err != nil {
@@ -1150,6 +1171,9 @@ Fixture hygiene is part of the gate:
 
 ## Where to go next
 
+- [[Acceptance testing with Lua]] — the complete test-owned Gherkin suite:
+  global Lua/Teal/Fennel steps, page objects, reusable actions, and shared
+  features across the HTTP and browser tiers.
 - [[App in tests]] — `hextest.NewApp`, the `Providers()` helper, isolation, and
   the failure modes.
 - [[Web testing]] — the full `webtest` client, selections, cookies, redirects,

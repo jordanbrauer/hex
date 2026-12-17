@@ -132,7 +132,7 @@ An explicit browser-only operation advertised by a `webtest/browser.Driver` — 
 _Avoid_: Feature, flag, permission.
 
 **Page object** (webtest):
-A reusable test-owned page wrapper over the portable `webtest.Driver`/`webtest.Element`/`webtest.Page` seam — an ordinary Go struct or a plain Lua module/table whose custom methods compose shared action modules and return self for chaining. `hex/webtest/lua` exposes the same page API as the descriptor-backed `webtest` Lua module and `hex/webtest/browser/lua` binds the TASK-97 browser driver to that module, so one page object can run over the HTTP or browser tier by choosing the module installation; it is not a framework class system or registry and is loaded from the test-owned suite `fs.FS`, never embedded in production.
+A reusable test-owned page wrapper over the portable `webtest.Driver`/`webtest.Element`/`webtest.Page` seam — an ordinary Go struct or a plain Lua module/table whose custom methods compose shared action modules and return self for chaining. `hex/webtest/lua` exposes the same page API as the descriptor-backed `webtest` Lua module and `hex/webtest/browser/lua` binds a browser driver to that module, so one page object can run over the HTTP or browser tier by choosing the module installation; it is not a framework class system or registry and is loaded from the test-owned suite `fs.FS`, never embedded in production.
 _Avoid_: Page builder, screen, component registry.
 
 **Tracer** (telemetry):

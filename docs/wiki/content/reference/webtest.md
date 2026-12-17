@@ -6,7 +6,7 @@ tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/webtest`"
-  related: "[[Browser testing]], [[Web acceptance steps]], [[Lua page objects]], [[App in tests]], [[BDD suites]], [[HTTP server]]"
+  related: "[[Acceptance testing with Lua]], [[Browser testing]], [[Web acceptance steps]], [[Lua page objects]], [[App in tests]], [[BDD suites]], [[HTTP server]]"
 ---
 
 # Web testing
@@ -251,8 +251,8 @@ the portable seam.
 | `Find(selector) Element` | Queries under the page's root selector; the result is chainable and portable. |
 | `Component(root) *Page` | Returns a page over the same driver/path scoped to a narrower root for reusable components. |
 | `Fill(field, value) *Page` | Records a form value keyed by the field's `name` attribute. |
-| `Submit() *Page` | Submits filled values as a url-encoded POST to the page path. |
-| `SubmitForm(selector) *Page` | Submits through the matching form: the HTTP driver reads its `action` and `method` (`GET`/`POST`), collects default fields (hidden inputs, selected options, textareas, checked checkboxes), and overlays filled values. |
+| `Submit() *Page` | Submits filled values as a url-encoded POST to the driver's last request path (the page path after `Visit()`). |
+| `SubmitForm(selector) *Page` | Submits through the matching form: the HTTP driver reads its `action` and `method` (`GET`/`POST`), collects default fields (hidden inputs, selected options, textareas, checked checkboxes), and overlays filled values. An empty selector behaves like `Submit()`. |
 | `See(text) *Page` / `NotSee(text) *Page` | Body assertions returning the page for chaining. |
 
 Page objects and reusable actions are ordinary Go: embed or compose `*Page`,
@@ -293,19 +293,21 @@ func TestNotes(t *testing.T) {
 }
 ```
 
-`Fill` keys values by the input `name` attribute; `Submit()` posts directly to
-the page path with those values, while `SubmitForm(selector)` resolves the form
-element (or an element inside it), reads its action/method, and merges the
-form's defaults with the filled values. Pending fields reset after submit and
-on `Visit`. A selector that matches nothing or a form method other than GET or
-POST fails the test with a `webtest: submit form: …` message.
+`Fill` keys values by the input `name` attribute; `Submit()` posts those values
+to the driver's last request path (the page path after `Visit()`), while
+`SubmitForm(selector)` resolves the form element (or an element inside it),
+reads its action/method, and merges the form's defaults with the filled values.
+Pending fields reset after submit and on `Visit`. A selector that matches
+nothing or a form method other than GET or POST fails the test with a
+`webtest: submit form: …` message.
 
 The same `Driver`/`Element`/`Page` seam is available to Lua and Teal suites as
 the descriptor-backed `webtest` module in `hex/webtest/lua`: plain Lua page
 modules add custom methods, compose shared actions, and run over the same
-`*webtest.Client` (or a browser capability seam later). See
-[[Lua page objects]] for the module API, suite integration, and capability
-boundary.
+`*webtest.Client` or a browser capability seam. See [[Lua page objects]] for
+the module API, capability boundary, and browser adapter, and
+[[Acceptance testing with Lua]] for the complete test-owned suite layout and
+HTTP/browser driver selection.
 
 ## Failure diagnostics
 
@@ -495,5 +497,6 @@ work:
 - Tests: `webtest/webtest_test.go`, `webtest/newurl_test.go`,
   `webtest/page_test.go`, `webtest/diagnostics_test.go`,
   `examples/swapi/main_test.go`
-- Related: [[Browser testing]], [[Web acceptance steps]], [[App in tests]],
+- Related: [[Acceptance testing with Lua]], [[Browser testing]],
+  [[Web acceptance steps]], [[Lua page objects]], [[App in tests]],
   [[BDD suites]], [[HTTP server]], [[Views]], [[Testing a hex app]]

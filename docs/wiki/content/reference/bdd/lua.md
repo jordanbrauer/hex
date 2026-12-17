@@ -1,17 +1,18 @@
 ---
 title: Lua acceptance steps
-summary: "Author Gherkin steps in Lua or Teal with global Given/When/Then/Step, load a test-owned features/ tree from any fs.FS, and keep Go steps alongside them with hex/bdd/lua."
+summary: "Author Gherkin steps in Lua, Teal, or Fennel with global Given/When/Then/Step, load a test-owned features/ tree from any fs.FS, and keep Go steps alongside them with hex/bdd/lua."
 aliases: [bdd/lua, lua bdd, lua steps, teal steps, lua acceptance]
 tags: [reference, testing, bdd, lua]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/bdd/lua`"
-  related: "[[BDD suites]], [[Lua bindings]], [[Lua runtime]], [[Web acceptance steps]], [[Lua page objects]], [[Testing a hex app]]"
+  related: "[[Acceptance testing with Lua]], [[BDD suites]], [[Lua bindings]], [[Lua runtime]], [[Web acceptance steps]], [[Lua page objects]], [[Testing a hex app]]"
 ---
 
 # Lua acceptance steps
 
-`hex/bdd/lua` adds Lua and Teal step authoring to [[BDD suites|hex/bdd]].
+`hex/bdd/lua` adds Lua, Teal, and Fennel step authoring to
+[[BDD suites|hex/bdd]].
 Every suite environment installs the global step DSL — `Given(pattern, fn,
 options?)`, `When(...)`, `Then(...)`, and `Step(...)` — so step files need no
 `require("bdd")` and no `(true, err)` checks. Teal step files type-check against
@@ -22,7 +23,8 @@ decision-26 records the design; `require("bdd")` remains available as an
 advanced, programmatic module under ADR-0026.
 
 Framework loaders accept any caller-provided `fs.FS` and never embed
-acceptance assets themselves.
+acceptance assets themselves. [[Acceptance testing with Lua]] walks through the
+complete harness, feature, steps, pages, actions, and browser tier.
 
 ## Layout
 
@@ -76,11 +78,19 @@ action file needs no Go edit. Consumers are not required to use `testdata/`
 for acceptance assets; `testdata/` remains the convention for framework
 fixtures only.
 
-A top-level `features/` directory at the repository root is the supported
-alternative — the same call with the filesystem rooted there:
+A top-level `features/` directory is the supported alternative — the same call
+with an OS-backed filesystem rooted where the tree lives. Go runs tests with
+the package directory as the working directory, so `os.DirFS(".")` finds a
+`features/` directory beside the test package (including a root-level package),
+while a test in `tests/acceptance` targeting a repository-root `features/` tree
+passes `os.DirFS("../..")`:
 
 ```go
+// features/ beside this test package:
 suites, err := bddlua.LoadFS(t, os.DirFS("."))
+
+// or from tests/acceptance pointing at a repo-root features/ tree:
+suites, err = bddlua.LoadFS(t, os.DirFS("../.."))
 ```
 
 `LoadFS` detects a top-level `features/` directory inside the FS; if the FS is
@@ -99,11 +109,12 @@ uses the FS root. `WithRoot` overrides the detected root.
   `hex/lua` Environment closed in `t.Cleanup`, so identical step expressions
   in two suites never collide and module/global state cannot leak across
   suites.
-- Modules under `pages/` and `actions/` resolve through dotted require names:
-  `features/pages/widgets.lua` is `require("pages.widgets")` and
-  `features/actions/auth.lua` is `require("actions.auth")`. Nested paths map
-  too (`features/pages/admin/list.lua` → `pages.admin.list`). A nested suite's
-  own `pages/` and `actions/` also alias without the suite prefix, so
+- Script modules anywhere under the features root outside `steps/` resolve
+  through dotted require names; `pages/` and `actions/` are the conventions:
+  `features/pages/widgets.lua` is `require("pages.widgets")`,
+  `features/actions/auth.lua` is `require("actions.auth")`, and nested paths
+  map too (`features/pages/admin/list.lua` → `pages.admin.list`). A nested
+  suite's own `pages/` and `actions/` also alias without the suite prefix, so
   suite-local modules shadow root ones.
 - Pages and actions are plain Lua/Teal/Fennel modules, not framework Go→Lua
   descriptors. Install `hex/webtest/lua` with `WithModules` to drive them over
@@ -111,11 +122,12 @@ uses the FS root. `WithRoot` overrides the detected root.
   rewriting the fixture; see [[Lua page objects]] for the `require("webtest")`
   surface, custom page methods, reusable actions, driver selection, and
   capability boundary.
-- `features/**/*.d.tl` may supply a Teal declaration for a Lua page/action;
-  `.tl` page/action modules type-check directly. Teal step files type-check
-  against the ambient `Given`/`When`/`Then`/`Step`/`step_options` declarations,
-  the generated `bdd.d.tl` module stub, and the installed module stubs
-  in-process, with no server or network.
+- A `.d.tl` file beside a Lua page/action (for example
+  `features/pages/widgets.d.tl`) supplies its Teal declaration; `.tl`
+  page/action modules type-check directly. Teal step files type-check against
+  the ambient `Given`/`When`/`Then`/`Step`/`step_options` declarations, the
+  generated `bdd.d.tl` module stub, and the installed module stubs in-process,
+  with no server or network.
 
 ## Authoring steps
 
@@ -181,7 +193,10 @@ if the feature has one): `{ {"key", "value"}, {"name", "Ada"} }`.
 Teal step files type-check against the ambient declarations plus any installed
 module stubs, without requiring `bdd`. A `.tl` page/action module type-checks
 directly; a Lua page/action can carry a sibling `.d.tl` declaration (for
-example `pages/widgets.d.tl`) when Teal steps require it.
+example `pages/widgets.d.tl`) when Teal steps require it. Fennel step files
+compile through the bundled Fennel compiler and use the same globals, but they
+carry no Teal type information and are not type-checked; Fennel page/action
+modules are requireable at runtime without Teal type resolution.
 
 An undeclared doc string or data table fails pre-flight validation with a
 message naming the missing option, instead of reaching gobdd's opaque arity
@@ -237,6 +252,9 @@ Options:
 | `WithRunInParallel` | Rejected with an error: Lua steps in one suite share a single environment state and per-step output capture. |
 | `WithBDDOptions(opts...)` | Forward raw `hex/bdd` options. |
 
+`LoadFS` discovers the suite tree and rejects `WithSuite`, `WithFeatures`, and
+`WithSteps`, which select or override patterns for a single `NewSuiteFS` suite.
+
 Adding a Go step to a Lua suite uses the unchanged API:
 
 ```go
@@ -280,5 +298,6 @@ descriptor.
 - decision-26 — Lua-authored Gherkin steps and page objects
 - ADR: `docs/adr/0026-lua-binding-descriptors.md`,
   `docs/adr/0015-bdd-wraps-gobdd.md`
-- Related: [[BDD suites]], [[Lua bindings]], [[Lua runtime]],
-  [[Web acceptance steps]], [[Testing a hex app]]
+- Related: [[Acceptance testing with Lua]], [[BDD suites]], [[Lua bindings]],
+  [[Lua runtime]], [[Web acceptance steps]], [[Lua page objects]],
+  [[Testing a hex app]]

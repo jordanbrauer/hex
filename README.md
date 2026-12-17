@@ -251,6 +251,9 @@ Runnable example apps under [`examples/`](./examples):
   — the Model/action/repository reference, plus the
   [`Build a model-first app`](./docs/wiki/content/guides/model-first-app.md)
   guide and the model HTTP/OpenAPI, Lua, CLI, and MCP projection references.
+- [`docs/wiki/content/guides/acceptance-testing.md`](./docs/wiki/content/guides/acceptance-testing.md)
+  — the Lua/Teal acceptance-testing guide: test-owned Gherkin suites, global
+  Given/When/Then/Step DSL, page objects, actions, and HTTP/browser tiers.
 - [`docs/wiki/content/reference/repl.md`](./docs/wiki/content/reference/repl.md)
   — first-class REPL/TUI reference: embeddable component, provider wiring,
   colon commands, HUD, browser panel, and boundaries.

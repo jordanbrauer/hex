@@ -6,7 +6,7 @@ tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/webtest/bdd`"
-  related: "[[Web testing]], [[Browser testing]], [[Lua page objects]], [[BDD suites]], [[App in tests]]"
+  related: "[[Acceptance testing with Lua]], [[Web testing]], [[Browser testing]], [[Lua page objects]], [[BDD suites]], [[App in tests]]"
 ---
 
 # Web acceptance steps
@@ -23,6 +23,9 @@ over `browser.Driver` and adds capability-gated browser-only steps; see
 The vocabulary is the client's assertion methods, not a new API: each step maps
 to one `Client` or `Selection` call. The full surface is short enough to read
 below, and knowing what is *not* registered matters as much as knowing what is.
+This page documents the Go step registration; for Lua/Teal global steps, plain
+Lua page objects and actions, and one feature tree running over HTTP or a
+browser, see [[Acceptance testing with Lua]].
 
 ## When to use it
 
@@ -221,10 +224,15 @@ the previous response.
 
 ## Feature fixtures
 
-Features are ordinary `.feature` files under `testdata/`, embedded with
-`//go:embed` and handed to `bdd.NewSuiteFS` — the same convention as
-[[BDD suites]]. The package's own fixtures are
-`webtest/bdd/testdata/features/homepage.feature` (one scenario against a demo
+Features are ordinary `.feature` files. The package's own fixtures live under
+`webtest/bdd/testdata/features/` — embedded with `//go:embed` and handed to
+`bdd.NewSuiteFS`, matching the repository fixture convention in [[BDD suites]].
+A consumer acceptance suite does not need `testdata/`: the default layout is a
+test-owned `tests/acceptance/features/` tree embedded only in `_test.go` (or a
+top-level `features/` tree loaded with `os.DirFS`), as
+[[Acceptance testing with Lua]] shows.
+
+The package's fixtures are `homepage.feature` (one scenario against a demo
 page, shown below), plus `forms.feature` (form data tables and request bodies)
 and `routes.feature` (headers, response metadata, delete, and DOM steps):
 
@@ -244,7 +252,9 @@ Feature: homepage
 
 ## Example
 
-The feature uses the built-in steps only. `testdata/features/dashboard.feature`:
+The feature uses the built-in steps only. `features/dashboard.feature` (an
+example feature; in a consumer suite keep it under
+`tests/acceptance/features/`):
 
 ```gherkin
 Feature: dashboard
@@ -286,7 +296,7 @@ import (
 	"example.com/yourapp/app"
 )
 
-//go:embed testdata/features/*.feature
+//go:embed features/*.feature
 var features embed.FS
 
 func TestAcceptance(t *testing.T) {
@@ -296,7 +306,7 @@ func TestAcceptance(t *testing.T) {
 	// built-in assertion steps share one cookie jar and one last response.
 	client := webtest.New(t, kernel)
 
-	suite := bdd.NewSuiteFS(t, features, "testdata/features/*.feature",
+	suite := bdd.NewSuiteFS(t, features, "features/*.feature",
 		bdd.WithBeforeScenario(func(ctx bdd.Context) {
 			client.PostForm("/login", url.Values{
 				"email":    {"ada@example.com"},
@@ -342,5 +352,6 @@ works with any provider list that binds a `*web.Server` under `"http"`.
   [`cucumber/messages`](https://pkg.go.dev/github.com/cucumber/messages/go/v28)
 - Tests: `webtest/bdd/bdd_test.go`, fixtures in
   `webtest/bdd/testdata/features/`
-- Related: [[Web testing]], [[Browser testing]], [[BDD suites]],
-  [[App in tests]], [[HTTP server]], [[Testing a hex app]]
+- Related: [[Acceptance testing with Lua]], [[Web testing]],
+  [[Browser testing]], [[BDD suites]], [[App in tests]], [[HTTP server]],
+  [[Testing a hex app]]
