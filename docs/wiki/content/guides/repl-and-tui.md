@@ -71,8 +71,12 @@ Inside a larger host model:
 
 `Ctrl+O` toggles compact/full view inside the component, `Ctrl+B` toggles the
 model/action browser in full view, and `Ctrl+R` enters reverse incremental
-history search over the component's in-memory history. `repl.Run(opts)` is the
-standalone convenience wrapper when you do not need a host program.
+history search over the component's in-memory history. In full view, typing a
+completable token opens the IDE-style completion popup: `Tab`/`Shift+Tab` and
+`Up`/`Down` cycle the highlighted candidate, `Enter` accepts it without
+submitting (a second `Enter` submits), and `Esc` dismisses it; compact view keeps
+inline `Tab` completion. `repl.Run(opts)` is the standalone convenience wrapper
+when you do not need a host program.
 
 ## Register Go commands, HUD segments, and browser metadata
 
@@ -238,6 +242,10 @@ const layoutXML = `<screen>
   <footer>
     <keyhints id="keyhints" width="fill" height="1"/>
   </footer>
+  <popup id="completion" anchor="input" placement="above" align="start"
+         width="fill" max-height="10" border="rounded">
+    <slot name="completion"/>
+  </popup>
 </screen>`
 
 func newCustomREPL() (repl.Model, error) {
@@ -259,9 +267,11 @@ func main() {
 
 The component looks up `Components` by id first (`hud`, `transcript`, `input`,
 `browser`/`panel`, `repl`/`console`, `keyhints`) and falls back to the fixed
-component tag. Omit `<keyhints>` to hide the footer hints, or `<panel>` to hide
-the browser region entirely. The DSL grammar, static attributes, and rendering
-rules are on [[TUI and markup]].
+component tag, and supplies full-view completion rows through
+`LayoutContent.Slots["completion"]`. Omit `<keyhints>` to hide the footer hints,
+`<panel>` to hide the browser region entirely, or the completion `<popup>` to
+omit the overlay. The DSL grammar, static attributes, popup overlay rules, and
+rendering rules are on [[TUI and markup]].
 
 ## Verify
 
@@ -269,8 +279,10 @@ rules are on [[TUI and markup]].
   wiring.
 - `./myapp repl` and use `:help`, `:mode lua`, `:env`, `:models`, `:hud`,
   `:keys`, `:hooks`, `:reset`, and `:quit`; press `Ctrl+O` for the full
-  layout/HUD, `Ctrl+B` for the model browser, and `Ctrl+R` to search command
-  history in reverse.
+  layout/HUD, `Ctrl+B` for the model browser, `Ctrl+R` to search command
+  history in reverse, and type in full view to open the completion popup
+  (`Tab`/`Shift+Tab` or `Up`/`Down` to select, `Enter` to accept, `Esc` to
+  dismiss).
 - With hook scripts embedded, `:model_brief` runs your Lua command and `Alt+X`
   fires your keymap; a script error fails Boot with the offending
   `app/repl/...` path.

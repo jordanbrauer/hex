@@ -102,11 +102,17 @@ func typeString(t *testing.T, m repl.Model, s string) repl.Model {
 	return m
 }
 
-// submitLine types line and presses Enter.
+// submitLine types line and presses Enter. In full view any completion popup
+// opened while typing is dismissed first so the line submits instead of
+// accepting a highlighted suggestion.
 func submitLine(t *testing.T, m repl.Model, line string) repl.Model {
 	t.Helper()
 
 	m = typeString(t, m, line)
+	if m.ViewMode() == repl.ViewFull {
+		m = press(t, m, tea.KeyEsc)
+	}
+
 	m = press(t, m, tea.KeyEnter)
 
 	return m

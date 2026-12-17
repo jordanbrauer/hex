@@ -49,6 +49,10 @@ func submitLine(t *testing.T, m repl.Model, line string) repl.Model {
 	t.Helper()
 
 	m = typeString(t, m, line)
+	if m.ViewMode() == repl.ViewFull {
+		m = press(t, m, tea.KeyEsc)
+	}
+
 	m = press(t, m, tea.KeyEnter)
 
 	return m

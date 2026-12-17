@@ -1,6 +1,6 @@
 ---
 title: REPL
-summary: "The first-class Teal, Lua, and Fennel console and embeddable Bubble Tea component: component API, provider lifecycle and generated-app wiring, colon commands, HUD segments, compact/full keys, the model/action browser, and architecture boundaries."
+summary: "The first-class Teal, Lua, and Fennel console and embeddable Bubble Tea component: component API, provider lifecycle and generated-app wiring, colon commands, HUD segments, compact/full keys, the full-view completion popup, the model/action browser, and architecture boundaries."
 aliases: [repl console, console, interactive shell, tinker, iex, hex/repl]
 tags: [reference, repl, tui]
 verified_until: 2027-06-08
@@ -16,9 +16,10 @@ infobox:
 `hex/repl` is hex's first-class REPL/TUI surface and a reusable Bubble Tea
 component. It renders a compact inline transcript/prompt/input view by default,
 and `Ctrl+O` expands it into a full-screen markup layout with a HUD, key hints,
-and a hidden model/action browser panel. `Ctrl+R` searches the in-memory command
-history in reverse. The same component is the standalone `<app> repl` command
-and something an application can embed inside its own Bubble Tea screen.
+a hidden model/action browser panel, and an IDE-style completion popup overlay.
+`Ctrl+R` searches the in-memory command history in reverse. The same component
+is the standalone `<app> repl` command and something an application can embed
+inside its own Bubble Tea screen.
 
 The package owns only the REPL UI and its registries. Language evaluation,
 Lua UI hooks, model catalogues, and provider wiring live behind seams in
@@ -176,7 +177,7 @@ func main() {
 |---|---|
 | `Evaluator` | `repl.Evaluator` (`Evaluate(mode, line) Result`) called for submitted lines. `repl.EvaluatorFunc` adapts a function; `repl.EchoEvaluator()` echoes input. A nil evaluator reports an error rather than panicking. |
 | `Resetter` | Optional interface an evaluator implements; `:reset` calls `Reset()` to clear language-session state before the component clears its own transcript, history, and submissions. |
-| `Completer` | `func(mode, input string, cursorPos int) ([]Candidate, int)` for Tab completion. Colon-command completion runs before this. |
+| `Completer` | `func(mode, input string, cursorPos int) ([]Candidate, int)` for completion: inline Tab insertion in compact view, ranked candidates in the full-view completion popup. Colon-command completion runs before this. |
 | `Modes` | Switchable `repl.Mode` entries (`Name`, `Aliases`, `Prompt`, `ContinuationPrompt`, `PromptColor`). The first is the default; empty means single-mode with `Prompt`. |
 | `Prompt`, `ContinuationPrompt` | Single-mode prompts. Defaults to `> `; continuation defaults to the prompt. |
 | `Banner` | Optional text appended once at startup. |
@@ -209,7 +210,10 @@ error renders in the error style and still fires the `submit` hook with
 - `SetViewMode(mode)` and `ViewMode()` control compact/full view;
   `SetViewMode(ViewCompact)` also closes the browser panel.
 - `SetHistory`/`History`, `SetStyles`/`Styles`, `Submissions`, and `Echoes`
-  expose session state for hosts and tests.
+  expose session state for hosts and tests. `Styles` includes `Completion`,
+  `CompletionSelected`, and `CompletionKind` for the full-view popup; a zero
+  `Styles` value remains safe and falls back to plain text with the `>`
+  selection marker.
 - `Commands()`, `HUD()`, `Hooks()`, `Keymaps()`, and `Browser()` return the
   component's registries; `RegisterCommand` and `RegisterKeymap` are runtime
   registration conveniences.
@@ -238,14 +242,63 @@ completion:
   scores keep the deterministic source order (Lua globals/members are sorted
   alphabetically first; commands, modes, and models keep registration/catalog
   order). An empty query lists all candidates in that source order.
-- The component replaces only the token range from the completer's
-  `prefixStart` to the cursor, so surrounding input and cursor position are
-  preserved. A single candidate inserts immediately; multiple candidates cycle
-  forward on subsequent `Tab` presses and backward on `Shift+Tab`; no match
-  leaves input unchanged.
-
 `repl.RankCandidates(query, candidates, foldCase)` exposes the same
 matching/ranking helper for custom `CommandCompleter` implementations.
+
+#### Compact inline completion
+
+Compact view keeps its inline completion behaviour unchanged. `Tab` computes
+candidates for the current token and replaces only the token range from the
+completer's `prefixStart` to the cursor, so surrounding input and cursor
+position are preserved. A single candidate inserts immediately; multiple
+candidates cycle forward on subsequent `Tab` presses and backward on
+`Shift+Tab`; no match leaves input unchanged. Compact mode never renders the
+completion popup.
+
+#### Full-view completion popup
+
+Full view uses an IDE-style completion popup: typing a completable token
+computes ranked candidates and opens the popup over the transcript with the best
+candidate highlighted, without mutating the input line. Colon-command completion
+keeps the command registry's own candidate order and per-surface case rules
+(including case-sensitive `:models` matching), while evaluator-completer
+candidates are ranked case-sensitively with `RankCandidates`. Candidate rows
+show `Candidate.Display` (falling back to `Candidate.Text`) plus an optional
+`[kind]` label. The visible window is bounded to at most eight content rows and
+fits within the transcript rows above the input (omitted when the viewport has
+no room for the bordered popup), scrolls around the highlighted selection, and
+shows `↑ N above · ↓ N below` overflow indicators when candidates do not fit. The popup is declared in `default_layout.xml` as a
+`<popup>` overlay anchored above `input` with `width="fill"`, `max-height="10"`,
+and a rounded border; candidate rows are supplied through
+`LayoutContent.Slots["completion"]`. Because the layout composites popups after
+flow layout, showing the popup overlays transcript rows without shifting,
+clipping, or reflowing the transcript, input line, or footer positions; when no
+candidates are visible the slot is empty and the popup is omitted entirely.
+
+The popup is suppressed and cleared for empty input, a bare leading colon or
+other empty token, no matches, reverse history search, an open browser panel,
+a blurred/unfocused component, and compact mode. It is also cleared on
+acceptance or dismissal, submission, `:reset`, view switches
+(`Ctrl+O`/`SetViewMode`), focus blur, `SetHistory`, mode changes, window
+resizes, and shutdown, so no stale candidates survive lifecycle transitions.
+
+Keys while the full-view popup is open:
+
+- `Tab` cycles the highlight forward and `Shift+Tab` backward; `Up` and `Down`
+also cycle the highlight (wrapping deterministically) while the popup is open.
+  With the popup closed, `Up`/`Down` walk command history as usual.
+- `Enter` accepts the highlighted candidate by replacing the token span from
+  `prefixStart` to the cursor, moves the cursor after the inserted text, closes
+  the popup, and does **not** submit. A second `Enter` submits normally through
+  the regular submission path.
+- `Esc` dismisses the popup without changing the input; a further `Esc` while
+  it is already closed is a no-op and does not reopen it. Typing or backspace
+  continues normal text editing and recomputes candidates; when the popup is
+  closed or dismissed, `Tab` (or `Shift+Tab`) reopens it with the best candidate
+  highlighted whenever candidates exist.
+- Custom keymaps still dispatch before built-in controls, so a registered
+  `tab`, `enter`, or `esc` keymap wins over popup navigation and clears the
+  stale popup state.
 
 ## Colon commands
 
@@ -407,18 +460,21 @@ text input; a registered keymap wins first.
 
 | Key | Compact | Full view |
 |---|---|---|
-| `Ctrl+O` | Expand to the full markup layout/HUD | Return to compact (closes the browser panel) |
-| `Ctrl+B` | No-op | Open/close the hidden model/action browser panel |
-| `Ctrl+R` | Enter reverse incremental history search | Same |
-| `Tab` / `Shift+Tab` | Complete / cycle forward and backward | Same |
-| `Up` / `Down` | Walk history | Walk history when the browser is closed; move the browser cursor when it is open |
-| `Enter` | Submit colon command or evaluator line | Same when the browser is closed; toggle the selected model when it is open |
+| `Ctrl+O` | Expand to the full markup layout/HUD | Return to compact (closes the browser panel and completion popup) |
+| `Ctrl+B` | No-op | Open/close the hidden model/action browser panel (suppresses completion popup) |
+| `Ctrl+R` | Enter reverse incremental history search | Same (clears the completion popup) |
+| `Tab` / `Shift+Tab` | Complete inline / cycle forward and backward | Open completion popup / cycle highlighted candidate forward and backward without mutating input |
+| `Up` / `Down` | Walk history | Cycle completion popup candidates while open; walk history when closed and the browser is closed; move the browser cursor when the browser is open |
+| `Enter` | Submit colon command or evaluator line | Accept highlighted completion candidate without submitting when popup open; otherwise submit when browser closed; toggle the selected model when browser open |
+| `Esc` | Cancel history search | Dismiss completion popup or cancel search without changing input; close browser panel when open |
 | `Ctrl+C` | Abort continuation buffer, otherwise quit | Same |
 | `Ctrl+D` | Quit cleanly and emit `shutdown` | Same |
 
-The full-view footer keyhints change with panel state: closed shows
-`Ctrl+O compact  Ctrl+B models  Ctrl+R search  Tab complete  Ctrl+D quit  : commands`; open
-shows `↑/↓ select  ←/→ collapse/expand  Enter toggle  Esc close  Ctrl+B hide`.
+The full-view footer keyhints follow component state: closed shows
+`Ctrl+O compact  Ctrl+B models  Ctrl+R search  Tab complete  Ctrl+D quit  : commands`;
+with the completion popup open they show
+`Tab/↑/↓ select  Enter accept  Esc dismiss  Ctrl+O compact`; with the browser panel open they show
+`↑/↓ select  ←/→ collapse/expand  Enter toggle  Esc close  Ctrl+B hide`.
 `:keys` (alias `:keymaps`) lists these built-in controls alongside lexically
 sorted registered keymap keys; a registered keymap still wins over a built-in
 key at dispatch time. A custom layout renders keyhints only if it includes a
@@ -447,7 +503,8 @@ match position, and the matching entry; compact and full views both render it.
   aborting the continuation buffer; a following `Ctrl+C` keeps its normal
   behaviour.
 - `Ctrl+O` still toggles compact/full view while search is active. Entering
-  search breaks any active completion cycle, and other keys are ignored during
+  search breaks any active completion cycle and closes the full-view completion
+  popup (which never renders during search); other keys are ignored during
   search so evaluation, continuation, and panel state stay intact; `Ctrl+D`
   still quits and emits `shutdown`.
 - Search state is cleared by accepting or cancelling, `:reset` (or any
@@ -474,8 +531,9 @@ Nothing is read while the panel is hidden or in compact mode by rendering; the
 
 Panel navigation in full view:
 
-- `Ctrl+B` toggles open/closed. Opening resets the cursor to the first row and
-  expands every model.
+- `Ctrl+B` toggles open/closed. Opening resets the cursor to the first row,
+  expands every model, and clears any open completion popup; the popup stays
+  suppressed while the panel is open.
 - `Up`/`Down` move the selection without wrapping, clamped to the rows.
 - `Left` collapses the selected model; `Right` expands it.
 - `Enter` toggles the selected model's collapsed state.
@@ -538,14 +596,21 @@ Full view renders `Options.Layout` (or `repl.DefaultLayout()`) through
   <footer>
     <keyhints id="keyhints" width="fill" height="1"/>
   </footer>
+  <popup id="completion" anchor="input" placement="above" align="start"
+         width="fill" max-height="10" border="rounded">
+    <slot name="completion"/>
+  </popup>
 </screen>
 ```
 
 The component supplies inline-markup content by component id:
 `hud`, `transcript`, `input`, `browser`/`panel`, `repl`/`console` (combined
-transcript plus input), and `keyhints`. Hosts can pass a parsed custom layout
-with `Options.Layout`. The DSL, static attributes, tags, slots, rendering
-rules, and inline markup compatibility are documented in [[TUI and markup]].
+transcript plus input), and `keyhints`, plus `LayoutContent.Slots["completion"]`
+for the full-view completion popup rows. Hosts can pass a parsed custom layout
+with `Options.Layout`; a custom layout without the `completion` popup or slot
+simply omits the overlay. The DSL, static attributes, tags, slots, popup
+rendering rules, and inline markup compatibility are documented in
+[[TUI and markup]].
 Sharing the TUI layout with the HTML/Markdown/web pipeline remains a future
 investigation; the REPL uses this purpose-built DSL today.
 

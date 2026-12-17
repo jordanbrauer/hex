@@ -21,6 +21,7 @@ type historySearch struct {
 // beginHistorySearch enters reverse incremental history search over the
 // component's in-memory history, preserving the pre-search input for cancel.
 func (m *Model) beginHistorySearch() {
+	m.resetCompletionMenu()
 	m.search = historySearch{
 		active:         true,
 		originalInput:  m.input.Value(),

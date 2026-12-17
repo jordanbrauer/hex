@@ -894,7 +894,9 @@ registered by framework and consumer providers is available
 via require(). The default view is a compact inline prompt;
 Ctrl+O toggles the full-screen layout and HUD, Ctrl+B toggles
 the hidden model/action browser panel in full view, and Ctrl+R
-searches command history in reverse.
+searches command history in reverse. In full view, typing a
+completable token opens a completion popup (Tab/Shift+Tab or
+Up/Down select, Enter accepts, Esc dismisses).
 
 Exit with Ctrl+D, "exit", or "quit".
 

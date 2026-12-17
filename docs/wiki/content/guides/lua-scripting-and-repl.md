@@ -197,8 +197,10 @@ The app logs `db/provider: ready driver=sqlite` as it boots before the prompt.
 |---|---|
 | `Ctrl+O` | Toggle between compact and the full-screen layout + HUD |
 | `Ctrl+B` | Open/close the hidden model/action browser in full view |
-| `Tab` / `Shift+Tab` | Fuzzy-complete globals, table members, colon commands, `:mode` arguments, and `:models` model names |
-| `Up` / `Down` | Walk session history |
+| `Tab` / `Shift+Tab` | Compact: fuzzy-complete inline. Full view: open the completion popup / cycle the highlighted candidate |
+| `Up` / `Down` | Cycle the full-view completion popup while open; otherwise walk session history |
+| `Enter` | Full view with popup open: accept the highlighted candidate without submitting (a second `Enter` submits) |
+| `Esc` | Dismiss the full-view completion popup without changing input |
 | `:help [command]` | List every colon command |
 | `:mode [name]` | Show or switch the active language |
 | `:env` | Show app, environment, mode, view/panel state, and catalog counts |
@@ -210,8 +212,14 @@ The app logs `db/provider: ready driver=sqlite` as it boots before the prompt.
 | `:quit` (or `:q`, `Ctrl+D`) | Exit cleanly |
 
 Completion matches exact names and prefixes first, then middle-of-word
-substrings and subsequences; `Tab` inserts the best match and further
-`Tab`/`Shift+Tab` presses cycle through candidates.
+substrings and subsequences. In compact view `Tab` inserts the best match and
+further `Tab`/`Shift+Tab` presses cycle through candidates inline. In full view,
+typing a completable token opens an IDE-style popup over the transcript with the
+best candidate highlighted; `Tab`/`Shift+Tab` and `Up`/`Down` move the highlight,
+`Enter` accepts the highlighted candidate into the input without submitting, and
+`Esc` dismisses the popup without changing the input. The popup is suppressed
+for empty/no-match tokens, history search, the open browser panel, blurred
+focus, and compact mode.
 
 Modes switch **only through `:mode`**; typing `t`, `l`, `f`, or Backspace at an
 empty prompt inserts text like any other key. The mode resolves in this order:

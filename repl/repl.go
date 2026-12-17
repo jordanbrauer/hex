@@ -218,11 +218,14 @@ type Options struct {
 
 // Styles groups the lipgloss styles the component uses.
 type Styles struct {
-	Prompt lipgloss.Style
-	Input  lipgloss.Style
-	Output lipgloss.Style
-	Error  lipgloss.Style
-	Banner lipgloss.Style
+	Prompt             lipgloss.Style
+	Input              lipgloss.Style
+	Output             lipgloss.Style
+	Error              lipgloss.Style
+	Banner             lipgloss.Style
+	Completion         lipgloss.Style
+	CompletionSelected lipgloss.Style
+	CompletionKind     lipgloss.Style
 }
 
 // DefaultStyles returns hex's default palette, tuned for readability against
@@ -239,6 +242,11 @@ func DefaultStyles() Styles {
 			Foreground(lipgloss.AdaptiveColor{Light: "#B00020", Dark: "#FF6B6B"}),
 		Banner: lipgloss.NewStyle().
 			Foreground(lipgloss.AdaptiveColor{Light: "#666666", Dark: "#888888"}),
+		Completion: lipgloss.NewStyle(),
+		CompletionSelected: lipgloss.NewStyle().
+			Bold(true).
+			Reverse(true),
+		CompletionKind: lipgloss.NewStyle().Faint(true),
 	}
 }
 
@@ -275,6 +283,9 @@ type Model struct {
 	completionIdx     int
 	completionStart   int
 	completionCurrent string
+
+	// Full-view IDE-style completion popup state.
+	completionMenu completionMenu
 
 	// transcript holds styled rendered entries (banner, echoes, output,
 	// errors, command output); submissions tracks evaluated lines.
@@ -413,8 +424,6 @@ func (m Model) Init() tea.Cmd {
 // Update handles messages: key presses (submit, history navigation, completion,
 // view toggle, exit), window-size updates, and forwards the rest to the
 // textinput when focused.
-//
-//nolint:gocognit,funlen // Bubble Tea's message protocol: one flat case per msg kind — the switch is the API surface, not tangled logic.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !m.started {
 		m.started = true
@@ -432,6 +441,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.resetHistorySearch()
+		m.resetCompletionMenu()
 
 		return m, nil
 
@@ -440,135 +450,219 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		// Any key that isn't Tab / Shift+Tab breaks a completion cycle.
+		// Any key that isn't Tab / Shift+Tab breaks a compact completion cycle.
 		if msg.Type != tea.KeyTab && msg.Type != tea.KeyShiftTab {
 			m.resetCompletion()
 		}
 
-		if handler, ok := m.keymaps.Lookup(keyNameForMsg(msg)); ok {
-			result := handler(m.commandContext())
-			if m.applyCommandResult(result) {
-				return m, tea.Quit
-			}
-
-			return m, nil
-		}
-
-		if m.search.active {
-			return m.handleHistorySearchKey(msg)
-		}
-
-		if m.viewMode == ViewFull && m.panelOpen {
-			switch msg.Type {
-			case tea.KeyUp:
-				m.moveBrowserCursor(-1)
-
-				return m, nil
-			case tea.KeyDown:
-				m.moveBrowserCursor(1)
-
-				return m, nil
-			case tea.KeyLeft:
-				m.setSelectedModelExpanded(false)
-
-				return m, nil
-			case tea.KeyRight:
-				m.setSelectedModelExpanded(true)
-
-				return m, nil
-			case tea.KeyEsc:
-				m.closeBrowserPanel()
-
-				return m, nil
-			}
-		}
-
-		switch msg.Type {
-		case tea.KeyCtrlR:
-			m.beginHistorySearch()
-
-			return m, nil
-
-		case tea.KeyCtrlO:
-			return m.toggleView()
-
-		case tea.KeyCtrlB:
-			if m.viewMode == ViewFull {
-				m.toggleBrowserPanel()
-			}
-
-			return m, nil
-
-		case tea.KeyCtrlC:
-			// Ctrl+C in continuation mode aborts the pending buffer; outside
-			// continuation it quits.
-			if m.inContinuation {
-				m.inContinuation = false
-				m.continuationBuffer = nil
-				m.input.SetValue("")
-
-				return m, nil
-			}
-
-			m.emitShutdown()
-
-			return m, tea.Quit
-
-		case tea.KeyCtrlD:
-			m.emitShutdown()
-
-			return m, tea.Quit
-
-		case tea.KeyEnter:
-			if m.viewMode == ViewFull && m.panelOpen {
-				m.toggleSelectedModel()
-
-				return m, nil
-			}
-
-			return m.handleEnter()
-
-		case tea.KeyUp:
-			m.navigateHistory(-1)
-
-			return m, nil
-
-		case tea.KeyDown:
-			m.navigateHistory(1)
-
-			return m, nil
-
-		case tea.KeyTab:
-			if m.completionActive {
-				m.cycleCompletion(1)
-
-				return m, nil
-			}
-
-			m.beginCompletion()
-
-			return m, nil
-
-		case tea.KeyShiftTab:
-			if !m.completionActive {
-				break
-			}
-
-			m.cycleCompletion(-1)
-
-			return m, nil
+		if model, cmd, handled := m.handleKey(msg); handled {
+			return model, cmd
 		}
 	}
 
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 
+	if _, ok := msg.(tea.KeyMsg); ok && m.viewMode == ViewFull {
+		m.recomputeCompletionMenu()
+	}
+
 	return m, cmd
+}
+
+// handleKey dispatches one focused key message through keymaps, history search,
+// the browser panel, and the component's built-in controls. handled is false
+// when the key should fall through to the text input.
+func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+	if handler, ok := m.keymaps.Lookup(keyNameForMsg(msg)); ok {
+		m.resetCompletionMenu()
+
+		result := handler(m.commandContext())
+		if m.applyCommandResult(result) {
+			return m, tea.Quit, true
+		}
+
+		return m, nil, true
+	}
+
+	if m.search.active {
+		m.resetCompletionMenu()
+		model, cmd := m.handleHistorySearchKey(msg)
+
+		return model, cmd, true
+	}
+
+	if m.viewMode == ViewFull && m.panelOpen && m.handlePanelKey(msg) {
+		return m, nil, true
+	}
+
+	return m.handleControlKey(msg)
+}
+
+// handlePanelKey applies full-view browser panel navigation keys and reports
+// whether msg was consumed by the panel.
+func (m *Model) handlePanelKey(msg tea.KeyMsg) bool {
+	switch msg.Type {
+	case tea.KeyUp:
+		m.moveBrowserCursor(-1)
+	case tea.KeyDown:
+		m.moveBrowserCursor(1)
+	case tea.KeyLeft:
+		m.setSelectedModelExpanded(false)
+	case tea.KeyRight:
+		m.setSelectedModelExpanded(true)
+	case tea.KeyEsc:
+		m.closeBrowserPanel()
+	default:
+		return false
+	}
+
+	return true
+}
+
+// handleControlKey handles view, search, submission, continuation, and exit
+// control keys before delegating history and completion navigation.
+func (m Model) handleControlKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+	switch msg.Type {
+	case tea.KeyCtrlR:
+		m.resetCompletionMenu()
+		m.beginHistorySearch()
+
+		return m, nil, true
+
+	case tea.KeyCtrlO:
+		m.resetCompletionMenu()
+		model, cmd := m.toggleView()
+
+		return model, cmd, true
+
+	case tea.KeyCtrlB:
+		m.resetCompletionMenu()
+
+		if m.viewMode == ViewFull {
+			m.toggleBrowserPanel()
+		}
+
+		return m, nil, true
+
+	case tea.KeyCtrlC:
+		// Ctrl+C in continuation mode aborts the pending buffer; outside
+		// continuation it quits.
+		if m.inContinuation {
+			m.inContinuation = false
+			m.continuationBuffer = nil
+			m.input.SetValue("")
+			m.resetCompletionMenu()
+
+			return m, nil, true
+		}
+
+		m.emitShutdown()
+
+		return m, tea.Quit, true
+
+	case tea.KeyCtrlD:
+		m.emitShutdown()
+
+		return m, tea.Quit, true
+
+	case tea.KeyEnter:
+		if m.viewMode == ViewFull && m.panelOpen {
+			m.toggleSelectedModel()
+
+			return m, nil, true
+		}
+
+		if m.viewMode == ViewFull && m.completionMenu.active {
+			m.acceptCompletionMenu()
+
+			return m, nil, true
+		}
+
+		model, cmd := m.handleEnter()
+
+		return model, cmd, true
+	}
+
+	return m.handleCompletionKey(msg)
+}
+
+// handleCompletionKey handles history/completion navigation keys. handled is
+// false when the key is not a component control and should reach the text
+// input.
+func (m Model) handleCompletionKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+	switch msg.Type {
+	case tea.KeyUp:
+		if m.viewMode == ViewFull && m.completionMenu.active {
+			m.cycleCompletionMenu(-1)
+
+			return m, nil, true
+		}
+
+		m.resetCompletionMenu()
+		m.navigateHistory(-1)
+
+		return m, nil, true
+
+	case tea.KeyDown:
+		if m.viewMode == ViewFull && m.completionMenu.active {
+			m.cycleCompletionMenu(1)
+
+			return m, nil, true
+		}
+
+		m.resetCompletionMenu()
+		m.navigateHistory(1)
+
+		return m, nil, true
+
+	case tea.KeyTab:
+		if m.viewMode == ViewFull {
+			m.handleCompletionTab(1)
+
+			return m, nil, true
+		}
+
+		if m.completionActive {
+			m.cycleCompletion(1)
+
+			return m, nil, true
+		}
+
+		m.beginCompletion()
+
+		return m, nil, true
+
+	case tea.KeyShiftTab:
+		if m.viewMode == ViewFull {
+			m.handleCompletionTab(-1)
+
+			return m, nil, true
+		}
+
+		if !m.completionActive {
+			return m, nil, false
+		}
+
+		m.cycleCompletion(-1)
+
+		return m, nil, true
+
+	case tea.KeyEsc:
+		if m.viewMode == ViewFull {
+			m.resetCompletionMenu()
+
+			return m, nil, true
+		}
+	}
+
+	return m, nil, false
 }
 
 // handleEnter submits the current input as a colon command or evaluator line.
 func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 	m.resetHistorySearch()
+	m.resetCompletionMenu()
 
 	line := m.input.Value()
 	m.input.SetValue("")
@@ -643,6 +737,8 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 
 // toggleView switches between compact and full views.
 func (m Model) toggleView() (tea.Model, tea.Cmd) {
+	m.resetCompletionMenu()
+
 	if m.viewMode == ViewFull {
 		m.viewMode = ViewCompact
 		m.panelOpen = false
@@ -778,6 +874,9 @@ func (m Model) renderFullView() string {
 			"console":    strings.Join(combined, "\n"),
 			"keyhints":   m.renderKeyhints(),
 		},
+		Slots: map[string]string{
+			"completion": m.renderCompletionMenu(),
+		},
 	}
 
 	layout := m.layout
@@ -858,6 +957,7 @@ func (m *Model) setMode(idx int) {
 	}
 
 	m.modeIdx = idx
+	m.resetCompletionMenu()
 	m.appendHookErrors(m.hooks.Emit(EventModeChange, HookEvent{Mode: m.currentModeName()}))
 	m.invalidateHUD()
 }
@@ -905,6 +1005,7 @@ func (m *Model) emitShutdown() {
 
 	m.shutdown = true
 	m.resetHistorySearch()
+	m.resetCompletionMenu()
 	m.appendHookErrors(m.hooks.Emit(EventShutdown, HookEvent{Mode: m.currentModeName()}))
 }
 
@@ -981,12 +1082,14 @@ func (m *Model) resetSession() {
 	m.panelCursor = 0
 	m.collapsedModels = nil
 	m.resetCompletion()
+	m.resetCompletionMenu()
 	m.resetHistorySearch()
 }
 
 // Focus gives the component keyboard focus and starts the cursor blink.
 func (m *Model) Focus() tea.Cmd {
 	m.focused = true
+	m.resetCompletionMenu()
 
 	return m.input.Focus()
 }
@@ -996,6 +1099,7 @@ func (m *Model) Focus() tea.Cmd {
 func (m *Model) Blur() {
 	m.focused = false
 	m.input.Blur()
+	m.resetCompletionMenu()
 	m.resetHistorySearch()
 }
 
@@ -1018,6 +1122,7 @@ func (m Model) SetViewMode(mode ViewMode) Model {
 	}
 
 	m.viewMode = mode
+	m.resetCompletionMenu()
 
 	return m
 }
@@ -1117,17 +1222,27 @@ func (m *Model) beginCompletion() {
 // complete routes colon input to the command registry and everything else to
 // the configured evaluator completer.
 func (m *Model) complete(input string, cursor int) ([]Candidate, int) {
+	candidates, start, _ := m.completeDetailed(input, cursor)
+
+	return candidates, start
+}
+
+// completeDetailed is complete plus whether the colon-command registry handled
+// the input instead of the evaluator completer.
+func (m *Model) completeDetailed(input string, cursor int) ([]Candidate, int, bool) {
 	if m.commands != nil {
 		if cands, start, handled := m.commands.Complete(m.commandContext(), input, cursor); handled {
-			return cands, start
+			return cands, start, true
 		}
 	}
 
 	if m.completer == nil {
-		return nil, 0
+		return nil, 0, false
 	}
 
-	return m.completer(m.currentModeName(), input, cursor)
+	candidates, start := m.completer(m.currentModeName(), input, cursor)
+
+	return candidates, start, false
 }
 
 // cycleCompletion advances or reverses through the active candidates.
@@ -1172,6 +1287,8 @@ func (m *Model) pushHistory(line string) {
 
 // navigateHistory moves through the history buffer.
 func (m *Model) navigateHistory(delta int) {
+	m.resetCompletionMenu()
+
 	if len(m.history) == 0 {
 		return
 	}
@@ -1228,6 +1345,7 @@ func (m Model) History() []string {
 func (m Model) SetHistory(h []string) Model {
 	m.history = append([]string(nil), h...)
 	m.historyIdx = -1
+	m.resetCompletionMenu()
 	m.resetHistorySearch()
 
 	return m

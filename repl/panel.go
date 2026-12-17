@@ -53,6 +53,8 @@ func (m Model) clampedBrowserCursor(rows []browserRow) int {
 // toggleBrowserPanel shows or hides the browser panel. Opening resets the
 // selection to the first row and expands every model.
 func (m *Model) toggleBrowserPanel() {
+	m.resetCompletionMenu()
+
 	if m.panelOpen {
 		m.closeBrowserPanel()
 
@@ -67,6 +69,7 @@ func (m *Model) toggleBrowserPanel() {
 // closeBrowserPanel hides the browser panel.
 func (m *Model) closeBrowserPanel() {
 	m.panelOpen = false
+	m.resetCompletionMenu()
 }
 
 // moveBrowserCursor moves the panel selection by delta rows without wrapping.
@@ -247,6 +250,10 @@ func (m Model) renderBrowserRow(row browserRow, selected bool) string {
 func (m Model) renderKeyhints() string {
 	if m.panelOpen && m.viewMode == ViewFull {
 		return "<bold>↑/↓</bold> select  <bold>←/→</bold> collapse/expand  <bold>Enter</bold> toggle  <bold>Esc</bold> close  <bold>Ctrl+B</bold> hide"
+	}
+
+	if m.viewMode == ViewFull && m.completionMenu.active {
+		return "<bold>Tab/↑/↓</bold> select  <bold>Enter</bold> accept  <bold>Esc</bold> dismiss  <bold>Ctrl+O</bold> compact"
 	}
 
 	return "<bold>Ctrl+O</bold> compact  <bold>Ctrl+B</bold> models  <bold>Ctrl+R</bold> search  <bold>Tab</bold> complete  <bold>Ctrl+D</bold> quit  <bold>:</bold> commands"

@@ -10,4 +10,7 @@
   <footer>
     <keyhints id="keyhints" width="fill" height="1"/>
   </footer>
+  <popup id="completion" anchor="input" placement="above" align="start" width="fill" max-height="10" border="rounded">
+    <slot name="completion"/>
+  </popup>
 </screen>

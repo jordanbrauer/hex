@@ -206,12 +206,15 @@ these markers** — they are how **hex**(1) finds where to register new code.
 
 `hex/repl` is the first-class console surface and an embeddable Bubble Tea
 component. The default view is a compact transcript/prompt/input prompt; `Ctrl+O`
-toggles the full-screen markup layout and HUD, and `Ctrl+B` toggles the hidden
-model/action browser panel in full view. Colon commands replace dot-commands and
+toggles the full-screen markup layout and HUD, `Ctrl+B` toggles the hidden
+model/action browser panel in full view, and typing a completable token in full
+view opens a completion popup anchored above the input (`Tab`/`Shift+Tab` or
+`Up`/`Down` selects, `Enter` accepts without submitting, `Esc` dismisses; compact
+`Tab` completion stays inline). Colon commands replace dot-commands and
 activator keys: `:help`, `:mode <teal|tl|lua|fennel|fnl>` (the only way to switch
 mode interactively), `:env`, `:reset`, and `:quit` (`:q`). The footer keyhints
-show the available keys (`Tab` completion, `Ctrl+D` quit, and panel keys when
-open).
+show the available keys (`Tab` completion, `Ctrl+D` quit, completion-popup keys
+while it is open, and panel keys when open).
 
 Generated apps wire the provider explicitly: `app/provider/repl.go` returns
 `repl/provider.Repl()`, `app/boot.go` registers `provider.Repl()` last so Boot

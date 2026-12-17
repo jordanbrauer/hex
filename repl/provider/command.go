@@ -46,7 +46,9 @@ func Command(app *hex.App) *cobra.Command {
 			"via require(). The default view is a compact inline prompt;\n" +
 			"Ctrl+O toggles the full-screen layout and HUD, Ctrl+B toggles\n" +
 			"the hidden model/action browser panel in full view, and Ctrl+R\n" +
-			"searches command history in reverse.\n\n" +
+			"searches command history in reverse. In full view, typing a\n" +
+			"completable token opens a completion popup (Tab/Shift+Tab or\n" +
+			"Up/Down select, Enter accepts, Esc dismisses).\n\n" +
 			"Exit with Ctrl+D, \"exit\", or \"quit\".",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
