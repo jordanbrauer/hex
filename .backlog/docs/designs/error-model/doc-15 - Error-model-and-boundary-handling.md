@@ -317,25 +317,27 @@ model catalog (doc-13); the `errors` module is a fixed descriptor.
 - No untrusted-Lua sandboxing; trusted-Lua policy from decision-6 stays intact.
 - No string parsing of error text anywhere in framework logic.
 
-## 9. Implementation slices (suggested taskout)
+## 9. Taskout (milestone `m-19`)
 
-1. **Canonical error contract** — `hex/errors` kind helpers, immutable
-   definitions/sentinels, attrs/fields/templates, visibility/retryable,
+1. **TASK-218 — canonical error contract** — `hex/errors` kind helpers,
+   immutable definitions/sentinels, attrs/fields/templates, visibility/retryable,
    envelope/serialization, custom `Coded`/`Fielded` interfaces, helpers/tests.
-2. **Boundary/safety core** — `lua.Environment` safe execution/recovery and
-   canonical Lua↔Go error conversion; safe boundary helper; `bdd/lua`,
-   `repl/lua`, `view/lua`, `site/lua` last-resort recover + mappings; structured
-   Lua error tables/records in `hex/errors/lua` descriptor + generated stub +
-   catalogue/LuaDoc/drift checks.
-3. **HTTP boundary** — shared `web` error middleware/handler + panic recovery +
-   provider mapping/reporter hooks; refactor `model/http` and `site/provider`
-   to reuse normalization/rendering; RFC 9457 tests.
-4. **Other projections** — MCP structured tool errors; REPL/BDD canonical
-   display/logging; model action cross-projection conformance tests; CLI remains
-   bubbling.
-5. **Observability** — log/telemetry error helpers/attributes, correlation,
-   bounded metric conventions, reporter tests; docs/reference for app-defined
-   errors, custom mapping, Lua error API, panic/Lua-limit policy.
+2. **TASK-219 — Lua safety boundaries** — `lua.Environment` safe
+   execution/recovery and canonical Lua↔Go conversion seam; safe boundary
+   helper; `bdd/lua`, `repl/lua`, `view/lua`, `site/lua` last-resort recover and
+   mappings; traceback/report split and serialization rules.
+   **TASK-220 — structured Lua errors module** — `hex/errors/lua` descriptor +
+   generated `errors.d.tl`, error tables/records, Go↔Lua conversion, catalogue/
+   LuaDoc/drift checks.
+3. **TASK-221 — HTTP boundary** — shared `web` error middleware/handler + panic
+   recovery + provider mapping/reporter hooks; refactor `model/http` and
+   `site/provider` to reuse normalization/rendering; RFC 9457 tests.
+4. **TASK-222 — other projections** — MCP structured tool errors; REPL/BDD
+   canonical display/logging; model action cross-projection conformance tests;
+   CLI remains bubbling.
+5. **TASK-223 — observability/docs** — log/telemetry error helpers/attributes,
+   correlation, bounded metric conventions, reporter tests; docs/reference for
+   app-defined errors, custom mapping, Lua error API, panic/Lua-limit policy.
 
 ## 10. Open details for implementation
 
