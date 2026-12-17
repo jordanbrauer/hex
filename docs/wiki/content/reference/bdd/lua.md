@@ -107,8 +107,10 @@ uses the FS root. `WithRoot` overrides the detected root.
   suite-local modules shadow root ones.
 - Pages and actions are plain Lua/Teal/Fennel modules, not framework Go→Lua
   descriptors. Install `hex/webtest/lua` with `WithModules` to drive them over
-  `webtest.Client`; see [[Lua page objects]] for the `require("webtest")`
-  surface, custom page methods, reusable actions, and capability boundary.
+  `webtest.Client`, or `hex/webtest/browser/lua` over a browser driver, without
+  rewriting the fixture; see [[Lua page objects]] for the `require("webtest")`
+  surface, custom page methods, reusable actions, driver selection, and
+  capability boundary.
 - `features/**/*.d.tl` may supply a Teal declaration for a Lua page/action;
   `.tl` page/action modules type-check directly. Teal step files type-check
   against the ambient `Given`/`When`/`Then`/`Step`/`step_options` declarations,

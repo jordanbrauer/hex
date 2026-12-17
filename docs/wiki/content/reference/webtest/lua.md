@@ -1,7 +1,7 @@
 ---
 title: Lua page objects
-summary: "Expose hex/webtest to Lua and Teal as the descriptor-backed webtest module: portable page and element methods over webtest.Client, plain Lua page/action modules loaded from a test-owned fs.FS, and capability-gated browser operations."
-aliases: [webtest/lua, lua webtest, lua page objects, page objects lua, lua acceptance testing]
+summary: "Expose hex/webtest to Lua and Teal as the descriptor-backed webtest module: portable page and element methods over HTTP or browser drivers, plain Lua page/action modules loaded from a test-owned fs.FS, and capability-gated browser operations."
+aliases: [webtest/lua, webtest/browser/lua, browser lua, lua webtest, lua page objects, page objects lua, lua acceptance testing]
 tags: [reference, testing, lua, webtest]
 verified_until: 2027-06-08
 infobox:
@@ -26,7 +26,9 @@ custom methods with ordinary Lua assignment, composes shared action modules,
 and returns `self` so actions and assertions chain. The same page API is the
 seam the [[Browser testing|browser tier]] plugs into through
 `Bindings.Browser`: browser-only operations are capability-gated and report a
-clear unsupported-capability error on HTTP instead of panicking.
+clear unsupported-capability error on HTTP instead of panicking. The
+`hex/webtest/browser/lua` binding supplies that seam for a TASK-97
+`browser.Driver` without changing the `webtest` module or page API.
 
 ## When to use it
 
@@ -88,8 +90,79 @@ required. Every suite still gets a fresh Lua environment closed in
 `t.Cleanup`, and the global `state` table clears before each scenario.
 
 For a suite over a booted hex app, pass `webtest.New(t, app)` as the driver
-instead. `Bindings{Driver: ...}` accepts any `webtest.Driver`; the browser
-adapter additionally sets `Browser`.
+instead. `Bindings{Driver: ...}` accepts any `webtest.Driver`.
+
+### Choose the HTTP or browser driver
+
+Keep one features tree — the same `.feature` files, Lua/Teal steps, pages, and
+actions — and choose the module installation per tier. Portable actions run
+unchanged on both; browser-only methods fail clearly over HTTP and work on the
+browser driver.
+
+HTTP (`hex/webtest/lua` + `*webtest.Client`):
+
+```go
+suites, err := bddlua.LoadFS(t, features,
+	bddlua.WithModules(webtestlua.New(webtestlua.Bindings{Driver: client})),
+)
+```
+
+Browser (`hex/webtest/browser/lua` + `browser.Driver`):
+
+```go
+import (
+	"errors"
+	"os"
+	"testing"
+
+	bddlua "github.com/jordanbrauer/hex/bdd/lua"
+	browserlua "github.com/jordanbrauer/hex/webtest/browser/lua"
+	"github.com/jordanbrauer/hex/webtest/browser/chromedp"
+)
+
+func TestAcceptanceBrowser(t *testing.T) {
+	driver, err := chromedp.New(t, chromedp.WithBaseURL(baseURL))
+	if errors.Is(err, chromedp.ErrBrowserUnavailable) {
+		if os.Getenv("HEX_REQUIRE_BROWSER") == "1" {
+			t.Fatalf("browser required but unavailable: %v", err)
+		}
+		t.Skipf("browser unavailable: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	adapter := browserlua.NewAdapter(driver)
+	t.Cleanup(func() { _ = adapter.Close() })
+
+	suites, err := bddlua.LoadFS(t, features,
+		bddlua.WithModules(adapter.Module()),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, suite := range suites {
+		suite.Run()
+	}
+}
+```
+
+`browserlua.New(browserlua.Bindings{Driver: driver})` is the one-shot spelling
+when `chromedp.New`'s `t.Cleanup` already owns the driver lifecycle.
+`browserlua.NewAdapter(driver)` exposes `Module()`, `Close()` (idempotent;
+closes the driver when it implements `io.Closer`), `Dump()`, `Capabilities()`,
+and `Driver()`. The adapter wraps TASK-97 driver queries so narrowed elements
+keep browser operations, bounds `Dump` to 2048 bytes plus a truncation marker,
+and appends that bounded diagnostic to failed browser interactions.
+
+Both tiers load the same test-owned `fs.FS`: the default consumer layout embeds
+`tests/acceptance/features` only in `_test.go`, while a top-level `features/`
+tree uses `os.DirFS`. Framework loaders never embed acceptance assets and no
+`testdata/` path is required for consumer assets. Tag browser-only scenarios
+`@browser` and ignore that tag on the HTTP run (or keep them in a browser-only
+suite). A missing browser skips cleanly on `chromedp.ErrBrowserUnavailable`;
+CI sets `HEX_REQUIRE_BROWSER=1` so it fails loudly instead.
 
 ## Page objects and reusable actions
 
@@ -224,6 +297,7 @@ page table (and `nil` error) so calls chain; reads return `(value, nil)`.
 | `page:handle_dialog(accept)` | Browser-only `dialogs` capability. |
 | `page:screenshot()` | Browser-only `screenshot` capability; returns PNG bytes as a Lua string. |
 | `page:html()` | Browser-only `html` capability; returns rendered outer HTML. |
+| `page:dump()` | Browser-only bounded diagnostic from `browser.Driver.Dump`; unsupported on HTTP. |
 
 ### Element methods
 
@@ -253,11 +327,24 @@ returns an error wrapping `browser.ErrUnsupportedCapability`, for example:
 webtest.page.wait_for: webtest/browser: unsupported capability: wait_for
 ```
 
+| Capability | Page / element methods | HTTP | Browser (`chromedp`) |
+|---|---|---|---|
+| `wait_for` | `page:wait_for`, `element:wait_for` | Unsupported error | Waits until visible |
+| `interactions` | `page:click`, `element:click`, `element:fill` | Unsupported error | Real browser click/fill |
+| `javascript` | `page:evaluate` | Unsupported error | Evaluates JavaScript (awaiting promises) |
+| `dialogs` | `page:handle_dialog` | Unsupported error | Accepts/dismisses the open dialog |
+| `screenshot` | `page:screenshot` | Unsupported error | PNG viewport bytes |
+| `html` | `page:html`, `element:html` | Unsupported error | Rendered outer HTML |
+| diagnostics | `page:dump` | Unsupported error | Bounded `Dump()` (not a map key) |
+
 A browser-tier binding sets `Bindings.Browser` to a
 `webtestlua.CapabilityDriver` — an interface matching the browser-only half of
 `browser.Driver` (`Capabilities`, `WaitFor`, `Click`, `Evaluate`,
-`HandleDialog`, `Screenshot`, `HTML`). When that seam reports a capability, the
-same page objects and features drive the browser; no page method changes.
+`HandleDialog`, `Screenshot`, `HTML`) — and optionally a
+`webtestlua.DiagnosticsDriver` (`Dump() string`) for `page:dump`. When that seam
+reports a capability, the same page objects and features drive the browser; no
+page method changes. `hex/webtest/browser/lua` implements both interfaces over
+`browser.Driver` and appends its bounded dump to failed browser interactions.
 
 ## Go API
 
@@ -266,7 +353,10 @@ same page objects and features drive the browser; no page method changes.
 | `New(Bindings{}) *lua.Module` | Builds the descriptor; safe with zero bindings for stub generation. |
 | `Bindings{Driver, Browser}` | `Driver` is the `webtest.Driver` transport; `Browser` is the optional `CapabilityDriver` seam. |
 | `CapabilityDriver` | Browser-only capability interface (`Capabilities`, `WaitFor`, `Click`, `Evaluate`, `HandleDialog`, `Screenshot`, `HTML`). |
+| `DiagnosticsDriver` | Optional `Dump() string` extension for `page:dump`; `browser.Driver` satisfies it. |
 | `TypeStub` | Embedded generated Teal stub for `require("webtest")`. |
+| `browserlua.New(Bindings{Driver})` | Browser binding returning the same `webtest` module descriptor over a `browser.Driver`. |
+| `browserlua.NewAdapter(Driver)` | Browser binding with `Module()`, idempotent `Close()`, `Dump()`, `Capabilities()`, `Driver()`. |
 
 ## Failure modes
 
@@ -276,6 +366,9 @@ same page objects and features drive the browser; no page method changes.
 | Wrong argument type | `(nil, "webtest.<fn>: <name>: expected <type>, got <type>")`. |
 | `header` on a non-HTTP driver | `(nil, "webtest...: request headers require the HTTP webtest.Client driver")`. |
 | Browser-only method on HTTP | `(nil, "... webtest/browser: unsupported capability: <name>")`; no panic. |
+| `page:dump` on HTTP or a seam without `Dump` | `(nil, "... webtest/browser: unsupported capability: browser diagnostics")`. |
+| Browser interaction fails | Error preserves the driver error and appends the bounded browser dump (no headers). |
+| No Chrome-family browser installed | `chromedp.ErrBrowserUnavailable`; skip cleanly locally, fail when `HEX_REQUIRE_BROWSER=1`. |
 | Assertion failure on HTTP | Driver reports the last request, status, and bounded body dump; no headers. |
 | Teal step uses the wrong argument type | Compile/load fails against `webtest.d.tl` in-process before scenarios run. |
 | Page/action module missing from the suite FS | `require` fails with the suite loader's path/name message. |
@@ -284,8 +377,11 @@ same page objects and features drive the browser; no page method changes.
 
 - decision-26 — Lua-authored Gherkin steps and page objects
 - ADR: `docs/adr/0026-lua-binding-descriptors.md`
-- GoDoc: [`hex/webtest/lua`](https://pkg.go.dev/github.com/jordanbrauer/hex/webtest/lua)
+- GoDoc: [`hex/webtest/lua`](https://pkg.go.dev/github.com/jordanbrauer/hex/webtest/lua),
+  [`hex/webtest/browser/lua`](https://pkg.go.dev/github.com/jordanbrauer/hex/webtest/browser/lua)
 - Tests: `webtest/lua/lua_test.go`, `webtest/lua/bdd_test.go`,
-  `webtest/lua/stub_test.go`, fixtures in `webtest/lua/testdata/`
+  `webtest/lua/stub_test.go`, `webtest/browser/lua/lua_test.go`,
+  `webtest/browser/lua/bdd_test.go`, `webtest/browser/lua/stub_test.go`,
+  fixtures in `webtest/lua/testdata/` and `webtest/browser/lua/testdata/`
 - Related: [[Web testing]], [[Web acceptance steps]], [[Lua acceptance steps]],
   [[Browser testing]], [[BDD suites]], [[Lua bindings]]

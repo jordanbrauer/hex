@@ -61,10 +61,11 @@
 // which the suite clears before every scenario.
 //
 // Browser-only operations (wait_for, click, evaluate, dialogs, screenshots,
-// and rendered HTML) are capability-gated. The HTTP tier reports them as
-// unsupported capability errors instead of panicking; a browser-tier binding
-// supplies a Bindings.Browser implementation (CapabilityDriver) so the same
-// page objects and feature files run over either transport.
+// rendered HTML, and bounded diagnostics) are capability-gated. The HTTP tier
+// reports them as unsupported capability errors instead of panicking; a
+// browser-tier binding supplies a Bindings.Browser implementation
+// (CapabilityDriver, plus DiagnosticsDriver for page:dump) so the same page
+// objects and feature files run over either transport.
 package lua
 
 import (
@@ -109,6 +110,14 @@ type CapabilityDriver interface {
 	Screenshot() ([]byte, error)
 	// HTML returns the rendered document's outer HTML.
 	HTML() (string, error)
+}
+
+// DiagnosticsDriver is the optional browser-diagnostics extension a
+// CapabilityDriver may implement to expose a bounded failure diagnostic through
+// page:dump. browser.Driver satisfies it through Dump() string.
+type DiagnosticsDriver interface {
+	// Dump returns a bounded diagnostic for the current browser page.
+	Dump() string
 }
 
 // Bindings configures the `webtest` Lua module. New never dereferences a
@@ -235,6 +244,7 @@ func declarePageRecord(m *hexlua.Module) {
 		hexlua.RecordField{Name: "handle_dialog", Type: "function(self: page, accept: boolean): (page, string)"},
 		hexlua.RecordField{Name: "screenshot", Type: "function(self: page): (string, string)"},
 		hexlua.RecordField{Name: "html", Type: "function(self: page): (string, string)"},
+		hexlua.RecordField{Name: "dump", Type: "function(self: page): (string, string)"},
 	)
 }
 

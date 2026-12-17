@@ -148,7 +148,7 @@ func TestNew_descriptorExposesPageObjectSurface(t *testing.T) {
 		"path", "root", "visit", "component", "find", "fill", "submit",
 		"submit_form", "see", "not_see", "current_path", "status", "body",
 		"header", "wait_for", "click", "evaluate", "handle_dialog",
-		"screenshot", "html",
+		"screenshot", "html", "dump",
 	} {
 		if !pageFields[want] {
 			t.Errorf("page record missing field %q", want)

@@ -1,7 +1,7 @@
 ---
 title: Browser testing
 summary: "Drive a real Chrome-family browser over CDP behind the driver-agnostic webtest/browser seam: chromedp options, headless/headed and remote attach, capability-gated browser actions, shared page objects and Gherkin steps, clean skips, diagnostics, and the CI smoke/flake policy."
-aliases: [webtest/browser, webtestbrowser, webtest/browser/chromedp, webtestbddbrowser, chromedp, browser driver, browser acceptance, javascript acceptance]
+aliases: [webtest/browser, webtestbrowser, webtest/browser/chromedp, webtest/browser/lua, webtestbrowserlua, webtestbddbrowser, chromedp, browser driver, browser acceptance, javascript acceptance]
 tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
@@ -142,7 +142,9 @@ instead of failing obscurely.
 `browser.Page` embeds `*webtest.Page` and returns the browser tier from
 `Component`, `Visit`, `Fill`, `Submit`, `SubmitForm`, `See`, `NotSee`, and
 `Find`, while forwarding `WaitFor`, `Click`, `Evaluate`, `Screenshot`, `HTML`,
-and `HandleDialog` to the driver.
+and `HandleDialog` to the driver. `Driver.Dump()` returns a bounded diagnostic
+(path, status, first 2048 bytes of rendered HTML, never headers), also exposed
+to Lua page objects as `page:dump()`.
 
 ## Page objects across tiers
 
@@ -172,7 +174,35 @@ root)` instead; its portable methods behave the same and its `Find` returns a
 browser `Element` with `Click`/`WaitFor`/`Fill`/`HTML`.
 
 The same tier split is exposed to Lua page objects through `hex/webtest/lua`
-and its `CapabilityDriver` seam; see [[Lua page objects]].
+and its `CapabilityDriver` seam, with `hex/webtest/browser/lua` as the browser
+binding:
+
+```go
+driver, err := chromedp.New(t, chromedp.WithBaseURL(baseURL))
+if errors.Is(err, chromedp.ErrBrowserUnavailable) {
+	t.Skip(err)
+}
+if err != nil {
+	t.Fatal(err)
+}
+
+adapter := browserlua.NewAdapter(driver)
+t.Cleanup(func() { _ = adapter.Close() })
+
+suites, err := bddlua.LoadFS(t, features,
+	bddlua.WithModules(adapter.Module()),
+)
+```
+
+`adapter.Module()` installs the same `require("webtest")` page API as the HTTP
+`hex/webtest/lua` binding. Put the same features, Lua global steps, pages, and
+actions over either driver and choose the module installation per tier;
+portable actions need no rewrite, while browser-only methods remain gated by
+the driver's capabilities and return unsupported-capability errors on HTTP.
+`adapter.Close()` is idempotent and closes the driver when it implements
+`io.Closer`; failed browser interactions append the bounded `Dump` diagnostic.
+See [[Lua page objects]] for the capability matrix and driver-selection
+snippet.
 
 ## Gherkin steps
 
@@ -297,10 +327,13 @@ To see the docs smoke scenario fail with artifacts, set
 - ADR: [`docs/adr/0035-webtest-browser-chromedp-adapter.md`](https://github.com/jordanbrauer/hex/blob/main/docs/adr/0035-webtest-browser-chromedp-adapter.md)
 - GoDoc: [`hex/webtest/browser`](https://pkg.go.dev/github.com/jordanbrauer/hex/webtest/browser),
   [`hex/webtest/browser/chromedp`](https://pkg.go.dev/github.com/jordanbrauer/hex/webtest/browser/chromedp),
+  [`hex/webtest/browser/lua`](https://pkg.go.dev/github.com/jordanbrauer/hex/webtest/browser/lua),
   [`hex/webtest/bdd/browser`](https://pkg.go.dev/github.com/jordanbrauer/hex/webtest/bdd/browser),
   [`chromedp/chromedp`](https://pkg.go.dev/github.com/chromedp/chromedp)
 - Tests: `webtest/browser/browser_test.go`,
   `webtest/browser/chromedp/chromedp_test.go`,
+  `webtest/browser/lua/lua_test.go`, `webtest/browser/lua/bdd_test.go`,
+  `webtest/browser/lua/stub_test.go`,
   `webtest/bdd/browser/browser_test.go`, `docs/wiki/smoke_test.go`
 - Related: [[Web testing]], [[Web acceptance steps]], [[Testing a hex app]],
   [[BDD suites]], [[App in tests]]

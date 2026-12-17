@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html>
+<head><title>Browser Fixture</title></head>
+<body>
+<main class="interactions-page">
+  <h1>Browser Fixture</h1>
+  <div class="user-card active">Alice</div>
+  <div class="user-card">Bob</div>
+  <button id="toggle" type="button" data-clicks="0"
+    onclick="document.getElementById('panel').classList.toggle('open'); this.dataset.clicks = String(Number(this.dataset.clicks) + 1); this.setAttribute('aria-pressed', this.dataset.clicks);">Toggle</button>
+  <div id="panel" class="panel">hidden</div>
+  <button id="add-js" type="button"
+    onclick="document.getElementById('list').insertAdjacentHTML('beforeend', '<li class=&quot;js-item&quot;>Added</li>')">Add</button>
+  <ul id="list"><li class="js-item">First</li></ul>
+  <input id="name" name="name" value="">
+  <p id="echo-name" class="echo"></p>
+  <p id="dialog-result" class="dialog-result"></p>
+  <button id="confirm-btn" type="button"
+    onclick="window.__dialogResult = confirm('Proceed?'); document.getElementById('dialog-result').textContent = String(window.__dialogResult);">Confirm</button>
+  <script>
+    document.getElementById('name').addEventListener('input', function (event) {
+      document.getElementById('echo-name').textContent = event.target.value;
+    });
+    window.setTimeout(function () {
+      var el = document.createElement('p');
+      el.className = 'delayed-visible';
+      el.textContent = 'Ready after wait';
+      document.querySelector('main.interactions-page').appendChild(el);
+    }, 200);
+  </script>
+</main>
+</body>
+</html>

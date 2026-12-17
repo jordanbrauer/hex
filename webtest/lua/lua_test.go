@@ -208,6 +208,8 @@ func TestModule_browserCapabilitiesFailClearlyOnHTTP(t *testing.T) {
 		expect_unsupported(v, e, "page.screenshot", "screenshot")
 		v, e = page:html()
 		expect_unsupported(v, e, "page.html", "html")
+		v, e = page:dump()
+		expect_unsupported(v, e, "page.dump", "browser diagnostics")
 
 		local el = page:find("h1")
 		v, e = el:wait_for()
@@ -247,6 +249,8 @@ func TestModule_capabilitySeamDrivesBrowserOperations(t *testing.T) {
 		assert(shot == "PNG" and shot_err == nil, tostring(shot_err))
 		local html, html_err = page:html()
 		assert(html == "<html>rendered</html>" and html_err == nil, tostring(html_err))
+		local dump, dump_err = page:dump()
+		assert(dump == "bounded dump" and dump_err == nil, tostring(dump_err))
 
 		local el = page:find("a")
 		local narrowed, wait_err = el:wait_for()
@@ -266,6 +270,7 @@ func TestModule_capabilitySeamDrivesBrowserOperations(t *testing.T) {
 		"page handle_dialog true",
 		"page screenshot",
 		"page html",
+		"page dump",
 		"element wait_for main a",
 		"element click main a",
 		"element fill main a=value",
@@ -434,6 +439,12 @@ func (d *capabilityTestDriver) HTML() (string, error) {
 	d.calls = append(d.calls, "page html")
 
 	return "<html>rendered</html>", nil
+}
+
+func (d *capabilityTestDriver) Dump() string {
+	d.calls = append(d.calls, "page dump")
+
+	return "bounded dump"
 }
 
 type capabilityTestElement struct {

@@ -706,6 +706,9 @@ A table used by the `webtest` module.
 `html`
 :   `function(self: page): (string, string)`
 
+`dump`
+:   `function(self: page): (string, string)`
+
 ## element
 
 A table used by the `webtest` module.

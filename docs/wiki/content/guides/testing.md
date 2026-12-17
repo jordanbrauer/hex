@@ -688,8 +688,10 @@ suites, err := bddlua.LoadFS(t, features,
 A page module calls `webtest.page(path, root?)`, adds custom methods to the
 plain table, and composes shared action modules; steps store the page in the
 per-scenario `state` table. Browser-only actions are capability-gated and
-return a clear error on HTTP. [[Lua page objects]] documents the API and
-layout.
+return a clear error on HTTP. The same features, steps, pages, and actions run
+over the browser tier by installing `hex/webtest/browser/lua` with a
+`browser.Driver` instead of the HTTP module; [[Lua page objects]] documents
+the driver selection, capability matrix, and cleanup.
 
 ## Write a Gherkin feature with bdd
 

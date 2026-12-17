@@ -66,9 +66,10 @@ acceptance assets: the Go test file embeds `tests/acceptance/features` in
 The portable vocabulary is `visit`, `current_path`, `status`, `body`, `find`,
 `see`, `not_see`, page `fill`/`submit`/`submit_form`, and element assertions.
 Browser-only operations — `wait_for`, `click`, `evaluate`, `handle_dialog`,
-`screenshot`, `html`, and element interactions — are capability-gated: on the
-HTTP tier they return an error naming the missing capability
+`screenshot`, `html`, `dump`, and element interactions — are capability-gated:
+on the HTTP tier they return an error naming the missing capability
 (`webtest/browser: unsupported capability: <name>`) instead of panicking, and
 `capabilities()` reports every name false. A browser-tier binding supplies
-`Bindings.Browser` (the `CapabilityDriver` seam) to enable them on the same
-page objects and features.
+`Bindings.Browser` (the `CapabilityDriver` seam, plus `DiagnosticsDriver` for
+`page:dump`) to enable them on the same page objects and features. The
+browser-tier binding lives in `hex/webtest/browser/lua`.

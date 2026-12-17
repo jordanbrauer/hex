@@ -193,6 +193,7 @@ func installPageHeaderMethod(tbl *glua.LTable, L *glua.LState, h pageHandle) {
 func installPageBrowserMethods(tbl *glua.LTable, L *glua.LState, h pageHandle) {
 	installPageInteractionMethods(tbl, L, h)
 	installPageScriptMethods(tbl, L, h)
+	installPageDiagnosticsMethod(tbl, L, h)
 }
 
 // installPageInteractionMethods adds wait_for and click.
@@ -300,6 +301,20 @@ func installPageScriptMethods(tbl *glua.LTable, L *glua.LState, h pageHandle) {
 		}
 
 		return pushOK(L, glua.LString(html))
+	})
+}
+
+// installPageDiagnosticsMethod adds the browser-only bounded diagnostic dump.
+// The HTTP tier, or a browser seam without Dump, reports an unsupported
+// capability error instead of panicking.
+func installPageDiagnosticsMethod(tbl *glua.LTable, L *glua.LState, h pageHandle) {
+	tableFunc(tbl, L, "dump", func(L *glua.LState) int {
+		dumper, ok := h.bindings.Browser.(DiagnosticsDriver)
+		if h.bindings.Browser == nil || !ok {
+			return pushFail(L, "webtest.page.dump: "+browser.ErrUnsupportedCapability.Error()+": browser diagnostics")
+		}
+
+		return pushOK(L, glua.LString(dumper.Dump()))
 	})
 }
 
