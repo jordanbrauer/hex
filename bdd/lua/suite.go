@@ -1,6 +1,7 @@
 package lua
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/jordanbrauer/hex/bdd"
 	errorslua "github.com/jordanbrauer/hex/errors/lua"
+	"github.com/jordanbrauer/hex/log"
 	loglua "github.com/jordanbrauer/hex/log/lua"
 	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/lua/fennel"
@@ -53,6 +55,7 @@ type Suite struct {
 	patterns    []stepPattern
 	tags        []string
 	ignoredTags []string
+	reporter    log.ErrorReporter
 }
 
 // namedTestingT prefixes gobdd's feature-level subtests with the suite's
@@ -281,6 +284,11 @@ func newSuite(t bdd.TestingT, fsys fs.FS, cfg config, spec suiteSpec) (*Suite, e
 		return nil, errors.New("bdd/lua: WithRunInParallel is not supported: Lua steps share one environment and log capture state")
 	}
 
+	reporter := cfg.reporter
+	if reporter == nil {
+		reporter = log.ReportError
+	}
+
 	s := &Suite{
 		t:               t,
 		name:            spec.name,
@@ -293,6 +301,7 @@ func newSuite(t bdd.TestingT, fsys fs.FS, cfg config, spec suiteSpec) (*Suite, e
 		paramTypes:      defaultParamTypes(),
 		tags:            append([]string(nil), cfg.tags...),
 		ignoredTags:     append([]string(nil), cfg.ignoredTags...),
+		reporter:        reporter,
 	}
 
 	s.env = hexlua.New(cfg.envOptions...)
@@ -416,6 +425,11 @@ func (s *Suite) Close() error {
 // through t.Fatalf before gobdd runs any scenario.
 func (s *Suite) Run() {
 	if err := s.Validate(); err != nil {
+		report := log.NewErrorReport(context.Background(), err)
+		report.LogMessage = "bdd/lua: suite validation failed"
+		report.Operation = "bdd.validate"
+		report.Cause = err
+		s.reporter(context.Background(), report)
 		s.t.Fatalf("%v", err)
 
 		return
@@ -471,6 +485,7 @@ func (s *Suite) registerLuaStep(expr string, fn *glua.LFunction, opts stepOption
 		captures:  captures,
 		docstring: opts.DocString,
 		table:     opts.Table,
+		reporter:  s.reporter,
 	}
 
 	shim, err := step.shim()

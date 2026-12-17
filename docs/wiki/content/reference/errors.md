@@ -1,13 +1,13 @@
 ---
 title: Errors
 summary: "The canonical hex error contract: immutable kind-helper sentinels, typed attributes and templates, structured fields, safe details, visibility and retryability, custom Coded/Fielded errors, and the wire-safe ErrorEnvelope."
-aliases: [errors, hex/errors, error model, error handling, error kinds, error envelope, ErrorEnvelope, FieldError, error catalog, app errors]
+aliases: [errors, hex/errors, error model, error handling, error kinds, error envelope, ErrorEnvelope, FieldError, error catalog, app errors, error reporting, error observability]
 tags: [reference, errors]
 verified_until: 2027-06-17
 infobox:
   package: "`hex/errors`"
   subpackages: "`hex/errors/lua`"
-  related: "[[Validation]], [[Model]], [[Model HTTP and OpenAPI]], [[Logging]], [[Telemetry]], [[HTTP server]], [[Lua runtime]], [[Lua bindings]]"
+  related: "[[Validation]], [[Model]], [[Model HTTP and OpenAPI]], [[Logging]], [[Telemetry]], [[HTTP server]], [[Lua runtime]], [[Lua bindings]], [[Handle and report errors]]"
 ---
 
 # Errors
@@ -23,7 +23,8 @@ and the error-model design doc (`.backlog/docs/designs/error-model/doc-15 - Erro
 The contract is deliberately small: no mandatory registry, no schema DSL, no
 exception hierarchy, and no generated function per application error code.
 Plain `fmt.Errorf` and standard-library errors remain valid and normalize to
-`code=internal`, `kind=internal` at boundaries.
+`code=internal`, `kind=internal` at boundaries. For the task-oriented path from
+domain sentinel to boundary payload, see [[Handle and report errors]].
 
 ## When to use it
 
@@ -331,6 +332,145 @@ fixed hand-written descriptor. Model Lua projections (`hex/model/lua`) remain
 programmatically built descriptors from the model catalog; both use the same
 conversion seam and Teal stub catalogue.
 
+### Panic boundaries, trusted Lua, and serialization limits
+
+- Domain code returns errors; it does not recover panics to hide bugs. Recover
+  happens only at process/transport boundaries: HTTP requests, MCP tool calls,
+  Lua protected calls and stored callbacks, BDD steps, and top-level CLI/runner
+  edges (ADR-0036/doc-15). HTTP, MCP, Lua, BDD, and REPL have canonical panic
+  boundaries today; queue/cron/job handlers currently recover into plain errors
+  or log lines, `hex/events` does not recover subscriber panics, and CLI bubbles
+  errors. Broader event-bus hardening and canonical queue/cron/event reporting
+  remain separate follow-up workstreams.
+- A recovered panic becomes a canonical `internal` error with the generic public
+  message `internal error`. Panic text and stack stay in local logs/reports,
+  never in a public envelope, Lua error table, or metric label.
+- Lua is trusted per decision-6; it is not an untrusted sandbox. Protected
+  calls plus a last-resort recover catch Lua errors, Go callback panics, and
+  escaped panics, but cannot catch infinite loops, OOM, fatal runtime errors, or
+  unsynchronized shared-state corruption. Bound those with execution budgets,
+  process isolation, or owner-loop design.
+- An `*lua.LState` is not goroutine-safe. Access is serialized or owned per
+  environment: REPL uses `invokeMu`, each BDD suite owns a fresh environment,
+  and `view/lua` pools a state per concurrent render. Asynchronous event or
+  actor handlers must not call Lua directly without an owner loop or
+  serialized executor.
+- Raw Lua `error("msg")` and runtime failures have no structured table to
+  preserve: they become canonical internal `lua.raw` / `lua.runtime` errors with
+  the public envelope generic and the Lua traceback retained locally through
+  `lua.TracebackOf` / `lua.Report`. A structured table raised with
+  `errors.raise(err)` keeps its code/kind/message/fields/attrs/details,
+  retryability, and visibility through the Go conversion seam.
+
+## Reporting: logs and telemetry
+
+A boundary reports each error **once** through the canonical reporter. The
+`hex/log` surface is `log.ReportError(ctx, report)` with `log.ErrorReport`
+(aliased from `telemetry.ErrorReport`), `log.NewErrorReport(ctx, err)`,
+`log.Correlation`, `log.Severity` (`SeverityError` default, `SeverityWarn`),
+`log.WithPrincipal`, and `log.PrincipalFromContext`. `log.ReportError` emits one
+structured `hex/log` record and records once through `hex/telemetry`.
+
+```go
+ctx := log.WithPrincipal(context.Background(), "user-42")
+
+report := log.NewErrorReport(ctx, err)
+report.LogMessage = "widget lookup failed"
+report.Operation = "service.widget.get"
+report.Correlation.RequestID = "req-123"
+
+log.ReportError(ctx, report)
+```
+
+`telemetry.RecordError(ctx, report)` is the lower-level telemetry-only helper;
+`telemetry.NewErrorReport(ctx, err)` builds the transport-neutral record and
+captures trace/span/principal correlation from the context. `ErrorReport`
+carries `LogMessage`, `Error`, `Envelope`, `Operation`, `Model`, `Action`,
+`Correlation`, `Severity`, `Recovered`, `Cause`, `Stack`, and `LocalAttrs`
+(boundary-specific log attributes such as status, method, path, source, hook,
+or step).
+
+### Stable structured attributes
+
+| Attribute | Signals | Meaning |
+|---|---|---|
+| `error.code` | log, span, event, metric (`code`) | Stable machine-readable code. |
+| `error.kind` | log, span, event, metric (`kind`) | Bounded kind. |
+| `error.message` | log only | Wire-safe rendered envelope message (generic `internal error` for internal/plain errors). |
+| `error.retryable` | log, span, event | Effective retryability hint. |
+| `error.fields` | log only | Structured validation `FieldError` list. |
+| `error.attrs` | log only | Public structured attributes. |
+| `error.details` | log only | Explicitly public extension details. |
+| `error.operation` | log, span, event, metric (`operation`) | Bounded boundary operation, for example `http.request` or `mcp.tool`. |
+| `error.model`, `error.action` | log, span, event, metric (`model`/`action`) | Model/action context when model-scoped. |
+| `error.recovered` | log, span, event | `true` for a recovered panic. |
+| `error.cause` | log only | Local cause text; never public, span, or metric metadata. |
+| `error.stack` | log only | Local Go stack or Lua traceback; never public, span, or metric metadata. |
+| `request_id`, `trace_id` | log; HTTP `problem+json` correlation | Request/trace correlation; never metric labels or span attributes. |
+| `span_id`, `principal` | log only | Local correlation; never public payloads, metric labels, or span attributes. |
+
+Trace recording is bounded: the active span receives only `error.code`,
+`error.kind`, `error.retryable`, `error.operation`, `error.model`,
+`error.action`, and `error.recovered`, plus a span event named `error` with the
+same bounded attributes. Error severity (`SeverityError`, the default) sets span
+status to error; `SeverityWarn` leaves the span status unset. Messages, fields,
+attributes, details, causes, stacks, and correlation identifiers are never span
+attributes.
+
+Metrics use one counter, `hex.errors`, with bounded labels `code`, `kind`,
+`operation`, `model`, and `action`. High-cardinality values — messages, fields,
+public attrs/details, request IDs, trace/span IDs, principals, causes, stacks,
+or free-form error text — never become metric labels. Libraries and
+applications adding their own error metrics should follow the same rule.
+
+### Public payloads versus local diagnostics
+
+- Wire payloads — HTTP `problem+json` (plus `request_id`/`trace_id`
+  correlation), MCP structured content, and Lua error tables — serialize only
+  the wire-safe `ErrorEnvelope` plus model/action context where the surface has
+  a slot. They never carry `error.cause`, `error.stack`, internal attributes,
+  secrets, or raw Go error strings.
+- Local diagnostic surfaces keep operator detail without widening wire
+  payloads: logs carry `error.message` (the safe envelope message) plus
+  `error.cause`/`error.stack`; BDD failure text intentionally includes its local
+  traceback; the REPL transcript renders the compact `ErrorView` (internal/plain
+  errors keep their locally rendered message text) and omits tracebacks. None
+  copy internal-only attributes into a wire envelope.
+- Traces and metrics stay bounded and redacted: no messages, causes, stacks,
+  attrs/details, or correlation identifiers.
+
+### Boundary wiring and injection
+
+| Boundary | Operation | Reporter hook |
+|---|---|---|
+| HTTP (`hex/web`) | `http.request` | `Options.ErrorReporter`; nil uses `web.DefaultErrorReporter`. |
+| Model MCP projection (`hex/model/mcp`) | `mcp.tool` | `modelmcp.Options.ErrorReporter`; nil uses `log.ReportError`. |
+| REPL (`hex/repl/lua`, `hex/lua/repl`) | `repl.evaluate`, `repl.callback` | default `log.ReportError`. |
+| BDD (`hex/bdd/lua`) | `bdd.step`, `bdd.validate` | `bddlua.WithErrorReporter`; nil uses `log.ReportError`. |
+| Site hook actions (`hex/site/hooks`) | `site.hook` | default `log.ReportError`. |
+| Site preview reload (`hex/site/preview`) | `site.reload` | default `log.ReportError`. |
+
+Setting a custom reporter replaces the default; it is called once per error.
+To keep the default behavior, call `log.ReportError` once from the custom
+reporter (or `web.DefaultErrorReporter(report)` in the HTTP hook) instead of
+adding a second independent logger or telemetry record. Adapters such as
+`hex/model/http`, `hex/site/render`, `hex/view/lua`, and `hex/site/lua`
+normalize, render, or return errors; they do not report independently, so the
+owning boundary reports once.
+
+## Events, queues, and actors
+
+Errors are synchronous control flow and are never delivered through
+`hex/events`. The event bus is a best-effort notification mechanism: `Emit`
+returns the first subscriber error, and `EmitAsync` logs subscriber failures
+without returning them. Durable background work belongs to `hex/queue` and
+`hex/queue/jobs` with retries, backoff, and dead letters. Structured failure
+notifications (`operation.failed`, security/audit/actor lifecycle events) are
+optional observability signals, not error delivery. Event-bus hardening and the
+proposed actor runtime (decision-20) are separate workstreams; a future actor or
+remote surface reuses the serializable `ErrorEnvelope` and boundary reporter
+rather than coupling error semantics to the bus.
+
 ## API summary
 
 | Symbol | Signature | Notes |
@@ -351,6 +491,11 @@ conversion seam and Teal stub catalogue.
 | `NewCatalog`, `Catalog` | optional definition collection | Immutable; no global registry. |
 | `HTTPStatus`, `Is`, `As`, `Unwrap`, `Join` | compatibility helpers | `HTTPStatus` maps kind defaults; `Is`/`As`/`Unwrap`/`Join` passthrough to stdlib. |
 | `hex/errors/lua` | `require("errors")` | Static Lua module: kind helpers, error tables with `:with`/`:wrap`/`__tostring`, `errors.is`, `errors.raise`; generated `errors.d.tl`. |
+| `log.ErrorReport`, `log.Correlation`, `log.Severity` | aliases | Canonical boundary report types from `hex/telemetry`. |
+| `log.NewErrorReport` | `func(context.Context, error) ErrorReport` | Builds a canonical report with envelope, model/action, and context correlation. |
+| `log.ReportError` | `func(context.Context, ErrorReport)` | Logs once through `hex/log` and records once through `hex/telemetry`. |
+| `log.WithPrincipal`, `log.PrincipalFromContext` | context helpers | Attach/read local principal correlation metadata. |
+| `telemetry.NewErrorReport`, `telemetry.RecordError` | report builders/recorders | Transport-neutral report plus bounded span event/attributes and `hex.errors` metric. |
 
 ## Failure modes
 
@@ -364,6 +509,10 @@ conversion seam and Teal stub catalogue.
 | Duplicate code registered in a `Catalog` | First definition wins; registration still immutable. |
 | `EnvelopeOf(nil)` | Zero `ErrorEnvelope{}`. |
 | Custom error embeds/wraps canonical error | It may need to satisfy `Code`/`Fields` or delegate through a named `*errors.Error` field; `errors.As` recognizes interfaces on wrapped chains. |
+| Reporter called for an internal or plain error | Logs `error.message=internal error`, keeps local cause/stack in `error.cause`/`error.stack`, and records only `internal` code/kind plus bounded context on spans/metrics. |
+| Error carries public attrs, fields, details, request ID, trace ID, or principal | Public attrs/fields/details appear in logs and, where the surface supports them, wire envelopes; `request_id`/`trace_id` also appear in HTTP problem correlation; `principal` and `span_id` stay in local logs only. Metrics get only `code`/`kind`/`operation`/`model`/`action`, and spans get only bounded error attributes. |
+| Boundary reports an error twice | Custom reporters replace the default; call `log.ReportError` or `web.DefaultErrorReporter` once, and let adapters render rather than log. |
+| Lua error table raised through a protected call | Preserves code/kind/message/fields/public attrs/details/retryability/visibility; local traceback stays in logs, not in the table or envelope. |
 
 ## Threading and ownership
 
@@ -378,15 +527,17 @@ conversion seam and Teal stub catalogue.
 
 ## HTTP boundary and projections
 
-The shared `hex/web` HTTP boundary is in place: returned errors and recovered
-panics normalize through this contract and render RFC 9457
-`application/problem+json` with kind/custom status and title mapping, safe
-rendered detail, `instance`, `code`, `kind`, `fields`, public attrs/details,
-retryability, and request/trace correlation. `hex/model/http` returns typed
-errors and shares the same `Problem` shape instead of owning a separate format,
-and `hex/site/provider` overrides only 5xx HTML rendering while delegating
-normalization and reporting to the boundary. See [[HTTP server]] and
-[[Model HTTP and OpenAPI]] for the configured mapping/reporter/renderer hooks.
+The shared `hex/web` HTTP boundary normalizes returned errors and recovered
+panics through this contract and renders RFC 9457 `application/problem+json`
+with kind/custom status and title mapping, safe rendered detail, `instance`,
+`code`, `kind`, `fields`, public attrs/details, retryability, and
+request/trace correlation. `hex/model/http` returns typed errors and shares the
+same `Problem` shape instead of owning a separate format, and
+`hex/site/provider` overrides only 5xx HTML rendering while delegating
+normalization and reporting to the boundary. The default HTTP reporter is
+`web.DefaultErrorReporter`, which reports once through `log.ReportError`; see
+[[HTTP server]] and [[Model HTTP and OpenAPI]] for the configured
+mapping/reporter/renderer hooks.
 
 The other projections consume the same canonical metadata:
 
@@ -395,30 +546,31 @@ The other projections consume the same canonical metadata:
   `ErrorEnvelope` (`code`, `kind`, `message`, `fields`, public `attrs`/`details`,
   `retryable`) plus `model`/`action`. Bind failures normalize to
   `invalid_argument`, plain errors and recovered panics to generic internal;
-  raw Go error strings and causes are never the primary contract.
+  raw Go error strings and causes are never the primary contract. Each failed
+  tool call is reported once (`mcp.tool`, `mcp.tool` log attribute) through
+  `modelmcp.Options.ErrorReporter` or the default `log.ReportError`.
 - **REPL (`hex/repl`, `hex/repl/lua`, `hex/lua/repl`)** renders a compact
   `ErrorView` with code/kind/message/fields/attrs (plain string/Go errors keep
   their legacy text-only transcript). `Result.Error`, `CommandResult.Error`,
   `HookEvent.Error`, and `Model.LastError` expose the structured metadata.
-  Lua-backed evaluation/callback paths log the full report, cause, fields,
-  attrs, and traceback locally; tracebacks never enter the transcript.
-  Panicking Go commands/keymaps/hooks/evaluators and protected Lua callbacks
-  never crash the Bubble Tea loop.
+  Evaluation/callback failures are reported once with operation `repl.evaluate`
+  or `repl.callback`: canonical fields, cause, and local traceback reach logs
+  and telemetry; tracebacks never enter the transcript. Panicking Go
+  commands/keymaps/hooks/evaluators and protected Lua callbacks never crash the
+  Bubble Tea loop.
 - **BDD (`hex/bdd/lua`)** step failures include canonical code/kind/message,
   structured fields, public attrs/details, step-expression context,
   scenario context from gobdd, and the local traceback; structured Lua error
   tables from `require("errors")` or module `(nil, errTable)` tuples flow
-  through unchanged.
+  through unchanged. Failures report once through the canonical reporter
+  (`bdd.step` / `bdd.validate`), injectable with
+  `bddlua.WithErrorReporter`.
 - **Model actions** contextualize errors as `*model.Error`; the
   cross-projection conformance suite (`model/conformance_test.go`) verifies
   validation, not-found, conflict, readonly/transient/relations,
   hook/transaction failures, and policy-denial shapes across HTTP, Lua, MCP,
   and CLI. CLI continues to bubble `*model.Error` to Cobra with metadata
   intact.
-
-ADR-0036 still assigns the full log/telemetry observability helpers and
-keyed error reporting conventions (TASK-223) to follow-up work; those surfaces
-consume the same `ErrorEnvelope` and metadata.
 
 ## References
 
@@ -430,7 +582,13 @@ consume the same `ErrorEnvelope` and metadata.
   `errors/envelope_test.go`, `errors/architecture_test.go`,
   `errors/lua/lua_test.go`, `errors/lua/stub_test.go`,
   `errors/lua/integration_test.go`, `validate/validate_test.go`,
+  `log/error_test.go`, `telemetry/error_test.go`,
   `model/field_error_compat_test.go`, `model/conformance_test.go`,
-  `model/mcp/errors_test.go`, `repl/errors_test.go`, `bdd/lua/safety_test.go`
+  `model/mcp/errors_test.go`, `model/mcp/reporting_test.go`,
+  `web/error_report_test.go`, `repl/errors_test.go`,
+  `repl/lua/reporting_test.go`, `bdd/lua/safety_test.go`,
+  `bdd/lua/reporting_test.go`, `site/lua/reporting_test.go`
+- Guide: [[Handle and report errors]]
 - Related: [[Validation]], [[Model]], [[Model HTTP and OpenAPI]],
-  [[Logging]], [[Telemetry]], [[HTTP server]], [[Lua runtime]], [[Lua bindings]]
+  [[Logging]], [[Telemetry]], [[HTTP server]], [[Lua runtime]], [[Lua bindings]],
+  [[Events]], [[Queue]]

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"testing"
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -206,5 +207,30 @@ func TestLogHandler_preservesEnabledFiltering(t *testing.T) {
 
 	if buf.Len() != 0 {
 		t.Errorf("below-threshold record written: %q", buf.String())
+	}
+}
+
+func TestLogHandler_doesNotDuplicateExplicitCorrelationAttrs(t *testing.T) {
+	var buf bytes.Buffer
+
+	handler := telemetry.LogHandler(slog.NewTextHandler(&buf, nil))
+
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+
+	ctx, span := tp.Tracer("hex/telemetry_test").Start(context.Background(), "request")
+	span.End()
+
+	slog.New(handler).InfoContext(ctx, "reported",
+		slog.String("trace_id", span.SpanContext().TraceID().String()),
+		slog.String("span_id", span.SpanContext().SpanID().String()),
+		slog.String("trace_flags", span.SpanContext().TraceFlags().String()),
+	)
+
+	out := buf.String()
+	for _, key := range []string{"trace_id=", "span_id=", "trace_flags="} {
+		if got := strings.Count(out, key); got != 1 {
+			t.Errorf("%s appears %d times in %q, want 1", key, got, out)
+		}
 	}
 }

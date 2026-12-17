@@ -935,6 +935,9 @@ people who already have production database credentials. See [[REPL]] and
   context has a deadline and the platform's grace period is longer than it.
 - [ ] `log.WithTraceCorrelation()` is enabled, the log pipeline ships
   `trace_id`/`span_id`, and no secret or full request body is logged.
+- [ ] Error boundaries emit structured `error.*` fields and bounded
+  `hex.errors` labels; public payloads carry no cause, stack, or internal
+  attributes.
 - [ ] Security headers are installed (or deliberately supplied by the proxy),
   CORS is narrowed, rate limits are keyed by a trusted identity, and every
   mutating route enforces policy.
@@ -995,6 +998,8 @@ people who already have production database credentials. See [[REPL]] and
 - [[HTTP server]] — the middleware order, readiness details, compression rules,
   and graceful shutdown.
 - [[Rate limiting]] — token buckets, keyed limiters, keying, and eviction.
+- [[Handle and report errors]] — the full error-handling and reporting path from
+  domain sentinel to HTTP/Lua/MCP/REPL/BDD and log/telemetry attributes.
 - [[Configuration]] and [[Configure environments and secrets]] — the layered
   store, `env.yaml`, CUE validation, and the secrets boundary.
 - [[Build metadata]] — how `hex/build` resolves version, commit, and date.

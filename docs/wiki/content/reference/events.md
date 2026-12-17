@@ -88,6 +88,14 @@ test can share or observe one.
 
 ## Synchronous dispatch and errors
 
+Errors are synchronous control flow and are never delivered through the event
+bus. A failed subscriber returns an error from `Emit` so the caller can handle
+it; structured failure notifications such as `operation.failed` are optional
+observability events, not an error transport. Durable or retryable background
+work belongs to [[Queue]] and [[Queue jobs]]. See [[Errors]] and
+[[Handle and report errors]] for the error model, boundary reporter, and the
+events/actors separation.
+
 ```go
 if err := kernel.Emit("user.registered", "alice"); err != nil {
 	log.Error("event failed", "event", "user.registered", "error", err)

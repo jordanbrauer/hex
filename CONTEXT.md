@@ -104,6 +104,16 @@ _Avoid_: Error object, exception, error string.
 The wire-safe projection of an error (`code`, `kind`, rendered public `message`, `fields`, public `attrs`/`details`, `retryable`) produced by `hex/errors.EnvelopeOf`. It never carries Go cause chains, stacks, internal-only attributes, or internal metadata; adapters serialize this shape rather than `err.Error()`. Model/action context (`model`/`action`) is projected alongside the envelope where a surface has a place for it (HTTP problem, MCP structured tool error, Lua public `attrs`/message, REPL/BDD views, bubbled CLI error).
 _Avoid_: Error response body (transport-specific), error payload
 
+**Error report** (observability):
+The canonical boundary record built with `log.NewErrorReport` /
+`telemetry.NewErrorReport` and delivered once through `log.ReportError` (or an
+injectable `web`, `model/mcp`, or `bdd/lua` reporter). Carries the wire-safe
+`ErrorEnvelope`, operation/model/action context, and request/trace/principal
+correlation; local cause and stack stay in logs only. Logs use stable `error.*`
+attributes; spans/events are bounded; the `hex.errors` metric uses only bounded
+`code`/`kind`/`operation`/`model`/`action` labels.
+_Avoid_: Error handler, error logger, telemetry event
+
 **Catalog** (errors):
 An optional, immutable `*errors.Catalog` collection of error definitions for docs, REPL introspection, or API listings. Hex creates no global error catalog and requires no registration. Not the model **Catalog** or the generation **Catalogue**.
 _Avoid_: Error registry, error list

@@ -12,6 +12,7 @@ import (
 	"github.com/cucumber/messages/go/v28"
 
 	"github.com/jordanbrauer/hex/bdd"
+	"github.com/jordanbrauer/hex/log"
 	hexlua "github.com/jordanbrauer/hex/lua"
 )
 
@@ -30,6 +31,7 @@ type luaStep struct {
 	captures  int
 	docstring bool
 	table     bool
+	reporter  log.ErrorReporter
 }
 
 // shim returns the gobdd step function with the exact arity gobdd's runner
@@ -295,6 +297,19 @@ func (s *luaStep) invoke(t bdd.StepTest, captures []string, doc *string, table *
 		return hexlua.CallProtected(L, s.fn, 0, s.expr, args...)
 	})
 	if err != nil {
+		reporter := s.reporter
+		if reporter == nil {
+			reporter = log.ReportError
+		}
+
+		report := log.NewErrorReport(context.Background(), err)
+		report.LogMessage = "bdd/lua: step failed"
+		report.Operation = "bdd.step"
+		report.Cause = err
+		report.Stack = []byte(hexlua.TracebackOf(err))
+		report.LocalAttrs = []log.Attr{log.String("bdd.step", s.expr)}
+		reporter(context.Background(), report)
+
 		t.Fatalf("bdd/lua: step %q failed: %s", s.expr, stepFailureReport(err))
 	}
 }

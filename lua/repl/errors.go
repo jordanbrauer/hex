@@ -1,6 +1,9 @@
 package repl
 
 import (
+	"context"
+
+	"github.com/jordanbrauer/hex/log"
 	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/repl"
 )
@@ -27,37 +30,14 @@ func errorView(err error) *repl.ErrorView {
 	}
 }
 
-// errorLogArgs builds the structured local log record for one evaluation
-// failure: canonical metadata, full report/cause, and traceback.
-func errorLogArgs(err error) []any {
-	info := hexlua.ErrorInfoOf(err)
-	args := []any{
-		"code", string(info.Code),
-		"kind", string(info.Kind),
-		"error", info.Message,
-		"report", hexlua.Report(err),
-		"traceback", hexlua.TracebackOf(err),
-	}
-
-	if info.Model != "" {
-		args = append(args, "model", info.Model)
-	}
-
-	if info.Action != "" {
-		args = append(args, "action", info.Action)
-	}
-
-	if len(info.Fields) > 0 {
-		args = append(args, "fields", info.Fields)
-	}
-
-	if len(info.Attrs) > 0 {
-		args = append(args, "attrs", info.Attrs)
-	}
-
-	if len(info.Details) > 0 {
-		args = append(args, "details", info.Details)
-	}
-
-	return args
+// reportEvaluationFailure reports one REPL evaluation failure once through the
+// canonical boundary reporter: stable structured error fields, local cause,
+// and the Lua traceback stay in logs/telemetry, never in the compact view.
+func reportEvaluationFailure(err error) {
+	report := log.NewErrorReport(context.Background(), err)
+	report.LogMessage = "repl: lua evaluation failed"
+	report.Operation = "repl.evaluate"
+	report.Cause = err
+	report.Stack = []byte(hexlua.TracebackOf(err))
+	log.ReportError(context.Background(), report)
 }

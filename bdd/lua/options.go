@@ -2,6 +2,7 @@ package lua
 
 import (
 	"github.com/jordanbrauer/hex/bdd"
+	"github.com/jordanbrauer/hex/log"
 	hexlua "github.com/jordanbrauer/hex/lua"
 )
 
@@ -24,6 +25,7 @@ type config struct {
 	modules    []*hexlua.Module
 	setup      []func(*hexlua.Environment) error
 	bddOptions []bdd.Option
+	reporter   log.ErrorReporter
 }
 
 // WithRoot sets the features tree root inside the caller-provided fs.FS.
@@ -138,4 +140,12 @@ func WithRunInParallel() Option {
 // unsupported for Lua suites.
 func WithBDDOptions(opts ...bdd.Option) Option {
 	return func(c *config) { c.bddOptions = append(c.bddOptions, opts...) }
+}
+
+// WithErrorReporter replaces the reporter called once for every failed Lua
+// step or suite validation. Nil keeps the default hex/log + hex/telemetry
+// reporter (log.ReportError); a custom reporter replaces the default so each
+// failure is reported exactly once.
+func WithErrorReporter(reporter log.ErrorReporter) Option {
+	return func(c *config) { c.reporter = reporter }
 }

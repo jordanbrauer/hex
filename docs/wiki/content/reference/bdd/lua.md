@@ -220,7 +220,11 @@ runtime errors, Go binding panics, and structured Lua error tables all become
 canonical step failures with the step expression, local traceback, and
 code/kind/message/fields/attrs diagnostics (gobdd supplies scenario context),
 e.g. `features/steps/counter.lua:12: item count = 3, want 4 ... [code=lua.raw
-kind=internal]`. A structured Lua error table keeps its application
+kind=internal]`. The failure is also reported once through the canonical
+boundary reporter (`bdd.step`; suite pre-flight validation uses `bdd.validate`)
+with stable `error.*` log attributes and bounded telemetry. `WithErrorReporter`
+replaces the default `log.ReportError` reporter; delegate once to keep default
+reporting. A structured Lua error table keeps its application
 code/kind/message, structured `fields`, public `attrs`/`details`, and model/action
 context through the conversion seam. Each suite environment also installs the
 foundational `require("errors")` module, so steps can build and raise structured
@@ -267,6 +271,7 @@ Options:
 | `WithTags` / `WithIgnoredTags` | Mirror the corresponding [[BDD suites]] options; pre-flight validation honours the same skip rules. |
 | `WithRunInParallel` | Rejected with an error: Lua steps in one suite share a single environment state and per-step output capture. |
 | `WithBDDOptions(opts...)` | Forward raw `hex/bdd` options. |
+| `WithErrorReporter(reporter)` | Replace the canonical reporter called once per failed step/validation (`bdd.step` / `bdd.validate`); nil keeps `log.ReportError`. |
 
 `LoadFS` discovers the suite tree and rejects `WithSuite`, `WithFeatures`, and
 `WithSteps`, which select or override patterns for a single `NewSuiteFS` suite.
@@ -316,4 +321,4 @@ descriptor.
   `docs/adr/0015-bdd-wraps-gobdd.md`
 - Related: [[Acceptance testing with Lua]], [[BDD suites]], [[Lua bindings]],
   [[Lua runtime]], [[Web acceptance steps]], [[Lua page objects]],
-  [[Testing a hex app]]
+  [[Testing a hex app]], [[Errors]], [[Handle and report errors]]

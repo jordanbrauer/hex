@@ -37,6 +37,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 
 	"github.com/jordanbrauer/hex/errors"
+	"github.com/jordanbrauer/hex/log"
 	"github.com/jordanbrauer/hex/model"
 	"github.com/jordanbrauer/hex/model/internal/httpfield"
 	"github.com/jordanbrauer/hex/str"
@@ -70,6 +71,11 @@ type Options struct {
 	// keyed by model name then action name. The default is
 	// str.SnakeCase(modelName) + "_" + actionName.
 	ToolNames map[string]map[string]string
+
+	// ErrorReporter receives one canonical report for every failed tool call.
+	// Nil uses the default hex/log + hex/telemetry reporter (log.ReportError).
+	// A custom reporter replaces the default so each failure is reported once.
+	ErrorReporter log.ErrorReporter
 }
 
 // Adapter is the immutable model MCP projection built by New. It is safe for
@@ -77,6 +83,7 @@ type Options struct {
 type Adapter struct {
 	catalog      *model.Catalog
 	dispatcher   *model.Dispatcher
+	reporter     log.ErrorReporter
 	tools        []toolPlan
 	schemas      map[reflect.Type]*model.ModelSchema
 	cachedFields map[reflect.Type][]httpfield.Field
@@ -132,9 +139,15 @@ func New(catalog *model.Catalog, opts Options) (*Adapter, error) {
 		return nil, err
 	}
 
+	reporter := opts.ErrorReporter
+	if reporter == nil {
+		reporter = log.ReportError
+	}
+
 	adapter := &Adapter{
 		catalog:    catalog,
 		dispatcher: dispatcher,
+		reporter:   reporter,
 		tools:      tools,
 	}
 
@@ -250,17 +263,16 @@ func (a *Adapter) handle(ctx context.Context, plan toolPlan, request mcp.CallToo
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err := errors.Internal(errors.CodeInternal, "modelmcp: panic recovered").
-				Wrap(fmt.Errorf("panic: %v", recovered)).
-				WithInternal("stack", string(debug.Stack()))
+				Wrap(fmt.Errorf("panic: %v", recovered))
 
-			result = toolErrorResult(err, plan)
+			result = a.toolErrorResult(ctx, err, plan, debug.Stack(), true)
 		}
 	}()
 
 	input, err := bindArguments(plan, request.GetArguments())
 	if err != nil {
-		return toolErrorResult(errors.Invalid(errors.CodeInvalidArgument,
-			"invalid arguments: "+err.Error()), plan)
+		return a.toolErrorResult(ctx, errors.Invalid(errors.CodeInvalidArgument,
+			"invalid arguments: "+err.Error()), plan, nil, false)
 	}
 
 	output, err := a.dispatcher.Invoke(ctx, model.Invocation{
@@ -269,57 +281,47 @@ func (a *Adapter) handle(ctx context.Context, plan toolPlan, request mcp.CallToo
 		Input:  input,
 	})
 	if err != nil {
-		return toolErrorResult(err, plan)
+		return a.toolErrorResult(ctx, err, plan, nil, false)
 	}
 
 	encoded, err := a.encodeValue(reflect.ValueOf(output))
 	if err != nil {
-		return toolErrorResult(errors.Internal(
+		return a.toolErrorResult(ctx, errors.Internal(
 			errors.Code("model.mcp.encode_response"),
 			"modelmcp: encode response: "+err.Error(),
-		), plan)
+		).Wrap(err), plan, nil, false)
 	}
 
 	res, err := mcp.NewToolResultJSON(encoded)
 	if err != nil {
-		return toolErrorResult(errors.Internal(
+		return a.toolErrorResult(ctx, errors.Internal(
 			errors.Code("model.mcp.encode_response"),
 			"modelmcp: encode response: "+err.Error(),
-		), plan)
+		).Wrap(err), plan, nil, false)
 	}
 
 	return res
 }
 
-// toolErrorResult renders a canonical error as an MCP tool error: structured
-// content carries the wire-safe ErrorEnvelope plus optional model/action
-// context, the text content is the equivalent JSON fallback, and IsError is
-// true so clients treat it as a recoverable tool error. Raw Go error strings
-// and causes are never the primary contract.
-func toolErrorResult(err error, plan toolPlan) *mcp.CallToolResult {
+// toolErrorResult reports err once through the adapter's reporter and renders
+// it as a canonical MCP tool error: structured content carries the wire-safe
+// ErrorEnvelope plus optional model/action context, the text content is the
+// equivalent JSON fallback, and IsError is true so clients treat it as a
+// recoverable tool error. Raw Go error strings, causes, and stacks are never
+// the primary contract; they stay in local logs.
+func (a *Adapter) toolErrorResult(ctx context.Context, err error, plan toolPlan, stack []byte, recovered bool) *mcp.CallToolResult {
+	modelName, actionName := toolErrorContext(err, plan)
+	a.reportToolError(ctx, err, plan, modelName, actionName, stack, recovered)
+
 	envelope := errors.EnvelopeOf(err)
 	payload := envelope.Map()
 
-	var context interface {
-		Model() string
-		Action() string
-	}
-	if errors.As(err, &context) {
-		if modelName := context.Model(); modelName != "" {
-			payload["model"] = modelName
-		}
-
-		if actionName := context.Action(); actionName != "" {
-			payload["action"] = actionName
-		}
+	if modelName != "" {
+		payload["model"] = modelName
 	}
 
-	if _, ok := payload["model"]; !ok && plan.schema != nil {
-		payload["model"] = plan.schema.Name()
-	}
-
-	if _, ok := payload["action"]; !ok && plan.action.Name != "" {
-		payload["action"] = plan.action.Name
+	if actionName != "" {
+		payload["action"] = actionName
 	}
 
 	fallback := envelope.Message
@@ -331,6 +333,66 @@ func toolErrorResult(err error, plan toolPlan) *mcp.CallToolResult {
 	result.IsError = true
 
 	return result
+}
+
+func (a *Adapter) reportToolError(
+	ctx context.Context,
+	err error,
+	plan toolPlan,
+	modelName, actionName string,
+	stack []byte,
+	recovered bool,
+) {
+	if a.reporter == nil {
+		return
+	}
+
+	report := log.NewErrorReport(ctx, err)
+	report.LogMessage = "model/mcp: tool error"
+	if recovered {
+		report.LogMessage = "model/mcp: tool panic"
+	}
+
+	report.Operation = "mcp.tool"
+	report.Model = modelName
+	report.Action = actionName
+	report.Recovered = recovered
+	report.Cause = err
+	report.Stack = stack
+
+	if plan.tool.Name != "" {
+		report.LocalAttrs = []log.Attr{log.String("mcp.tool", plan.tool.Name)}
+	}
+
+	a.reporter(ctx, report)
+}
+
+// toolErrorContext resolves model/action context from the error chain with the
+// tool plan as fallback, matching the structured payload projection.
+func toolErrorContext(err error, plan toolPlan) (string, string) {
+	var (
+		modelName  string
+		actionName string
+	)
+
+	var context interface {
+		Model() string
+		Action() string
+	}
+	if errors.As(err, &context) {
+		modelName = context.Model()
+		actionName = context.Action()
+	}
+
+	if modelName == "" && plan.schema != nil {
+		modelName = plan.schema.Name()
+	}
+
+	if actionName == "" {
+		actionName = plan.action.Name
+	}
+
+	return modelName, actionName
 }
 
 func buildToolPlan(schema *model.ModelSchema, action model.Action, toolName string) (toolPlan, error) {

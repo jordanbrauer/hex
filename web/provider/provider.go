@@ -86,8 +86,8 @@ type Provider struct {
 	ErrorMapping map[hexerrors.Code]web.ErrorMapping
 
 	// ErrorReporter reports every handled HTTP error once; nil uses the
-	// default structured hex/log reporter (or ExtraOptions.ErrorReporter
-	// when set).
+	// default canonical hex/log + hex/telemetry reporter (or
+	// ExtraOptions.ErrorReporter when set).
 	ErrorReporter web.ErrorReporter
 
 	// ErrorRenderer overrides how errors are rendered (for example a themed

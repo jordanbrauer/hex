@@ -1,6 +1,7 @@
 package lua
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -378,44 +379,13 @@ func (s *Scope) call(source string, fn *glua.LFunction, buildArgs func(*glua.LSt
 // receives a compact canonical ErrorView with code/kind/message/fields/attrs
 // and never the traceback.
 func logCallbackFailure(source string, err error) {
-	info := hexlua.ErrorInfoOf(err)
-	message := hexlua.SummaryError(err)
-	messageText := ""
-
-	if message != nil {
-		messageText = message.Error()
-	}
-
-	args := []any{
-		"source", source,
-		"code", string(info.Code),
-		"kind", string(info.Kind),
-		"error", messageText,
-		"report", hexlua.Report(err),
-		"traceback", hexlua.TracebackOf(err),
-	}
-
-	if info.Model != "" {
-		args = append(args, "model", info.Model)
-	}
-
-	if info.Action != "" {
-		args = append(args, "action", info.Action)
-	}
-
-	if len(info.Fields) > 0 {
-		args = append(args, "fields", info.Fields)
-	}
-
-	if len(info.Attrs) > 0 {
-		args = append(args, "attrs", info.Attrs)
-	}
-
-	if len(info.Details) > 0 {
-		args = append(args, "details", info.Details)
-	}
-
-	hexlog.Error("repl/lua: callback failed", args...)
+	report := hexlog.NewErrorReport(context.Background(), err)
+	report.LogMessage = "repl/lua: callback failed"
+	report.Operation = "repl.callback"
+	report.Cause = err
+	report.Stack = []byte(hexlua.TracebackOf(err))
+	report.LocalAttrs = []hexlog.Attr{hexlog.String("source", source)}
+	hexlog.ReportError(context.Background(), report)
 }
 
 // uninstallModule removes the require("repl") preload binding and cached module

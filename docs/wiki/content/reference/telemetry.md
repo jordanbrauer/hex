@@ -1,7 +1,7 @@
 ---
 title: Telemetry
 summary: "One-call OpenTelemetry setup: tracer and meter providers, stdout and OTLP exporters, propagation, service resources, shutdown, provider config, and trace-correlated logs."
-aliases: [telemetry, hex/telemetry, opentelemetry, otel, tracing, metrics, tracer, meter, span, exporter, otlp, log correlation, trace id, hex/telemetry/provider]
+aliases: [telemetry, hex/telemetry, opentelemetry, otel, tracing, metrics, tracer, meter, span, exporter, otlp, log correlation, trace id, hex/telemetry/provider, error reporting]
 tags: [reference, observability]
 verified_until: 2027-06-08
 infobox:
@@ -111,7 +111,10 @@ exporter. The signal-specific field wins over `Exporter`.
 | `Provider.Resource` | `func (p *Provider) Resource() *resource.Resource` | The configured resource; useful in tests. |
 | `Tracer` | `func Tracer(name string, opts ...trace.TracerOption) trace.Tracer` | `otel.Tracer` against the installed global. |
 | `Meter` | `func Meter(name string, opts ...metric.MeterOption) metric.Meter` | `otel.Meter` against the installed global. |
-| `LogHandler` | `func LogHandler(next slog.Handler) slog.Handler` | Decorates a slog handler with trace correlation; see below. |
+| `LogHandler` | `func LogHandler(next slog.Handler) slog.Handler` | Decorates a slog handler with trace correlation; see below. Existing `trace_id`/`span_id` attributes are not duplicated. |
+| `ErrorReport`, `Correlation`, `Severity` | report types | Transport-neutral boundary error record shared with `hex/log`. |
+| `NewErrorReport`, `RecordError` | report helpers | Build a report/context-correlation record and record bounded span attributes/event plus the `hex.errors` metric. |
+| `WithPrincipal`, `PrincipalFromContext` | context helpers | Attach/read principal correlation metadata for logs and reports. |
 
 `Provider` also exposes the underlying SDK providers so a consumer can add a
 span processor, change the sampler, or attach a view. Those changes apply to the
@@ -163,6 +166,25 @@ The CUE schema rejects an unknown `telemetry.exporter` value at config load;
 the fallback to stdout only applies to values that bypass the schema, such as a
 direct Go `Options` value or a Store without the schema.
 
+## Error reporting
+
+`telemetry.RecordError(ctx, report)` records one boundary failure without
+emitting a log record; `hex/log.ReportError` writes the structured log record
+and calls it. If `ctx` carries a recording span, the span receives only bounded
+attributes (`error.code`, `error.kind`, `error.retryable`,
+`error.operation`, `error.model`, `error.action`, `error.recovered`), an
+event named `error` with the same bounded attributes, and an error status for
+`SeverityError` (the default; `SeverityWarn` leaves the status unset). The
+`hex.errors` counter receives only bounded labels: `code`, `kind`,
+`operation`, `model`, and `action`.
+
+Messages, structured fields/attributes/details, causes, stacks, request IDs,
+trace/span IDs, principals, and free-form error text are never written to span
+attributes or metric labels. `telemetry.NewErrorReport(ctx, err)` captures
+trace/span/principal correlation for the log side; see [[Errors]] and
+[[Logging]] for the canonical attribute table and [[Handle and report errors]]
+for the boundary walkthrough.
+
 ## Trace-correlated logs
 
 Correlation is opt-in and annotation-only (ADR-0024). Wrap the handler the app
@@ -196,7 +218,9 @@ INFO outside a span order_id=ord-2
 
 A JSON handler wrapped with `telemetry.LogHandler` receives the same keys as
 JSON fields; the wrapper only adds attributes and leaves the handler's format
-alone.
+alone. If the record already carries `trace_id`, `span_id`, or `trace_flags`
+(for example from `log.ReportError`), the wrapper keeps the existing value
+instead of adding a duplicate.
 
 The limits are part of the design:
 
@@ -324,9 +348,9 @@ random on every run.
   exporter defaults, and the deferred logger clause.
 - ADR-0024 (`docs/adr/0024-telemetry-log-correlation-bridge.md`) — the
   correlation-only logging bridge and its limits.
-- Tests: `telemetry/telemetry_test.go`, `telemetry/log_test.go`
+- Tests: `telemetry/telemetry_test.go`, `telemetry/log_test.go`, `telemetry/error_test.go`
 - Guide: [[Deploy, observe and secure a hex app]] — exporter choice, OTLP
   environment variables, shutdown/flush, and trace-correlated logs in a running
   service.
 - Related: [[Logging]], [[Build metadata]], [[Environments]], [[Configuration]],
-  [[Providers]], [[Lua bindings]]
+  [[Providers]], [[Lua bindings]], [[Errors]], [[Handle and report errors]]

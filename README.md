@@ -251,6 +251,10 @@ Runnable example apps under [`examples/`](./examples):
   — the Model/action/repository reference, plus the
   [`Build a model-first app`](./docs/wiki/content/guides/model-first-app.md)
   guide and the model HTTP/OpenAPI, Lua, CLI, and MCP projection references.
+- [`docs/wiki/content/guides/error-handling.md`](./docs/wiki/content/guides/error-handling.md)
+  — the error-handling guide: domain errors, attrs/templates, envelope and
+  visibility, custom HTTP mapping/renderer/reporter, Lua `require("errors")`,
+  panic boundaries, and boundary log/telemetry reporting conventions.
 - [`docs/wiki/content/guides/acceptance-testing.md`](./docs/wiki/content/guides/acceptance-testing.md)
   — the Lua/Teal acceptance-testing guide: test-owned Gherkin suites, global
   Given/When/Then/Step DSL, page objects, actions, and HTTP/browser tiers.

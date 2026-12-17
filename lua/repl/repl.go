@@ -421,7 +421,7 @@ func runScripted(env *hexlua.Environment, session *teal.Session, opts Options, p
 		}
 
 		if err := evalLine(env, opts.Out, line, lang, session); err != nil {
-			hexlog.Error("repl: lua evaluation failed", errorLogArgs(err)...)
+			reportEvaluationFailure(err)
 
 			view := errorView(err)
 			_, _ = fmt.Fprintln(opts.ErrOut, "error:", view.String())
@@ -529,7 +529,7 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 			// traceback reaches logs instead of being captured into the UI
 			// transcript as script output.
 			hexlog.SetOutput(os.Stderr)
-			hexlog.Error("repl: lua evaluation failed", errorLogArgs(err)...)
+			reportEvaluationFailure(err)
 
 			view := errorView(err)
 			errText := "error: " + view.String()

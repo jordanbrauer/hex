@@ -99,7 +99,7 @@ body advertising `gzip`.
 | `Compression` | `bool` | `false` | Enables hex's streaming-safe gzip middleware. |
 | `DisableLogger` | `bool` | `false` | Skips the `hex/log` request logger. |
 | `ErrorMapping` | `map[errors.Code]ErrorMapping` | `nil` | Per-code HTTP status/title overrides applied before rendering. |
-| `ErrorReporter` | `ErrorReporter` | `nil` (default `hex/log` reporter) | Called once per handled error with canonical error/envelope, rendered problem, and request/trace correlation. |
+| `ErrorReporter` | `ErrorReporter` | `nil` (default `web.DefaultErrorReporter`) | Called once per handled error with canonical error/envelope, rendered problem, and request/trace/principal correlation. The default logs through `hex/log` and records bounded spans/metrics through `hex/telemetry`; a custom reporter replaces it, so delegate to `web.DefaultErrorReporter` or `log.ReportError` once to keep default reporting. |
 | `ErrorRenderer` | `ErrorRenderer` | `nil` (`problem+json`) | Overrides how an error response is written (for example a themed HTML 500 page); returning false falls back to `problem+json`. |
 
 CORS is opt-in: the zero value sends no CORS headers, because many hex services
@@ -124,6 +124,7 @@ custom path replaces the default; it does not mount both.
 | `SetErrorMapping` | `func (s *Server) SetErrorMapping(map[errors.Code]ErrorMapping)` | Replaces code-to-status/title overrides; `nil` clears them. |
 | `SetErrorReporter` | `func (s *Server) SetErrorReporter(ErrorReporter)` | Replaces the reporter; `nil` restores the default. |
 | `SetErrorRenderer` | `func (s *Server) SetErrorRenderer(ErrorRenderer)` | Replaces the renderer; `nil` restores default problem+json. |
+| `DefaultErrorReporter` | `func DefaultErrorReporter(report ErrorReport)` | Canonical HTTP reporter: one structured `hex/log` record plus bounded `hex/telemetry` span/metric recording for the handled error. Call once from a custom `ErrorReporter` to add work without double reporting. |
 | `WriteError` | `func WriteError(c *echo.Context, err error) error` | Fallback shared boundary for projections mounted on a bare `*echo.Echo`: normalize, report once, write problem+json. |
 | `WriteProblem` | `func WriteProblem(c *echo.Context, problem Problem) error` | Shared RFC 9457 writer used by the boundary and HTTP projections. |
 
@@ -345,8 +346,8 @@ The provider also exposes:
 | `AssetsFrom` | `nil` | Builds the asset set during `Register` when `Assets` is nil — the seam for a source resolved out of the container. Returning `(nil, nil)` means no built frontend. |
 | `Configure` | `nil` | Runs after the server is built and before it is bound; receives the `*web.Server`. |
 | `ErrorMapping` | `nil` | Per-code HTTP status/title overrides; layered over `ExtraOptions.ErrorMapping`. |
-| `ErrorReporter` | `nil` | Error reporter hook; provider field wins over `ExtraOptions.ErrorReporter`. |
-| `ErrorRenderer` | `nil` | Error renderer hook; provider field wins over `ExtraOptions.ErrorRenderer`. |
+| `ErrorReporter` | `nil` | Error reporter hook; nil uses the canonical `hex/log` + `hex/telemetry` reporter, and the provider field wins over `ExtraOptions.ErrorReporter`. Delegate once to `web.DefaultErrorReporter` from a custom hook to avoid double reporting. |
+| `ErrorRenderer` | `nil` | Error renderer hook; nil uses problem+json, the provider field wins over `ExtraOptions.ErrorRenderer`, and `hex/site/provider` uses this seam for themed 5xx HTML pages. |
 
 `Assets` is how built frontend output reaches the server. The provider owns the
 mount and the `"assets"` binding; `hex/asset` owns serving and URL resolution.
@@ -502,11 +503,18 @@ recovered panics follow the same path:
    are recognized; plain Go errors become canonical `internal` errors;
    `*echo.HTTPError`, Echo sentinels, and other `HTTPStatusCoder` values keep
    their HTTP status as a transport fallback.
-2. **Report once** through the configured `ErrorReporter` (the default logs one
-   structured record through `hex/log`) with canonical error/envelope, rendered
-   problem, request metadata (`method`, `path`, `request_id`), trace correlation
-   (`trace_id`, `span_id`), and for panics the local stack. Adapters and
-   middleware do not log the error separately.
+2. **Report once** through the configured `ErrorReporter` (nil uses
+   `DefaultErrorReporter`) with canonical error/envelope, rendered problem,
+   request metadata (`method`, `path`, `request_id`), trace correlation
+   (`trace_id`, `span_id`), optional principal correlation
+   (`log.WithPrincipal`), model/action, and for panics the local stack. The
+   default reporter emits one structured `hex/log` record with stable
+   `error.code`/`error.kind`/`error.message`/`error.retryable`/
+   `error.fields`/`error.attrs`/`error.details` fields and records bounded span
+   attributes/event plus a `hex.errors` metric through `hex/telemetry` (labels
+   `code`/`kind`/`operation`/`model`/`action` only). Cause and stack stay in the
+   local log, never the HTTP body, span attributes, or metric labels. Adapters
+   and middleware do not log the error separately.
 3. **Render** RFC 9457 `application/problem+json` (or the configured
    `ErrorRenderer`).
 
@@ -564,9 +572,19 @@ srv := web.New(web.Options{
 	},
 	ErrorReporter: func(report web.ErrorReport) {
 		// report.Error, report.Envelope, report.Problem, report.Context
+		// Custom audit work runs once here, then delegate to the default
+		// hex/log + hex/telemetry reporter without reporting twice.
+		web.DefaultErrorReporter(report)
 	},
 })
 ```
+
+`ErrorReport.Context` also carries `Principal` from `log.WithPrincipal` on the
+request context; `RequestContext` is the request context used for
+trace-correlated logging and span recording. A custom reporter replaces the
+default, so calling `web.DefaultErrorReporter` (or `log.ReportError`) once is
+the way to augment rather than duplicate reporting. The task-oriented walkthrough
+is in [[Handle and report errors]].
 
 Transport fallbacks from Echo (`echo.ErrNotFound`, `NewHTTPError`, custom
 `HTTPStatusCoder`) keep their status and expose only their explicit message or
@@ -857,7 +875,7 @@ import. Regenerate or edit existing controllers accordingly.
   serving, the header-commit rule, and the streaming-safe compression contract.
 - ADR-0036 (`docs/adr/0036-error-model-and-boundary-handling.md`) — canonical
   error model and shared HTTP error/recovery boundary.
-- Tests: `web/web_test.go`, `web/error_test.go`, `web/static_test.go`,
+- Tests: `web/web_test.go`, `web/error_test.go`, `web/error_report_test.go`, `web/static_test.go`,
   `web/compress_test.go`
 - Guide: [[Install and scaffold your first project]] — `hex init --web`
   scaffolds the server, the routes provider, and `config/server.toml`.

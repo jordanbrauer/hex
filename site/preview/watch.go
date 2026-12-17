@@ -78,7 +78,11 @@ func watch(ctx context.Context, roots func() []string, reload func(context.Conte
 					return
 				}
 
-				hexlog.Error("site: rebuild failed; serving the previous site", "error", err)
+				report := hexlog.NewErrorReport(ctx, err)
+				report.LogMessage = "site: rebuild failed; serving the previous site"
+				report.Operation = "site.reload"
+				report.Cause = err
+				hexlog.ReportError(ctx, report)
 
 				continue
 			}

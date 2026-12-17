@@ -2,6 +2,7 @@ package lua
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -111,38 +112,14 @@ func (a *Adapter) Evaluate(mode, line string) repl.Result {
 		// full traceback and cause reach logs rather than the transcript.
 		hexlog.SetOutput(os.Stderr)
 
-		info := hexlua.ErrorInfoOf(evalErr)
 		view := errorView("", evalErr)
 
-		logArgs := []any{
-			"code", string(info.Code),
-			"kind", string(info.Kind),
-			"error", info.Message,
-			"report", hexlua.Report(evalErr),
-			"traceback", hexlua.TracebackOf(evalErr),
-		}
-
-		if info.Model != "" {
-			logArgs = append(logArgs, "model", info.Model)
-		}
-
-		if info.Action != "" {
-			logArgs = append(logArgs, "action", info.Action)
-		}
-
-		if len(info.Fields) > 0 {
-			logArgs = append(logArgs, "fields", info.Fields)
-		}
-
-		if len(info.Attrs) > 0 {
-			logArgs = append(logArgs, "attrs", info.Attrs)
-		}
-
-		if len(info.Details) > 0 {
-			logArgs = append(logArgs, "details", info.Details)
-		}
-
-		hexlog.Error("repl/lua: evaluation failed", logArgs...)
+		report := hexlog.NewErrorReport(context.Background(), evalErr)
+		report.LogMessage = "repl/lua: evaluation failed"
+		report.Operation = "repl.evaluate"
+		report.Cause = evalErr
+		report.Stack = []byte(hexlua.TracebackOf(evalErr))
+		hexlog.ReportError(context.Background(), report)
 
 		errText := "error: " + view.String()
 

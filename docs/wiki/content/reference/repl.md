@@ -200,6 +200,12 @@ switches to the mode's continuation prompt; an empty submit evaluates the
 buffer. A genuine error renders in the error style and still fires the `submit`
 hook with `HookEvent.Err` (and structured `HookEvent.Error` when available).
 
+Lua-backed evaluation and callback failures are reported once through the
+canonical boundary reporter (`repl.evaluate` / `repl.callback`): stable
+`error.*` log attributes plus bounded spans/metrics through `hex/telemetry`.
+The full cause and local traceback go to logs/telemetry and never enter the
+transcript. Panicking Go callbacks are recovered and reported the same way.
+
 Canonical errors render compactly as message plus `code`/`kind`, optional
 `model`/`action`, structured `fields`, and public `attrs`/`details`:
 
@@ -213,9 +219,9 @@ error: model Widget action store: validation failed: name: is required [code=inv
 `*repl.ErrorView` (also `repl.ErrorViewOf(err)` / `repl.FormatError(err)`), and
 `Model.LastError()` returns the most recent structured error view. Plain
 `Result.Err` strings and plain Go hook errors keep their legacy text-only
-transcript rendering. Lua-backed evaluation/callback paths log the full report,
-cause, fields, attrs, and traceback locally; the Bubble Tea view never renders
-tracebacks. Panicking commands, keymaps, hooks, evaluators, and protected Lua
+transcript rendering. Lua-backed evaluation/callback paths report once through
+the canonical boundary reporter with stable `error.*` fields, cause, and
+local traceback; the Bubble Tea view never renders tracebacks. Panicking commands, keymaps, hooks, evaluators, and protected Lua
 callbacks are recovered into canonical internal errors so the UI keeps running.
 
 ### Host embedding and focus
@@ -664,7 +670,7 @@ shared-environment trust boundary.
   REPL/TUI architecture, package boundaries, markup DSL, Lua hooks, lifecycle.
 - ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) — the `(value, err)`
   convention and descriptors used by Lua modules.
-- Tests: `repl/errors_test.go`, `repl/component_test.go`,
+- Tests: `repl/errors_test.go`, `repl/lua/reporting_test.go`, `repl/component_test.go`,
   `repl/history_search_test.go`, `repl/commands_test.go`,
   `repl/introspection_test.go`, `repl/keymap_test.go`, `repl/hud_test.go`,
   `repl/browser_test.go`, `repl/layout_test.go`, `repl/hooks_test.go`,
@@ -672,4 +678,4 @@ shared-environment trust boundary.
   `repl/provider/introspection_test.go`, `repl/provider/command_test.go`
 - Related: [[REPL Lua hooks]], [[TUI and markup]], [[Embed and extend the REPL]],
   [[Lua runtime]], [[Lua scripting and REPL]], [[Providers]],
-  [[Model Lua projection]]
+  [[Model Lua projection]], [[Errors]], [[Handle and report errors]]

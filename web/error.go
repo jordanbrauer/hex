@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -62,6 +63,7 @@ type ErrorContext struct {
 	RequestID string
 	TraceID   string
 	SpanID    string
+	Principal string
 	Recovered bool
 	Stack     []byte
 }
@@ -70,20 +72,24 @@ type ErrorContext struct {
 // every error handled by the HTTP boundary. Error is the canonical normalized
 // error, Envelope is its wire-safe projection (authoritative for contextualized
 // projections such as model/action context), Problem is the response body that
-// will be rendered, Context carries request/trace correlation, and Cause is the
-// original returned error (or recovered panic wrapper) for local diagnostics
-// only.
+// will be rendered, Context carries request/trace/principal correlation, and
+// Cause is the original returned error (or recovered panic wrapper) for local
+// diagnostics only. RequestContext is the request's context for trace-correlated
+// logging and telemetry recording; it is nil for a report built outside a
+// request and defaults to context.Background().
 type ErrorReport struct {
-	Error    *errors.Error
-	Envelope errors.ErrorEnvelope
-	Problem  Problem
-	Context  ErrorContext
-	Cause    error
+	Error          *errors.Error
+	Envelope       errors.ErrorEnvelope
+	Problem        Problem
+	Context        ErrorContext
+	Cause          error
+	RequestContext context.Context
 }
 
 // ErrorReporter is called exactly once per handled error (returned errors and
 // recovered panics alike) with canonical error/envelope metadata and request
-// correlation. A nil reporter uses hex's default structured log reporter.
+// correlation. A nil reporter uses DefaultErrorReporter, which logs once
+// through hex/log and records bounded telemetry once through hex/telemetry.
 type ErrorReporter func(ErrorReport)
 
 // ErrorRenderer may override how a handled error response is written, for
@@ -173,7 +179,7 @@ func (s *Server) handleError(c *echo.Context, err error) {
 
 	reporter := cfg.reporter
 	if reporter == nil {
-		reporter = defaultErrorReporter
+		reporter = DefaultErrorReporter
 	}
 
 	reporter(report)
@@ -203,7 +209,7 @@ func WriteError(c *echo.Context, err error) error {
 	}
 
 	report := newErrorReport(c, err, nil)
-	defaultErrorReporter(report)
+	DefaultErrorReporter(report)
 
 	if responseCommitted(c) {
 		return nil
@@ -295,8 +301,10 @@ func responseCommitted(c *echo.Context) bool {
 
 func newErrorReport(c *echo.Context, err error, mapping map[errors.Code]ErrorMapping) ErrorReport {
 	var (
-		method string
-		path   string
+		method    string
+		path      string
+		reqCtx    = context.Background()
+		principal string
 	)
 
 	if req := c.Request(); req != nil {
@@ -304,6 +312,12 @@ func newErrorReport(c *echo.Context, err error, mapping map[errors.Code]ErrorMap
 		if req.URL != nil {
 			path = req.URL.Path
 		}
+
+		if req.Context() != nil {
+			reqCtx = req.Context()
+		}
+
+		principal = log.PrincipalFromContext(reqCtx)
 	}
 
 	requestID, traceID, spanID := requestCorrelation(c)
@@ -326,16 +340,18 @@ func newErrorReport(c *echo.Context, err error, mapping map[errors.Code]ErrorMap
 		RequestID: requestID,
 		TraceID:   traceID,
 		SpanID:    spanID,
+		Principal: principal,
 		Recovered: recovered,
 		Stack:     stack,
 	}
 
 	return ErrorReport{
-		Error:    canonical,
-		Envelope: envelope,
-		Problem:  problem,
-		Context:  ctx,
-		Cause:    err,
+		Error:          canonical,
+		Envelope:       envelope,
+		Problem:        problem,
+		Context:        ctx,
+		Cause:          err,
+		RequestContext: reqCtx,
 	}
 }
 
@@ -600,58 +616,50 @@ func requestCorrelation(c *echo.Context) (string, string, string) {
 	return requestID, spanContext.TraceID().String(), spanContext.SpanID().String()
 }
 
-func defaultErrorReporter(report ErrorReport) {
-	args := []any{
-		"error.code", string(report.Envelope.Code),
-		"error.kind", string(report.Envelope.Kind),
-		"error.message", report.Envelope.Message,
-		"error.retryable", report.Envelope.Retryable,
-		"status", report.Problem.Status,
-		"method", report.Context.Method,
-		"path", report.Context.Path,
+// DefaultErrorReporter is the canonical HTTP boundary reporter used when
+// Options.ErrorReporter is nil. It reports each handled error exactly once:
+// one structured hex/log record (stable error.code/error.kind/error.message/
+// error.retryable/fields/attrs/details, operation http.request, model/action,
+// request/trace/principal correlation, and local cause/stack diagnostics) plus
+// one bounded hex/telemetry span event/attribute update and hex.errors metric.
+//
+// A custom ErrorReporter replaces this reporter, so to augment reporting call
+// DefaultErrorReporter once from the custom hook rather than layering a second
+// independent logger or telemetry record on top of it.
+func DefaultErrorReporter(report ErrorReport) {
+	ctx := report.RequestContext
+	if ctx == nil {
+		ctx = context.Background()
 	}
 
-	if report.Context.RequestID != "" {
-		args = append(args, "request_id", report.Context.RequestID)
+	severity := log.SeverityError
+	if report.Problem.Status < http.StatusInternalServerError {
+		severity = log.SeverityWarn
 	}
 
-	if report.Context.TraceID != "" {
-		args = append(args, "trace_id", report.Context.TraceID)
-	}
-
-	if report.Context.SpanID != "" {
-		args = append(args, "span_id", report.Context.SpanID)
-	}
-
-	if report.Context.Recovered {
-		args = append(args, "recovered", true)
-	}
-
-	if len(report.Envelope.Fields) > 0 {
-		args = append(args, "error.fields", report.Envelope.Fields)
-	}
-
-	if len(report.Envelope.Attrs) > 0 {
-		args = append(args, "error.attrs", report.Envelope.Attrs)
-	}
-
-	if len(report.Envelope.Details) > 0 {
-		args = append(args, "error.details", report.Envelope.Details)
-	}
-
-	if report.Cause != nil {
-		args = append(args, "error.cause", report.Cause.Error())
-	}
-
-	if len(report.Context.Stack) > 0 {
-		args = append(args, "stack", string(report.Context.Stack))
-	}
-
-	if report.Problem.Status >= http.StatusInternalServerError {
-		log.Error("http error", args...)
-	} else {
-		log.Warn("http error", args...)
-	}
+	log.ReportError(ctx, log.ErrorReport{
+		LogMessage: "http error",
+		Error:      report.Error,
+		Envelope:   report.Envelope,
+		Operation:  "http.request",
+		Model:      report.Problem.Model,
+		Action:     report.Problem.Action,
+		Correlation: log.Correlation{
+			RequestID: report.Context.RequestID,
+			TraceID:   report.Context.TraceID,
+			SpanID:    report.Context.SpanID,
+			Principal: report.Context.Principal,
+		},
+		Severity:  severity,
+		Recovered: report.Context.Recovered,
+		Cause:     report.Cause,
+		Stack:     report.Context.Stack,
+		LocalAttrs: []log.Attr{
+			log.Int("status", report.Problem.Status),
+			log.String("method", report.Context.Method),
+			log.String("path", report.Context.Path),
+		},
+	})
 }
 
 func cloneErrorMapping(mapping map[errors.Code]ErrorMapping) map[errors.Code]ErrorMapping {

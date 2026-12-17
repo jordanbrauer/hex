@@ -31,6 +31,7 @@
 package hooks
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -553,7 +554,12 @@ func Perform(r *Registry, name string, ctx any) {
 
 	for _, a := range chain {
 		if err := a.fn(ctx); err != nil {
-			hexlog.Error("site hooks: action failed", "hook", name, "error", err)
+			report := hexlog.NewErrorReport(context.Background(), err)
+			report.LogMessage = "site hooks: action failed"
+			report.Operation = "site.hook"
+			report.Cause = err
+			report.LocalAttrs = []hexlog.Attr{hexlog.String("hook", name)}
+			hexlog.ReportError(context.Background(), report)
 		}
 	}
 }

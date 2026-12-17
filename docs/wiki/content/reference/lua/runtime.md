@@ -273,6 +273,15 @@ on [[Lua bindings]]; this page owns the conversion layer they sit on.
 
 ## Errors, panic boundaries, and limits
 
+Boundaries that own a Lua failure (REPL evaluation/callbacks, BDD steps, and
+site hook actions) report it once through the canonical `hex/log` +
+`hex/telemetry` reporter with stable `error.*` fields. `view/lua` and
+`site/lua` filters/blocks return canonical errors without independent logging;
+the owning web/site boundary reports the failure once. `lua.TracebackOf`/
+`lua.Report` stay local diagnostics and never enter an `ErrorEnvelope`, Lua
+error table, span attribute, or metric label. See [[Errors]],
+[[Handle and report errors]], and [[Logging]] / [[Telemetry]].
+
 Compilation and validation are separated from execution and return canonical
 `hex/errors` errors before any script runs:
 

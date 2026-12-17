@@ -1,7 +1,7 @@
 ---
 title: Logging
 summary: "The slog-first hex/log surface: Init and levels, structured attributes, log.* config, Fatal semantics, and opt-in trace correlation."
-aliases: [log, logger, structured logging, log levels, trace correlation, hex/log]
+aliases: [log, logger, structured logging, log levels, trace correlation, hex/log, error reporting]
 tags: [reference, logging]
 verified_until: 2027-06-08
 infobox:
@@ -103,6 +103,10 @@ every deferred shutdown.
 | `With`, `WithGroup` | `func With(args ...any) *slog.Logger`, `func WithGroup(name string) *slog.Logger` | Scoped loggers. |
 | `Debug`, `Info`, `Warn`, `Error` | `func(msg string, args ...any)` | Package-level slog helpers. |
 | `Fatal` | `func(msg string, args ...any)` | Logs and exits; `main` only. |
+| `NewErrorReport` | `func NewErrorReport(context.Context, error) ErrorReport` | Canonical boundary report with envelope, model/action, and context correlation. |
+| `ReportError` | `func ReportError(context.Context, ErrorReport)` | Logs once and records bounded telemetry once. |
+| `WithPrincipal`, `PrincipalFromContext` | context helpers | Attach/read local principal correlation metadata. |
+| `ErrorReport`, `Correlation`, `Severity`, `ErrorReporter` | reporting types | Canonical aliases/types shared with `hex/telemetry`. |
 
 Attribute helpers are re-exported from `log/slog` so callers do not need both
 imports: `String`, `Int`, `Int64`, `Uint64`, `Float64`, `Bool`, `Any`, and
@@ -203,6 +207,31 @@ Omitting `WithTraceCorrelation` leaves output byte-for-byte unchanged. A
 consumer who swaps `slog.Default` for their own handler can wrap it with
 `telemetry.LogHandler` directly.
 
+## Reporting boundary errors
+
+`log.ReportError(ctx, report)` is the canonical boundary error reporter. It
+emits one structured `hex/log` record and records once through `hex/telemetry`
+(`telemetry.RecordError`): bounded span attributes/event plus the bounded
+`hex.errors` metric. `log.NewErrorReport(ctx, err)` builds the report from any
+error and captures trace/span/principal correlation from `ctx`;
+`log.WithPrincipal(ctx, id)` attaches a local principal for correlation.
+
+Stable log fields are `error.code`, `error.kind`, `error.message`,
+`error.retryable`, `error.operation`, `error.model`, `error.action`,
+`error.recovered`, optional `error.fields`/`error.attrs`/`error.details`,
+request/trace/principal correlation, and local-only `error.cause` and
+`error.stack`. The `error.message` value is the wire-safe envelope message;
+local causes and stacks never appear in public payloads, span attributes, or
+metric labels.
+
+`ErrorReport`, `Correlation`, and `Severity` are aliases for the
+`hex/telemetry` report types, and `ErrorReporter` is
+`func(context.Context, ErrorReport)`. Boundaries with an injectable hook
+(`web`, `model/mcp`, `bdd/lua`) call the supplied reporter once instead of the
+default. Custom reporters replace the default; call `log.ReportError` once to
+keep canonical logging and telemetry. See [[Errors]], [[Telemetry]], and
+[[Handle and report errors]] for the full attribute and boundary tables.
+
 ## Failure modes and threading
 
 | Situation | Result |
@@ -231,9 +260,9 @@ The Lua `log` module (`hex/log/lua`) exposes `debug`, `info`, `warn`, and
   correlation-only bridge, its opt-in option, and its limits.
 - ADR-0014 (`docs/adr/0014-telemetry-wraps-otel.md`) — the telemetry wrapper
   whose deferred logger clause ADR-0024 supersedes.
-- Tests: `log/log_test.go`, `telemetry/log_test.go`, `log/lua/lua_test.go`
+- Tests: `log/log_test.go`, `log/error_test.go`, `telemetry/log_test.go`, `log/lua/lua_test.go`
 - Guides: [[Install and scaffold your first project]] — where `log.Init` and the
   log provider are wired into a scaffolded app.
 - [[Deploy, observe and secure a hex app]] — production log levels,
   trace-correlated records, and the request logger's uncorrelated access lines.
-- Related: [[App]], [[Environments]], [[Lua bindings]]
+- Related: [[App]], [[Environments]], [[Lua bindings]], [[Errors]], [[Telemetry]], [[Handle and report errors]]

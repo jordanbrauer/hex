@@ -26,6 +26,7 @@ func TestArchitecture_modelMCPDirectlyProjectsWithoutBridgeOrProvider(t *testing
 
 	allowedHex := map[string]bool{
 		"github.com/jordanbrauer/hex/errors":                   true,
+		"github.com/jordanbrauer/hex/log":                      true,
 		"github.com/jordanbrauer/hex/model":                    true,
 		"github.com/jordanbrauer/hex/model/internal/httpfield": true,
 		"github.com/jordanbrauer/hex/str":                      true,

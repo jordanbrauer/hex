@@ -49,15 +49,32 @@ func (h *logHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 // Handle adds the span-context attributes, then delegates to the
-// wrapped handler.
+// wrapped handler. Keys the record already carries (for example from
+// log.ReportError's explicit correlation fields) are left unchanged so a
+// record never repeats trace_id, span_id, or trace_flags.
 func (h *logHandler) Handle(ctx context.Context, record slog.Record) error {
 	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
-		record.AddAttrs(
-			slog.String(traceIDKey, sc.TraceID().String()),
-			slog.String(spanIDKey, sc.SpanID().String()),
-		)
+		existing := map[string]bool{}
+		record.Attrs(func(attr slog.Attr) bool {
+			existing[attr.Key] = true
 
-		if sc.IsSampled() {
+			return true
+		})
+
+		if !existing[traceIDKey] || !existing[spanIDKey] {
+			attrs := make([]slog.Attr, 0, 2)
+			if !existing[traceIDKey] {
+				attrs = append(attrs, slog.String(traceIDKey, sc.TraceID().String()))
+			}
+
+			if !existing[spanIDKey] {
+				attrs = append(attrs, slog.String(spanIDKey, sc.SpanID().String()))
+			}
+
+			record.AddAttrs(attrs...)
+		}
+
+		if sc.IsSampled() && !existing[traceFlagsKey] {
 			record.AddAttrs(slog.String(traceFlagsKey, sc.TraceFlags().String()))
 		}
 	}

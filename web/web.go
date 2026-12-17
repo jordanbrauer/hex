@@ -104,7 +104,9 @@ type Options struct {
 	ErrorMapping map[errors.Code]ErrorMapping
 
 	// ErrorReporter receives one canonical report for every handled error.
-	// Nil keeps the default structured hex/log reporter.
+	// Nil keeps the default canonical reporter (DefaultErrorReporter), which
+	// logs once through hex/log and records bounded telemetry once through
+	// hex/telemetry.
 	ErrorReporter ErrorReporter
 
 	// ErrorRenderer may override how errors are written (for example a
@@ -226,7 +228,7 @@ func (s *Server) SetErrorMapping(mapping map[errors.Code]ErrorMapping) {
 }
 
 // SetErrorReporter replaces the Server's error reporter. Passing nil restores
-// the default structured hex/log reporter.
+// the default canonical reporter (DefaultErrorReporter).
 func (s *Server) SetErrorReporter(reporter ErrorReporter) {
 	s.errorMu.Lock()
 	defer s.errorMu.Unlock()

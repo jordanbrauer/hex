@@ -35,6 +35,7 @@ func TestArchitecture_bddLuaImportsOnlyAuthoringBoundary(t *testing.T) {
 	allowed := []string{
 		"github.com/jordanbrauer/hex/bdd",
 		"github.com/jordanbrauer/hex/errors/lua",
+		"github.com/jordanbrauer/hex/log",
 		"github.com/jordanbrauer/hex/log/lua",
 		"github.com/jordanbrauer/hex/lua",
 		"github.com/jordanbrauer/hex/lua/fennel",

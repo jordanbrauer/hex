@@ -81,6 +81,7 @@ return adapter.Mount(mcpServer)
 | `Models` | every registered model | Restrict which model names are exposed. |
 | `Actions` | every enabled action | Map of model name to whitelisted action names. |
 | `ToolNames` | `<model>_<action>` | Per-model/action tool-name override map. |
+| `ErrorReporter` | `log.ReportError` | Receives one canonical report for every failed tool call (`mcp.tool`). Nil uses the default `hex/log` + `hex/telemetry` reporter; a custom reporter replaces it, so delegate once to keep default reporting. |
 
 Each exposed model action defaults to the snake_case tool name
 `<model>_<action>` — for example `widget_store`, `widget_index`,
@@ -156,6 +157,14 @@ internal envelope, and a panicking action handler is recovered into a generic
 internal tool error without leaking its cause or Go stack. Local errors keep
 their full message/cause on the server side.
 
+Each failed tool call is reported exactly once through
+`Options.ErrorReporter` (default `log.ReportError`) with operation `mcp.tool`,
+model/action context, request/trace/principal correlation where available, and
+local `mcp.tool` log context. The local log keeps the cause and panic stack;
+the structured tool result never includes them. A custom reporter replaces the
+default, so call `log.ReportError` once from it if you want to keep canonical
+reporting.
+
 `hex/mcp` reports the tool error to the client; the model can see it and
 recover. Successful results are JSON-encoded using `httpx` names and
 visibility — for example a stored widget includes `id`, `name`, `price_cents`,
@@ -192,7 +201,7 @@ fails mounting before any tool is added.
   ADR-0031 (`docs/adr/0031-model-mcp-adapter.md`), ADR-0021
   (`docs/adr/0021-hex-mcp.md`)
 - Tests: `model/mcp/registration_test.go`, `model/mcp/invocation_test.go`,
-  `model/mcp/errors_test.go`, `model/mcp/lifecycle_test.go`,
+  `model/mcp/errors_test.go`, `model/mcp/reporting_test.go`, `model/mcp/lifecycle_test.go`,
   `model/mcp/architecture_test.go`, `model/conformance_test.go`
 - Related: [[Model]], [[MCP]], [[Model HTTP and OpenAPI]],
   [[Model Lua projection]], [[Model CLI projection]]
