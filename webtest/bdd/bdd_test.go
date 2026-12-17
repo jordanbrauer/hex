@@ -3,6 +3,9 @@ package bdd_test
 import (
 	"context"
 	"embed"
+	"fmt"
+	"html"
+	"io"
 	"net/http"
 	"testing"
 
@@ -26,7 +29,9 @@ type demoWebProvider struct{ provider.Base }
 func (p *demoWebProvider) Register(app provider.Application) error {
 	srv := hexweb.New(hexweb.Options{Address: ":0"})
 
-	srv.Echo().GET("/", func(c *echo.Context) error {
+	e := srv.Echo()
+
+	e.GET("/", func(c *echo.Context) error {
 		return c.HTML(http.StatusOK, `<!DOCTYPE html>
 <html>
 <head><title>Home</title></head>
@@ -38,6 +43,46 @@ func (p *demoWebProvider) Register(app provider.Application) error {
 <button data-testid="add-user">Add User</button>
 </body>
 </html>`)
+	})
+
+	e.POST("/notes", func(c *echo.Context) error {
+		form, err := c.FormValues()
+		if err != nil {
+			return c.String(http.StatusBadRequest, err.Error())
+		}
+
+		return c.HTML(http.StatusCreated, fmt.Sprintf(
+			`<p class="flash">Saved %s</p><p class="body">%s</p>`,
+			html.EscapeString(form.Get("title")),
+			html.EscapeString(form.Get("body"))))
+	})
+
+	e.DELETE("/notes/1", func(c *echo.Context) error {
+		return c.NoContent(http.StatusNoContent)
+	})
+
+	echoBody := func(c *echo.Context) error {
+		body, err := io.ReadAll(c.Request().Body)
+		if err != nil {
+			return c.String(http.StatusBadRequest, err.Error())
+		}
+
+		return c.HTML(http.StatusOK, fmt.Sprintf(
+			`<main class="echo"><p class="summary">%s %s</p><pre class="body">%s</pre></main>`,
+			c.Request().Method,
+			html.EscapeString(c.Request().Header.Get("Content-Type")),
+			html.EscapeString(string(body))))
+	}
+
+	e.POST("/echo", echoBody)
+	e.PUT("/echo", echoBody)
+	e.PATCH("/echo", echoBody)
+
+	e.GET("/headers", func(c *echo.Context) error {
+		c.Response().Header().Set("X-Reply", "yes")
+
+		return c.HTML(http.StatusOK, `<p class="header">HX-Request=`+
+			html.EscapeString(c.Request().Header.Get("HX-Request"))+`</p>`)
 	})
 
 	app.Singleton("http", func(*container.Container) (any, error) {

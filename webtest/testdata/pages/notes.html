@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head><title>Notes</title></head>
+<body>
+<div class="outside-banner">Outside the page root</div>
+<main class="notes-page">
+  <h1>Notes</h1>
+  <p class="flash">Ready</p>
+  <ul class="notes-list">
+    <li class="note-card active">
+      <a href="/notes/1">Write the guide</a>
+      <button data-action="edit">Edit</button>
+    </li>
+    <li class="note-card">
+      <a href="/notes/2">Ship it</a>
+      <button data-action="edit">Edit</button>
+    </li>
+  </ul>
+  <form class="note-form" method="post" action="/notes/create">
+    <input type="hidden" name="csrf" value="token-123">
+    <label>Title <input type="text" name="title" value=""></label>
+    <label>Body <textarea name="body">draft body</textarea></label>
+    <label>Status
+      <select name="status">
+        <option value="draft">Draft</option>
+        <option value="published" selected>Published</option>
+      </select>
+    </label>
+    <label><input type="checkbox" name="notify" value="yes" checked> Notify</label>
+    <label><input type="checkbox" name="pinned" value="yes"> Pin</label>
+    <label><input type="text" name="disabled-field" value="hidden" disabled></label>
+    <button type="submit" name="action" value="save">Save</button>
+  </form>
+  <form class="quick-form" method="get" action="/search">
+    <input type="text" name="q" value="initial">
+  </form>
+  <form class="default-form" action="/search">
+    <input type="text" name="q" value="fallback">
+  </form>
+</main>
+</body>
+</html>

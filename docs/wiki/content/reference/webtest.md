@@ -1,7 +1,7 @@
 ---
 title: Web testing
-summary: "Drive a booted hex app over real HTTP: the Client, request helpers, cookies and headers, status/body/DOM assertions, failure output, and the JavaScript boundary."
-aliases: [webtest, hex/webtest, http testing, dom assertions, acceptance tests, end-to-end tests, e2e, test client, response assertions]
+summary: "Drive a booted app or a running server over real HTTP: New and NewURL, request helpers, cookies and headers, status/body/DOM assertions, Page objects over a transport-agnostic Driver seam, bounded failure diagnostics, and the JavaScript boundary."
+aliases: [webtest, hex/webtest, http testing, dom assertions, acceptance tests, end-to-end tests, e2e, test client, response assertions, page objects, NewURL]
 tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
@@ -18,7 +18,8 @@ the real middleware stack — routing, request IDs, logging, and recover, plus
 CORS or compression when the server is configured for them — and the response
 body is parsed with
 [goquery](https://github.com/PuerkitoBio/goquery) so a DOM assertion needs no
-second round trip.
+second round trip. `NewURL` points the same client surface at an
+already-running server.
 
 It is fast enough for a tight feedback loop and realistic enough that cookies,
 redirects, and error handling behave as they do in production. What it does not
@@ -71,28 +72,59 @@ shown in the example below. A register-only app fails with
 The provider that owns the routes is part of the app, not the client. A test
 client sees exactly the routes the app registered.
 
+## External servers
+
+`webtest.NewURL(t testing.TB, baseURL string) *Client` returns a client bound
+to an already-running server — an `httptest.Server` another test started, a
+staging instance, or a service on a local port. It has the same cookie jar,
+default headers, request helpers, DOM assertions, page helpers, and failure
+diagnostics as `New`; the caller owns the server and its cleanup.
+
+```go
+server := httptest.NewServer(handler)
+t.Cleanup(server.Close)
+
+client := webtest.NewURL(t, server.URL)
+client.Header("X-Token", "abc").
+    Get("/dashboard").
+    StatusIs(200).
+    Find("h1").HasText("Dashboard")
+```
+
+Trailing slashes on `baseURL` are trimmed and `Client.URL()` returns the
+normalised base. Paths resolve predictably: a path starting with `/` appends to
+the base, a relative path gets a `/` separator, a `?query` appends to the base,
+and an absolute `http://` or `https://` URL is used as-is. A base with a path
+prefix (`http://host/app`) keeps that prefix for relative and `/` paths. An
+unparseable or non-HTTP(S) base fails the test with
+`webtest: NewURL: invalid base URL …`. `New(t, app)` is unchanged.
+
 ## API
 
 | Symbol | Signature | Notes |
 |---|---|---|
 | `New` | `func New(t testing.TB, app *hex.App) *Client` | Boots an `httptest.Server` around the app's Echo instance. |
-| `Client.URL` | `func (c *Client) URL() string` | Base URL of the test server, for building absolute URLs. |
+| `NewURL` | `func NewURL(t testing.TB, baseURL string) *Client` | Binds the same client surface to an already-running server. |
+| `Client.URL` | `func (c *Client) URL() string` | Normalised base URL of the target server. |
 | `Client.Header` | `func (c *Client) Header(name, value string) *Client` | Adds a default header to every later request. |
 | `Client.Get` | `func (c *Client) Get(path string) *Client` | `GET path`. |
 | `Client.Post` | `func (c *Client) Post(path string, body io.Reader, contentType string) *Client` | Raw body; `""` omits `Content-Type`. |
 | `Client.PostForm` | `func (c *Client) PostForm(path string, form url.Values) *Client` | `application/x-www-form-urlencoded`. |
 | `Client.PostJSON` | `func (c *Client) PostJSON(path string, body any) *Client` | JSON-encodes `body`; `application/json`. |
 | `Client.Put` | `func (c *Client) Put(path string, body io.Reader, contentType string) *Client` | Raw body; `""` omits `Content-Type`. |
+| `Client.Patch` | `func (c *Client) Patch(path string, body io.Reader, contentType string) *Client` | Raw body; `""` omits `Content-Type`. |
 | `Client.Delete` | `func (c *Client) Delete(path string) *Client` | `DELETE path`. |
 | `Client.Status` | `func (c *Client) Status() int` | Last status code; fails the test if no request was sent. |
 | `Client.StatusIs` | `func (c *Client) StatusIs(code int) *Client` | Asserts the last status. |
 | `Client.Body` | `func (c *Client) Body() string` | Last response body as a string. |
 | `Client.BodyContains` | `func (c *Client) BodyContains(sub string) *Client` | Asserts a raw substring. |
 | `Client.See` | `func (c *Client) See(text string) *Client` | Alias of `BodyContains`. |
+| `Client.NotSee` | `func (c *Client) NotSee(text string) *Client` | Asserts a raw substring is absent. |
 | `Client.HeaderIs` | `func (c *Client) HeaderIs(name, value string) *Client` | Asserts a response header. |
 | `Client.LocationIs` | `func (c *Client) LocationIs(path string) *Client` | Asserts `Location`; see the redirects section below. |
 | `Client.Doc` | `func (c *Client) Doc() *goquery.Document` | Parsed HTML; escape hatch to the goquery API. |
 | `Client.Find` | `func (c *Client) Find(selector string) *Selection` | Starts a CSS-selector assertion chain. |
+| `Client.Dump` | `func (c *Client) Dump() string` | Bounded diagnostic of the last response; no headers. |
 
 Every request method returns the client, so requests and assertions chain:
 `client.Get("/").StatusIs(200).See("Hello")`.
@@ -102,18 +134,12 @@ Every request method returns the client, so requests and assertions chain:
 Bodies are `io.Reader` values — `strings.NewReader`, `bytes.NewReader`, or a
 file. `PostForm` sorts and encodes `url.Values`; `PostJSON` marshals with
 `encoding/json` and fails the test if the value cannot be marshalled.
+`Post`, `Put`, and `Patch` send no `Content-Type` header when `contentType` is
+empty.
 
-`Post` and `Put` send no `Content-Type` header when `contentType` is empty. The
-`Put` docstring says an empty value is sent as `text/plain`, but the
-implementation omits the header — pass `"text/plain"` explicitly when the
-handler reads it.
-
-There is no `Patch` helper, and the method-name plumbing is unexported, so a
-`PATCH` handler cannot be driven by this client. Test it with
-`httptest.NewRecorder` or a plain `http.Client` instead.
-
-Paths are relative to the test server root; `URL()` returns that root when a test
-needs an absolute URL. Query strings belong in the path: `/search?q=hex`.
+Paths are relative to the target server root (`New` or `NewURL`); `URL()` returns
+that root when a test needs an absolute URL. Query strings belong in the path:
+`/search?q=hex`.
 
 ## Headers and cookies
 
@@ -197,22 +223,105 @@ the handler with `httptest.NewRecorder` and assert `Location` on the recorder
 directly. The [[Web acceptance steps]] step `I should be redirected to` has the
 same limitation.
 
-## Failure diagnostics
+## Page objects and the driver seam
 
-A failed assertion names the last request, the expectation, and what was
-observed:
+`Page` is a small page-object/page-component helper. A page has a path, an
+optional root selector, and a `Driver`; `webtest.NewPage(driver, path, root)`
+builds one. `*webtest.Client` implements `Driver`, so the same page object runs
+over the HTTP tier today and over a future browser driver that implements the
+same portable vocabulary.
 
-```text
-GET /dashboard: "h1" text missing "Welcome"
-actual text:
-Dashboard
+The seam is deliberately transport-agnostic: `Driver` exposes `Visit`,
+`CurrentPath`, `Status`, `Body`, `Query`, `AssertSee`, `AssertNotSee`, and
+`SubmitForm`; `Query` returns an `Element` with the same assertion/read methods
+as `Selection` (`Exists`, `Count`, `HasText`, `HasClass`, `HasAttributeValue`,
+`Attr`, `Text`, `Find`, `First`, `Nth`, …). No goquery type is required across
+the seam. `*Selection`, `Client.Find`, `Client.Doc`, and
+`Selection.Underlying()` remain the HTTP-only escape hatch to the full goquery
+API.
+
+| Page method | Behaviour |
+|---|---|
+| `NewPage(driver, path, root)` | Builds a page bound to `driver`; a blank `root` searches the whole document. |
+| `Path() string` / `Root() string` | Read the configured path and root selector. |
+| `Visit() *Page` | Navigates the driver to the path and resets pending fields. |
+| `Find(selector) Element` | Queries under the page's root selector; the result is chainable and portable. |
+| `Component(root) *Page` | Returns a page over the same driver/path scoped to a narrower root for reusable components. |
+| `Fill(field, value) *Page` | Records a form value keyed by the field's `name` attribute. |
+| `Submit() *Page` | Submits filled values as a url-encoded POST to the page path. |
+| `SubmitForm(selector) *Page` | Submits through the matching form: the HTTP driver reads its `action` and `method` (`GET`/`POST`), collects default fields (hidden inputs, selected options, textareas, checked checkboxes), and overlays filled values. |
+| `See(text) *Page` / `NotSee(text) *Page` | Body assertions returning the page for chaining. |
+
+Page objects and reusable actions are ordinary Go: embed or compose `*Page`,
+add methods, or write functions that take `*Page`. There is no registry or
+class DSL.
+
+```go
+type NotesPage struct {
+	*webtest.Page
+}
+
+func NewNotesPage(client *webtest.Client) *NotesPage {
+	return &NotesPage{Page: webtest.NewPage(client, "/notes", "main.notes-page")}
+}
+
+// Reusable action: visit, fill the form, submit to the form's action.
+func (p *NotesPage) CreateNote(title, body string) *NotesPage {
+	p.Visit().Fill("title", title).Fill("body", body).SubmitForm("form.note-form")
+
+	return p
+}
+
+// Component: the same page state scoped to one repeated selector.
+func (p *NotesPage) Cards() *webtest.Page {
+	return p.Component(".note-card")
+}
+
+func TestNotes(t *testing.T) {
+	client := webtest.New(t, hextest.NewApp(t, app.Providers()...))
+	page := NewNotesPage(client)
+
+	page.CreateNote("Test the app", "From page").
+		Find(".flash").HasText("Saved")
+
+	page.Visit()
+	page.Find(".note-card").First().HasClass("active")
+	page.Cards().Find("a").Nth(1).HasAttributeValue("href", "/notes/2")
+}
 ```
 
-`BodyContains` prints the whole body (`GET /dashboard: body missing "nope"`,
-then the body). `HasExactText` prints both values, and `Count` reports the
-selector and the count it found (`".user-card" count = 3, want 2`). There is no
-`Dump()` helper and no truncation: a failure on a large page prints the large
-page. Keep assertions specific so the output stays readable.
+`Fill` keys values by the input `name` attribute; `Submit()` posts directly to
+the page path with those values, while `SubmitForm(selector)` resolves the form
+element (or an element inside it), reads its action/method, and merges the
+form's defaults with the filled values. Pending fields reset after submit and
+on `Visit`. A selector that matches nothing or a form method other than GET or
+POST fails the test with a `webtest: submit form: …` message.
+
+## Failure diagnostics
+
+Every assertion failure names the last request, the expectation, the response
+status, and a bounded dump of the body:
+
+```text
+GET /dashboard: ".user-card" count = 3, want 2
+last response: GET /dashboard -> 200
+body:
+<!DOCTYPE html>
+<html><body>
+...
+... (truncated, 48210 bytes total)
+```
+
+The dump keeps the first 2048 bytes of the body and appends a
+`... (truncated, N bytes total)` marker when the page is larger, so a failure on
+a large page cannot flood test output. Diagnostics never include request or
+response headers — default headers such as `Authorization` and response cookies
+from `Set-Cookie` do not leak into failure messages. `HeaderIs` still prints the
+specific header value it compared, since that is the expectation under test.
+
+`Client.Dump()` returns the same bounded diagnostic
+(`last response: METHOD /path -> status` plus the truncated body) on demand. It
+fails the test if no request has been sent yet.
 
 The client records the last request as `METHOD /path` — the path you passed, not
 the redirected URL — which is what the messages prefix.
@@ -328,21 +437,23 @@ scaffolder's default) and use this client for the server contract.
 These are the gaps a test writer hits today; none is a promise about future
 work:
 
-- No `Patch` request helper, and no way to send an arbitrary method.
+- No arbitrary-method helper; use `Get`, `Post`, `PostForm`, `PostJSON`, `Put`,
+  `Patch`, or `Delete`.
 - No way to stop following redirects (see the redirects section above).
 - No accessor for the request/response cookie jar; seed with a header instead.
-- No external base URL constructor; `New` always wraps an app in-process.
-- No page-object helper — selectors are repeated across tests by hand.
-- No bounded body dump: a body assertion failure prints the entire body.
 - No waiting or retry helpers; a handler that needs async settling must be
   polled by the test.
+- No browser driver; JavaScript does not run (see the JavaScript boundary
+  section above).
 
 ## Failure modes
 
 | Situation | Result |
 |---|---|
 | `New` on an app whose `"http"` binding is missing | `t.Fatalf("webtest: resolve *web.Server: …")`. Bootstrap the app first. |
-| `Status`, `Body`, or `Doc` before any request | `t.Fatal("webtest: no request has been sent yet")`. |
+| `NewURL` with an invalid or non-HTTP(S) base URL | `t.Fatalf("webtest: NewURL: invalid base URL …")`. |
+| `Status`, `Body`, `Dump`, or `Doc` before any request | `t.Fatal("webtest: no request has been sent yet")`. |
+| `SubmitForm` selector matches nothing | `t.Fatalf("webtest: submit form: selector … matched no elements")`. |
 | The server cannot be reached | `t.Fatalf` on the request, naming the method and path. |
 | The body is not HTML | `Doc` parses it leniently; `Find` matches nothing. Use `BodyContains`/`See` for JSON. |
 | A redirect handler | Followed; the last response is the target's, so `StatusIs(302)` and `LocationIs` fail. |
@@ -356,6 +467,7 @@ work:
   shared between parallel subtests.
 - `New` owns the `httptest.Server` and closes it via `t.Cleanup`; it does not
   own the app. Whoever booted the app shuts it down — `hextest.NewApp` does.
+  `NewURL` owns neither the server nor the app; its caller closes the server.
 - A `Selection` wraps the parsed document of the last response. The next request
   replaces the document, so a stored `Selection` is stale afterwards.
 - The goquery `*goquery.Document` returned by `Doc()` is the same live value;
@@ -367,6 +479,8 @@ work:
 
 - GoDoc: [`hex/webtest`](https://pkg.go.dev/github.com/jordanbrauer/hex/webtest),
   [`PuerkitoBio/goquery`](https://pkg.go.dev/github.com/PuerkitoBio/goquery)
-- Tests: `webtest/webtest_test.go`, `examples/swapi/main_test.go`
+- Tests: `webtest/webtest_test.go`, `webtest/newurl_test.go`,
+  `webtest/page_test.go`, `webtest/diagnostics_test.go`,
+  `examples/swapi/main_test.go`
 - Related: [[Web acceptance steps]], [[App in tests]], [[BDD suites]],
   [[HTTP server]], [[Views]], [[Testing a hex app]]

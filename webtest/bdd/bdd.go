@@ -19,6 +19,17 @@
 //	    Then the response status should be 401
 //	    And I should see "unauthorized"
 //
+//	  Scenario: creates a note from a form and a JSON body
+//	    When I post form to "/notes":
+//	      | title | From Gherkin |
+//	      | body  | Form body    |
+//	    Then the response status should be 201
+//	    When I post JSON to "/notes/json":
+//	      """
+//	      {"title":"JSON note"}
+//	      """
+//	    Then the response status should be 201
+//
 // Usage from a test:
 //
 //	func TestFeatures(t *testing.T) {
@@ -37,13 +48,19 @@
 // state that must persist across scenarios (seeded rows, cached files,
 // etc.) on the app itself, not the client.
 //
-// The vocabulary is request-and-assert only: no step sends a form or any
-// other request body, and no step runs JavaScript. Add those as custom
-// steps, or drop to webtest.Client directly.
+// Request steps cover GET, DELETE, url-encoded POST forms from a Gherkin data
+// table, and POST/PUT/PATCH bodies from a Gherkin doc string as JSON, text, or
+// an explicit content type. Response and DOM assertions cover status, body
+// text, headers, redirects, and selections. No step runs JavaScript, waits,
+// or drives a browser; add those as custom steps or use webtest.Client
+// directly.
 package bdd
 
 import (
+	"net/url"
 	"strings"
+
+	"github.com/cucumber/messages/go/v28"
 
 	"github.com/jordanbrauer/hex/bdd"
 	"github.com/jordanbrauer/hex/webtest"
@@ -61,7 +78,16 @@ func Register(suite *bdd.Suite, factory func() *webtest.Client) {
 	// in every scenario of this suite — reuses it.
 	current := &clientHolder{factory: factory}
 
-	// Request steps.
+	registerNavigationSteps(suite, current)
+	registerFormStep(suite, current)
+	registerJSONBodySteps(suite, current)
+	registerTextBodySteps(suite, current)
+	registerRawBodyStep(suite, current)
+	registerResponseSteps(suite, current)
+	registerDOMSteps(suite, current)
+}
+
+func registerNavigationSteps(suite *bdd.Suite, current *clientHolder) {
 	suite.AddStep(`^I visit "([^"]+)"$`, func(t bdd.StepTest, ctx bdd.Context, path string) {
 		current.get().Get(path)
 	})
@@ -77,8 +103,68 @@ func Register(suite *bdd.Suite, factory func() *webtest.Client) {
 	suite.AddStep(`^I send header "([^"]+)" = "([^"]*)"$`, func(t bdd.StepTest, ctx bdd.Context, name, value string) {
 		current.get().Header(name, value)
 	})
+}
 
-	// Response assertions.
+func registerFormStep(suite *bdd.Suite, current *clientHolder) {
+	suite.AddStep(`^I post form to "([^"]+)":?$`, func(t bdd.StepTest, ctx bdd.Context, path string, table messages.DataTable) {
+		form := url.Values{}
+
+		for i, row := range table.Rows {
+			if len(row.Cells) != 2 {
+				t.Fatalf("form row %d: want 2 cells (field, value), got %d", i+1, len(row.Cells))
+			}
+
+			form.Set(row.Cells[0].Value, row.Cells[1].Value)
+		}
+
+		current.get().PostForm(path, form)
+	})
+}
+
+func registerJSONBodySteps(suite *bdd.Suite, current *clientHolder) {
+	suite.AddStep(`^I post JSON to "([^"]+)":?$`, func(t bdd.StepTest, ctx bdd.Context, path, body string) {
+		current.get().Post(path, strings.NewReader(body), "application/json")
+	})
+
+	suite.AddStep(`^I put JSON to "([^"]+)":?$`, func(t bdd.StepTest, ctx bdd.Context, path, body string) {
+		current.get().Put(path, strings.NewReader(body), "application/json")
+	})
+
+	suite.AddStep(`^I patch JSON to "([^"]+)":?$`, func(t bdd.StepTest, ctx bdd.Context, path, body string) {
+		current.get().Patch(path, strings.NewReader(body), "application/json")
+	})
+}
+
+func registerTextBodySteps(suite *bdd.Suite, current *clientHolder) {
+	suite.AddStep(`^I post text to "([^"]+)":?$`, func(t bdd.StepTest, ctx bdd.Context, path, body string) {
+		current.get().Post(path, strings.NewReader(body), "text/plain")
+	})
+
+	suite.AddStep(`^I put text to "([^"]+)":?$`, func(t bdd.StepTest, ctx bdd.Context, path, body string) {
+		current.get().Put(path, strings.NewReader(body), "text/plain")
+	})
+
+	suite.AddStep(`^I patch text to "([^"]+)":?$`, func(t bdd.StepTest, ctx bdd.Context, path, body string) {
+		current.get().Patch(path, strings.NewReader(body), "text/plain")
+	})
+}
+
+func registerRawBodyStep(suite *bdd.Suite, current *clientHolder) {
+	suite.AddStep(`^I send a (POST|PUT|PATCH) to "([^"]+)" with content type "([^"]*)" and body:?$`, func(t bdd.StepTest, ctx bdd.Context, method, path, contentType, body string) {
+		client := current.get()
+
+		switch method {
+		case "POST":
+			client.Post(path, strings.NewReader(body), contentType)
+		case "PUT":
+			client.Put(path, strings.NewReader(body), contentType)
+		case "PATCH":
+			client.Patch(path, strings.NewReader(body), contentType)
+		}
+	})
+}
+
+func registerResponseSteps(suite *bdd.Suite, current *clientHolder) {
 	suite.AddStep(`^the response status should be (\d+)$`, func(t bdd.StepTest, ctx bdd.Context, code int) {
 		current.get().StatusIs(code)
 	})
@@ -88,11 +174,7 @@ func Register(suite *bdd.Suite, factory func() *webtest.Client) {
 	})
 
 	suite.AddStep(`^I should not see "([^"]+)"$`, func(t bdd.StepTest, ctx bdd.Context, text string) {
-		client := current.get()
-
-		if strings.Contains(client.Body(), text) {
-			t.Errorf("body unexpectedly contains %q", text)
-		}
+		current.get().NotSee(text)
 	})
 
 	suite.AddStep(`^the response header "([^"]+)" should be "([^"]*)"$`, func(t bdd.StepTest, ctx bdd.Context, name, value string) {
@@ -102,8 +184,9 @@ func Register(suite *bdd.Suite, factory func() *webtest.Client) {
 	suite.AddStep(`^I should be redirected to "([^"]+)"$`, func(t bdd.StepTest, ctx bdd.Context, path string) {
 		current.get().LocationIs(path)
 	})
+}
 
-	// DOM assertions.
+func registerDOMSteps(suite *bdd.Suite, current *clientHolder) {
 	suite.AddStep(`^"([^"]+)" should exist$`, func(t bdd.StepTest, ctx bdd.Context, selector string) {
 		current.get().Find(selector).Exists()
 	})

@@ -34,8 +34,7 @@ func (s *Selection) Count(n int) *Selection {
 	s.t.Helper()
 
 	if got := s.sel.Length(); got != n {
-		s.t.Errorf("%s: %q count = %d, want %d",
-			s.client.lastReq, s.selector, got, n)
+		s.client.failf("%q count = %d, want %d", s.selector, got, n)
 	}
 
 	return s
@@ -46,8 +45,7 @@ func (s *Selection) Exists() *Selection {
 	s.t.Helper()
 
 	if s.sel.Length() == 0 {
-		s.t.Errorf("%s: %q not found in response",
-			s.client.lastReq, s.selector)
+		s.client.failf("%q not found in response", s.selector)
 	}
 
 	return s
@@ -58,8 +56,7 @@ func (s *Selection) DoesNotExist() *Selection {
 	s.t.Helper()
 
 	if s.sel.Length() != 0 {
-		s.t.Errorf("%s: %q found in response (expected absent)",
-			s.client.lastReq, s.selector)
+		s.client.failf("%q found in response (expected absent)", s.selector)
 	}
 
 	return s
@@ -71,10 +68,8 @@ func (s *Selection) DoesNotExist() *Selection {
 func (s *Selection) HasText(substring string) *Selection {
 	s.t.Helper()
 
-	text := s.sel.Text()
-	if !strings.Contains(text, substring) {
-		s.t.Errorf("%s: %q text missing %q\nactual text:\n%s",
-			s.client.lastReq, s.selector, substring, text)
+	if !strings.Contains(s.sel.Text(), substring) {
+		s.client.failf("%q text missing %q", s.selector, substring)
 	}
 
 	return s
@@ -87,8 +82,7 @@ func (s *Selection) HasExactText(want string) *Selection {
 
 	got := strings.TrimSpace(s.sel.Text())
 	if got != want {
-		s.t.Errorf("%s: %q text = %q, want %q",
-			s.client.lastReq, s.selector, got, want)
+		s.client.failf("%q text = %q, want %q", s.selector, got, want)
 	}
 
 	return s
@@ -99,8 +93,7 @@ func (s *Selection) HasClass(class string) *Selection {
 	s.t.Helper()
 
 	if !s.sel.HasClass(class) {
-		s.t.Errorf("%s: %q missing class %q",
-			s.client.lastReq, s.selector, class)
+		s.client.failf("%q missing class %q", s.selector, class)
 	}
 
 	return s
@@ -111,8 +104,7 @@ func (s *Selection) HasAttribute(name string) *Selection {
 	s.t.Helper()
 
 	if _, exists := s.sel.Attr(name); !exists {
-		s.t.Errorf("%s: %q missing attribute %q",
-			s.client.lastReq, s.selector, name)
+		s.client.failf("%q missing attribute %q", s.selector, name)
 	}
 
 	return s
@@ -124,15 +116,13 @@ func (s *Selection) HasAttributeValue(name, want string) *Selection {
 
 	got, exists := s.sel.Attr(name)
 	if !exists {
-		s.t.Errorf("%s: %q missing attribute %q",
-			s.client.lastReq, s.selector, name)
+		s.client.failf("%q missing attribute %q", s.selector, name)
 
 		return s
 	}
 
 	if got != want {
-		s.t.Errorf("%s: %q attribute %q = %q, want %q",
-			s.client.lastReq, s.selector, name, got, want)
+		s.client.failf("%q attribute %q = %q, want %q", s.selector, name, got, want)
 	}
 
 	return s

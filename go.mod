@@ -17,6 +17,7 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/charmbracelet/log v1.0.0
 	github.com/charmbracelet/x/ansi v0.11.6
+	github.com/cucumber/messages/go/v28 v28.0.0
 	github.com/go-bdd/gobdd v1.1.4
 	github.com/goforj/godump v1.9.1
 	github.com/golang-migrate/migrate/v4 v4.19.1
@@ -103,7 +104,6 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/cockroachdb/apd/v3 v3.2.3 // indirect
 	github.com/cucumber/gherkin/go/v33 v33.0.0 // indirect
-	github.com/cucumber/messages/go/v28 v28.0.0 // indirect
 	github.com/diegoholiveira/jsonlogic/v3 v3.10.1 // indirect
 	github.com/dlclark/regexp2/v2 v2.2.1 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect

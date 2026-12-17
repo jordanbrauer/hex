@@ -544,8 +544,7 @@ What the subtests prove, one surface at a time:
   response contract. `Count`, `Exists`, `HasClass`, and `HasAttributeValue`
   cover the markup a browser acts on.
 - **Forms.** `PostForm` sends `application/x-www-form-urlencoded`. `Post`,
-  `PostJSON`, `Put`, `Delete`, and `Get` cover the other verbs; there is no
-  `Patch` helper today.
+  `PostJSON`, `Put`, `Patch`, `Delete`, and `Get` cover the other verbs.
 - **Cookies.** The jar follows `Set-Cookie` automatically, so the second request
   in the form subtest sends `last_note` without the test doing anything. To seed
   a cookie, send the header yourself with
@@ -583,18 +582,94 @@ PASS
 ok  	example.com/notes/app	0.222s
 ```
 
-A failure names the request, the expectation, and what was observed. Break the
-count on purpose and the output is:
+A failure names the request, the expectation, the response status, and a bound
+truncated body dump. Break the count on purpose and the output starts:
 
 ```text
 --- FAIL: TestApp_servesTheNotesPages (0.00s)
     --- FAIL: TestApp_servesTheNotesPages/lists_every_note (0.00s)
         app_test.go:29: GET /notes: ".note-card" count = 2, want 3
+            last response: GET /notes -> 200
+            body:
+            <h1>Notes</h1>...
 ```
 
-Assertions report with `t.Errorf`, so a chain keeps going and one response can
-show every mismatch. [[Web testing]] is the full API: headers, selections,
-failure diagnostics, and the current limits.
+The dump keeps the first 2048 bytes and appends a truncation marker on larger
+pages; request and response headers are never included, so auth headers and
+cookies do not leak. Assertions report with `t.Errorf`, so a chain keeps going
+and one response can show every mismatch. [[Web testing]] is the full API:
+headers, selections, failure diagnostics, and the current limits.
+
+### Point at an already-running server
+
+`webtest.NewURL(t, baseURL)` keeps the same cookie jar, headers, request
+helpers, assertions, and diagnostics while targeting a server the test did not
+boot — an `httptest.Server`, a local process, or a staging instance. The caller
+closes the server:
+
+```go
+server := httptest.NewServer(handler)
+t.Cleanup(server.Close)
+
+client := webtest.NewURL(t, server.URL)
+client.Header("X-Token", "abc").
+	Get("/notes").
+	StatusIs(http.StatusOK).
+	Find("h1").HasText("Notes")
+```
+
+`New(t, app)` stays the default for an app in the same test binary; `NewURL`
+normalises a trailing slash and joins relative paths, `/` paths, queries, and
+absolute URLs predictably.
+
+### Compose page objects and reusable actions
+
+`webtest.Page` is a small page-object helper over the transport-agnostic
+`webtest.Driver` seam: path, optional root selector, `Visit`, scoped `Find`,
+`Fill`/`Submit`/`SubmitForm`, and `See`/`NotSee`. `*webtest.Client` implements
+`Driver`; page objects are ordinary Go structs or functions, and components are
+pages with a narrower root. It overlays the same page state on the running app
+in the guide's notes example:
+
+```go
+type NotesPage struct {
+	*webtest.Page
+}
+
+func NewNotesPage(client *webtest.Client) *NotesPage {
+	return &NotesPage{Page: webtest.NewPage(client, "/notes", "")}
+}
+
+func (p *NotesPage) CreateNote(title, body string) *NotesPage {
+	p.Visit().Fill("title", title).Fill("body", body).Submit()
+
+	return p
+}
+
+func (p *NotesPage) Cards() *webtest.Page {
+	return p.Component(".note-card")
+}
+
+func TestNotesPage(t *testing.T) {
+	client := webtest.New(t, hextest.NewApp(t, app.Providers()...))
+	page := NewNotesPage(client)
+
+	page.CreateNote("From a page object", "Reusable action").
+		Find(".flash").HasText("Saved")
+
+	page.Visit()
+	page.Cards().Find("").First().HasText("Write the guide")
+}
+```
+
+`Fill` keys values by each input's `name` attribute. `Submit()` posts the filled
+values to the page path; `SubmitForm(selector)` resolves the form's `action`
+and `method`, collects its default fields (hidden inputs, selected options,
+textareas, checked checkboxes), and overlays the filled values. No goquery type
+crosses the `Driver`/`Element` seam, so a future browser driver can satisfy the
+same page contract; `Client.Find`, `Client.Doc`, and
+`Selection.Underlying()` remain the HTTP-only goquery escape hatch.
+[[Web testing]] documents the full page and driver API.
 
 ## Write a Gherkin feature with bdd
 
@@ -628,7 +703,8 @@ Feature: notes
 ```
 
 The suite is an ordinary `go test`. It boots one app, builds one client, and
-registers the built-in steps plus the one step the vocabulary is missing:
+registers the built-in step vocabulary — including `When I post form to …:` with
+a data table:
 
 `app/acceptance_test.go`:
 
@@ -637,10 +713,7 @@ package app_test
 
 import (
 	"embed"
-	"net/url"
 	"testing"
-
-	"github.com/cucumber/messages/go/v28"
 
 	"github.com/jordanbrauer/hex/bdd"
 	"github.com/jordanbrauer/hex/container"
@@ -677,26 +750,9 @@ func TestAcceptance(t *testing.T) {
 
 	webtestbdd.Register(suite, func() *webtest.Client { return client })
 
-	// The built-in vocabulary has no POST-form step; this one shares the
-	// client the built-in assertions read.
-	suite.AddStep(`I post form to "([^"]+)"`,
-		func(t bdd.StepTest, ctx bdd.Context, path string, table messages.DataTable) {
-			form := url.Values{}
-
-			for _, row := range table.Rows {
-				form.Set(row.Cells[0].Value, row.Cells[1].Value)
-			}
-
-			client.PostForm(path, form)
-		})
-
 	suite.Run()
 }
 ```
-
-`messages` is `github.com/cucumber/messages/go/v28`, a transitive dependency of
-gobdd. Naming `messages.DataTable` in a consumer's test makes it a direct
-dependency, so `go mod tidy` adds it to the app's `go.mod`.
 
 Two lifecycle details are load-bearing:
 
@@ -706,14 +762,13 @@ Two lifecycle details are load-bearing:
   resets the store to a known baseline; a header or cookie that must not leak
   needs its own suite.
 - **A custom step must use the same client.** The built-in assertion steps read
-  the client the factory returns. The POST step closes over `client`, so
-  `Then the response status should be 201` sees the POST's response. A custom
-  step that builds a second client leaves the assertions looking at the previous
+  the client the factory returns. A custom step closes over `client` too, so
+  `Then the response status should be 201` sees its response. A custom step
+  that builds a second client leaves the assertions looking at the previous
   response.
 
-`go mod tidy` now records `cucumber/messages` as a direct requirement. Run the
-suite; gobdd mirrors the feature tree into subtests, so `-v` shows one line per
-feature, scenario, and step:
+Run the suite; gobdd mirrors the feature tree into subtests, so `-v` shows one
+line per feature, scenario, and step:
 
 ```bash
 go mod tidy
@@ -756,17 +811,19 @@ ok  	example.com/notes/app	0.181s
 A step with no definition fails the scenario where it appears:
 
 ```text
-gobdd.go:566: cannot find step definition for step: When I post form to "/notes":
+gobdd.go:566: cannot find step definition for step: When I click "Save"
 ```
 
-The built-in vocabulary stops at `Get` and `Delete` requests. It has no POST
-form step, no request-body step (`Post`/`PostJSON`/`Put`), no field-fill or
-submit step, and no wait, screenshot, or browser step. `I should be redirected to`
-is registered but cannot pass on a followed redirect, for the same reason
-`LocationIs` cannot. Write the step the suite needs, as the example does, and do
-not expect a browser: the JavaScript boundary is the same one [[Web testing]]
-describes. [[Web acceptance steps]] lists every registered phrase and the custom
-step recipe in full.
+The built-in vocabulary covers `Get`/`Delete` requests, `When I post form to
+"<path>":` with a data table, and `POST`/`PUT`/`PATCH` JSON, text, or explicit
+content-type bodies from Gherkin doc strings (`When I post JSON to "<path>":`,
+`When I put text to …`, `When I send a PATCH to "<path>" with content type
+"…" and body:`). It has no field-fill or form-submit step, no wait, screenshot,
+or browser step. `I should be redirected to` is registered but cannot pass on a
+followed redirect, for the same reason `LocationIs` cannot. Write the step the
+suite needs, and do not expect a browser: the JavaScript boundary is the same
+one [[Web testing]] describes. [[Web acceptance steps]] lists every registered
+phrase and the custom-step recipe in full.
 
 ## Test the database
 

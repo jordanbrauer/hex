@@ -1,6 +1,6 @@
 ---
 title: Web acceptance steps
-summary: "The Gherkin vocabulary hex/webtest/bdd registers over a webtest.Client: the full step list, the client lifecycle, what is missing, and how to add custom steps."
+summary: "The Gherkin vocabulary hex/webtest/bdd registers over a webtest.Client: GET/DELETE, POST forms from data tables, POST/PUT/PATCH bodies from doc strings, response and DOM assertions, the client lifecycle, remaining gaps, and how to add custom steps."
 aliases: [webtest/bdd, webtestbdd, gherkin steps, acceptance steps, browser steps, web bdd]
 tags: [reference, testing]
 verified_until: 2027-06-08
@@ -14,8 +14,8 @@ infobox:
 `hex/webtest/bdd` wires a [[Web testing|webtest.Client]] into a
 [[BDD suites|hex/bdd suite]] as a fixed set of Gherkin steps. One call to
 `Register` gives a `.feature` file a browser-test-shaped vocabulary — visit a
-path, assert the status, assert text and elements — without a browser
-dependency.
+path, submit forms and request bodies, assert the status, assert text and
+elements — without a browser dependency.
 
 The vocabulary is the client's assertion methods, not a new API: each step maps
 to one `Client` or `Selection` call. The full surface is short enough to read
@@ -78,6 +78,19 @@ Requests:
 | `When I get "<path>"` | `Client.Get(path)` |
 | `When I delete "<path>"` | `Client.Delete(path)` |
 | `When I send header "<name>" = "<value>"` | `Client.Header(name, value)` |
+| `When I post form to "<path>":` + data table | `Client.PostForm(path, form)`; each row is `| field | value |` |
+| `When I post JSON to "<path>":` + doc string | `Client.Post(path, body, "application/json")` |
+| `When I put JSON to "<path>":` + doc string | `Client.Put(path, body, "application/json")` |
+| `When I patch JSON to "<path>":` + doc string | `Client.Patch(path, body, "application/json")` |
+| `When I post text to "<path>":` + doc string | `Client.Post(path, body, "text/plain")` |
+| `When I put text to "<path>":` + doc string | `Client.Put(path, body, "text/plain")` |
+| `When I patch text to "<path>":` + doc string | `Client.Patch(path, body, "text/plain")` |
+| `When I send a (POST\|PUT\|PATCH) to "<path>" with content type "<type>" and body:` + doc string | `Client.Post`/`Put`/`Patch(path, body, type)` |
+
+The trailing colon in form/body step phrases is optional. Form steps require a
+Gherkin data table; all body steps require a Gherkin doc string (`""" ... """`)
+whose content becomes the request body unchanged. A data table row must have
+exactly two cells (field name, value); a wrong-shaped row fails the step.
 
 Response:
 
@@ -107,66 +120,103 @@ Every expression is anchored (`^…$`), so the step text must match exactly —
 including the quoting. Keywords (`Given`, `When`, `Then`, `And`, `But`) are not
 part of the expression; the phrase after the keyword is.
 
+## Request bodies and forms
+
+A form step names its path and supplies key/value rows; the table is data, not
+a header row:
+
+```gherkin
+Scenario: creates a note from a form
+  When I post form to "/notes":
+    | title | From Gherkin |
+    | body  | Form body    |
+  Then the response status should be 201
+  And I should see "Saved From Gherkin"
+```
+
+JSON, text, and explicit content-type steps take a Gherkin doc string:
+
+```gherkin
+Scenario: sends request bodies
+  When I post JSON to "/notes":
+    """
+    {"title":"JSON note"}
+    """
+  Then the response status should be 201
+
+  When I put text to "/notes/1":
+    """
+    updated body
+    """
+  Then the response status should be 200
+
+  When I send a PATCH to "/notes/1" with content type "application/merge-patch+json" and body:
+    """
+    {"title":"Patched"}
+    """
+  Then the response status should be 200
+```
+
+The JSON steps set `Content-Type: application/json`, text steps set
+`text/plain`, and the `send a … with content type` step sends the quoted type
+exactly (pass `""` to omit the header). The client records the last request,
+status, and a bounded body dump on any assertion failure, the same diagnostics
+[[Web testing]] describes.
+
 ## What is not registered
 
 These are current gaps, not planned behaviour:
 
-- **POST forms.** A `When I post form to "<path>":` step with a data table is
-  not registered. A feature that uses it fails with
-  `cannot find step definition for step: When I post form to …`. Write it
-  yourself (see the custom-step example below).
-- **Request bodies.** There is no step for a JSON, text, or raw body on
-  `POST`/`PUT`/`PATCH`. The client has `Post`, `PostJSON`, and `Put`; the
-  vocabulary stops at `Get` and `Delete`.
 - **Redirects.** `I should be redirected to` is registered but cannot pass for a
   followed redirect: the client follows `3xx` responses, so the last response
   has no `Location` header. It reports `header Location = "", want "/target"`.
   Assert the destination page instead (see [[Web testing]], "Redirects").
-- **Forms, waiting, JavaScript.** No field-fill, submit, wait-for, screenshot,
-  or browser steps. htmx requests are testable as plain requests with the
-  `HX-Request` header, but the DOM swap is not.
+- **Field-fill, submit, waiting, JavaScript.** No field-fill or form-submit
+  step, wait-for step, screenshot step, or browser step. Use page objects
+  (`webtest.Page`) from Go or write custom steps; htmx requests are testable as
+  plain requests with the `HX-Request` header, but the DOM swap is not.
 
 ## Custom steps
 
-Add steps to the suite after `Register` and before `Run`. A POST-form step needs
-a `messages.DataTable` parameter; gobdd appends the table after the regexp
-groups when the step has one:
+Add steps to the suite after `Register` and before `Run`. A step that takes a
+Gherkin data table names `messages.DataTable`; gobdd appends the table after the
+regexp groups when the step has one:
 
 ```go
 // After Register, before Run. client is the one the factory returns.
-suite.AddStep(`I post form to "([^"]+)"`, func(t bdd.StepTest, ctx bdd.Context, path string, table messages.DataTable) {
-	form := url.Values{}
-
+suite.AddStep(`I seed notes:`, func(t bdd.StepTest, ctx bdd.Context, table messages.DataTable) {
 	for _, row := range table.Rows {
 		if len(row.Cells) != 2 {
-			t.Fatalf("form row %v: want 2 cells, got %d", row.Cells, len(row.Cells))
+			t.Fatalf("seed row %v: want 2 cells, got %d", row.Cells, len(row.Cells))
 		}
 
-		form.Set(row.Cells[0].Value, row.Cells[1].Value)
+		client.PostForm("/notes", url.Values{
+			"title": {row.Cells[0].Value},
+			"body":  {row.Cells[1].Value},
+		})
 	}
-
-	client.PostForm(path, form)
 })
 ```
 
-`messages` is `github.com/cucumber/messages/go/v28`. hex carries it as an
-indirect dependency, so a consumer adds it to its own `go.mod` (`go get
-github.com/cucumber/messages/go/v28`) to name the type. gobdd hands over the
-table rows verbatim: a first row like `| email | ada@example.com |` is data,
+`messages` is `github.com/cucumber/messages/go/v28`. It is a direct dependency
+of hex (through gobdd), but a consumer naming the type in its own test adds it
+to its own `go.mod` (`go get github.com/cucumber/messages/go/v28`). gobdd hands
+over the table rows verbatim: a first row like `| title | First note |` is data,
 not a header.
 
-The step posts through the same `client` the factory returns, so the built-in
-`Then the response status should be 401` reads that response. A custom step that
-creates its own client instead leaves the built-in assertions looking at the
-previous response.
+The custom step uses the same `client` the factory returns, so the built-in
+`Then the response status should be 201` reads the last response. A custom step
+that creates its own client instead leaves the built-in assertions looking at
+the previous response.
 
 ## Feature fixtures
 
 Features are ordinary `.feature` files under `testdata/`, embedded with
 `//go:embed` and handed to `bdd.NewSuiteFS` — the same convention as
-[[BDD suites]]. The package's own fixture is
-`webtest/bdd/testdata/features/homepage.feature`, one scenario against a demo
-page:
+[[BDD suites]]. The package's own fixtures are
+`webtest/bdd/testdata/features/homepage.feature` (one scenario against a demo
+page, shown below), plus `forms.feature` (form data tables and request bodies)
+and `routes.feature` (headers, response metadata, delete, and DOM steps):
 
 ```gherkin
 Feature: homepage
@@ -184,7 +234,7 @@ Feature: homepage
 
 ## Example
 
-The feature uses the built-in steps plus the custom form step. `testdata/features/dashboard.feature`:
+The feature uses the built-in steps only. `testdata/features/dashboard.feature`:
 
 ```gherkin
 Feature: dashboard
@@ -218,8 +268,6 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/cucumber/messages/go/v28"
-
 	"github.com/jordanbrauer/hex/bdd"
 	"github.com/jordanbrauer/hex/hextest"
 	"github.com/jordanbrauer/hex/webtest"
@@ -235,8 +283,7 @@ func TestAcceptance(t *testing.T) {
 	kernel := hextest.NewApp(t, app.Providers()...)
 
 	// Build the client once and hand the same instance to Register: the
-	// built-in assertion steps and the custom step below then share one
-	// cookie jar and one last response.
+	// built-in assertion steps share one cookie jar and one last response.
 	client := webtest.New(t, kernel)
 
 	suite := bdd.NewSuiteFS(t, features, "testdata/features/*.feature",
@@ -249,16 +296,6 @@ func TestAcceptance(t *testing.T) {
 	)
 
 	webtestbdd.Register(suite, func() *webtest.Client { return client })
-
-	suite.AddStep(`I post form to "([^"]+)"`, func(t bdd.StepTest, ctx bdd.Context, path string, table messages.DataTable) {
-		form := url.Values{}
-
-		for _, row := range table.Rows {
-			form.Set(row.Cells[0].Value, row.Cells[1].Value)
-		}
-
-		client.PostForm(path, form)
-	})
 
 	suite.Run()
 }
@@ -273,7 +310,7 @@ works with any provider list that binds a `*web.Server` under `"http"`.
 |---|---|
 | A feature uses a step that is not registered | `t.Fatalf("cannot find step definition for step: …")`; later steps in the scenario do not run. |
 | A DOM assertion fails | `webtest` reports through the client's own `testing.TB` — normally the outer test — so the outer test fails while the scenario and step subtests still print PASS. Read the failing line, not the subtest verdict. |
-| `I should not see` fails | Reported on the step's `StepTest` directly (`body unexpectedly contains …`). |
+| An assertion step fails, including `I should not see` | `webtest` reports through the client's `testing.TB` with the last request, status, and a bounded body dump; the outer test fails while the step subtest can still print PASS. |
 | A custom step builds a second client | The built-in assertion steps still read the factory client's last response, not the custom step's. Share one client. |
 | A header or cookie leaks between scenarios | Expected: one client per suite. Split the suite or reset the app. |
 | `I should be redirected to` | Cannot pass on a followed redirect; assert the destination page. |
@@ -293,7 +330,7 @@ works with any provider list that binds a `*web.Server` under `"http"`.
 
 - GoDoc: [`hex/webtest/bdd`](https://pkg.go.dev/github.com/jordanbrauer/hex/webtest/bdd),
   [`cucumber/messages`](https://pkg.go.dev/github.com/cucumber/messages/go/v28)
-- Tests: `webtest/bdd/bdd_test.go`, fixture in
-  `webtest/bdd/testdata/features/homepage.feature`
+- Tests: `webtest/bdd/bdd_test.go`, fixtures in
+  `webtest/bdd/testdata/features/`
 - Related: [[Web testing]], [[BDD suites]], [[App in tests]], [[HTTP server]],
   [[Testing a hex app]]
