@@ -2,15 +2,24 @@ package repl_test
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 
 	hexlua "github.com/jordanbrauer/hex/lua"
 	"github.com/jordanbrauer/hex/lua/repl"
 )
+
+var ansiEscape = regexp.MustCompile("\x1b\\[[0-9;?]*[a-zA-Z]")
+
+func stripANSI(s string) string { return ansiEscape.ReplaceAllString(s, "") }
 
 // withConfigDir points os.UserConfigDir at a temp dir for the
 // duration of the test, so history persistence tests don't touch the
@@ -278,6 +287,107 @@ func TestRun_bannerLineIsPrinted(t *testing.T) {
 
 	if !strings.Contains(outBuf.String(), "PRODUCTION") {
 		t.Errorf("banner missing, got:\n%s", outBuf.String())
+	}
+}
+
+func TestRun_interactiveSetupDefaultsAndPromptStyling(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		mode       repl.Mode
+		bannerMode string
+		prompt     string
+	}{
+		{"teal", repl.ModeTeal, "teal mode", "test(tl)> "},
+		{"lua", repl.ModeLua, "lua mode", "test(lua)> "},
+		{"fennel", repl.ModeFennel, "fennel mode", "test(fnl)> "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withConfigDir(t)
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			var out bytes.Buffer
+
+			err := repl.Run(repl.Options{
+				Mode:        tc.mode,
+				AppName:     "test",
+				Interactive: true,
+			}, interactiveTestOptions(ctx, &out, "exit\r")...)
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+
+			rendered := stripANSI(out.String())
+			if !strings.Contains(rendered, tc.bannerMode) {
+				t.Errorf("banner missing %q:\n%s", tc.bannerMode, rendered)
+			}
+
+			if !strings.Contains(rendered, tc.prompt) {
+				t.Errorf("initial prompt missing %q:\n%s", tc.prompt, rendered)
+			}
+		})
+	}
+}
+
+func TestRun_interactiveModeCommandsSwitchAndPreserveAliases(t *testing.T) {
+	withConfigDir(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var out bytes.Buffer
+
+	err := repl.Run(repl.Options{
+		Mode:        repl.ModeTeal,
+		AppName:     "test",
+		Interactive: true,
+	}, interactiveTestOptions(ctx, &out, ":mode fnl\r(+ 1 2)\r:mode tl\r(print \"teal-ok\")\rexit\r")...)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	rendered := stripANSI(out.String())
+	for _, want := range []string{"test(fnl)> ", "test(tl)> ", "3", "teal-ok"} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("interactive output missing %q:\n%s", want, rendered)
+		}
+	}
+}
+
+func TestRun_interactiveTypedRunesDoNotSwitchModes(t *testing.T) {
+	withConfigDir(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var out bytes.Buffer
+
+	err := repl.Run(repl.Options{
+		Mode:        repl.ModeTeal,
+		AppName:     "test",
+		Interactive: true,
+	}, interactiveTestOptions(ctx, &out, "l\rexit\r")...)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	rendered := stripANSI(out.String())
+	if strings.Contains(rendered, "test(lua)> ") {
+		t.Errorf("typing 'l' at an empty prompt should not switch to lua:\n%s", rendered)
+	}
+
+	if !strings.Contains(rendered, "test(tl)> ") {
+		t.Errorf("teal prompt missing after typed rune:\n%s", rendered)
+	}
+}
+
+func interactiveTestOptions(ctx context.Context, out *bytes.Buffer, input string) []tea.ProgramOption {
+	return []tea.ProgramOption{
+		tea.WithContext(ctx),
+		tea.WithInput(strings.NewReader(input)),
+		tea.WithOutput(out),
+		tea.WithoutSignalHandler(),
 	}
 }
 

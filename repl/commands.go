@@ -18,6 +18,9 @@ type CommandContext struct {
 	Mode string
 	// Modes lists the configured mode names in display order.
 	Modes []string
+	// ModeAliases maps each mode name to its alternate names accepted by
+	// :mode (for example "teal" -> ["tl"]).
+	ModeAliases map[string][]string
 	// Catalog is the optional model catalog metadata source.
 	Catalog Catalog
 }
@@ -238,6 +241,28 @@ func (r *CommandRegistry) Complete(ctx CommandContext, input string, cursorPos i
 	return cmd.Complete(ctx, priorArgs, prefix), prefixStart, true
 }
 
+// resolveModeName resolves a :mode argument against configured mode names and
+// their aliases, returning the canonical mode name.
+func resolveModeName(ctx CommandContext, name string) (string, bool) {
+	wanted := normalizeCommandName(name)
+
+	for _, mode := range ctx.Modes {
+		if normalizeCommandName(mode) == wanted {
+			return mode, true
+		}
+	}
+
+	for _, mode := range ctx.Modes {
+		for _, alias := range ctx.ModeAliases[mode] {
+			if normalizeCommandName(alias) == wanted {
+				return mode, true
+			}
+		}
+	}
+
+	return "", false
+}
+
 // registerBuiltinCommands registers the built-in colon command set.
 func registerBuiltinCommands(r *CommandRegistry) {
 	_ = r.Register(Command{
@@ -284,11 +309,8 @@ func registerBuiltinCommands(r *CommandRegistry) {
 				return CommandResult{Err: "usage: :mode [name]"}
 			}
 
-			wanted := normalizeCommandName(args[0])
-			for _, mode := range ctx.Modes {
-				if normalizeCommandName(mode) == wanted {
-					return CommandResult{Mode: mode, Output: "mode: " + mode}
-				}
+			if mode, ok := resolveModeName(ctx, args[0]); ok {
+				return CommandResult{Mode: mode, Output: "mode: " + mode}
 			}
 
 			if len(ctx.Modes) == 0 {
@@ -303,10 +325,23 @@ func registerBuiltinCommands(r *CommandRegistry) {
 			}
 
 			var cands []Candidate
+			seen := map[string]bool{}
+
+			add := func(name string) {
+				key := normalizeCommandName(name)
+				if seen[key] || !strings.HasPrefix(name, prefix) {
+					return
+				}
+
+				seen[key] = true
+				cands = append(cands, Candidate{Text: name, Kind: "mode"})
+			}
 
 			for _, mode := range ctx.Modes {
-				if strings.HasPrefix(mode, prefix) {
-					cands = append(cands, Candidate{Text: mode, Kind: "mode"})
+				add(mode)
+
+				for _, alias := range ctx.ModeAliases[mode] {
+					add(alias)
 				}
 			}
 

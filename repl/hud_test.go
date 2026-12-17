@@ -32,7 +32,7 @@ func TestHUD_defaultSegmentsShowAppEnvModeAndCatalogCounts(t *testing.T) {
 	m := repl.New(repl.Options{
 		AppName:   "warehouse",
 		Env:       "production",
-		Modes:     []repl.Mode{{Name: "teal", Activator: 't', Prompt: "tl> "}},
+		Modes:     []repl.Mode{{Name: "teal", Aliases: []string{"tl"}, Prompt: "tl> "}},
 		Catalog:   catalog,
 		ViewMode:  repl.ViewFull,
 		Width:     100,
@@ -109,26 +109,43 @@ func TestHUD_noCatalogOmitsCounts(t *testing.T) {
 }
 
 func TestHUD_modeSegmentTracksActiveMode(t *testing.T) {
+	hud := repl.NewHUDRegistry()
+	if err := hud.Register(repl.HUDSegment{
+		Name: "mode-probe",
+		Render: func(ctx repl.HUDContext) string {
+			return "hud-mode: " + ctx.Mode
+		},
+	}); err != nil {
+		t.Fatalf("register HUD probe: %v", err)
+	}
+
 	m := repl.New(repl.Options{
 		AppName: "warehouse",
 		Modes: []repl.Mode{
-			{Name: "teal", Activator: 't', Prompt: "tl> "},
-			{Name: "lua", Activator: 'l', Prompt: "lua> "},
+			{Name: "teal", Aliases: []string{"tl"}, Prompt: "tl> "},
+			{Name: "lua", Prompt: "lua> "},
 		},
+		HUD:       hud,
 		ViewMode:  repl.ViewFull,
 		Width:     80,
 		Height:    8,
 		Evaluator: repl.EchoEvaluator(),
 	})
 
-	if view := plainView(m); !strings.Contains(view, "mode: teal") {
-		t.Fatalf("initial HUD missing mode: teal:\n%s", view)
+	if view := plainView(m); !strings.Contains(view, "hud-mode: teal") {
+		t.Fatalf("initial HUD missing hud-mode: teal:\n%s", view)
 	}
 
-	m = press(t, m, tea.KeyRunes, 'l')
+	m = submitLine(t, m, ":mode lua")
 
-	if view := plainView(m); !strings.Contains(view, "mode: lua") {
+	if view := plainView(m); !strings.Contains(view, "hud-mode: lua") {
 		t.Errorf("HUD did not follow mode switch:\n%s", view)
+	}
+
+	m = submitLine(t, m, ":mode tl")
+
+	if view := plainView(m); !strings.Contains(view, "hud-mode: teal") {
+		t.Errorf("HUD did not follow alias mode switch:\n%s", view)
 	}
 }
 

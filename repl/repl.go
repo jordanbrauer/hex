@@ -101,17 +101,16 @@ type Candidate struct {
 type Completer func(mode, input string, cursorPos int) (candidates []Candidate, prefixStart int)
 
 // Mode describes a REPL mode — a language or command surface the user can
-// switch to. Any rune pressed at an empty prompt activates the mode with that
-// Activator, and backspace at an empty prompt in a non-default mode returns to
-// the default.
+// switch to with the :mode command. Typed input is never intercepted to switch
+// modes.
 type Mode struct {
 	// Name is passed to the Evaluator. Required and unique within
 	// Options.Modes.
 	Name string
 
-	// Activator is the rune that switches to this mode when typed on an empty
-	// prompt. Zero means the mode is not directly activatable.
-	Activator rune
+	// Aliases are alternate names accepted by the :mode command and offered
+	// in its argument completion (for example "tl" for "teal").
+	Aliases []string
 
 	// Prompt is rendered before the input line while this mode is active.
 	Prompt string
@@ -242,7 +241,6 @@ type Model struct {
 	// Mode state.
 	modes             []Mode
 	modeIdx           int
-	activators        map[rune]int
 	singleMode        bool
 	fixedPrompt       string
 	fixedContinuation string
@@ -295,7 +293,6 @@ func New(opts Options) Model {
 		limit:      opts.HistoryLimit,
 		styles:     DefaultStyles(),
 		modes:      append([]Mode(nil), opts.Modes...),
-		activators: map[rune]int{},
 		singleMode: len(opts.Modes) == 0,
 		completer:  opts.Completer,
 		viewMode:   opts.ViewMode,
@@ -336,12 +333,6 @@ func New(opts Options) Model {
 		m.fixedContinuation = opts.ContinuationPrompt
 		if m.fixedContinuation == "" {
 			m.fixedContinuation = m.fixedPrompt
-		}
-	} else {
-		for i, mode := range m.modes {
-			if mode.Activator != 0 {
-				m.activators[mode.Activator] = i
-			}
 		}
 	}
 
@@ -447,26 +438,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.navigateHistory(1)
 
 			return m, nil
-
-		case tea.KeyBackspace:
-			// Backspace on an empty prompt in a non-default mode returns to
-			// the default mode.
-			if !m.singleMode && m.modeIdx != 0 && m.input.Value() == "" {
-				m.setMode(0)
-
-				return m, nil
-			}
-
-		case tea.KeyRunes:
-			// A single activator rune typed on an empty prompt switches modes
-			// instead of inserting the rune.
-			if !m.singleMode && m.input.Value() == "" && len(msg.Runes) == 1 {
-				if idx, ok := m.activators[msg.Runes[0]]; ok && idx != m.modeIdx {
-					m.setMode(idx)
-
-					return m, nil
-				}
-			}
 
 		case tea.KeyTab:
 			if m.completionActive {
@@ -755,16 +726,23 @@ func (m *Model) setMode(idx int) {
 // state.
 func (m Model) commandContext() CommandContext {
 	modes := make([]string, len(m.modes))
+	aliases := make(map[string][]string, len(m.modes))
+
 	for i, mode := range m.modes {
 		modes[i] = mode.Name
+
+		if len(mode.Aliases) > 0 {
+			aliases[mode.Name] = append([]string(nil), mode.Aliases...)
+		}
 	}
 
 	return CommandContext{
-		AppName: m.appName,
-		Env:     m.env,
-		Mode:    m.currentModeName(),
-		Modes:   modes,
-		Catalog: m.catalog,
+		AppName:     m.appName,
+		Env:         m.env,
+		Mode:        m.currentModeName(),
+		Modes:       modes,
+		ModeAliases: aliases,
+		Catalog:     m.catalog,
 	}
 }
 

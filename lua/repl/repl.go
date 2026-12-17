@@ -263,7 +263,11 @@ func eval(env *hexlua.Environment, session *teal.Session, mode Mode, line string
 // Run does not close a caller-provided Env — that's the caller's
 // responsibility, since the same env typically outlives many REPL
 // sessions (or in the framework case, the whole app process).
-func Run(opts Options) error {
+//
+// In interactive mode, extra program options are forwarded to
+// tea.NewProgram (input, output, context, and so on), mirroring
+// hex/repl.Run.
+func Run(opts Options, programOpts ...tea.ProgramOption) error {
 	env := opts.Env
 
 	// Bare-env path: create and close a private environment.
@@ -282,9 +286,9 @@ func Run(opts Options) error {
 	//
 	//   - Scripted (non-interactive) runs load it only when Mode is
 	//     Teal, since scripted callers pick one language up front.
-	//   - Interactive runs load it always, since users can toggle
-	//     to Teal mode via the 't' activator at any time and expect
-	//     the session to be ready.
+	//   - Interactive runs load it always, since users can switch
+	//     to Teal mode via `:mode teal` at any time and expect the
+	//     session to be ready.
 	var tealSession *teal.Session
 
 	isTeal := opts.Mode == ModeTeal
@@ -347,7 +351,7 @@ func Run(opts Options) error {
 	prompt := opts.AppName + "(" + opts.Mode.Short() + ")> "
 
 	if opts.Interactive {
-		return runInteractive(env, tealSession, opts.Mode, opts.AppName, strings.Join(bannerLines, "\n"))
+		return runInteractive(env, tealSession, opts.Mode, opts.AppName, strings.Join(bannerLines, "\n"), programOpts...)
 	}
 
 	return runScripted(env, tealSession, opts, prompt, bannerLines)
@@ -405,21 +409,21 @@ func runScripted(env *hexlua.Environment, session *teal.Session, opts Options, p
 
 // runInteractive drives the REPL through hex/repl,
 // a Bubble Tea component with arrow-key editing, history, styled
-// output, and Julia-style mode switching. Requires a TTY on stdin.
+// output, and explicit mode switching via `:mode <teal|lua|fennel>`
+// (aliases `tl` and `fnl`). Requires a TTY on stdin.
 //
-// Two modes are wired here:
+// Three modes are wired here:
 //
-//	"teal" — default when the user launched with Teal (prompt
-//	         color #3e8b9b, hex's teal-tinted cyan). Activator: 't'
-//	         from another mode's empty prompt.
-//	"lua"  — default when the user launched with --mode lua
-//	         (prompt color #000080, Lua's classic navy).
-//	         Activator: 'l' from another mode's empty prompt.
+//	"teal"   — default when the user launched with Teal (prompt
+//	           color #3e8b9b, hex's teal-tinted cyan; alias "tl").
+//	"lua"    — default when the user launched with --mode lua
+//	           (prompt color #000080, Lua's classic navy).
+//	"fennel" — default when the user launched with --mode fennel
+//	           (prompt color #fef3d7; alias "fnl").
 //
-// Julia-style: pressing 't' or 'l' at an empty prompt switches
-// modes. Pressing Backspace at an empty prompt in a non-default
-// mode returns to the default.
-func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode Mode, appName, banner string) error {
+// The first mode is the configured/--mode default. Typed input is
+// never intercepted; `:mode` is the only way to switch.
+func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode Mode, appName, banner string, programOpts ...tea.ProgramOption) error {
 	// Detect the terminal's color capability once. Used by the
 	// evaluator closure to reapply the profile after every
 	// SetOutput swap — charm.Logger.SetOutput rebuilds its
@@ -437,7 +441,9 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 		profile = termenv.ANSI256
 	}
 
+	prevProfile := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(profile)
+	defer lipgloss.SetColorProfile(prevProfile)
 
 	// evaluator is a synchronous closure the TUI calls for each
 	// submitted line. Print output from Lua is redirected into the
@@ -526,7 +532,7 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 	// Inline mode (no alt-screen): the compact component renders the
 	// transcript/prompt/input view without hijacking the terminal's
 	// scrollback.
-	prog := tea.NewProgram(model)
+	prog := tea.NewProgram(model, programOpts...)
 
 	finalModel, err := prog.Run()
 
@@ -541,12 +547,11 @@ func runInteractive(env *hexlua.Environment, session *teal.Session, defaultMode 
 }
 
 // replModes returns the three REPL modes in default-first order: the first
-// entry is what the user started with, and what Backspace-at-empty returns
-// them to. Ordering the rest only affects display.
+// entry is what the user started with. Ordering the rest only affects display.
 func replModes(appName string, defaultMode Mode) []repl.Mode {
 	tealMode := repl.Mode{
 		Name:               "teal",
-		Activator:          't',
+		Aliases:            []string{"tl"},
 		Prompt:             appName + "(tl)> ",
 		ContinuationPrompt: appName + "(tl). ",
 		PromptColor:        lipgloss.Color("#3e8b9b"),
@@ -554,7 +559,6 @@ func replModes(appName string, defaultMode Mode) []repl.Mode {
 
 	luaMode := repl.Mode{
 		Name:               "lua",
-		Activator:          'l',
 		Prompt:             appName + "(lua)> ",
 		ContinuationPrompt: appName + "(lua). ",
 		PromptColor:        lipgloss.Color("#000080"),
@@ -564,15 +568,15 @@ func replModes(appName string, defaultMode Mode) []repl.Mode {
 	// signature cream (#fef3d7).
 	fennelMode := repl.Mode{
 		Name:               "fennel",
-		Activator:          'f',
+		Aliases:            []string{"fnl"},
 		Prompt:             appName + "(fnl)> ",
 		ContinuationPrompt: appName + "(fnl). ",
 		PromptColor:        lipgloss.Color("#fef3d7"),
 	}
 
 	// The FIRST mode in the slice is the default — what the user
-	// started with, and what Backspace-at-empty returns them to.
-	// Ordering the rest doesn't matter for logic, only display.
+	// started with. Ordering the rest doesn't matter for logic, only
+	// display.
 	var modes []repl.Mode
 	switch defaultMode {
 	case ModeLua:

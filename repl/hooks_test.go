@@ -35,8 +35,8 @@ func TestHooks_lifecycleEventsFire(t *testing.T) {
 
 	m := repl.New(repl.Options{
 		Modes: []repl.Mode{
-			{Name: "teal", Activator: 't', Prompt: "tl> "},
-			{Name: "lua", Activator: 'l', Prompt: "lua> "},
+			{Name: "teal", Aliases: []string{"tl"}, Prompt: "tl> "},
+			{Name: "lua", Prompt: "lua> "},
 		},
 		Hooks:     hooks,
 		Evaluator: repl.EchoEvaluator(),
@@ -44,7 +44,7 @@ func TestHooks_lifecycleEventsFire(t *testing.T) {
 
 	m = sendSize(t, m, 80, 10)
 	m = submitLine(t, m, "1 + 1")
-	m = press(t, m, tea.KeyRunes, 'l')
+	m = submitLine(t, m, ":mode lua")
 	m = submitLine(t, m, ":reset")
 
 	newModel, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
@@ -83,6 +83,42 @@ func TestHooks_lifecycleEventsFire(t *testing.T) {
 
 	if len(events) != len(want) {
 		t.Errorf("shutdown fired more than once: events = %v", gotNames)
+	}
+}
+
+func TestHooks_modeChangeOnlyFiresForExplicitSwitch(t *testing.T) {
+	hooks := repl.NewHookRegistry()
+
+	var events []repl.HookEvent
+	if err := hooks.On(repl.EventModeChange, func(ev repl.HookEvent) error {
+		events = append(events, ev)
+
+		return nil
+	}); err != nil {
+		t.Fatalf("hooks.On: %v", err)
+	}
+
+	m := repl.New(repl.Options{
+		Modes: []repl.Mode{
+			{Name: "teal", Aliases: []string{"tl"}, Prompt: "tl> "},
+			{Name: "lua", Prompt: "lua> "},
+		},
+		Hooks:     hooks,
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	m = press(t, m, tea.KeyRunes, 'l')
+	m = press(t, m, tea.KeyBackspace)
+	m = press(t, m, tea.KeyBackspace)
+
+	if len(events) != 0 {
+		t.Fatalf("typed rune/backspace emitted mode.change: %+v", events)
+	}
+
+	m = submitLine(t, m, ":mode lua")
+
+	if len(events) != 1 || events[0].Mode != "lua" {
+		t.Fatalf("explicit :mode lua events = %+v, want one lua mode.change", events)
 	}
 }
 

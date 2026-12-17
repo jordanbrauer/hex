@@ -67,9 +67,12 @@ func TestColonCommands_modeShowsSwitchesAndValidates(t *testing.T) {
 	var seenMode string
 
 	m := repl.New(repl.Options{
+		AppName: "shop",
+		Env:     "local",
 		Modes: []repl.Mode{
-			{Name: "teal", Activator: 't', Prompt: "tl> "},
-			{Name: "lua", Activator: 'l', Prompt: "lua> "},
+			{Name: "teal", Aliases: []string{"tl"}, Prompt: "tl> "},
+			{Name: "lua", Prompt: "lua> "},
+			{Name: "fennel", Aliases: []string{"fnl"}, Prompt: "fnl> "},
 		},
 		Evaluator: repl.EvaluatorFunc(func(mode, line string) repl.Result {
 			seenMode = mode
@@ -79,7 +82,7 @@ func TestColonCommands_modeShowsSwitchesAndValidates(t *testing.T) {
 	})
 
 	m = submitLine(t, m, ":mode")
-	if view := plainView(m); !strings.Contains(view, "mode: teal") || !strings.Contains(view, "available: teal, lua") {
+	if view := plainView(m); !strings.Contains(view, "mode: teal") || !strings.Contains(view, "available: teal, lua, fennel") {
 		t.Errorf(":mode listing wrong:\n%s", view)
 	}
 
@@ -89,14 +92,59 @@ func TestColonCommands_modeShowsSwitchesAndValidates(t *testing.T) {
 		t.Fatalf("CurrentMode = %q, want lua", got)
 	}
 
+	m = submitLine(t, m, ":mode TL")
+
+	if got := m.CurrentMode(); got != "teal" {
+		t.Fatalf(":mode TL CurrentMode = %q, want teal", got)
+	}
+
+	m = submitLine(t, m, ":mode fnl")
+
+	if got := m.CurrentMode(); got != "fennel" {
+		t.Fatalf(":mode fnl CurrentMode = %q, want fennel", got)
+	}
+
 	m = submitLine(t, m, "x = 1")
-	if seenMode != "lua" {
-		t.Errorf("evaluator mode = %q, want lua", seenMode)
+	if seenMode != "fennel" {
+		t.Errorf("evaluator mode = %q, want fennel", seenMode)
+	}
+
+	m = submitLine(t, m, ":reset")
+	m = submitLine(t, m, ":env")
+	if view := plainView(m); !strings.Contains(view, "mode: fennel") {
+		t.Errorf(":env should report canonical mode after alias switch:\n%s", view)
 	}
 
 	m = submitLine(t, m, ":mode nope")
-	if view := plainView(m); !strings.Contains(view, "unknown mode") {
-		t.Errorf("invalid mode should error:\n%s", view)
+	if view := plainView(m); !strings.Contains(view, "unknown mode") || !strings.Contains(view, "available: teal, lua, fennel") {
+		t.Errorf("invalid mode should error with available list:\n%s", view)
+	}
+}
+
+func TestColonCommands_modeSingleModeReportsDefaultAndErrorsOnSwitch(t *testing.T) {
+	m := repl.New(repl.Options{
+		Prompt:    "> ",
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	m = submitLine(t, m, ":mode")
+	if view := plainView(m); !strings.Contains(view, "mode: default") || strings.Contains(view, "available:") {
+		t.Errorf("single-mode :mode listing wrong:\n%s", view)
+	}
+
+	m = press(t, m, tea.KeyRunes, 'f')
+	if got := m.CurrentMode(); got != "" {
+		t.Errorf("single-mode CurrentMode = %q, want empty", got)
+	}
+
+	if got := inputValue(t, m, "> "); got != "f" {
+		t.Errorf("single-mode input = %q, want f", got)
+	}
+
+	m = press(t, m, tea.KeyBackspace)
+	m = submitLine(t, m, ":mode lua")
+	if view := plainView(m); !strings.Contains(view, "unknown mode") || !strings.Contains(view, "no switchable modes configured") {
+		t.Errorf("single-mode :mode switch error wrong:\n%s", view)
 	}
 }
 
@@ -272,6 +320,44 @@ func TestCommandCompletion_colonNamesAndModeArguments(t *testing.T) {
 
 	if got := inputValue(t, m, "tl> "); got != ":mode lua" {
 		t.Errorf("mode arg completion = %q, want :mode lua", got)
+	}
+}
+
+func TestCommandCompletion_modeAliases(t *testing.T) {
+	m := repl.New(repl.Options{
+		Modes: []repl.Mode{
+			{Name: "teal", Aliases: []string{"tl"}, Prompt: "tl> "},
+			{Name: "lua", Prompt: "lua> "},
+			{Name: "fennel", Aliases: []string{"fnl"}, Prompt: "fnl> "},
+		},
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	m = typeString(t, m, ":mode fn")
+	m = press(t, m, tea.KeyTab)
+
+	if got := inputValue(t, m, "tl> "); got != ":mode fnl" {
+		t.Errorf("mode alias completion = %q, want :mode fnl", got)
+	}
+
+	m = repl.New(repl.Options{
+		Modes: []repl.Mode{
+			{Name: "teal", Aliases: []string{"tl"}, Prompt: "tl> "},
+			{Name: "lua", Prompt: "lua> "},
+			{Name: "fennel", Aliases: []string{"fnl"}, Prompt: "fnl> "},
+		},
+		Evaluator: repl.EchoEvaluator(),
+	})
+
+	m = typeString(t, m, ":mode t")
+	m = press(t, m, tea.KeyTab)
+	if got := inputValue(t, m, "tl> "); got != ":mode teal" {
+		t.Fatalf("first mode completion = %q, want :mode teal", got)
+	}
+
+	m = press(t, m, tea.KeyTab)
+	if got := inputValue(t, m, "tl> "); got != ":mode tl" {
+		t.Errorf("second mode completion = %q, want :mode tl", got)
 	}
 }
 

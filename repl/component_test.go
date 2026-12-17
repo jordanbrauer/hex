@@ -188,92 +188,99 @@ func TestErrorResultRenders(t *testing.T) {
 	}
 }
 
-func TestModes_activatorSwitchesMode(t *testing.T) {
-	var seen []string
+func TestModes_typedRunesAtEmptyPromptInsertInsteadOfSwitching(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rune rune
+	}{
+		{"lua activator rune", 'l'},
+		{"fennel activator rune", 'f'},
+		{"teal activator rune", 't'},
+		{"ordinary rune", 'x'},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := repl.New(repl.Options{
+				Modes: []repl.Mode{
+					{Name: "teal", Aliases: []string{"tl"}, Prompt: "(teal)> "},
+					{Name: "lua", Prompt: "(lua)> "},
+					{Name: "fennel", Aliases: []string{"fnl"}, Prompt: "(fennel)> "},
+				},
+				Evaluator: repl.EchoEvaluator(),
+			})
 
+			m = press(t, m, tea.KeyRunes, tc.rune)
+
+			if got := m.CurrentMode(); got != "teal" {
+				t.Errorf("typing %q switched mode to %q, want teal", tc.rune, got)
+			}
+
+			if got := inputValue(t, m, "(teal)> "); got != string(tc.rune) {
+				t.Errorf("input = %q, want %q", got, string(tc.rune))
+			}
+		})
+	}
+}
+
+func TestModes_typingDefaultActivatorInOtherModeInsertsInput(t *testing.T) {
 	m := repl.New(repl.Options{
 		Modes: []repl.Mode{
-			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
-			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
+			{Name: "teal", Aliases: []string{"tl"}, Prompt: "(teal)> "},
+			{Name: "lua", Prompt: "(lua)> "},
 		},
-		Evaluator: repl.EvaluatorFunc(func(mode, line string) repl.Result {
-			seen = append(seen, mode+":"+line)
-
-			return repl.Result{}
-		}),
+		Evaluator: repl.EchoEvaluator(),
 	})
 
-	if got := m.CurrentMode(); got != "teal" {
-		t.Fatalf("initial mode = %q, want teal", got)
-	}
-
-	m = press(t, m, tea.KeyRunes, 'l')
+	m = submitLine(t, m, ":mode lua")
 	if got := m.CurrentMode(); got != "lua" {
-		t.Fatalf("after 'l' on empty prompt: mode = %q, want lua", got)
+		t.Fatalf("after :mode lua: mode = %q, want lua", got)
 	}
 
-	if got := inputValue(t, m, "(lua)> "); got != "" {
-		t.Errorf("activator rune should not be inserted; input = %q", got)
+	m = press(t, m, tea.KeyRunes, 't')
+
+	if got := m.CurrentMode(); got != "lua" {
+		t.Errorf("typing 't' switched mode to %q, want lua", got)
 	}
 
-	m = submitLine(t, m, "x=1")
-
-	if len(seen) != 1 || seen[0] != "lua:x=1" {
-		t.Errorf("evaluator saw %v, want [lua:x=1]", seen)
+	if got := inputValue(t, m, "(lua)> "); got != "t" {
+		t.Errorf("input = %q, want t", got)
 	}
 }
 
-func TestModes_activatorIgnoredMidInput(t *testing.T) {
+func TestModes_backspaceAtEmptyPromptDoesNotReturnToDefault(t *testing.T) {
 	m := repl.New(repl.Options{
 		Modes: []repl.Mode{
-			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
-			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
+			{Name: "teal", Aliases: []string{"tl"}, Prompt: "(teal)> "},
+			{Name: "lua", Prompt: "(lua)> "},
 		},
 		Evaluator: repl.EchoEvaluator(),
 	})
 
-	m = press(t, m, tea.KeyRunes, 'x')
-	m = press(t, m, tea.KeyRunes, 'l')
-
-	if got := m.CurrentMode(); got != "teal" {
-		t.Errorf("activator mid-input should not switch: mode = %q", got)
-	}
-
-	if got := inputValue(t, m, "(teal)> "); got != "xl" {
-		t.Errorf("input = %q, want xl", got)
-	}
-}
-
-func TestModes_backspaceReturnsToDefault(t *testing.T) {
-	m := repl.New(repl.Options{
-		Modes: []repl.Mode{
-			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
-			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
-		},
-		Evaluator: repl.EchoEvaluator(),
-	})
-
-	m = press(t, m, tea.KeyRunes, 'l')
+	m = submitLine(t, m, ":mode lua")
 	if got := m.CurrentMode(); got != "lua" {
 		t.Fatalf("expected lua, got %q", got)
 	}
 
 	m = press(t, m, tea.KeyBackspace)
-	if got := m.CurrentMode(); got != "teal" {
-		t.Errorf("backspace should return to default, got %q", got)
+
+	if got := m.CurrentMode(); got != "lua" {
+		t.Errorf("backspace at empty prompt switched mode to %q, want lua", got)
+	}
+
+	if got := inputValue(t, m, "(lua)> "); got != "" {
+		t.Errorf("input = %q, want empty", got)
 	}
 }
 
-func TestModes_backspaceMidInputDoesNotSwitchMode(t *testing.T) {
+func TestModes_backspaceMidInputEditsWithoutSwitchingMode(t *testing.T) {
 	m := repl.New(repl.Options{
 		Modes: []repl.Mode{
-			{Name: "teal", Activator: 't', Prompt: "(teal)> "},
-			{Name: "lua", Activator: 'l', Prompt: "(lua)> "},
+			{Name: "teal", Aliases: []string{"tl"}, Prompt: "(teal)> "},
+			{Name: "lua", Prompt: "(lua)> "},
 		},
 		Evaluator: repl.EchoEvaluator(),
 	})
 
-	m = press(t, m, tea.KeyRunes, 'l')
+	m = submitLine(t, m, ":mode lua")
 	m = typeString(t, m, "ab")
 	m = press(t, m, tea.KeyBackspace)
 
@@ -382,7 +389,6 @@ func TestContinuation_modePromptUsedInMultiModeSetup(t *testing.T) {
 		Modes: []repl.Mode{
 			{
 				Name:               "teal",
-				Activator:          't',
 				Prompt:             "teal> ",
 				ContinuationPrompt: "teal. ",
 			},
