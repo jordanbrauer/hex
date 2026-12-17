@@ -61,14 +61,18 @@ Whether they overlap enough for one to win is explicitly left open.
    recompile — for QA, frontend and design contributors, not as a
    migration target.
 
-2. **Steps register through descriptor-backed modules.** `hex/bdd/lua`
-   provides the authoring surface (`given`, `when`, `then`, step loading);
-   the tier vocabulary stays with its package (`hex/webtest/lua` for HTTP,
-   `hex/webtest/browser/lua` later for browser capabilities). Both are
-   ordinary `lua.Module` descriptors subject to ADR-0026: `Params`/`Returns`
-   metadata, a `gen/framework` catalogue entry, a generated `.d.tl` stub,
-   and the `just lua-check` drift gate. The step API is a documented public
-   surface, not a test-only backdoor.
+2. **Step files use global Given/When/Then/Step; modules stay descriptor-backed.**
+   `hex/bdd/lua` installs global `Given(pattern, fn, options?)`,
+   `When(...)`, `Then(...)`, and `Step(...)` in each suite environment so step
+   files need no `require("bdd")` and no `(true, err)` checks; invalid
+   registrations raise immediately with script path/line. `require("bdd")`
+   remains available as an advanced descriptor-backed module (subject to
+   ADR-0026: `Params`/`Returns` metadata, `gen/framework` catalogue entry,
+   generated `.d.tl` stub, `just lua-check` drift gate). Teal step files get
+   ambient global declarations. The tier vocabulary stays with its package
+   (`hex/webtest/lua` for HTTP, `hex/webtest/browser/lua` later for browser
+   capabilities). The step API is a documented public surface, not a test-only
+   backdoor.
 
 3. **Arity dispatch is the mechanism.** At registration, the capture count
    is derived from the expression (`regexp.Compile(expr).NumSubexp()`) and a
@@ -206,6 +210,7 @@ Milestone `m-18` (Acceptance testing stack):
 - `TASK-213` — `hex/webtest/lua` tier-agnostic Lua page objects + HTTP bindings.
 - `TASK-214` — `webtest/browser/lua` browser capabilities for Lua page objects.
 - `TASK-215` — docs, guide, and verified example for Lua acceptance testing.
+- `TASK-216` — global `Given`/`When`/`Then`/`Step` step DSL and ambient Teal declarations (follow-up to TASK-212).
 
 ## Consequences
 
