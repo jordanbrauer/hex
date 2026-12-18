@@ -23,8 +23,8 @@ and [doc-16](../docs/designs/auth/doc-16%20-%20Auth-sessions-guards-and-typed-au
   (`auth.User[T](ctx)` / generated `CurrentUser(ctx)`). No `AuthRoles()`
   interface.
 - Provider ports: `UserProvider[T]` (`FindByID`) plus `PasswordProvider[T]`
-  (`Authenticate`, `SetPasswordHash`); generated SQL, htpasswd file, memory and
-  Basic providers implement both; JWT/API-key/OAuth providers only need
+  (`Authenticate`, `SetPasswordHash`); generated SQL, htpasswd file, and Basic
+  providers implement both; JWT/API-key/OAuth providers only need
   `UserProvider`.
 - Authorization is typed Go split collection/resource abilities
   (`CollectionAbilities[T]` without resource, `ResourceAbilities[T]` with `*T`)
@@ -45,9 +45,9 @@ and [doc-16](../docs/designs/auth/doc-16%20-%20Auth-sessions-guards-and-typed-au
   `hex/auth/rbac` over `hex/policy`/Casbin (plus SQL adapter and migration) is
   deferred to its own slice and is the single role/permission source when
   enabled; typed Go policies retain ownership/domain checks.
-- New `hex/session` (memory/file/SQL drivers; DB by default when configured,
-  file for local/demo, memory for tests; Redis later) with secure cookie
-  defaults/rotation; `hex/web/csrf` Laravel-hybrid CSRF middleware: canonical
+- New `hex/session` (file/SQL drivers; DB by default when configured, file for
+  local/demo; tests use temp-dir file store or test-local Store, no shipped
+  memory driver; Redis later) with secure cookie defaults/rotation; `hex/web/csrf` Laravel-hybrid CSRF middleware: canonical
   server-side session token rendered via meta/hidden `_csrf`, accepted as
   `X-CSRF-Token`, optional `__Host-XSRF-TOKEN` readable cookie for axios-style
   `X-XSRF-TOKEN` compatibility (never cookie-only trust), rotation/login-logout

@@ -1,7 +1,7 @@
 # ADR 0037 — Auth, sessions, guards, and typed authorization
 
 - **Status:** Accepted
-- **Packages:** `hex/auth`, `hex/auth/provider`, `hex/auth/http`, `hex/auth/basic`, `hex/auth/file`, `hex/auth/rbac` (deferred), `hex/session`, `hex/session/{memory,file,sql,http}`, `hex/web/csrf`, `hex/crypt`, `hex/crypt/provider`
+- **Packages:** `hex/auth`, `hex/auth/provider`, `hex/auth/http`, `hex/auth/basic`, `hex/auth/file`, `hex/auth/rbac` (deferred), `hex/session`, `hex/session/{file,sql,http}`, `hex/web/csrf`, `hex/crypt`, `hex/crypt/provider`
 - **Design:** [`doc-16`](../../.backlog/docs/designs/auth/doc-16%20-%20Auth-sessions-guards-and-typed-authorization.md)
 - **Supersedes:** decision-24 (HRN/resource-registry proposal) for the auth/authz core direction
 - **Relates to:** ADR-0011 (`hex/policy`/Casbin), ADR-0023 (frontend scaffolding), ADR-0036 (error model), decision-6 (trusted Lua), decision-11 (hex embeds nothing)
@@ -41,8 +41,9 @@ users and strict package boundaries:
   claim; self-registration/change-password UI is deferred. Custom apps implement
   the provider interfaces against existing DB/API/IdP infrastructure.
 - **Session defaults.** `hex/session` provides server-side sessions with
-  DB-backed storage when a database is configured, file storage for local/demo
-  apps, and memory for tests; Redis/later drivers use the same interface.
+  DB-backed storage when a database is configured and file storage for
+  local/demo apps; tests use the file store in `t.TempDir()` or a test-local
+  Store (no shipped memory driver); Redis/later drivers use the same interface.
   Opaque random session IDs in secure `HttpOnly`/`SameSite` cookies; rotate on
   login, invalidate on logout.
 - **CSRF/CORS/web security (Laravel hybrid).** `hex/web/csrf` protects

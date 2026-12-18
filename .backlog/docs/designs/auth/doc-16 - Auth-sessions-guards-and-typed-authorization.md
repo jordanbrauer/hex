@@ -84,7 +84,6 @@ hex/auth/file/             htpasswd-compatible UserProvider/PasswordProvider (fs
 hex/auth/rbac/             optional later RBAC/Casbin adapter + SQL adapter
 
 hex/session/               transport-free session manager/store interfaces
-hex/session/memory/        memory driver (tests)
 hex/session/file/          local/demo file session driver
 hex/session/sql/           DB-backed driver over hex/db
 hex/session/http/          Echo cookie/session middleware
@@ -221,7 +220,8 @@ auth.ResourceAbilities[Widget]{
     migration/table; expires/GC);
   - **file** for local/demo apps without a DB (`data/sessions/` default,
     secure permissions, GC);
-  - **memory** for tests;
+  - tests use the file store in `t.TempDir()` or a test-local `Store`
+    implementation (no shipped memory driver);
   - Redis/other drivers later via the same store interface.
 - Session middleware in `hex/session/http` loads/saves cookie data; core
   session does not import Echo/web.
@@ -368,8 +368,9 @@ framework packages:
 1. **TASK-224 — crypt foundation** — `hex/crypt` AEAD/keyring/context helpers +
    `hex/crypt/provider` env/config keyring + generated-app `key generate`
    command factory.
-2. **TASK-225 — session foundation** — `hex/session` core/manager + memory/file/
-   SQL drivers + config/provider selection (DB if configured, file otherwise).
+2. **TASK-225 — session foundation** — `hex/session` core/manager + file/SQL
+   drivers + config/provider selection (DB if configured, file otherwise; tests
+   use temp-dir file store/test-local Store, no shipped memory driver).
 3. **TASK-226 — web security middleware** — session cookie middleware, Laravel
    hybrid CSRF middleware (session token + meta/hidden field/header + optional
    `__Host-XSRF-TOKEN` compatibility), security headers; reuse `web` CORS.
