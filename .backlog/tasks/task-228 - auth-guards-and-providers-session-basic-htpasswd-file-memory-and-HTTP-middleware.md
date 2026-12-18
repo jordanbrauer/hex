@@ -1,12 +1,10 @@
 ---
 id: TASK-228
-title: >-
-  auth guards and providers: session, basic, htpasswd file, memory, and HTTP
-  middleware
+title: 'auth guards and providers: session, basic, htpasswd file, and HTTP middleware'
 status: To Do
 assignee: []
 created_date: '2026-12-18T21:38:00Z'
-updated_date: '2026-12-18T21:38:00Z'
+updated_date: '2026-12-18T21:39:00Z'
 labels:
   - auth
   - session
@@ -23,20 +21,20 @@ ordinal: 228000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Build auth transport adapters per ADR-0037/doc-16: session guard using hex/session + web/session middleware; basic auth guard (HTTP Basic, TLS warning, no session/CSRF, 401+WWW-Authenticate); htpasswd-compatible hex/auth/file UserProvider+PasswordProvider parsing user:hash lines (hex/hash Argon2id PHC; bcrypt only if approved existing dependency; comments/blank lines; fs.FS/path; secure perms); memory provider for tests/demos; provider wiring/config (guards, providers, login/logout/attempt, middleware). Auth HTTP middleware sets Principal/User in context, supports Require/Optional/guest? and canonical 401; Attempt/Login/Logout use session guard/token rotation; no CSRF/session duplication outside owned packages. Add provider lifecycle and tests for session/basic/file/memory auth, login/logout, header/cookie handling, no enumeration, malformed htpasswd/hash, provider config, architecture boundaries.
+Build auth transport adapters per ADR-0037/doc-16: session guard using hex/session + web/session middleware; basic auth guard (HTTP Basic, TLS warning, no session/CSRF, 401+WWW-Authenticate); htpasswd-compatible hex/auth/file UserProvider+PasswordProvider parsing user:hash lines (hex/hash Argon2id PHC; bcrypt only if approved existing dependency; comments/blank lines; accepts fs.FS/path and bytes/string/reader sources so tests/demos need no memory provider; secure perms); provider wiring/config (guards, providers, login/logout/attempt, middleware). Auth HTTP middleware sets Principal/User in context, supports Require/Optional and canonical 401; Attempt/Login/Logout use session guard/token rotation; no CSRF/session duplication outside owned packages. Add provider lifecycle and tests for session/basic/file auth, login/logout, header/cookie handling, no enumeration, malformed htpasswd/hash, provider config, architecture boundaries.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Session guard authenticates via session cookie/user provider, rotates session on login, invalidates on logout, sets Principal+typed User in context; auth.Attempt/Login/Logout and middleware Require/Optional work with canonical errors and no user enumeration.
-- [ ] #2 Basic guard verifies HTTP Basic via PasswordProvider, returns 401+WWW-Authenticate, requires no session/CSRF, warns on plain HTTP/TLS config; htpasswd file provider parses standard user:hash lines over fs.FS/path with Argon2id PHC verification, comments/blanks/perms handling, and memory provider supports tests/demos.
+- [ ] #2 Basic guard verifies HTTP Basic via PasswordProvider, returns 401+WWW-Authenticate, requires no session/CSRF, warns on plain HTTP/TLS config; htpasswd file provider parses standard user:hash lines from fs.FS/path or bytes/string/reader with Argon2id PHC verification, comments/blanks/perms handling, and no separate memory provider needed for tests/demos.
 - [ ] #3 hex/auth/provider wires config/env guards/providers and lifecycle (Register no I/O/Make; Boot opens providers; Shutdown cleanup) without duplicating session/web error/cors/csrf packages; HTTP middleware package deps respect boundaries.
-- [ ] #4 Black-box tests cover session/basic/file/memory auth, login/logout/rotation, malformed hashes/files/permissions, generic credential errors, middleware context/protection, provider lifecycle/selection, and architecture boundaries; focused docs updated.
+- [ ] #4 Black-box tests cover session/basic/file auth, login/logout/rotation, malformed hashes/files/permissions, generic credential errors, middleware context/protection, provider lifecycle/selection, and architecture boundaries; focused docs updated.
 - [ ] #5 No new dependencies beyond existing hash/crypto; gofmt/vet/build/race/arch/lint/man-check/docs checks pass.
 <!-- AC:END -->
 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-1. Add file/memory/basic providers/guards over auth ports and hash/session. 2. Add auth session guard + Echo HTTP middleware + auth/provider config/lifecycle. 3. Add tests/fixtures/docs and run gates/review/commit.
+1. Add file/basic providers/guards over auth ports and hash/session (file supports fs.FS/path/bytes/string/reader). 2. Add auth session guard + Echo HTTP middleware + auth/provider config/lifecycle. 3. Add tests/fixtures/docs and run gates/review/commit.
 <!-- SECTION:PLAN:END -->

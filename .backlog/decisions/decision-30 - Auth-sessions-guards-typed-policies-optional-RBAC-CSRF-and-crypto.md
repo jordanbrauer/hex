@@ -52,9 +52,9 @@ and [doc-16](../docs/designs/auth/doc-16%20-%20Auth-sessions-guards-and-typed-au
 - All auth/session/CSRF/crypto errors use canonical `hex/errors` and shared
   boundary reporting (401 unauthorized, 403 forbidden, csrf.invalid mapping,
   generic credential errors, safe payloads/no secrets/stacks, one report with
-  correlation). Basic auth (`hex/auth/basic`), htpasswd file provider
-  (`hex/auth/file`), and static memory provider (`hex/auth/memory`) ship for
-  demos/tests/local use.
+  correlation). Basic auth (`hex/auth/basic`) and htpasswd file provider
+  (`hex/auth/file`, loading from `fs.FS`/path or bytes/string/reader so
+  tests/demos need no separate memory provider) ship for demos/tests/local use.
 - Implementation is infrastructure-first in m-20: crypt, session stores, web
   security middleware, auth core, guards/providers, authz integration, generated
   User/auth scaffold, CSRF frontend snippets, docs/security audit. Optional

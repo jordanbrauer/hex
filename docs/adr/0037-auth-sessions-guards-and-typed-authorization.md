@@ -1,7 +1,7 @@
 # ADR 0037 — Auth, sessions, guards, and typed authorization
 
 - **Status:** Accepted
-- **Packages:** `hex/auth`, `hex/auth/provider`, `hex/auth/http`, `hex/auth/basic`, `hex/auth/file`, `hex/auth/memory`, `hex/auth/rbac` (deferred), `hex/session`, `hex/session/{memory,file,sql,http}`, `hex/web/csrf`, `hex/crypt`, `hex/crypt/provider`
+- **Packages:** `hex/auth`, `hex/auth/provider`, `hex/auth/http`, `hex/auth/basic`, `hex/auth/file`, `hex/auth/rbac` (deferred), `hex/session`, `hex/session/{memory,file,sql,http}`, `hex/web/csrf`, `hex/crypt`, `hex/crypt/provider`
 - **Design:** [`doc-16`](../../.backlog/docs/designs/auth/doc-16%20-%20Auth-sessions-guards-and-typed-authorization.md)
 - **Supersedes:** decision-24 (HRN/resource-registry proposal) for the auth/authz core direction
 - **Relates to:** ADR-0011 (`hex/policy`/Casbin), ADR-0023 (frontend scaffolding), ADR-0036 (error model), decision-6 (trusted Lua), decision-11 (hex embeds nothing)
@@ -18,7 +18,7 @@ users and strict package boundaries:
   records/claims into `(user *T, principal Principal)`.
 - **Small provider ports.** `UserProvider[T]` supplies `FindByID`;
   `PasswordProvider[T]` adds `Authenticate` + `SetPasswordHash`. Generated SQL,
-  htpasswd file, memory, and Basic providers implement both; JWT/API-key/OAuth
+  htpasswd file (fs.FS/path/bytes/string) and Basic providers implement both; JWT/API-key/OAuth
   providers need only `UserProvider`.
 - **Typed authorization, no HRN.** Authorization is typed Go
   `Abilities[T]` keyed by action names, plus named abilities for standalone
@@ -46,10 +46,11 @@ users and strict package boundaries:
   `hex/web` keeps opt-in explicit-origin CORS (never `*` with credentials) and
   owns security headers/middleware ordering. Generated gotmpl/Pug/HTMX/fetch
   snippets wire CSRF tokens when web auth is enabled.
-- **Basic/file/memory providers.** Ship HTTP Basic auth (TLS-only, no session/
-  CSRF, 401 + `WWW-Authenticate`), an htpasswd-compatible file provider using
-  `hex/hash` Argon2id (bcrypt only via an approved dependency), and a static
-  memory provider for tests/demos.
+- **Basic/file providers.** Ship HTTP Basic auth (TLS-only, no session/CSRF,
+  401 + `WWW-Authenticate`) and an htpasswd-compatible file provider using
+  `hex/hash` Argon2id (bcrypt only via an approved dependency). File loading
+  accepts `fs.FS`/path or bytes/string/reader sources; tests/demos use strings or
+  generated `users.htpasswd`, so no separate memory provider is needed.
 - **Optional RBAC/Casbin is a separate later slice.** Default roles are
   app/IdP claims in `Principal.Roles`; core auth generates no `user_roles`
   table and has no Casbin dependency. When optional `hex/auth/rbac` lands,

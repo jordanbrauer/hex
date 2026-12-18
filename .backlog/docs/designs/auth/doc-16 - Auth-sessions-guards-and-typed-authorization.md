@@ -31,9 +31,10 @@ application's users or hiding generated code**:
 - Hex owns guards, sessions, user/password provider ports, principal context,
   typed authorization abilities/policies, middleware, CSRF, key management, and
   canonical errors.
-- Default auth is **session + password** for browsers, with **HTTP Basic**,
-  **file (htpasswd)**, and **memory** providers for demos/local/testing and
-  quick authorization proof.
+- Default auth is **session + password** for browsers, with **HTTP Basic** and
+  **file (htpasswd)** providers for demos/local/testing and quick authorization
+  proof. The file provider accepts `fs.FS`/path or bytes/string sources, so
+  tests/demos need no separate memory provider.
 - Generated auth scaffolding (`hex init --auth`, `hex make auth`) produces
   app-owned model/repository/migration/provider/config/login/logout/me code.
   Custom apps skip the generator and implement the provider interfaces.
@@ -77,8 +78,7 @@ hex/auth/                  transport-free core
 hex/auth/provider/         lifecycle/config/CLI glue and wiring
 hex/auth/http/             Echo authentication middleware and route guards
 hex/auth/basic/            HTTP Basic guard (TLS-only; 401 + WWW-Authenticate)
-hex/auth/file/             htpasswd-compatible UserProvider/PasswordProvider
-hex/auth/memory/           static/in-memory provider for tests/demos
+hex/auth/file/             htpasswd-compatible UserProvider/PasswordProvider (fs.FS/path/bytes/string)
 hex/auth/rbac/             optional later RBAC/Casbin adapter + SQL adapter
 
 hex/session/               transport-free session manager/store interfaces
@@ -130,8 +130,9 @@ type PasswordProvider[T any] interface {
   `auth.Attempt` requires `PasswordProvider`. JWT/API-key/OAuth providers can
   implement only `UserProvider` (or map claims directly) — no dummy password
   methods.
-- Generated SQL, file/htpasswd, memory, and basic-auth providers implement
-  `PasswordProvider`; password verification uses `hex/hash` (Argon2id).
+- Generated SQL, file/htpasswd (including `fs.FS`/path and bytes/string/reader
+  sources), and basic-auth providers implement `PasswordProvider`; password
+  verification uses `hex/hash` (Argon2id).
 - Do not reveal whether an account exists: invalid credentials return a
   canonical generic `unauthorized`; login throttling can reuse
   `hex/ratelimit` later/optionally.
@@ -233,20 +234,19 @@ auth.Abilities[Widget]{
   `X-Content-Type-Options`, `Referrer-Policy`, frame policy) live in web
   middleware/config; no secret/header logging.
 
-## 9. Basic, file, memory providers
+## 9. Basic and file providers
 
 - **Basic auth guard** (`hex/auth/basic`): HTTP Basic credentials verified via
   `PasswordProvider`; sets principal per request; canonical 401 +
   `WWW-Authenticate: Basic realm=...`; no session/CSRF; warn/TLS required in
   docs; useful for demos/internal APIs.
 - **File provider** (`hex/auth/file`): standard **htpasswd-compatible** lines
-  `user:hash` from a caller-provided `fs.FS`/path; Argon2id PHC strings via
-  `hex/hash` first; bcrypt support only if an existing/approved dependency is
-  used; comments/blank lines ignored; no plaintext passwords; file permissions
-  documented. Implements `UserProvider` + `PasswordProvider`.
-- **Memory provider** (`hex/auth/memory`): static users/credentials for
-  tests/demos/exploratory apps; no production persistence; config or programmatic
-  wiring.
+  `user:hash`, loaded from a caller-provided `fs.FS`/path or from bytes/string/
+  `io.Reader` (Go-library style); Argon2id PHC strings via `hex/hash` first;
+  bcrypt support only if an existing/approved dependency is used; comments/blank
+  lines ignored; no plaintext passwords; file permissions documented. Tests use
+  strings/`fstest.MapFS` and generated demos emit `users.htpasswd`; no separate
+  memory provider. Implements `UserProvider` + `PasswordProvider`.
 
 ## 10. User model and auth generator
 
@@ -347,13 +347,14 @@ framework packages:
 4. **TASK-227 — auth core** — `hex/auth` Principal/context,
    `UserProvider[T]`/`PasswordProvider[T]`, abilities/policies/helpers,
    system/anonymous, canonical 401/403, no transport/model/session imports.
-5. **TASK-228 — auth guards/providers** — session/basic/file/memory guards and
-   HTTP auth middleware + auth provider lifecycle/config.
+5. **TASK-228 — auth guards/providers** — session/basic/file guards and HTTP
+   auth middleware + auth provider lifecycle/config (file provider handles
+   string/bytes/FS test/demo sources).
 6. **TASK-229 — authz integration** — model action ability mapping, route `Can`
    guard, default-deny/ownership conformance, named abilities.
 7. **TASK-230 — auth generator + User model** — safe generated `User` model/
    migration/adapter, `init --auth` + `make auth`, login/logout/me/config/
-   provider/sessions migration, key command mount.
+   provider/sessions migration, basic/file guard selection flags, key command mount.
 8. **TASK-231 — CSRF template/JS generator snippets** — gotmpl/Pug meta/hidden
    field + JS/HTMX/fetch header helper wired when auth/web CSRF is enabled.
 9. **TASK-232 — docs + security audit** — auth/security guide/reference, threat
