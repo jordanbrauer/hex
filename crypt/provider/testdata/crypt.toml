@@ -1,0 +1,6 @@
+# Test fixture: current key id v2, retired key ids v1 and v0.
+key = "v2:ERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzA"
+previous = [
+  "v1:IiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QEE",
+  "v0:MzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVI",
+]

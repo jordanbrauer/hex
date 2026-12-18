@@ -58,6 +58,7 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/id` | UUID v4/v7 + ULID + KSUID with one consistent surface |
 | `hex/errors` | Typed errors with codes + HTTP status mapping |
 | `hex/hash` | Password hashing (argon2id) + HMAC signature helpers |
+| `hex/crypt` | AEAD encryption (AES-256-GCM), versioned keyring/rotation, associated-data context, encrypt/decrypt helpers, app-owned `key generate` command (ADR-0037) |
 | `hex/retry` | Generic exponential-backoff retry helper |
 | `hex/ratelimit` | Token-bucket rate limiter (wraps x/time/rate) |
 | `hex/httpx` | Outbound HTTP client with retries, backoff, timeout, hex/log integration |

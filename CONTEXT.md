@@ -137,6 +137,10 @@ The configuration-time identity of one configured disk: a name, a driver, and th
 A named key-value store with TTL semantics. Backends (memory, redis, valkey, memcached) implement the same `Cache` interface. Consumers resolve caches by name from the container.
 _Avoid_: Store (that's config), KV, Session (which is app-specific state).
 
+**Keyring** (crypt):
+The immutable set of AES-256-GCM keys `hex/crypt` encrypts and decrypts with: one current key for new encryptions plus zero or more previous keys for rotation. Ciphertext envelopes name their key ID so a previous key keeps decrypting until retired; `hex/crypt/provider` binds the configured keyring under `"crypt"`. Distinct from password salts (internal to `hex/hash`) and from JWT/OAuth signing keys.
+_Avoid_: Key chain, key set, secret store (that is a KeySource/secret manager).
+
 **Job** (cron):
 A named, scheduled unit of work registered with the `hex/cron` scheduler. Jobs have a cron expression and a run function; the scheduler owns tick timing and lifecycle. Not the same as **Job** (queue) or **Task** (pool) — all three are units of work but they differ in trigger and semantics.
 _Avoid_: Task (too generic), Cron (that's the whole scheduler subsystem).

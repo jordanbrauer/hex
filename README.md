@@ -83,6 +83,7 @@ Point a browser at <http://localhost:8080>.
 | Authorisation policy | [`policy`](./policy) |
 | Internationalisation | [`i18n`](./i18n) |
 | Feature flags | [`featureflag`](./featureflag) |
+| Authenticated encryption (AES-256-GCM keyring, rotation, key command) | [`crypt`](./crypt), [`crypt/provider`](./crypt/provider) |
 | OpenTelemetry | [`telemetry`](./telemetry) |
 | BDD / Gherkin testing | [`bdd`](./bdd), [`bdd/lua`](./bdd/lua) |
 | Web-app testing (HTTP + DOM, real browser via chromedp) | [`webtest`](./webtest), [`webtest/bdd`](./webtest/bdd), [`webtest/lua`](./webtest/lua), [`webtest/browser`](./webtest/browser), [`webtest/browser/chromedp`](./webtest/browser/chromedp), [`webtest/browser/lua`](./webtest/browser/lua), [`webtest/bdd/browser`](./webtest/bdd/browser) |

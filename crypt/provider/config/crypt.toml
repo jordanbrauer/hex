@@ -1,0 +1,5 @@
+# hex/crypt defaults. Prefer setting HEX_APP_KEY (and optional
+# HEX_APP_KEY_PREVIOUS) in the environment or a secret manager; TOML values are
+# for local development only. Never commit real application keys.
+key = ""
+previous = []
