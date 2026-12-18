@@ -71,7 +71,7 @@ Point a browser at <http://localhost:8080>.
 | Database + migrations | [`db`](./db), [`db/sqlite`](./db/sqlite), [`db/postgres`](./db/postgres) |
 | Structured logging | [`log`](./log) |
 | Cobra CLI scaffolding | [`cli`](./cli) |
-| HTTP server + middleware | [`web`](./web) |
+| HTTP server + middleware, security headers, CSRF | [`web`](./web), [`web/csrf`](./web/csrf) |
 | View engine + unified page pipeline (Go tmpl / Markdown pages / frontmatter / Jade) | [`view`](./view), [`view/md`](./view/md) (compatibility adapter), [`view/jade`](./view/jade), [`view/lua`](./view/lua) (Lua/Teal/Fennel template scripts) |
 | Embedded Lua (Lua / Teal / Fennel) + evaluation | [`lua`](./lua), [`lua/conv`](./lua/conv), [`lua/teal`](./lua/teal), [`lua/fennel`](./lua/fennel), [`lua/repl`](./lua/repl) (evaluation/session adapter) |
 | REPL/TUI surface, embeddable component, Lua UI hooks | [`repl`](./repl), [`repl/lua`](./repl/lua), [`repl/provider`](./repl/provider) |
@@ -84,7 +84,7 @@ Point a browser at <http://localhost:8080>.
 | Internationalisation | [`i18n`](./i18n) |
 | Feature flags | [`featureflag`](./featureflag) |
 | Authenticated encryption (AES-256-GCM keyring, rotation, key command) | [`crypt`](./crypt), [`crypt/provider`](./crypt/provider) |
-| Server-side sessions (file + SQL stores, provider selection) | [`session`](./session), [`session/file`](./session/file), [`session/sql`](./session/sql), [`session/provider`](./session/provider) |
+| Server-side sessions (file + SQL stores, HTTP cookie middleware, provider selection) | [`session`](./session), [`session/file`](./session/file), [`session/sql`](./session/sql), [`session/http`](./session/http), [`session/provider`](./session/provider) |
 | OpenTelemetry | [`telemetry`](./telemetry) |
 | BDD / Gherkin testing | [`bdd`](./bdd), [`bdd/lua`](./bdd/lua) |
 | Web-app testing (HTTP + DOM, real browser via chromedp) | [`webtest`](./webtest), [`webtest/bdd`](./webtest/bdd), [`webtest/lua`](./webtest/lua), [`webtest/browser`](./webtest/browser), [`webtest/browser/chromedp`](./webtest/browser/chromedp), [`webtest/browser/lua`](./webtest/browser/lua), [`webtest/bdd/browser`](./webtest/bdd/browser) |

@@ -6,10 +6,10 @@ tags: [reference, security]
 verified_until: 2027-06-18
 infobox:
   package: "`hex/session`"
-  subpackages: "`hex/session/file`, `hex/session/sql`, `hex/session/provider`"
+  subpackages: "`hex/session/file`, `hex/session/sql`, `hex/session/http`, `hex/session/provider`"
   provider: "`hex/session/provider`"
   config: "`session.*`, `HEX_SESSION_*` ([[Configuration]])"
-  related: "[[Configuration]], [[Providers]], [[Container]], [[Database]], [[Errors]]"
+  related: "[[Configuration]], [[Providers]], [[Container]], [[Database]], [[Errors]], [[CSRF]]"
 ---
 
 # Session
@@ -18,15 +18,16 @@ infobox:
 HTTP or a persistence backend. The core owns opaque crypto-random identifiers,
 bounded JSON values, absolute and idle expiry, ID rotation, and the `Store`
 contract. `hex/session/file` stores sessions as secure local files,
-`hex/session/sql` stores them in SQLite or Postgres over `hex/db`, and
+`hex/session/sql` stores them in SQLite or Postgres over `hex/db`,
+`hex/session/http` is the Echo v5 cookie/session middleware adapter, and
 `hex/session/provider` resolves configuration and selects the store during
 Boot.
 
 The core imports only the standard library and `hex/errors`. It does not
 import Echo, `hex/web`, authentication, configuration, providers, or a
-database driver. Cookie middleware, CSRF tokens, and guards are separate
-adapters; `hex/session/provider` carries the shared cookie defaults they
-consume.
+database driver. Cookie middleware lives in `hex/session/http`, CSRF in
+`hex/web/csrf`, and guards in `hex/auth`; `hex/session/provider` carries the
+shared cookie defaults they consume.
 
 ## When to use it
 
@@ -208,6 +209,58 @@ ownership stays with the app. `Store` never closes the shared `*sql.DB`.
 Hex does not ship a memory session store. Tests use `hex/session/file` in
 `t.TempDir()` or define a small test-local `Store` implementation.
 
+## HTTP cookie middleware
+
+`hex/session/http` (import name `sessionhttp`) is the Echo v5 adapter that
+turns the transport-neutral core into request sessions. It reads and writes the
+server-side session cookie, loads/saves the session through the Manager, and
+exposes helpers for handlers and later auth guards.
+
+```go
+mw, err := sessionhttp.New(sessionhttp.Options{
+    Manager: manager,
+    Cookie:  cfg.Cookie, // or session.DefaultCookieConfig()
+})
+if err != nil {
+    return err
+}
+srv.Echo().Use(mw.Handler())
+```
+
+Cookie defaults come from `session.DefaultCookieConfig()` / the provider's
+`Config.Cookie`: name `hex_session`, path `/`, `Secure`, `HttpOnly`,
+`SameSite=Lax`, and no Domain. `SameSite=None` requires `Secure`. The
+middleware validates the cookie configuration with `session.ErrInvalidConfig`
+and writes the cookie with the session's absolute expiry.
+
+| Helper | Signature | Notes |
+|---|---|---|
+| `New` | `func New(opts Options) (*Middleware, error)` | Validates Manager, cookie config, and limits. |
+| `Middleware.Handler` | `func (m *Middleware) Handler() echo.MiddlewareFunc` | Loads the cookie session, exposes it in the request context, and saves active sessions after the handler. |
+| `FromContext` | `func FromContext(ctx context.Context) (*session.Session, bool)` | Current request session, if any. |
+| `CookieConfigFromContext` | `func CookieConfigFromContext(ctx context.Context) (session.CookieConfig, bool)` | Normalized cookie config for adjacent adapters such as CSRF. |
+| `GetOrCreate` | `func GetOrCreate(c *echo.Context) (*session.Session, error)` | Lazily creates and persists a session and writes the cookie immediately. |
+| `Regenerate` | `func Regenerate(c *echo.Context) (*session.Session, error)` | Rotates the session ID via `Manager.Regenerate`, writes the new cookie immediately, and runs hooks. Call on login. |
+| `Save` | `func Save(c *echo.Context) error` | Persists the active session immediately (the middleware also saves after the handler). |
+| `Destroy` / `Logout` | `func Destroy(c *echo.Context) error`, `func Logout(c *echo.Context) error` | Destroys the session, expires the cookie immediately, and runs hooks. |
+| `AddRegenerateHook` / `AddDestroyHook` | request-scoped hook registration | Used by CSRF to rotate/clear tokens before a handler commits its response. |
+
+`Options` carries `Cookie`, `MaxCookieHeaderBytes` (default 8192),
+`MaxCookieValueBytes` (default 256), `MaxCookies` (default 64), and lifecycle
+`Hooks` (`OnCreate`, `OnRegenerate`, `OnDestroy`). Missing, malformed, expired,
+corrupt, or removed sessions clear the cookie and continue as an anonymous
+request; duplicate session cookies, oversized headers/values, too many cookies,
+and store failures return canonical errors under the `session.http.*` namespace.
+
+**ID hashing and rotation behaviour.** The cookie carries only the opaque
+session ID. Core session drivers hash the ID with SHA-256 before persisting it
+(file name or `id_hash` column), so raw IDs are never stored at rest.
+`Regenerate` creates the new record before destroying the old one, preserving
+values and absolute expiry while invalidating the old ID immediately; the
+middleware writes the new cookie before the handler commits its response. On
+logout the session is destroyed and the cookie is expired; the old ID stops
+loading immediately.
+
 ## Provider
 
 `hex/session/provider` contributes embedded defaults, resolves configuration,
@@ -312,8 +365,8 @@ Invalid drivers, durations, limits, or cookie settings fail Boot with
   Shutdown returns `session.not_initialized`.
 
 The resolved `Config.Cookie` carries the secure defaults for the HTTP cookie
-session adapter. This package does not implement HTTP cookie middleware or CSRF
-tokens itself.
+session adapter (`hex/session/http`). This package does not implement HTTP
+cookie middleware or CSRF tokens itself.
 
 ## Errors
 
@@ -336,6 +389,11 @@ ID, stored value, or backend credential.
 | `ErrStore` | `session.store_failed` | `unavailable` | Backend I/O or query failed. |
 | `ErrRandom` | `session.random_failed` | `internal` | `crypto/rand` failed generating an ID. |
 | provider not ready | `session.not_initialized` | `unavailable` | A session binding was resolved before Boot or after Shutdown. |
+| `sessionhttp.ErrCookieTooLarge` | `session.http.cookie_too_large` | `invalid_argument` | Cookie header or session cookie value exceeded the configured limit. |
+| `sessionhttp.ErrTooManyCookies` | `session.http.too_many_cookies` | `invalid_argument` | Request carried more cookies than configured. |
+| `sessionhttp.ErrInvalidCookie` | `session.http.invalid_cookie` | `invalid_argument` | Duplicate or malformed session cookie. |
+| `sessionhttp.ErrNoSession` | `session.http.no_session` | `invalid_argument` | Session helper required an active session but found none. |
+| `sessionhttp.ErrMiddlewareMissing` | `session.http.middleware_missing` | `unavailable` | A session helper ran without the session middleware installed. |
 
 ## Security notes
 

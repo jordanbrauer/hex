@@ -1,6 +1,7 @@
 package provider_test
 
 import (
+	"crypto/tls"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
 
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/asset"
@@ -380,5 +382,150 @@ func TestProvider_appliesErrorBoundaryMappingAndHooks(t *testing.T) {
 
 	if reports[1].Problem.Status != http.StatusTeapot || reports[1].Context.RequestID != "provider-req-extra" {
 		t.Errorf("extra report = %+v", reports[1])
+	}
+}
+
+func securityConfigFS(t *testing.T) fs.FS {
+	t.Helper()
+
+	sub, err := fs.Sub(testdataFS, "testdata/security")
+	if err != nil {
+		t.Fatalf("sub testdata/security: %v", err)
+	}
+
+	return sub
+}
+
+func TestProvider_securityHeadersDefaultsAndConfigFixture(t *testing.T) {
+	kernel := register(t, &provider.Provider{})
+	srv := httpServer(t, kernel)
+
+	plain := serve(t, srv, http.MethodGet, "/healthz")
+	if plain.Code != http.StatusOK {
+		t.Fatalf("GET /healthz = %d", plain.Code)
+	}
+
+	if plain.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		plain.Header().Get("Referrer-Policy") != "strict-origin-when-cross-origin" ||
+		plain.Header().Get("X-Frame-Options") != "DENY" {
+		t.Errorf("default security headers = %v", plain.Header())
+	}
+
+	if got := plain.Header().Get("Strict-Transport-Security"); got != "" {
+		t.Errorf("plain HTTP HSTS = %q, want empty", got)
+	}
+
+	secureReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	secureReq.TLS = &tls.ConnectionState{}
+	secureRec := httptest.NewRecorder()
+	srv.Echo().ServeHTTP(secureRec, secureReq)
+
+	if got := secureRec.Header().Get("Strict-Transport-Security"); got != "max-age=31536000" {
+		t.Errorf("HTTPS HSTS = %q", got)
+	}
+
+	custom := hex.New()
+	cfg := &configprovider.Provider{
+		Sources: []fs.FS{provider.Configs(), securityConfigFS(t)},
+	}
+	if err := cfg.Register(custom); err != nil {
+		t.Fatalf("register config: %v", err)
+	}
+
+	if err := (&provider.Provider{}).Register(custom); err != nil {
+		t.Fatalf("register web provider: %v", err)
+	}
+
+	customSrv := httpServer(t, custom)
+	proxiedReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	proxiedReq.Header.Set("X-Forwarded-Proto", "https")
+	proxiedRec := httptest.NewRecorder()
+	customSrv.Echo().ServeHTTP(proxiedRec, proxiedReq)
+
+	if got := proxiedRec.Header().Get("Strict-Transport-Security"); got != "" {
+		t.Errorf("configured hsts=false still emitted %q", got)
+	}
+
+	if proxiedRec.Header().Get("Referrer-Policy") != "no-referrer" ||
+		proxiedRec.Header().Get("X-Frame-Options") != "SAMEORIGIN" ||
+		proxiedRec.Header().Get("Content-Security-Policy") != "default-src 'none'" {
+		t.Errorf("configured security headers = %v", proxiedRec.Header())
+	}
+}
+
+func TestProvider_securityHeadersExtraOptionsOverride(t *testing.T) {
+	kernel := register(t, &provider.Provider{
+		ExtraOptions: web.Options{
+			SecurityHeaders: &web.SecurityHeaders{
+				ContentSecurityPolicy: "default-src 'self'",
+				FrameOptions:          "-",
+			},
+		},
+	})
+
+	rec := serve(t, httpServer(t, kernel), http.MethodGet, "/healthz")
+	if rec.Header().Get("Content-Security-Policy") != "default-src 'self'" {
+		t.Errorf("CSP = %q", rec.Header().Get("Content-Security-Policy"))
+	}
+
+	if got := rec.Header().Get("X-Frame-Options"); got != "" {
+		t.Errorf("X-Frame-Options = %q, want omitted", got)
+	}
+
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("baseline nosniff missing: %v", rec.Header())
+	}
+}
+
+func TestProvider_rejectsUnsafeCORSConfigAndAllowsExplicitCredentials(t *testing.T) {
+	kernel := newKernel(t)
+
+	p := &provider.Provider{
+		ExtraOptions: web.Options{
+			CORSConfig: &middleware.CORSConfig{
+				AllowOrigins:     []string{"*"},
+				AllowCredentials: true,
+			},
+		},
+	}
+
+	err := p.Register(kernel)
+	if err == nil {
+		t.Fatal("Register accepted wildcard CORS with credentials")
+	}
+
+	if code := hexerrors.CodeOf(err); code != "web.invalid_cors" {
+		t.Errorf("Register error code = %q, want web.invalid_cors: %v", code, err)
+	}
+
+	kernel = register(t, &provider.Provider{
+		ExtraOptions: web.Options{
+			CORSConfig: &middleware.CORSConfig{
+				AllowOrigins:     []string{"https://app.example"},
+				AllowCredentials: true,
+				AllowMethods:     []string{http.MethodPost},
+				AllowHeaders:     []string{"X-CSRF-Token"},
+			},
+		},
+	})
+	srv := httpServer(t, kernel)
+
+	req := httptest.NewRequest(http.MethodOptions, "/healthz", nil)
+	req.Header.Set("Origin", "https://app.example")
+	req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	req.Header.Set("Access-Control-Request-Headers", "X-CSRF-Token")
+	rec := httptest.NewRecorder()
+	srv.Echo().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("preflight status = %d, want 204", rec.Code)
+	}
+
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://app.example" {
+		t.Errorf("Access-Control-Allow-Origin = %q", got)
+	}
+
+	if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
+		t.Errorf("Access-Control-Allow-Credentials = %q", got)
 	}
 }

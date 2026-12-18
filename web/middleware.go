@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/http"
 	"time"
 
 	"github.com/labstack/echo/v5"
@@ -31,38 +32,51 @@ import (
 // here.
 func requestLogger(mapping func() map[errors.Code]ErrorMapping) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c *echo.Context) error {
+		return func(c *echo.Context) (err error) {
 			start := time.Now()
 
-			err := next(c)
+			defer func() {
+				recovered := recover()
+				status := http.StatusInternalServerError
 
-			req := c.Request()
-			status := requestStatus(c, err, mapping())
+				if recovered == http.ErrAbortHandler {
+					panic(recovered)
+				}
 
-			latency := time.Since(start)
+				if recovered == nil {
+					status = requestStatus(c, err, mapping())
+				}
 
-			fields := []any{
-				"method", req.Method,
-				"path", req.URL.Path,
-				"status", status,
-				"latency", latency,
-				"remote_ip", c.RealIP(),
-			}
+				req := c.Request()
+				latency := time.Since(start)
 
-			if id := c.Response().Header().Get(echo.HeaderXRequestID); id != "" {
-				fields = append(fields, "request_id", id)
-			}
+				fields := []any{
+					"method", req.Method,
+					"path", req.URL.Path,
+					"status", status,
+					"latency", latency,
+					"remote_ip", c.RealIP(),
+				}
 
-			switch {
-			case status >= 500:
-				hexlog.Error("http", fields...)
-			case status >= 400:
-				hexlog.Warn("http", fields...)
-			default:
-				hexlog.Info("http", fields...)
-			}
+				if id := c.Response().Header().Get(echo.HeaderXRequestID); id != "" {
+					fields = append(fields, "request_id", id)
+				}
 
-			return err
+				switch {
+				case status >= 500:
+					hexlog.Error("http", fields...)
+				case status >= 400:
+					hexlog.Warn("http", fields...)
+				default:
+					hexlog.Info("http", fields...)
+				}
+
+				if recovered != nil {
+					panic(recovered)
+				}
+			}()
+
+			return next(c)
 		}
 	}
 }

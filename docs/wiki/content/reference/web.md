@@ -1,14 +1,14 @@
 ---
 title: HTTP server
-summary: "The Echo v5 wrapper: options and defaults, middleware order, server lifecycle, embedded static serving, streaming-safe compression, health routes, and the shared RFC 9457 error/recovery boundary."
-aliases: [web, hex/web, http server, echo, echo server, middleware, static assets, static files, spa fallback, compression, gzip, health check, readiness, graceful shutdown, problem+json, error boundary, panic recovery]
+summary: "The Echo v5 wrapper: options and defaults, middleware order, security headers, explicit-origin CORS validation, server lifecycle, embedded static serving, streaming-safe compression, health routes, and the shared RFC 9457 error/recovery boundary."
+aliases: [web, hex/web, http server, echo, echo server, middleware, static assets, static files, spa fallback, compression, gzip, health check, readiness, graceful shutdown, problem+json, error boundary, panic recovery, security headers, hsts, csp, cors]
 tags: [reference, http]
 verified_until: 2027-06-08
 infobox:
   package: "`hex/web`"
   provider: "`hex/web/provider`"
   config: "`server.*` ([[Configuration]])"
-  related: "[[Providers]], [[Logging]], [[Views]], [[Assets]], [[Model HTTP and OpenAPI]]"
+  related: "[[Providers]], [[Logging]], [[Views]], [[Assets]], [[Model HTTP and OpenAPI]], [[CSRF]], [[Session]]"
 ---
 
 # HTTP server
@@ -56,7 +56,8 @@ A `Server` is an `*echo.Echo` plus the `Options` it was built from:
 web.New(Options)
   ├── echo.New()
   ├── middleware, outermost first:
-  │     RequestID → request logger → [CORS] → [compression] → panic recovery
+  │     panic recovery → RequestID → request logger → security headers
+  │       → [CORS] → [compression]
   ├── shared HTTPErrorHandler: normalize → report once → render problem+json
   ├── GET /healthz, GET /readyz (unless disabled or renamed)
   └── timeouts copied onto the http.Server
@@ -98,6 +99,8 @@ body advertising `gzip`.
 | `DisableRecover` | `bool` | `false` | Skips panic recovery. Do not set this in production. |
 | `Compression` | `bool` | `false` | Enables hex's streaming-safe gzip middleware. |
 | `DisableLogger` | `bool` | `false` | Skips the `hex/log` request logger. |
+| `SecurityHeaders` | `*SecurityHeaders` | `nil` (default baseline) | Configures the baseline security headers middleware. `nil` uses `DefaultSecurityHeaders()`: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, HSTS for HTTPS/trusted-proxy HTTPS (one-year max age), and no CSP. Empty string fields use defaults; `"-"` omits a header. |
+| `DisableSecurityHeaders` | `bool` | `false` | Skips the baseline security headers middleware entirely. |
 | `ErrorMapping` | `map[errors.Code]ErrorMapping` | `nil` | Per-code HTTP status/title overrides applied before rendering. |
 | `ErrorReporter` | `ErrorReporter` | `nil` (default `web.DefaultErrorReporter`) | Called once per handled error with canonical error/envelope, rendered problem, and request/trace/principal correlation. The default logs through `hex/log` and records bounded spans/metrics through `hex/telemetry`; a custom reporter replaces it, so delegate to `web.DefaultErrorReporter` or `log.ReportError` once to keep default reporting. |
 | `ErrorRenderer` | `ErrorRenderer` | `nil` (`problem+json`) | Overrides how an error response is written (for example a themed HTML 500 page); returning false falls back to `problem+json`. |
@@ -127,6 +130,9 @@ custom path replaces the default; it does not mount both.
 | `DefaultErrorReporter` | `func DefaultErrorReporter(report ErrorReport)` | Canonical HTTP reporter: one structured `hex/log` record plus bounded `hex/telemetry` span/metric recording for the handled error. Call once from a custom `ErrorReporter` to add work without double reporting. |
 | `WriteError` | `func WriteError(c *echo.Context, err error) error` | Fallback shared boundary for projections mounted on a bare `*echo.Echo`: normalize, report once, write problem+json. |
 | `WriteProblem` | `func WriteProblem(c *echo.Context, problem Problem) error` | Shared RFC 9457 writer used by the boundary and HTTP projections. |
+| `SecurityHeaders` | `type SecurityHeaders struct` | Configures HSTS/proxy trust, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, and CSP. |
+| `DefaultSecurityHeaders` | `func DefaultSecurityHeaders() SecurityHeaders` | Secure baseline used when `Options.SecurityHeaders` is nil. |
+| `ValidateCORSConfig` | `func ValidateCORSConfig(cfg middleware.CORSConfig) error` | Rejects wildcard origins with credentials, wildcard mixed with explicit origins, or malformed origins using canonical `web.invalid_cors`. |
 
 `hex/web/provider` implements `provider.Shutdowner`, which is how its graceful
 drain is wired into [[App|hex.App]] shutdown. See [[Providers]] for the
@@ -135,27 +141,42 @@ interface.
 ## Middleware order
 
 `web.New` registers middleware with `Echo().Use`, so the first one registered is
-the outermost. With everything enabled the order is:
+the outermost. With everything enabled the built-in order is:
 
 ```text
-RequestID → request logger (hex/log) → CORS → compression → panic recovery → route
+panic recovery → RequestID → request logger (hex/log) → security headers
+    → [CORS] → [compression] → route
+```
+
+Applications append security middleware after the built-ins in this order:
+
+```text
+panic recovery → request ID/logger → security headers → CORS/preflight
+    → session load → auth guard → CSRF → authz guards → handler
 ```
 
 Consequences worth knowing:
 
-- **Request ID first.** The logger reads `X-Request-ID` from the response and
+- **Panic recovery is outermost.** A panic becomes a canonical internal error
+  with a local stack and flows through the shared error handler, reporter, and
+  renderer. The logger still records status 500 for panics because it logs from
+  a deferred block, and compression restores the response writer and releases
+  its pool entry before re-panicking.
+- **Request ID next.** The logger reads `X-Request-ID` from the response and
   emits it as `request_id`, so the ID exists before the log line is written.
-- **Panic recovery is innermost.** A panic unwinds to hex's recovery
-  middleware, becomes a canonical internal error with a local stack, and flows
-  through the same error handler, reporter, and renderer as returned errors;
-  compression has already wrapped the response so the problem body stays
-  consistent. The logger sits outside and records status 500.
-- **Compression sits inside CORS and outside Recover**, so CORS headers are set
-  before compression commits the response.
+- **Security headers sit before CORS.** CORS preflight short-circuits return
+  `204` immediately, before session, auth, and CSRF middleware run, and still
+  carry the baseline security headers.
+- **CORS and compression are opt-in.** CORS explicit origins with credentials
+  are safe; wildcard origins with credentials are rejected by
+  `ValidateCORSConfig` (and `hex/web/provider` fails Register instead of letting
+  `web.New` panic). Compression sits inside CORS so CORS headers are set before
+  compression commits the response.
 
 Middleware you add with `Echo().Use` runs after the built-in stack, in the order
 you register it. Middleware that augments a response must respect the
-header-commit rule above.
+header-commit rule above. Install session middleware before CSRF and auth;
+see [[CSRF]] and [[Session]] for their adapter contracts.
 
 The request logger writes one structured line per request through
 [[Logging|hex/log]]: `method`, `path`, `status`, `latency`, `remote_ip`, plus
@@ -281,6 +302,18 @@ cors = false
 disable_request_id = false
 disable_recover = false
 disable_logger = false
+disable_security_headers = false
+
+[security_headers]
+hsts = true
+hsts_max_age = "8760h"
+hsts_include_subdomains = false
+hsts_preload = false
+trust_proxy = false
+content_type_options = "nosniff"
+referrer_policy = "strict-origin-when-cross-origin"
+frame_options = "DENY"
+content_security_policy = ""
 ```
 
 | Config key | Option it feeds |
@@ -295,6 +328,16 @@ disable_logger = false
 | `server.disable_request_id` | `Options.DisableRequestID` |
 | `server.disable_recover` | `Options.DisableRecover` |
 | `server.disable_logger` | `Options.DisableLogger` |
+| `server.disable_security_headers` | `Options.DisableSecurityHeaders` |
+| `server.security_headers.hsts` | Enables HSTS for HTTPS/trusted-proxy HTTPS (`false` sets `DisableHSTS`). |
+| `server.security_headers.hsts_max_age` | `Options.SecurityHeaders.HSTSMaxAge` (duration; default `8760h`). |
+| `server.security_headers.hsts_include_subdomains` | `HSTSIncludeSubDomains`. |
+| `server.security_headers.hsts_preload` | `HSTSPreload`. |
+| `server.security_headers.trust_proxy` | `TrustProxy` (trust `X-Forwarded-Proto: https`). |
+| `server.security_headers.content_type_options` | `ContentTypeOptions` (default `nosniff`; `"-"` omits). |
+| `server.security_headers.referrer_policy` | `ReferrerPolicy` (default `strict-origin-when-cross-origin`; `"-"` omits). |
+| `server.security_headers.frame_options` | `FrameOptions` (default `DENY`; `"-"` omits). |
+| `server.security_headers.content_security_policy` | `ContentSecurityPolicy` (empty omits). |
 
 Precedence depends on the value's type:
 
@@ -307,7 +350,8 @@ Precedence depends on the value's type:
   off a config value that is already `true`.
 
 `ExtraOptions` is also the place for values config cannot express: `ReadyFn` and
-`CORSConfig`.
+`CORSConfig`. An explicit `ExtraOptions.SecurityHeaders` replaces the config-derived
+security header values; `DisableSecurityHeaders` is OR-ed with config.
 
 Compression is not part of that mapping. `ExtraOptions.Compression` is not
 copied onto the built `Options`, and no `server.*` key turns it on, so a
@@ -440,6 +484,43 @@ binding — during Boot, when its own `Assets` field is nil — and serves the s
 with the theme's assets as a fallback layer (see [[Site engine]]). Without a
 configured set none of this appears: `Server.Static` keeps the hand-authored
 public files and the SPA fallback.
+
+## Security headers
+
+`web.New` installs a baseline security headers middleware by default
+(`DisableSecurityHeaders: true` skips it). The baseline sets
+`X-Content-Type-Options: nosniff`, `Referrer-Policy:
+strict-origin-when-cross-origin`, and `X-Frame-Options: DENY`, and emits
+`Strict-Transport-Security: max-age=31536000` only on HTTPS requests (TLS on the
+request, or `X-Forwarded-Proto: https` when `SecurityHeaders.TrustProxy` is
+enabled). Headers are set before CORS and before the handler, so preflight and
+error responses carry them too. CSP is configurable and omitted by default so
+applications opt into their own policy.
+
+```go
+srv := web.New(web.Options{
+	SecurityHeaders: &web.SecurityHeaders{
+		HSTSMaxAge:             12 * time.Hour,
+		HSTSIncludeSubDomains:  true,
+		TrustProxy:             true, // only behind a trusted TLS-terminating proxy
+		ContentSecurityPolicy:  "default-src 'self'",
+		ReferrerPolicy:         "no-referrer",
+		FrameOptions:           "SAMEORIGIN",
+	},
+})
+```
+
+Set a string field to `"-"` to omit that header, `DisableHSTS` or a negative
+`HSTSMaxAge` to disable HSTS, and `DisableSecurityHeaders: true` to skip the
+middleware entirely. Never enable `TrustProxy` unless a trusted proxy overwrites
+`X-Forwarded-Proto`; otherwise clients can spoof the header.
+
+CORS explicit origins with credentials stay safe: `ValidateCORSConfig` rejects
+`*` with `AllowCredentials`, `*` mixed with explicit origins, and malformed
+origins with `web.invalid_cors`. `web.New` panics on an invalid config (as Echo's
+CORS middleware does); `hex/web/provider` validates during Register and returns
+the canonical error instead. CORS preflight requests are handled by the CORS
+middleware before session/auth/CSRF middleware and return `204`.
 
 ## Compression
 

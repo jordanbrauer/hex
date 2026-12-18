@@ -1,0 +1,10 @@
+[security_headers]
+hsts = false
+hsts_max_age = "2h"
+hsts_include_subdomains = false
+hsts_preload = false
+trust_proxy = true
+content_type_options = "nosniff"
+referrer_policy = "no-referrer"
+frame_options = "SAMEORIGIN"
+content_security_policy = "default-src 'none'"

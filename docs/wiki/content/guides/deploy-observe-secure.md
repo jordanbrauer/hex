@@ -747,14 +747,24 @@ and `.env` stays out of git. Two framework-specific edges matter:
 
 ### HTTP middleware
 
-`web.New` installs request ID, the structured request logger, and panic
-recovery. CORS and compression are opt-in. It does **not** install security
-headers, a rate limiter, or authentication. Those are application policy, and
-the order matters — middleware runs in registration order, with the built-in
-stack outermost.
+`web.New` installs panic recovery, request ID, the structured request logger,
+the baseline security headers, and the shared error boundary by default. CORS
+and compression are opt-in. The recommended order for application middleware
+is `panic recovery → request ID/logger → security headers → CORS/preflight →
+session → auth guard → CSRF → authz → handler`; install session/auth/CSRF
+through the provider or `Echo().Use` after the built-in stack.
 
-Echo's `Secure` middleware fills the header gap. Put it in the web provider's
-`Configure` hook so it runs before routes and after the built-in stack:
+The baseline security headers set `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: strict-origin-when-cross-origin`, and
+`X-Frame-Options: DENY`. HSTS is emitted on HTTPS requests (or trusted-proxy
+`X-Forwarded-Proto: https` when `SecurityHeaders.TrustProxy` is true) with a
+one-year default max age. Configure CSP, frame policy, referrer policy, or HSTS
+in the server config (`server.security_headers.*`) or `web.Options`, and disable
+with `DisableSecurityHeaders` when another layer owns the headers. Never enable
+`TrustProxy` unless a trusted proxy overwrites `X-Forwarded-Proto`.
+
+Rate limiting and other application policy stay in the web provider's
+`Configure` hook so they run after the built-in stack:
 
 ```go
 package provider
@@ -763,7 +773,6 @@ import (
 	"net/http"
 
 	"github.com/labstack/echo/v5"
-	"github.com/labstack/echo/v5/middleware"
 
 	"github.com/jordanbrauer/hex/ratelimit"
 	"github.com/jordanbrauer/hex/web"
@@ -776,7 +785,6 @@ func Web() *provider.Provider {
 	return &provider.Provider{
 		Namespace: "server",
 		Configure: func(server *web.Server) error {
-			server.Echo().Use(middleware.Secure())
 			server.Echo().Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 				return func(c *echo.Context) error {
 					if !perIP.Allow(c.RealIP()) {
@@ -793,8 +801,7 @@ func Web() *provider.Provider {
 }
 ```
 
-`middleware.Secure()` defaults set `X-Content-Type-Options: nosniff`,
-`X-Frame-Options: SAMEORIGIN`, and `X-XSS-Protection: 1; mode=block`:
+The default response carries the baseline headers:
 
 ```bash
 curl -si http://127.0.0.1:8098/healthz
@@ -803,19 +810,19 @@ curl -si http://127.0.0.1:8098/healthz
 ```text
 HTTP/1.1 200 OK
 Content-Type: text/plain; charset=UTF-8
+Referrer-Policy: strict-origin-when-cross-origin
 X-Content-Type-Options: nosniff
-X-Frame-Options: SAMEORIGIN
+X-Frame-Options: DENY
 X-Request-Id: hyIQtXgtQHUBDraqOZEqilqzxRWzVXzk
-X-Xss-Protection: 1; mode=block
 Date: Tue, 08 Dec 2026 18:46:41 GMT
 Content-Length: 2
 
 ok
 ```
 
-HSTS, a Content-Security-Policy, and `Referrer-Policy` are **not** in the
-defaults; set them with `middleware.SecureWithConfig`. HSTS only makes sense on
-HTTPS, behind a TLS-terminating proxy you trust.
+CSP is configurable and empty by default; set `ContentSecurityPolicy` or
+`server.security_headers.content_security_policy` when the app has a policy.
+HSTS only makes sense on HTTPS, behind a TLS-terminating proxy you trust.
 
 Compression is opt-in through `web.Options{Compression: true}` when you
 construct the server. It is streaming-safe and deliberately does not pre-set

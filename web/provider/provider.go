@@ -132,6 +132,10 @@ func (p *Provider) Register(app provider.Application) error {
 	}
 
 	opts := p.buildOptions(store)
+	if err := validateCORS(opts); err != nil {
+		return fmt.Errorf("web/provider: %w", err)
+	}
+
 	p.server = web.New(opts)
 
 	assets, err := p.assetSet(app)
@@ -228,7 +232,8 @@ func (p *Provider) assetSet(app provider.Application) (*asset.Assets, error) {
 //	<ns>.address, <ns>.read_timeout, <ns>.write_timeout,
 //	<ns>.idle_timeout, <ns>.health_path, <ns>.ready_path,
 //	<ns>.cors (bool), <ns>.disable_request_id (bool),
-//	<ns>.disable_recover (bool), <ns>.disable_logger (bool)
+//	<ns>.disable_recover (bool), <ns>.disable_logger (bool),
+//	<ns>.disable_security_headers (bool), <ns>.security_headers.*
 func (p *Provider) buildOptions(store *config.Store) web.Options {
 	ns := p.Namespace
 	if ns == "" {
@@ -247,6 +252,8 @@ func (p *Provider) buildOptions(store *config.Store) web.Options {
 		DisableRecover:   store.Bool(ns+".disable_recover") || p.ExtraOptions.DisableRecover,
 		DisableLogger:    store.Bool(ns+".disable_logger") || p.ExtraOptions.DisableLogger,
 
+		DisableSecurityHeaders: store.Bool(ns+".disable_security_headers") || p.ExtraOptions.DisableSecurityHeaders,
+
 		// The Configure hook covers structural extras (ReadyFn, custom
 		// CORSConfig, custom Transport). These are not string-typed and
 		// cannot come from config.
@@ -260,7 +267,67 @@ func (p *Provider) buildOptions(store *config.Store) web.Options {
 		ErrorRenderer: firstErrorRenderer(p.ErrorRenderer, p.ExtraOptions.ErrorRenderer),
 	}
 
+	if p.ExtraOptions.SecurityHeaders != nil {
+		headers := *p.ExtraOptions.SecurityHeaders
+		opts.SecurityHeaders = &headers
+	} else {
+		opts.SecurityHeaders = securityHeadersFromConfig(store, ns)
+	}
+
 	return opts
+}
+
+func securityHeadersFromConfig(store *config.Store, ns string) *web.SecurityHeaders {
+	headers := web.DefaultSecurityHeaders()
+	prefix := ns + ".security_headers."
+
+	if store.Has(prefix+"hsts") && !store.Bool(prefix+"hsts") {
+		headers.DisableHSTS = true
+	}
+
+	if store.Has(prefix + "hsts_max_age") {
+		if duration := store.Duration(prefix + "hsts_max_age"); duration != 0 {
+			headers.HSTSMaxAge = duration
+		}
+	}
+
+	if store.Has(prefix + "hsts_include_subdomains") {
+		headers.HSTSIncludeSubDomains = store.Bool(prefix + "hsts_include_subdomains")
+	}
+
+	if store.Has(prefix + "hsts_preload") {
+		headers.HSTSPreload = store.Bool(prefix + "hsts_preload")
+	}
+
+	if store.Has(prefix + "trust_proxy") {
+		headers.TrustProxy = store.Bool(prefix + "trust_proxy")
+	}
+
+	if store.Has(prefix + "content_type_options") {
+		headers.ContentTypeOptions = store.String(prefix + "content_type_options")
+	}
+
+	if store.Has(prefix + "referrer_policy") {
+		headers.ReferrerPolicy = store.String(prefix + "referrer_policy")
+	}
+
+	if store.Has(prefix + "frame_options") {
+		headers.FrameOptions = store.String(prefix + "frame_options")
+	}
+
+	if store.Has(prefix + "content_security_policy") {
+		headers.ContentSecurityPolicy = store.String(prefix + "content_security_policy")
+	}
+
+	return &headers
+}
+
+func validateCORS(opts web.Options) error {
+	if opts.CORSConfig == nil {
+		return nil
+	}
+
+	return web.ValidateCORSConfig(*opts.CORSConfig)
 }
 
 func mergeErrorMapping(base, override map[hexerrors.Code]web.ErrorMapping) map[hexerrors.Code]web.ErrorMapping {

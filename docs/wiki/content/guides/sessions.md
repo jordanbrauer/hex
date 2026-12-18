@@ -16,8 +16,9 @@ lives in [[Session]]; configuration layering is in [[Configuration]].
 
 Sessions are not a user store or a cache. Put small JSON-serializable values
 (user IDs, flash messages, CSRF tokens) in a session; keep user records and
-authorization in your application. HTTP cookie middleware and CSRF live in the
-HTTP adapter layer and consume the cookie defaults exposed by this provider.
+authorization in your application. HTTP cookie middleware (`hex/session/http`)
+and CSRF (`hex/web/csrf`) are separate adapters that consume the cookie
+defaults exposed by this provider.
 
 ## Wire the provider
 
@@ -211,6 +212,107 @@ _ = removed
 
 Set `gc_interval = "0s"` (or `HEX_SESSION_GC_INTERVAL=0s`) to disable the
 background ticker and run GC yourself. Shutdown waits for the ticker to stop.
+
+## Serve sessions over HTTP
+
+`hex/session/http` is the Echo v5 cookie adapter. It loads the cookie session,
+exposes it in the request context, saves mutations after the handler, and gives
+handlers create/rotate/logout helpers. It uses the provider's resolved cookie
+defaults (`Config.Cookie`), which default to `hex_session`, `/`, `Secure`,
+`HttpOnly`, and `SameSite=Lax`.
+
+```go
+import (
+    "github.com/jordanbrauer/hex/session"
+    "github.com/jordanbrauer/hex/session/http"
+)
+
+sessionMW, err := sessionhttp.New(sessionhttp.Options{
+    Manager: manager,
+    Cookie:  cfg.Cookie, // *sessionprovider.Config resolved at Boot
+})
+if err != nil {
+    return err
+}
+
+srv.Echo().Use(sessionMW.Handler())
+```
+
+Handlers use the request context and helpers:
+
+```go
+srv.Echo().POST("/login", func(c *echo.Context) error {
+    sess, err := sessionhttp.GetOrCreate(c)
+    if err != nil {
+        return err
+    }
+    if err := sess.Set("user_id", "42"); err != nil {
+        return err
+    }
+    if _, err := sessionhttp.Regenerate(c); err != nil {
+        return err
+    }
+    return c.Redirect(http.StatusSeeOther, "/")
+})
+
+srv.Echo().POST("/logout", func(c *echo.Context) error {
+    if err := sessionhttp.Logout(c); err != nil {
+        return err
+    }
+    return c.Redirect(http.StatusSeeOther, "/")
+})
+```
+
+- `GetOrCreate` creates and persists a session lazily and writes the cookie
+  immediately.
+- `Regenerate` rotates the session ID through `Manager.Regenerate` (old ID
+  destroyed, values preserved), writes the new cookie immediately, and runs
+  lifecycle hooks. Call it on login/privilege changes.
+- `Save` persists immediately; the middleware also saves after a successful
+  handler.
+- `Logout`/`Destroy` destroy the session and expire the cookie immediately.
+- `FromContext` returns the active session; `CookieConfigFromContext` exposes
+  the normalized cookie config to adjacent adapters.
+
+Missing, malformed, expired, or corrupt cookies are cleared and treated as
+anonymous. Duplicate session cookies, oversized Cookie headers/values, too many
+cookies, and store/save failures return canonical `session.http.*` /
+`session.*` errors. The limits default to 8192 header bytes, 256 value bytes,
+and 64 cookies and are configurable through `sessionhttp.Options`. The cookie
+carries only the opaque ID; drivers store a SHA-256 hash of the ID at rest.
+
+## Wire CSRF protection
+
+`hex/web/csrf` protects cookie-authenticated mutating requests (including
+`POST /login` and `POST /logout`) with a session-bound canonical token.
+Install it after the session middleware:
+
+```go
+import "github.com/jordanbrauer/hex/web/csrf"
+
+csrfMW, err := csrf.New(csrf.Options{XSRFCookie: true})
+if err != nil {
+    return err
+}
+
+srv.Echo().Use(sessionMW.Handler(), csrfMW.Handler())
+```
+
+Render `csrf.Token(c)` in a meta tag and `csrf.Field(c)` inside forms. Mutating
+requests send the token as `X-CSRF-Token` or the hidden `_csrf` field; axios
+style clients may read the optional `__Host-XSRF-TOKEN` cookie and send
+`X-XSRF-TOKEN`. Every value is compared against the server-side session token;
+the cookie alone is never trusted. Safe methods and bearer requests without an
+active session are exempt; a request with an active session cookie must still
+present a token so cookie auth never skips CSRF. Failures return canonical
+`csrf.invalid` (403 by default; map with
+`csrf.ErrorMapping(419)` for 419 Page Expired). Tokens rotate automatically when
+the session ID rotates on login and are cleared on logout. See [[CSRF]] for the
+full contract.
+
+The recommended middleware order is
+`panic recovery → request ID/logger → security headers → CORS/preflight →
+session → auth guard → CSRF → authz → handler`.
 
 ## Test sessions without a database
 

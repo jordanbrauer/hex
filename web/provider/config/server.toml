@@ -8,3 +8,15 @@ cors = false
 disable_request_id = false
 disable_recover = false
 disable_logger = false
+disable_security_headers = false
+
+[security_headers]
+hsts = true
+hsts_max_age = "8760h"
+hsts_include_subdomains = false
+hsts_preload = false
+trust_proxy = false
+content_type_options = "nosniff"
+referrer_policy = "strict-origin-when-cross-origin"
+frame_options = "DENY"
+content_security_policy = ""

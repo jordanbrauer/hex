@@ -1,9 +1,10 @@
 // Package web is a hex-opinionated wrapper around labstack/echo/v5.
 //
 // A Server owns an *echo.Echo instance pre-wired with the hex-standard
-// middleware stack (request ID, structured logging through hex/log, opt-in
-// CORS, optional compression, panic recovery) and health/readiness endpoints.
-// It also installs one default HTTP error boundary for all routes: returned
+// middleware stack (panic recovery, request ID, structured logging through
+// hex/log, baseline security headers, opt-in explicit-origin CORS with
+// wildcard+credentials rejection, optional compression) and health/readiness
+// endpoints. It also installs one default HTTP error boundary for all routes: returned
 // errors and recovered panics normalize through hex/errors and render as RFC
 // 9457 application/problem+json with kind/custom status and title mapping,
 // safe details, fields, public attrs/details, and request correlation.
@@ -98,6 +99,15 @@ type Options struct {
 	// DisableLogger skips the hex-log request logger middleware.
 	DisableLogger bool
 
+	// SecurityHeaders configures the baseline HTTP security headers
+	// middleware. Nil uses DefaultSecurityHeaders: nosniff,
+	// strict-origin-when-cross-origin, X-Frame-Options DENY, and HSTS on
+	// HTTPS/trusted-proxy HTTPS requests with a one-year max age.
+	SecurityHeaders *SecurityHeaders
+
+	// DisableSecurityHeaders skips the baseline security headers middleware.
+	DisableSecurityHeaders bool
+
 	// ErrorMapping overrides the default HTTP status and/or title for
 	// canonical error codes. It is applied before rendering returned
 	// errors and recovered panics; nil uses only the kind defaults.
@@ -128,11 +138,13 @@ type Server struct {
 // New constructs a Server with the hex-standard middleware stack applied.
 // The server is not yet listening; call Start.
 //
-// Default middleware, in order: RequestID, request logger (hex/log),
-// [CORS], [compression], panic recovery. CORS is opt-in via Options.CORS or
-// Options.CORSConfig — many hex services are internal-only and do not need it.
-// The HTTP error boundary (application/problem+json) is always installed;
-// DisableRecover only skips the panic-recovery middleware.
+// Default middleware, in order: panic recovery, RequestID, request logger
+// (hex/log), security headers, [CORS], [compression]. CORS is opt-in via
+// Options.CORS or Options.CORSConfig — many hex services are internal-only and
+// do not need it. An invalid CORS config (for example wildcard origins with
+// credentials) panics; hex/web/provider validates it and fails Register
+// instead. The HTTP error boundary (application/problem+json) is always
+// installed; DisableRecover only skips the panic-recovery middleware.
 func New(opts Options) *Server {
 	if opts.Address == "" {
 		opts.Address = ":8080"
@@ -158,6 +170,10 @@ func New(opts Options) *Server {
 
 	e.HTTPErrorHandler = s.handleError
 
+	if !opts.DisableRecover {
+		e.Use(recoverPanic())
+	}
+
 	if !opts.DisableRequestID {
 		e.Use(echomw.RequestID())
 	}
@@ -168,25 +184,33 @@ func New(opts Options) *Server {
 		}))
 	}
 
-	if opts.CORS || opts.CORSConfig != nil {
-		if opts.CORSConfig != nil {
-			cfg := *opts.CORSConfig
-			if len(cfg.AllowOrigins) == 0 && cfg.UnsafeAllowOriginFunc == nil {
-				cfg.AllowOrigins = []string{"*"}
-			}
+	if !opts.DisableSecurityHeaders {
+		e.Use(securityHeaders(opts.SecurityHeaders))
+	}
 
-			e.Use(echomw.CORSWithConfig(cfg))
+	if opts.CORS || opts.CORSConfig != nil {
+		var cfg echomw.CORSConfig
+		if opts.CORSConfig != nil {
+			cfg = *opts.CORSConfig
 		} else {
-			e.Use(echomw.CORS("*"))
+			cfg = echomw.CORSConfig{AllowOrigins: []string{"*"}}
 		}
+
+		cfg = normalizeCORSConfig(cfg)
+		if err := ValidateCORSConfig(cfg); err != nil {
+			panic("web: " + err.Error())
+		}
+
+		mw, err := cfg.ToMiddleware()
+		if err != nil {
+			panic("web: invalid CORS configuration: " + err.Error())
+		}
+
+		e.Use(mw)
 	}
 
 	if opts.Compression {
 		e.Use(compress())
-	}
-
-	if !opts.DisableRecover {
-		e.Use(recoverPanic())
 	}
 
 	// Health / readiness routes. Convention: empty string means default (

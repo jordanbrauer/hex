@@ -47,7 +47,7 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/cache` | Multi-backend cache (`memory` shipped; redis/valkey/memcached deferred) |
 | `hex/disk` | Laravel-style multi-backend filesystem (`local` first; `s3`/`minio`/`gcs` as subpackages) |
 | `hex/tui` | Terminal renderer, markup, console, styles |
-| `hex/web` | HTTP server (echo) with standard middleware + graceful shutdown |
+| `hex/web` | HTTP server (echo) with standard middleware, security headers, CORS validation, and graceful shutdown; `hex/web/csrf` provides Laravel-hybrid session-bound CSRF middleware/token helpers (ADR-0037) |
 | `hex/lua` | Lua runtime (gopher-lua, ADR-0007) plus Teal/Fennel compilers, embeddable REPL, and repo-local command plugins (ADR-0017). Per-package bindings live in `<pkg>/lua` subpackages |
 | `hex/queue` | Generic message queue interface + Jobs layer (ADR-0009). Backends: memory, sqlite; later sqs/rabbitmq/kafka |
 | `hex/pool` | Worker pool for bounded in-process concurrency (wraps alitto/pond, ADR-0010) |
@@ -59,7 +59,7 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/errors` | Typed errors with codes + HTTP status mapping |
 | `hex/hash` | Password hashing (argon2id) + HMAC signature helpers |
 | `hex/crypt` | AEAD encryption (AES-256-GCM), versioned keyring/rotation, associated-data context, encrypt/decrypt helpers, app-owned `key generate` command (ADR-0037) |
-| `hex/session` | Server-side sessions: transport-free Manager/Session/Store core, file + SQL (`hex/db`) drivers, provider config/lifecycle selecting SQL when a database is configured and file otherwise (ADR-0037) |
+| `hex/session` | Server-side sessions: transport-free Manager/Session/Store core, file + SQL (`hex/db`) drivers, Echo cookie middleware (`hex/session/http`), provider config/lifecycle selecting SQL when a database is configured and file otherwise (ADR-0037) |
 | `hex/retry` | Generic exponential-backoff retry helper |
 | `hex/ratelimit` | Token-bucket rate limiter (wraps x/time/rate) |
 | `hex/httpx` | Outbound HTTP client with retries, backoff, timeout, hex/log integration |

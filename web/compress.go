@@ -35,24 +35,45 @@ const minCompressLength = 1024
 //     declared-small bodies are never compressed.
 func compress() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c *echo.Context) error {
+		return func(c *echo.Context) (err error) {
 			req := c.Request()
 			cw := acquireCompressWriter(c.Response(), req)
 			c.SetResponse(cw)
 
-			err := next(c)
+			completed := false
+
+			defer func() {
+				if completed {
+					return
+				}
+
+				c.SetResponse(cw.rw)
+				if cw.committed {
+					cw.close()
+				}
+
+				releaseCompressWriter(cw)
+
+				if recovered := recover(); recovered != nil {
+					panic(recovered)
+				}
+			}()
+
+			err = next(c)
 
 			if err != nil && !cw.committed {
 				// The handler errored without writing a body. Echo's
 				// centralized error handler writes the real error
 				// response after the chain unwinds — committing here
 				// would send a bogus 200 (or a stale encoding) first.
+				completed = true
 				c.SetResponse(cw.rw)
 				releaseCompressWriter(cw)
 
 				return err
 			}
 
+			completed = true
 			cw.close()
 			c.SetResponse(cw.rw)
 			releaseCompressWriter(cw)
