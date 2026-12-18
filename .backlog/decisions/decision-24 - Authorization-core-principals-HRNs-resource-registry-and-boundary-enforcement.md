@@ -4,8 +4,12 @@ title: >-
   Authorization core: principals, HRNs, resource registry and boundary
   enforcement
 date: '2026-12-07T22:10:00Z'
-status: proposed
+status: superseded
 ---
+
+> **Superseded by [decision-30](decision-30%20-%20Auth-sessions-guards-typed-policies-optional-RBAC-CSRF-and-crypto.md) / ADR-0037.**
+> The HRN/resource-registry direction below is historical; no HRN layer is implemented.
+
 
 ## Context
 

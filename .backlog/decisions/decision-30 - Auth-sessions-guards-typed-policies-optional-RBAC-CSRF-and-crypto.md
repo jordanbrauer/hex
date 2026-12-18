@@ -1,0 +1,78 @@
+---
+id: decision-30
+title: 'Auth: sessions, guards, typed policies, optional RBAC, CSRF and crypto'
+date: '2026-12-18T21:37:00Z'
+status: accepted
+---
+## Context
+
+Decision-24 proposed an authz core built around principals, HRNs, a resource
+registry, resolvers and Casbin. After reviewing Laravel/Rails/Phoenix patterns
+and the error/model/repl/testing stacks now in place, the owner chose a simpler,
+Laravel-style, security-first design: app-owned users, generated optional
+user/password auth, two-layer identity (Principal vs application user), typed
+Go abilities/policies without HRNs, secure session/CSRF/crypto defaults, and
+optional RBAC/Casbin deferred to its own slice. The full contract is in
+[ADR-0037](../../docs/adr/0037-auth-sessions-guards-and-typed-authorization.md)
+and [doc-16](../docs/designs/auth/doc-16%20-%20Auth-sessions-guards-and-typed-authorization.md).
+
+## Decision
+
+- Split identity into `auth.Principal` (framework ID/roles/attributes in
+  context) and typed application user loaded by the guard/provider
+  (`auth.User[T](ctx)` / generated `CurrentUser(ctx)`). No `AuthRoles()`
+  interface.
+- Provider ports: `UserProvider[T]` (`FindByID`) plus `PasswordProvider[T]`
+  (`Authenticate`, `SetPasswordHash`); generated SQL, htpasswd file, memory and
+  Basic providers implement both; JWT/API-key/OAuth providers only need
+  `UserProvider`.
+- Authorization is typed Go `Abilities[T]`/named abilities with
+  `Check`/`Allows`/`Can`/`Require`/`Deny` helpers and convention mapping for
+  model actions; default deny when authz is enabled; no HRN/resource registry/
+  resolver layer.
+- Default auth is session + password; app owns users/login/registration.
+  `hex init --auth` and `hex make auth` scaffold app-owned `domain/user` as a
+  safe `hex/model`, SQL migration/adapter, provider/auth config, login/logout/me
+  handlers and wiring. Custom apps implement the provider ports against their
+  own DB/API/IdP.
+- Roles default to identity claims (`Principal.Roles`); no generated
+  `user_roles` table and no Casbin dependency in core auth. Optional
+  `hex/auth/rbac` over `hex/policy`/Casbin (plus SQL adapter and migration) is
+  deferred to its own slice and is the single role/permission source when
+  enabled; typed Go policies retain ownership/domain checks.
+- New `hex/session` (memory/file/SQL drivers; DB by default when configured,
+  file for local/demo, memory for tests; Redis later) with secure cookie
+  defaults/rotation; `hex/web/csrf` session-bound CSRF middleware + view/JS
+  helpers and generated gotmpl/Pug/HTMX/fetch snippets; reuse `hex/web` CORS
+  with explicit origins; security headers/middleware ordering fixed.
+- Add `hex/crypt` AEAD keyring/rotation/context helpers and `HEX_APP_KEY`
+  config/provider with a `key generate` CLI command; password salts stay
+  internal to `hex/hash`; JWT/OAuth keys separate/deferred; no hand-rolled
+  crypto/raw keys in Lua.
+- All auth/session/CSRF/crypto errors use canonical `hex/errors` and shared
+  boundary reporting (401 unauthorized, 403 forbidden, csrf.invalid mapping,
+  generic credential errors, safe payloads/no secrets/stacks, one report with
+  correlation). Basic auth (`hex/auth/basic`), htpasswd file provider
+  (`hex/auth/file`), and static memory provider (`hex/auth/memory`) ship for
+  demos/tests/local use.
+- Implementation is infrastructure-first in m-20: crypt, session stores, web
+  security middleware, auth core, guards/providers, authz integration, generated
+  User/auth scaffold, CSRF frontend snippets, docs/security audit. Optional
+  RBAC/Casbin, JWT/API-key/OAuth, password reset/2FA/remember, crypt Lua/CLI
+  encrypt helpers, list filtering/ABAC/tenancy and actor/queue propagation are
+  deferred.
+
+## Consequences
+
+- Decision-24's HRN/resource-registry direction is superseded; no HRN code,
+  parser, registry or resolver is built.
+- Apps get an opinionated Laravel-like default user/password/session setup with
+  generated editable code, while existing user stores can implement the small
+  provider interfaces.
+- Authz remains type-safe and local; optional RBAC/Casbin adds dynamic role
+  rules later without duplicating roles or changing policy code.
+- Sessions/CSRF/CORS/crypto have one owner and security defaults; generated
+  frontend templates carry required CSRF wiring.
+- Auth errors, logging, telemetry and audit reuse the canonical error system.
+- Deferred adapters remain additive behind the same guard/provider/policy
+  seams; the security checklist in doc-16 is a required verification gate.
