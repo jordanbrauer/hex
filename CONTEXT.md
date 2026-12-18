@@ -145,6 +145,18 @@ _Avoid_: Auth token, cookie (the cookie carries the session ID), user (auth iden
 The persistence driver behind `hex/session` (`file` for local/demo, `sql` over `hex/db` when a database is configured). Drivers persist a hash of the session ID alongside the encoded payload and timestamps; stores provide Create/Load/Save/Destroy/GC. `hex/session/provider` selects one at Boot. No shipped memory driver.
 _Avoid_: Cache backend, repository (that's domain persistence), adapter (generic).
 
+**Principal** (auth):
+The framework identity carried in request context: `ID`, `Kind` (`user`/`service`/`system`/`anonymous`), `Roles` claims, and cheap `Attributes`. Policies, audit, and error correlation read the principal without a database query; it pairs with the application's typed user record loaded by a guard/provider (`auth.User[T](ctx)`), never an `AuthRoles()` interface. Distinct from the application user and from error-report principal correlation strings.
+_Avoid_: User (that is the application record), token, session.
+
+**Authorizer** (auth):
+The immutable, concurrency-safe policy registry built with `auth.NewAuthorizer` from typed `CollectionAbilities[T]`, `ResourceAbilities[T]`, and named abilities, then installed in context with `auth.WithAuthorizer`. Evaluates Go policies with default deny and canonical 401/403 errors; no HRN, resource registry, resolver, or global mutable facade.
+_Avoid_: Gate, guard (a guard authenticates; the Authorizer authorizes), policy engine (that is `hex/policy`/Casbin).
+
+**Ability** (auth):
+One typed authorization rule. Collection abilities (`viewAny`, `create`, custom) receive a Principal and no resource; resource abilities (`view`, `update`, `delete`, custom) receive the loaded `*T` and never a nil resource; named abilities cover standalone actions. Matching is by Go map key, not HRN strings.
+_Avoid_: Permission (RBAC), rule (Casbin policy), scope.
+
 **Keyring** (crypt):
 The immutable set of AES-256-GCM keys `hex/crypt` encrypts and decrypts with: one current key for new encryptions plus zero or more previous keys for rotation. Ciphertext envelopes name their key ID so a previous key keeps decrypting until retired; `hex/crypt/provider` binds the configured keyring under `"crypt"`. Distinct from password salts (internal to `hex/hash`) and from JWT/OAuth signing keys.
 _Avoid_: Key chain, key set, secret store (that is a KeySource/secret manager).
