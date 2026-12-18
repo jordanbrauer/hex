@@ -1,0 +1,17 @@
+driver = "file"
+lifetime = "15m"
+idle_timeout = "5m"
+gc_interval = "0s"
+max_bytes = 2048
+max_values = 8
+
+[file]
+dir = "data/custom-sessions"
+
+[cookie]
+name = "custom_session"
+path = "/app"
+domain = "example.com"
+secure = true
+http_only = true
+same_site = "strict"

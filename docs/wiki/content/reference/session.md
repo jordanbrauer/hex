@@ -1,0 +1,356 @@
+---
+title: Session
+summary: "Transport-free server-side sessions: opaque crypto-random IDs, bounded JSON values, absolute and idle expiry, rotation, the Store contract, file and SQL drivers, and the session provider's config and lifecycle."
+aliases: [session, hex/session, sessions, session store, session/file, session/sql, session/provider, session rotation, session gc, session cookie config, server-side sessions]
+tags: [reference, security]
+verified_until: 2027-06-18
+infobox:
+  package: "`hex/session`"
+  subpackages: "`hex/session/file`, `hex/session/sql`, `hex/session/provider`"
+  provider: "`hex/session/provider`"
+  config: "`session.*`, `HEX_SESSION_*` ([[Configuration]])"
+  related: "[[Configuration]], [[Providers]], [[Container]], [[Database]], [[Errors]]"
+---
+
+# Session
+
+`hex/session` manages server-side session state without tying the core to
+HTTP or a persistence backend. The core owns opaque crypto-random identifiers,
+bounded JSON values, absolute and idle expiry, ID rotation, and the `Store`
+contract. `hex/session/file` stores sessions as secure local files,
+`hex/session/sql` stores them in SQLite or Postgres over `hex/db`, and
+`hex/session/provider` resolves configuration and selects the store during
+Boot.
+
+The core imports only the standard library and `hex/errors`. It does not
+import Echo, `hex/web`, authentication, configuration, providers, or a
+database driver. Cookie middleware, CSRF tokens, and guards are separate
+adapters; `hex/session/provider` carries the shared cookie defaults they
+consume.
+
+## When to use it
+
+- Keep small server-side state between requests (user ID, flash data, CSRF
+  token) without embedding it in a client-side cookie.
+- Start local or demo apps with the file store under `data/sessions`, then use
+  the SQL store automatically when a database is configured.
+- Rotate a session ID on login or privilege change with `Manager.Regenerate`,
+  and destroy sessions on logout.
+- Test session behaviour with the file store in `t.TempDir()` or a test-local
+  `Store`. Hex deliberately ships no memory session driver.
+
+Do not use `hex/session` as a general key-value cache (that is [[Cache]]), as a
+password or user store (that is application-owned), or as a place to persist
+large payloads: session data is bounded and JSON-encoded.
+
+## The mental model
+
+```text
+Manager ──► Store (file | sql | custom)
+   │             │
+   │             └── Record{ID (hashed at rest), opaque Data, CreatedAt, LastSeenAt, ExpiresAt}
+   │
+   ├── Create   → NewID() (32 random bytes, base64url) → Store.Create
+   ├── Load     → Store.Load → expiry check → decode → refresh idle deadline
+   ├── Save     → validate bounds → encode JSON → Store.Save
+   ├── Regenerate → Store.Create(new ID) → Store.Destroy(old ID)
+   ├── Destroy  → Store.Destroy (missing is a no-op)
+   └── GC       → Store.GC(now, idleTimeout) → expired/corrupt entries removed
+```
+
+- **IDs are opaque bearer secrets.** `session.NewID` reads 32 bytes from
+  `crypto/rand` and encodes 43 unpadded base64url characters. `ValidateID`
+  rejects anything else, including path-like input. The shipped drivers store
+  only a SHA-256 hash of the ID (file name or `id_hash` column), never the raw
+  value.
+- **Values are JSON.** `Session.Set` requires a non-empty key of at most 128
+  bytes and a JSON-serializable value. On `Save`, encoded values (version
+  envelope plus map) must fit `MaxBytes` (default 4096) and `MaxValues`
+  (default 64). Loaded values use Go's generic JSON types: `map[string]any`,
+  `[]any`, `string`, `bool`, `float64`, and `nil`.
+- **Absolute expiry is fixed at creation.** `Lifetime` (default 2h) sets
+  `ExpiresAt` once; saves never extend it.
+- **Idle expiry refreshes on activity.** A successful `Load` updates
+  `LastSeenAt` and persists the touch. `IdleTimeout` (default 30m) expires a
+  session when `now >= LastSeenAt + IdleTimeout`. A record at either boundary
+  is expired.
+- **Expired and corrupt sessions fail closed.** `Load` deletes expired or
+  corrupt records before returning `ErrExpired` or `ErrCorrupt`. `Save` on an
+  expired session destroys it and returns `ErrExpired`.
+- **Rotation invalidates the old ID.** `Regenerate` creates the new record
+  before destroying the old one and rolls the new record back if destroying the
+  old ID fails, so a failure leaves the old ID valid rather than creating two
+  live IDs.
+
+## API
+
+| Symbol | Signature | Notes |
+|---|---|---|
+| `NewID` | `func NewID() (string, error)` | Fresh 256-bit opaque ID, 43 base64url chars. |
+| `ValidateID` | `func ValidateID(id string) error` | Rejects malformed IDs with `ErrInvalidID`. |
+| `Record` | `type Record struct` | Persistence-neutral payload: `ID`, `Data`, timestamps. |
+| `Record.Expired` | `func (r Record) Expired(now time.Time, idleTimeout time.Duration) bool` | Absolute or idle expiry at boundary `now >= expiry`. |
+| `Store` | `type Store interface` | `Create`, `Load`, `Save`, `Destroy`, `GC`. Safe for concurrent use. |
+| `Options` | `type Options struct` | `Lifetime`, `IdleTimeout`, `MaxBytes`, `MaxValues`, `Clock`. |
+| `Manager` | `type Manager struct` | Immutable, concurrency-safe session lifecycle manager. |
+| `New` | `func New(store Store, opts Options) (*Manager, error)` | Applies defaults; nil store or negative options return `ErrInvalidConfig`. |
+| `Manager.Create` | `func (m *Manager) Create(ctx context.Context) (*Session, error)` | Generates an ID, fixes absolute expiry, persists an empty session. |
+| `Manager.Load` | `func (m *Manager) Load(ctx context.Context, id string) (*Session, error)` | Loads, validates expiry, decodes values, touches `LastSeenAt`. |
+| `Manager.Save` | `func (m *Manager) Save(ctx context.Context, sess *Session) error` | Validates bounds and persists values; malformed/destroyed sessions fail. |
+| `Manager.Regenerate` | `func (m *Manager) Regenerate(ctx context.Context, sess *Session) error` | Rotates ID, preserves values plus `CreatedAt`/`ExpiresAt`, refreshes `LastSeenAt`, and invalidates the old ID. |
+| `Manager.Destroy` | `func (m *Manager) Destroy(ctx context.Context, id string) error` | Removes a session; missing is not an error. |
+| `Manager.GC` | `func (m *Manager) GC(ctx context.Context) (int, error)` | Sweeps expired records using the manager clock and idle timeout. |
+| `Manager.Store` / `Manager.Options` | accessors | Underlying store and normalized options. |
+| `Session` | `type Session struct` | Safe for concurrent use; explicit persistence via the manager. |
+| `Session.Get` / `Set` / `Delete` / `Clear` | value helpers | `Set` validates key and JSON-serializability. |
+| `Session.ID` / `CreatedAt` / `LastSeenAt` / `ExpiresAt` | time/ID accessors | Metadata of the loaded or created session. |
+| `Session.Len` / `Values` | collection accessors | `Values` copies generic JSON maps and slices. |
+| `CookieConfig` | `type CookieConfig struct` | Transport-neutral cookie defaults for the HTTP adapter. |
+| `DefaultCookieConfig` | `func DefaultCookieConfig() CookieConfig` | `hex_session`, `/`, `Secure`, `HTTPOnly`, `SameSite=Lax`. |
+| `CookieConfig.Validate` | `func (c CookieConfig) Validate() error` | Rejects bad names, paths, SameSite, insecure `none`, or invalid `__Host-` settings. |
+
+`Options` defaults:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `Lifetime` | `2h` | Absolute maximum age, fixed at creation. |
+| `IdleTimeout` | `30m` | Inactivity deadline, refreshed by `Load`. |
+| `MaxBytes` | `4096` | Maximum encoded payload size (version envelope + values). |
+| `MaxValues` | `64` | Maximum number of value keys. |
+| `Clock` | `time.Now` | Injectable current-time source. |
+
+## Store contract
+
+Every driver implements the same five methods:
+
+- `Create(ctx, record)` persists a new record and returns `ErrExists` on an ID
+  collision; it never overwrites.
+- `Load(ctx, id)` returns the stored record even when expired, so the manager
+  owns expiry policy. Missing returns `ErrNotFound`; malformed data returns
+  `ErrCorrupt`.
+- `Save(ctx, record)` updates an existing record only; a missing record returns
+  `ErrNotFound` instead of reviving a destroyed session.
+- `Destroy(ctx, id)` removes a record; a missing record is a success.
+- `GC(ctx, now, idleTimeout)` removes absolute-expired records and, when
+  `idleTimeout > 0`, idle-expired records; it returns the number removed and
+  may also sweep corrupt entries.
+
+Drivers validate IDs with `ValidateID` and must be safe for concurrent use.
+`Store.Save` uses last-write-wins semantics for concurrent saves of the same
+session.
+
+## Drivers
+
+### File store
+
+`hex/session/file` is the local/demo driver selected when no database is
+configured.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Dir` | `data/sessions` | Session directory; created with mode `0700`, must not be a symlink. |
+| `MaxBytes` | `65536` | Maximum encoded record file size. |
+
+- Files are named `<sha256(id)>.json` and written with mode `0600` using a
+  temp file plus atomic link (create) or rename (save).
+- Reads reject symlinks, non-regular files, and oversized files; unknown files
+  in the directory are ignored by GC.
+- GC removes expired and corrupt session files and returns the count.
+- File permissions are enforced explicitly (`Chmod`) rather than relying on
+  the process umask.
+- The file store is single-host. Use the SQL store when multiple application
+  instances must share sessions.
+
+```go
+store, err := file.New(file.Options{Dir: "data/sessions"})
+if err != nil {
+    return err
+}
+
+manager, err := session.New(store, session.Options{})
+```
+
+### SQL store
+
+`hex/session/sql` stores sessions in a `sessions` table over a `*sql.DB`
+opened by `hex/db` or bound by `hex/db/provider`. It supports SQLite and
+Postgres with dialect-aware placeholders (`?` or `$1`) and stores timestamps
+as Unix nanoseconds in `BIGINT` columns.
+
+```sql
+CREATE TABLE IF NOT EXISTS sessions (
+    id_hash      TEXT PRIMARY KEY NOT NULL,
+    data         BLOB NOT NULL,          -- BYTEA on Postgres
+    created_at   INTEGER NOT NULL,       -- BIGINT on Postgres
+    last_seen_at INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions (expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_last_seen_at ON sessions (last_seen_at);
+```
+
+The package embeds raw up/down SQL migration files per dialect:
+
+| Symbol | Signature | Notes |
+|---|---|---|
+| `New` | `func New(db *sql.DB, opts Options) (*Store, error)` | `Options.Dialect` defaults to SQLite. Performs no I/O; migrate first. |
+| `ParseDialect` | `func ParseDialect(raw string) (Dialect, error)` | Accepts `sqlite`, `sqlite3`, `postgres`, `postgresql`, `pgx`; empty defaults to SQLite. |
+| `MigrationSQL` | `func MigrationSQL(dialect Dialect) (up, down string, err error)` | Returns the embedded raw migration pair for app-owned migrations. |
+| `Migrate` | `func Migrate(ctx context.Context, db *sql.DB, dialect Dialect) error` | Executes the idempotent up migration directly (tests and tooling). |
+
+The provider does not run migrations automatically: emit the raw SQL through
+the application's migration set (for example with `MigrationSQL`) so schema
+ownership stays with the app. `Store` never closes the shared `*sql.DB`.
+
+### No memory driver
+
+Hex does not ship a memory session store. Tests use `hex/session/file` in
+`t.TempDir()` or define a small test-local `Store` implementation.
+
+## Provider
+
+`hex/session/provider` contributes embedded defaults, resolves configuration,
+selects a store, and owns the Manager lifecycle. Add its defaults to the config
+provider:
+
+```go
+Sources: []fs.FS{
+    sessionprovider.Configs(),
+    config.Files,
+},
+```
+
+```toml
+# config/session.toml defaults contributed by hex/session/provider
+driver = "auto"
+
+lifetime = "2h"
+idle_timeout = "30m"
+gc_interval = "10m"
+max_bytes = 4096
+max_values = 64
+
+[file]
+dir = "data/sessions"
+
+[cookie]
+name = "hex_session"
+path = "/"
+domain = ""
+secure = true
+http_only = true
+same_site = "lax"
+```
+
+`Configs()` ships `session.toml` and `session.cue`; the CUE schema constrains
+types and allowed `driver`/`same_site` values.
+
+| Provider field | Default | Meaning |
+|---|---|---|
+| `Binding` | `session` | Container key for `*session.Manager`; store/config keys are `<Binding>.store` and `<Binding>.config`. |
+| `Namespace` | `session` | Config namespace read for settings. |
+| `DBBinding` | `db` | Container key resolved for the SQL store. |
+| `DBNamespace` | `database` | Config namespace read for `database.driver`. |
+| `Store` | `nil` | Explicit store override; when set, driver selection is skipped. |
+| `Clock` | `time.Now` | Optional clock passed to the Manager. |
+
+### Store selection
+
+- `driver = "file"` always builds the file store.
+- `driver = "sql"` resolves `DBBinding` and fails Boot if it is missing.
+- `driver = "auto"` checks the database namespace (`driver` or `dsn` set). If a
+  database is configured it resolves `DBBinding` and uses the SQL store,
+  failing closed if the binding is unavailable; otherwise it uses the file
+  store.
+
+When a SQL store is expected, register `hex/db/provider` before the session
+provider so the `db` binding is opened by the time session Boot resolves it.
+
+### Configuration precedence
+
+Settings resolve in this order:
+
+1. Direct `HEX_SESSION_*` environment variables.
+2. The `session` namespace in the `hex/config` store, which already layers the
+   application `env.yaml` bindings over TOML defaults.
+3. Embedded `session.toml` defaults (or package fallbacks when the provider
+   defaults are not mounted).
+
+An explicit `Provider.Store` overrides store construction and selection but
+configuration is still resolved and validated.
+
+| Environment variable | Config key | Meaning |
+|---|---|---|
+| `HEX_SESSION_DRIVER` | `session.driver` | `auto`, `file`, or `sql`. |
+| `HEX_SESSION_FILE_DIR` | `session.file.dir` | File store directory. |
+| `HEX_SESSION_LIFETIME` | `session.lifetime` | Absolute lifetime duration. |
+| `HEX_SESSION_IDLE_TIMEOUT` | `session.idle_timeout` | Idle timeout duration. |
+| `HEX_SESSION_GC_INTERVAL` | `session.gc_interval` | Background GC interval; `0s` disables it. |
+| `HEX_SESSION_MAX_BYTES` | `session.max_bytes` | Encoded payload byte limit. |
+| `HEX_SESSION_MAX_VALUES` | `session.max_values` | Maximum value count. |
+| `HEX_SESSION_COOKIE_NAME` | `session.cookie.name` | Session cookie name. |
+| `HEX_SESSION_COOKIE_PATH` | `session.cookie.path` | Session cookie path. |
+| `HEX_SESSION_COOKIE_DOMAIN` | `session.cookie.domain` | Optional cookie domain. |
+| `HEX_SESSION_COOKIE_SECURE` | `session.cookie.secure` | HTTPS-only cookie flag. |
+| `HEX_SESSION_COOKIE_HTTP_ONLY` | `session.cookie.http_only` | HttpOnly flag. |
+| `HEX_SESSION_COOKIE_SAME_SITE` | `session.cookie.same_site` | `lax`, `strict`, or `none`. |
+
+Invalid drivers, durations, limits, or cookie settings fail Boot with
+`session.invalid_config`. `same_site=none` requires `secure=true`.
+
+### Lifecycle and bindings
+
+- **Register** installs lazy singletons for `session` (`*session.Manager`),
+  `session.store` (`session.Store`), and `session.config`
+  (`*session/provider.Config`). It performs no I/O, starts no goroutines, and
+  does not resolve config or the database.
+- **Boot** resolves config and the selected store, constructs the Manager,
+  binds all three values, and starts a GC ticker when `gc_interval > 0`.
+- **Shutdown** cancels and waits for the GC goroutine and releases the
+  provider's references. Resolving an unresolved binding before Boot or after
+  Shutdown returns `session.not_initialized`.
+
+The resolved `Config.Cookie` carries the secure defaults for the HTTP cookie
+session adapter. This package does not implement HTTP cookie middleware or CSRF
+tokens itself.
+
+## Errors
+
+All failures use `hex/errors` with stable codes. No error carries a raw session
+ID, stored value, or backend credential.
+
+| Error | Code | Kind | When |
+|---|---|---|---|
+| `ErrNotFound` | `session.not_found` | `not_found` | No record exists for the ID. |
+| `ErrExpired` | `session.expired` | `unauthorized` | Absolute lifetime or idle timeout elapsed. |
+| `ErrInvalidID` | `session.invalid_id` | `invalid_argument` | ID fails `ValidateID` (including traversal input). |
+| `ErrInvalid` | `session.invalid` | `invalid_argument` | Nil session passed to a manager/session method. |
+| `ErrInvalidConfig` | `session.invalid_config` | `invalid_argument` | Bad manager options, provider config, or cookie settings. |
+| `ErrInvalidKey` | `session.invalid_key` | `invalid_argument` | Empty or overlong value key. |
+| `ErrInvalidValue` | `session.invalid_value` | `invalid_argument` | Value is not JSON-serializable. |
+| `ErrTooLarge` | `session.too_large` | `invalid_argument` | Encoded payload or record file exceeds the limit. |
+| `ErrTooManyValues` | `session.too_many_values` | `invalid_argument` | Value count exceeds `MaxValues`. |
+| `ErrCorrupt` | `session.corrupt` | `internal` | Stored record is malformed, wrong version, or not a regular file. |
+| `ErrExists` | `session.exists` | `conflict` | `Store.Create` collided with an existing ID. |
+| `ErrStore` | `session.store_failed` | `unavailable` | Backend I/O or query failed. |
+| `ErrRandom` | `session.random_failed` | `internal` | `crypto/rand` failed generating an ID. |
+| provider not ready | `session.not_initialized` | `unavailable` | A session binding was resolved before Boot or after Shutdown. |
+
+## Security notes
+
+- IDs carry 256 bits of randomness and are validated before any store access;
+  raw IDs are never persisted by the shipped drivers.
+- Sessions rotate with `Regenerate` on login or privilege change; the old ID is
+  destroyed, defeating session fixation.
+- `Destroy` on logout is idempotent; `Save` cannot recreate a destroyed record.
+- Expired, corrupt, symlinked, or oversized session data fails closed and is
+  removed on access or GC.
+- Cookie defaults are `HttpOnly`, `Secure`, `SameSite=Lax`, path `/`; set
+  `HEX_SESSION_COOKIE_SECURE=false` only for plain-HTTP local development.
+- Never log session IDs or values. Error messages and provider logs include
+  only binding/driver/store selection, not session data.
+
+See [[Store server-side sessions]] for a walkthrough, [[Database]] for the
+`hex/db` connection and migration setup, and `docs/adr/0037-auth-sessions-guards-and-typed-authorization.md`
+for the auth/session direction.

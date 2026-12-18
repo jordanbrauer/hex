@@ -1,0 +1,20 @@
+# hex/session defaults. "auto" selects the SQL store when a database is
+# configured and bound in the container, and the local file store otherwise.
+driver = "auto"
+
+lifetime = "2h"
+idle_timeout = "30m"
+gc_interval = "10m"
+max_bytes = 4096
+max_values = 64
+
+[file]
+dir = "data/sessions"
+
+[cookie]
+name = "hex_session"
+path = "/"
+domain = ""
+secure = true
+http_only = true
+same_site = "lax"

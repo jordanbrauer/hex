@@ -135,7 +135,15 @@ The configuration-time identity of one configured disk: a name, a driver, and th
 
 **Cache**:
 A named key-value store with TTL semantics. Backends (memory, redis, valkey, memcached) implement the same `Cache` interface. Consumers resolve caches by name from the container.
-_Avoid_: Store (that's config), KV, Session (which is app-specific state).
+_Avoid_: Store (that's config), KV, Session (that's server-side session state).
+
+**Session**:
+Server-side application state addressed by an opaque, crypto-random identifier and persisted through a Store driver. Holds JSON-serializable values plus creation, last-seen, and expiry timestamps; rotated on privilege changes and destroyed on logout. Distinct from a Cache (TTL key-value data with no session lifecycle) and from the cookie that carries its ID (owned by the HTTP adapter).
+_Avoid_: Auth token, cookie (the cookie carries the session ID), user (auth identity is separate).
+
+**Session Store**:
+The persistence driver behind `hex/session` (`file` for local/demo, `sql` over `hex/db` when a database is configured). Drivers persist a hash of the session ID alongside the encoded payload and timestamps; stores provide Create/Load/Save/Destroy/GC. `hex/session/provider` selects one at Boot. No shipped memory driver.
+_Avoid_: Cache backend, repository (that's domain persistence), adapter (generic).
 
 **Keyring** (crypt):
 The immutable set of AES-256-GCM keys `hex/crypt` encrypts and decrypts with: one current key for new encryptions plus zero or more previous keys for rotation. Ciphertext envelopes name their key ID so a previous key keeps decrypting until retired; `hex/crypt/provider` binds the configured keyring under `"crypt"`. Distinct from password salts (internal to `hex/hash`) and from JWT/OAuth signing keys.

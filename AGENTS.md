@@ -47,7 +47,8 @@ repository (analogous to `laravel/laravel`) will exist for consumer applications
 ├── <package>/          # top-level packages: container, provider, events,
 │                       #   config, db, log, cli, cron, cache, disk, tui,
 │                       #   repl, web, lua, queue, pool, policy, i18n,
-│                       #   featureflag, clock, id, errors, hash, crypt, retry,
+│                       #   featureflag, clock, id, errors, hash, crypt, session,
+│                       #   retry,
 │                       #   ratelimit, httpx, validate, telemetry, bdd,
 │                       #   view, webtest, env, build, hextest, site,
 │                       #   content, search, mcp, asset, ai, gen, model, str

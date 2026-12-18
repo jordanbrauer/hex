@@ -1,0 +1,2 @@
+[cookie]
+same_site = "always"
