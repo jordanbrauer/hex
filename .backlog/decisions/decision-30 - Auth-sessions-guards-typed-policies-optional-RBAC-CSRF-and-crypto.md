@@ -26,29 +26,39 @@ and [doc-16](../docs/designs/auth/doc-16%20-%20Auth-sessions-guards-and-typed-au
   (`Authenticate`, `SetPasswordHash`); generated SQL, htpasswd file, memory and
   Basic providers implement both; JWT/API-key/OAuth providers only need
   `UserProvider`.
-- Authorization is typed Go `Abilities[T]`/named abilities with
-  `Check`/`Allows`/`Can`/`Require`/`Deny` helpers and convention mapping for
-  model actions; default deny when authz is enabled; no HRN/resource registry/
-  resolver layer.
+- Authorization is typed Go split collection/resource abilities
+  (`CollectionAbilities[T]` without resource, `ResourceAbilities[T]` with `*T`)
+  plus named abilities, with `Check`/`Allows`/`Can`/`Require`/`Deny` helpers and
+  convention mapping for model actions; resource-loading controllers/auth.Can
+  load instances before ownership checks (404 before 403; dispatcher never
+  fetches for ownership); default deny when authz is enabled; no HRN/resource
+  registry/resolver layer.
 - Default auth is session + password; app owns users/login/registration.
   `hex init --auth` and `hex make auth` scaffold app-owned `domain/user` as a
   safe `hex/model`, SQL migration/adapter, provider/auth config, login/logout/me
-  handlers and wiring. Custom apps implement the provider ports against their
-  own DB/API/IdP.
+  handlers, an app `user create` CLI command, optional `--roles` simple claim,
+  and wiring; no self-registration/change-password UI in m-20. Custom apps
+  implement the provider ports against their own DB/API/IdP.
 - Roles default to identity claims (`Principal.Roles`); no generated
-  `user_roles` table and no Casbin dependency in core auth. Optional
+  `user_roles` table and no Casbin dependency in core auth. `--roles` optionally
+  adds a simple claim column on the generated User model; optional
   `hex/auth/rbac` over `hex/policy`/Casbin (plus SQL adapter and migration) is
   deferred to its own slice and is the single role/permission source when
   enabled; typed Go policies retain ownership/domain checks.
 - New `hex/session` (memory/file/SQL drivers; DB by default when configured,
   file for local/demo, memory for tests; Redis later) with secure cookie
-  defaults/rotation; `hex/web/csrf` session-bound CSRF middleware + view/JS
-  helpers and generated gotmpl/Pug/HTMX/fetch snippets; reuse `hex/web` CORS
+  defaults/rotation; `hex/web/csrf` Laravel-hybrid CSRF middleware: canonical
+  server-side session token rendered via meta/hidden `_csrf`, accepted as
+  `X-CSRF-Token`, optional `__Host-XSRF-TOKEN` readable cookie for axios-style
+  `X-XSRF-TOKEN` compatibility (never cookie-only trust), rotation/login-logout
+  protection, generated gotmpl/Pug/JS/HTMX/fetch snippets; reuse `hex/web` CORS
   with explicit origins; security headers/middleware ordering fixed.
 - Add `hex/crypt` AEAD keyring/rotation/context helpers and `HEX_APP_KEY`
-  config/provider with a `key generate` CLI command; password salts stay
-  internal to `hex/hash`; JWT/OAuth keys separate/deferred; no hand-rolled
-  crypto/raw keys in Lua.
+  config/provider with an app-owned generated `myapp key generate` command;
+  password salts stay internal to `hex/hash`; file provider supports Argon2id PHC
+  + existing x/crypto bcrypt; JWT/OAuth keys separate/deferred; no hand-rolled
+  crypto/raw keys in Lua. Default login attempts are throttled via
+  `hex/ratelimit` (per-IP + identifier, canonical `rate_limited`/401 behavior).
 - All auth/session/CSRF/crypto errors use canonical `hex/errors` and shared
   boundary reporting (401 unauthorized, 403 forbidden, csrf.invalid mapping,
   generic credential errors, safe payloads/no secrets/stacks, one report with

@@ -20,46 +20,66 @@ users and strict package boundaries:
   `PasswordProvider[T]` adds `Authenticate` + `SetPasswordHash`. Generated SQL,
   htpasswd file (fs.FS/path/bytes/string) and Basic providers implement both; JWT/API-key/OAuth
   providers need only `UserProvider`.
-- **Typed authorization, no HRN.** Authorization is typed Go
-  `Abilities[T]` keyed by action names, plus named abilities for standalone
-  actions; `Principal`/resource pointers flow through `Check`/`Allows`/`Can`/
-  `Require` helpers and `auth.Deny` returns canonical `forbidden` errors.
-  Model action names map by convention (`index→viewAny`, `show→view`,
-  `store→create`, `update→update`, `destroy→delete`); missing ability denies
-  when authz is enabled. HRN/resource registry/resolvers are dropped.
+- **Typed authorization, no HRN.** Authorization splits into typed
+  `CollectionAbilities[T]` (`viewAny`/`create`, no resource) and
+  `ResourceAbilities[T]` (`view`/`update`/`delete`/custom, loaded `*T`), plus
+  named abilities for standalone actions; `Principal`/resource pointers flow
+  through `Check`/`Allows`/`Can`/`Require` helpers and `auth.Deny` returns
+  canonical `forbidden` errors. Model action names map by convention
+  (`index→viewAny`, `show→view`, `store→create`, `update→update`,
+  `destroy→delete`); missing ability denies when authz is enabled.
+  Resource-loading controllers/`auth.Can` load instances before ownership
+  checks (404 before 403); the dispatcher never fetches resources for ownership
+  policy. HRN/resource registry/resolvers are dropped.
 - **Default auth + app-owned generated user.** Core hex owns guards, sessions,
   provider ports, middleware, policies, and errors; apps own their users and
   login flows. `hex init --auth` and `hex make auth` generate app-owned
   `domain/user` as a `hex/model` with auth-safe defaults (password hash hidden
   from public projections, default CRUD actions/projections disabled), raw SQL
-  migration, SQL adapter, auth provider/config, login/logout/me handlers, and
-  middleware wiring. Custom apps implement the provider interfaces against
-  existing DB/API/IdP infrastructure.
+  migration, SQL adapter, auth provider/config, login/logout/me handlers, an app
+  `user create` CLI command, middleware wiring, and an optional `--roles` simple
+  claim; self-registration/change-password UI is deferred. Custom apps implement
+  the provider interfaces against existing DB/API/IdP infrastructure.
 - **Session defaults.** `hex/session` provides server-side sessions with
   DB-backed storage when a database is configured, file storage for local/demo
   apps, and memory for tests; Redis/later drivers use the same interface.
   Opaque random session IDs in secure `HttpOnly`/`SameSite` cookies; rotate on
   login, invalidate on logout.
-- **CSRF/CORS/web security.** `hex/web/csrf` protects cookie-authenticated
-  mutating requests with a session-bound token, canonical `csrf.invalid`
-  errors, and view/JS helpers; bearer-token routes do not require CSRF.
-  `hex/web` keeps opt-in explicit-origin CORS (never `*` with credentials) and
-  owns security headers/middleware ordering. Generated gotmpl/Pug/HTMX/fetch
-  snippets wire CSRF tokens when web auth is enabled.
+- **CSRF/CORS/web security (Laravel hybrid).** `hex/web/csrf` protects
+  cookie-authenticated mutating requests (including login/logout) with a
+  server-side session token as the canonical source. Tokens are rendered via
+  `csrfToken()`/`csrfField()` (meta + hidden `_csrf`) and accepted via
+  `X-CSRF-Token`; an optional JS-readable `__Host-XSRF-TOKEN` cookie enables
+  axios/Laravel-style `X-XSRF-TOKEN` compatibility, always verified against the
+  session token (never cookie-only trust). Tokens rotate on login/logout;
+  `csrf.invalid` errors map 403/419. Bearer-token routes do not require CSRF;
+  same-origin defaults `SameSite=Lax`, cross-origin cookie SPAs need
+  `SameSite=None; Secure` + explicit CORS credentials. `hex/web` keeps opt-in
+  explicit-origin CORS (never `*` with credentials) and owns security
+  headers/middleware ordering. Generated gotmpl/Pug/JS/HTMX/fetch snippets wire
+  the tokens when web auth is enabled.
 - **Basic/file providers.** Ship HTTP Basic auth (TLS-only, no session/CSRF,
-  401 + `WWW-Authenticate`) and an htpasswd-compatible file provider using
-  `hex/hash` Argon2id (bcrypt only via an approved dependency). File loading
-  accepts `fs.FS`/path or bytes/string/reader sources; tests/demos use strings or
-  generated `users.htpasswd`, so no separate memory provider is needed.
+  401 + `WWW-Authenticate`) and an htpasswd-compatible file provider supporting
+  Argon2id PHC via `hex/hash` and bcrypt via the existing
+  `golang.org/x/crypto/bcrypt` (no new module). Generated files use Argon2id;
+  bcrypt entries are read/verified normally. File loading accepts `fs.FS`/path or
+  bytes/string/reader sources; tests/demos use strings or generated
+  `users.htpasswd`, so no separate memory provider is needed.
+- **Default login throttle.** Login attempts use `hex/ratelimit` by default
+  (per-IP + identifier, configurable limits) with canonical `rate_limited`/
+  generic `unauthorized` behavior; auth core stays independent of ratelimit.
 - **Optional RBAC/Casbin is a separate later slice.** Default roles are
   app/IdP claims in `Principal.Roles`; core auth generates no `user_roles`
-  table and has no Casbin dependency. When optional `hex/auth/rbac` lands,
+  table and has no Casbin dependency. `init --auth`/`make auth` accept an
+  optional `--roles` flag that adds a simple claim column on the generated
+  `User` model (no normalized RBAC tables). When optional `hex/auth/rbac` lands,
   Casbin (`hex/policy`) owns dynamic role/permission rules through an adapter
   (including SQL), exposing `AssignRole`/`Grant`/`Revoke`/`Roles`/`Can`; typed
   Go policies retain ownership/domain checks and avoid duplicate role stores.
 - **Crypto/key management.** Add `hex/crypt` (AEAD AES-256-GCM via stdlib,
   random nonce, versioned keyring, associated context, rotation) and
-  `HEX_APP_KEY` config/provider plus a `key generate` command. Password salts
+  `HEX_APP_KEY` config/provider plus an app-owned `myapp key generate` command
+  mounted by generated apps. Password salts
   stay internal to `hex/hash`; JWT/OAuth signing keys are separate and
   deferred; no hand-rolled crypto or raw keys in Lua.
 - **Canonical errors/reporting.** All auth/session/CSRF/crypto failures use
@@ -70,10 +90,12 @@ users and strict package boundaries:
 - **Boundary ordering:** recover → request ID/log → security headers → CORS →
   session → auth guard → CSRF → authz → handler.
 - **Taskout is infrastructure-first** (m-20): crypt, session drivers, web
-  session/CSRF middleware, auth core, guards/providers, authz integration,
-  generated User/auth scaffold, CSRF template snippets, then docs/security
-  audit. Optional RBAC/Casbin, JWT/API-key/OAuth, password reset/2FA/remember,
-  crypt Lua/CLI encrypt helpers, and actor/queue propagation are deferred.
+  session/CSRF middleware, auth core, guards/providers + default login throttle,
+  authz integration, generated User/auth scaffold (login/logout/me + CLI user
+  create; no self-registration/change-password UI), CSRF template snippets, then
+  docs/security audit. Optional RBAC/Casbin, JWT/API-key/OAuth, password
+  reset/2FA/remember, crypt Lua/CLI encrypt helpers, and actor/queue propagation
+  are deferred.
 
 ## Context
 
