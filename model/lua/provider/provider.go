@@ -68,6 +68,12 @@ type Provider struct {
 	// dispatcher over the catalog.
 	Dispatcher *model.Dispatcher
 
+	// Context is the base context passed to model dispatches. Nil uses
+	// context.Background(). Set a context carrying auth.System (and/or an
+	// auth.Authorizer) when REPL and Lua model actions should run with a
+	// system or application identity instead of anonymous.
+	Context context.Context
+
 	// ModelBinding is the container key for the *model.Catalog. Defaults to
 	// "models".
 	ModelBinding string
@@ -110,6 +116,7 @@ func (p *Provider) Boot(_ context.Context, app provider.Application) error {
 		Dispatcher: p.Dispatcher,
 		Models:     p.Models,
 		Actions:    p.Actions,
+		Context:    p.Context,
 	})
 }
 

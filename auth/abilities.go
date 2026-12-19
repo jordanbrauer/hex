@@ -317,6 +317,54 @@ func Allows[T any](ctx context.Context, action string, resource *T) bool {
 	return checkResource(ctx, action, resource) == nil
 }
 
+// HasCollectionAbility reports whether a declares a collection ability named
+// action for T. It is read-only introspection for adapters that need to detect
+// missing abilities before evaluating a policy.
+func HasCollectionAbility[T any](a *Authorizer, action string) bool {
+	if a == nil || action == "" {
+		return false
+	}
+
+	entry, ok := a.collections[reflect.TypeFor[T]()]
+	if !ok {
+		return false
+	}
+
+	_, ok = entry.actions[action]
+
+	return ok
+}
+
+// HasResourceAbility reports whether a declares a resource ability named
+// action for T. It is read-only introspection for adapters that must deny a
+// missing ability without loading a resource or invoking a nil-resource
+// callback.
+func HasResourceAbility[T any](a *Authorizer, action string) bool {
+	if a == nil || action == "" {
+		return false
+	}
+
+	entry, ok := a.resources[reflect.TypeFor[T]()]
+	if !ok {
+		return false
+	}
+
+	_, ok = entry.actions[action]
+
+	return ok
+}
+
+// HasNamedAbility reports whether a declares a named ability called action.
+func HasNamedAbility(a *Authorizer, action string) bool {
+	if a == nil || action == "" {
+		return false
+	}
+
+	_, ok := a.named[action]
+
+	return ok
+}
+
 // CheckCollection evaluates a collection ability for type T (for example
 // viewAny or create) and returns nil, canonical unauthorized, or canonical
 // forbidden. Collection policies receive no resource.

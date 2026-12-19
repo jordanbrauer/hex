@@ -45,8 +45,9 @@ Do not use `hex/model` as an ORM or query builder — it has no SQL dependency a
 no filtering DSL. Do not use it for rendering: models and actions produce data;
 controllers and adapters hand that data to [[Views]], whose docs profile is
 [[Site engine|hex/site]]. Do not use it as an authorization principal system:
-the policy seam exists, but authentication and principals remain a separate
-concern.
+the policy seam exists, and the package-only `hex/model/authz` adapter wires
+`hex/auth` typed abilities into it (see [[Model authorization]]), while model
+core remains auth-free.
 
 ## The hexagonal layout
 
@@ -425,8 +426,18 @@ type Policy interface {
 `PolicyRequest` carries the model name, action name, action kind, and coerced
 input; it deliberately carries no principal. Returning a non-nil error denies
 the action (for example a `hex/errors` error with `CodeForbidden`). A definition
-without a policy allows actions. Principal authentication and full authorization
-enforcement remain a separate future concern; see [[Policy]] for Casbin.
+without a policy allows actions and keeps existing behavior for apps that do
+not enable authorization.
+
+The optional `hex/model/authz` adapter implements `model.Policy` from an
+`auth.Authorizer`: `index→viewAny` and `store→create` are checked as collection
+abilities with no resource, custom actions map by action name, and resource
+actions (`show→view`, `update→update`, `destroy→delete`, resource custom) are
+deferred to resource-loading controllers or `authhttp.Can` route guards so the
+dispatcher never fetches resources for ownership policy or double-checks a
+controller decision. Missing collection/named abilities deny by default
+(anonymous 401, authenticated 403) with safe metadata. See
+[[Model authorization]] and [[Auth]].
 
 ## Validation and errors
 
@@ -463,7 +474,9 @@ carry the envelope plus `model`/`action`; CLI bubbles the `*model.Error` with
 all canonical metadata intact. The model layer never imports a transport to do
 that. `model/conformance_test.go` exercises validation, not-found, conflict,
 readonly/transient/relations, hook/transaction failures, and policy denial
-shapes across HTTP, Lua, MCP, and CLI; REPL and BDD project the same canonical
+shapes across HTTP, Lua, MCP, and CLI; `model/authz_conformance_test.go` and
+`model/authz_http_conformance_test.go` add authz allow/deny/tenant/default-deny/
+ownership/401-403-404 conformance; REPL and BDD project the same canonical
 metadata through `hex/repl` and `hex/bdd/lua`.
 
 ## Repository ports
@@ -503,6 +516,7 @@ adapter. See [[hex make]] and [[Database]].
 | `Hooks`, `HookCall`, `HookFunc` | lifecycle callbacks. | Before/after inside transaction; after_commit/rollback outside. |
 | `Transactor`, `Transaction`, `TransactionFromContext`, `RunInTransaction` | transaction boundary. | Optional repository capability. |
 | `Policy`, `PolicyFunc`, `PolicyRequest` | authorization seam. | Called after validation, before transaction/hooks. |
+| `hex/model/authz` | `modelauthz.NewPolicy[T]`, `WithBindings`, `Binding`, `Scope` | Adapts `auth.Authorizer` to the policy seam; split collection/resource/named mapping, default deny, no resource fetch. |
 | `Error`, `FieldError` | structured model error and field issues. | Wraps `hex/errors`; `FieldError` aliases `errors.FieldError`; JSON-ready extension data. |
 | `provider.Provider`, `provider.Contribution` | catalog provider and contribution seam. | `*model.Catalog` bound as `"models"`. |
 
@@ -530,7 +544,8 @@ return copies; treat the schema as immutable metadata.
 ## References
 
 - GoDoc: [`hex/model`](https://pkg.go.dev/github.com/jordanbrauer/hex/model),
-  [`hex/model/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/model/provider)
+  [`hex/model/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/model/provider),
+  [`hex/model/authz`](https://pkg.go.dev/github.com/jordanbrauer/hex/model/authz)
 - ADR-0029 (`docs/adr/0029-model-and-operation-architecture.md`) — the
   model-first architecture and tag/action/naming contract.
 - Generator: `cmd/hex/app/command/make/model/` (the `hex make model` source)
@@ -541,5 +556,5 @@ return copies; treat the schema as immutable metadata.
   `model/provider/provider_test.go`
 - Example: `examples/widgets/`
 - Related: [[Model HTTP and OpenAPI]], [[Model Lua projection]],
-  [[Model MCP projection]], [[Model CLI projection]], [[Providers]],
-  [[Validation]], [[Policy]], [[Database]]
+  [[Model MCP projection]], [[Model CLI projection]], [[Model authorization]],
+  [[Providers]], [[Validation]], [[Policy]], [[Database]]

@@ -65,7 +65,7 @@ Point a browser at <http://localhost:8080>.
 | App kernel + bootstrap | [`hex`](./) |
 | IoC container | [`container`](./container) |
 | Service providers | [`provider`](./provider) |
-| Domain models, actions + projections | [`model`](./model), [`model/provider`](./model/provider), [`model/http`](./model/http), [`model/openapi`](./model/openapi) (Echo/OpenAPI 3.1, no Huma), [`model/lua`](./model/lua), [`model/lua/provider`](./model/lua/provider), [`model/mcp`](./model/mcp), [`model/cli`](./model/cli) |
+| Domain models, actions + projections | [`model`](./model), [`model/provider`](./model/provider), [`model/http`](./model/http), [`model/openapi`](./model/openapi) (Echo/OpenAPI 3.1, no Huma), [`model/lua`](./model/lua), [`model/lua/provider`](./model/lua/provider), [`model/mcp`](./model/mcp), [`model/cli`](./model/cli), [`model/authz`](./model/authz) |
 | Typed event bus | [`events`](./events) |
 | Layered config (TOML + CUE + env) | [`config`](./config) |
 | Database + migrations | [`db`](./db), [`db/sqlite`](./db/sqlite), [`db/postgres`](./db/postgres) |

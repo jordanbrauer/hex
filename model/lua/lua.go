@@ -43,6 +43,12 @@ type Options struct {
 	// Actions optionally whitelists action names per model name. A model
 	// without an entry exposes every action enabled on its schema.
 	Actions map[string][]string
+
+	// Context is the base context passed to model.Dispatcher.Invoke. Nil uses
+	// context.Background(). Supply a context carrying an auth.Principal (for
+	// example auth.System for REPL/CLI work) and/or auth.Authorizer so model
+	// policy checks see the intended identity instead of an anonymous caller.
+	Context context.Context
 }
 
 // Adapter is the immutable model Lua projection built by New. Its module
@@ -50,6 +56,7 @@ type Options struct {
 type Adapter struct {
 	catalog    *model.Catalog
 	dispatcher *model.Dispatcher
+	context    context.Context
 	modules    []*lua.Module
 	byModel    map[string]*lua.Module
 	byModule   map[string]*lua.Module
@@ -83,9 +90,15 @@ func New(catalog *model.Catalog, opts Options) (*Adapter, error) {
 		return nil, err
 	}
 
+	baseContext := opts.Context
+	if baseContext == nil {
+		baseContext = context.Background()
+	}
+
 	adapter := &Adapter{
 		catalog:    catalog,
 		dispatcher: dispatcher,
+		context:    baseContext,
 		byModel:    make(map[string]*lua.Module, len(models)),
 		byModule:   make(map[string]*lua.Module, len(models)),
 		schemas:    make(map[reflect.Type]*model.ModelSchema),
@@ -615,7 +628,7 @@ func (b *moduleBuilder) handler(plan actionPlan) lua.Handler {
 			return nil, fmt.Errorf("model %s action %s: %v", plan.schema.Name(), plan.action.Name, err)
 		}
 
-		output, err := b.adapter.dispatcher.Invoke(context.Background(), model.Invocation{
+		output, err := b.adapter.dispatcher.Invoke(b.adapter.context, model.Invocation{
 			Model:  plan.schema.Name(),
 			Action: plan.action.Name,
 			Input:  input,

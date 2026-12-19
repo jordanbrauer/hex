@@ -77,7 +77,7 @@ _Avoid_: Callback (generic), event listener (that is the App bus)
 _Avoid_: Unit of work, session
 
 **Policy seam** (model):
-The `model.Policy` interface (`Authorize(ctx, PolicyRequest)`) called after validation and before transactions/hooks. `PolicyRequest` carries model, action kind, and input but no principal. Distinct from **Policy** (policy), the Casbin rule layer.
+The `model.Policy` interface (`Authorize(ctx, PolicyRequest)`) called after validation and before transactions/hooks. `PolicyRequest` carries model, action kind, and input but no principal. `hex/model/authz` adapts `auth.Authorizer` to this seam for collection/named ability checks and defers resource abilities to resource-loading route/controller guards. Distinct from **Policy** (policy), the Casbin rule layer.
 _Avoid_: Authorization (generic), Guard, Gate
 
 **Projection** (model):
@@ -150,7 +150,7 @@ The framework identity carried in request context: `ID`, `Kind` (`user`/`service
 _Avoid_: User (that is the application record), token, session.
 
 **Authorizer** (auth):
-The immutable, concurrency-safe policy registry built with `auth.NewAuthorizer` from typed `CollectionAbilities[T]`, `ResourceAbilities[T]`, and named abilities, then installed in context with `auth.WithAuthorizer`. Evaluates Go policies with default deny and canonical 401/403 errors; no HRN, resource registry, resolver, or global mutable facade.
+The immutable, concurrency-safe policy registry built with `auth.NewAuthorizer` from typed `CollectionAbilities[T]`, `ResourceAbilities[T]`, and named abilities, then installed in context with `auth.WithAuthorizer`. Evaluates Go policies with default deny and canonical 401/403 errors; no HRN, resource registry, resolver, or global mutable facade. `hex/model/authz` maps model actions (index→viewAny/store→create collection; show→view/update→update/destroy→delete/custom resource) to these abilities.
 _Avoid_: Gate, guard (a guard authenticates; the Authorizer authorizes), policy engine (that is `hex/policy`/Casbin).
 
 **Guard** (auth):

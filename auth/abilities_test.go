@@ -782,3 +782,57 @@ func TestAbilities_concurrentEvaluationIsSafe(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestAbilities_hasAbilityIntrospection(t *testing.T) {
+	authorizer, err := auth.NewAuthorizer(
+		auth.Define("reports.export", auth.Allow()),
+		auth.Collection[Widget](auth.CollectionAbilities[Widget]{
+			auth.AbilityViewAny: auth.Allow(),
+		}),
+		auth.Resource[Widget](auth.ResourceAbilities[Widget]{
+			auth.AbilityUpdate: func(context.Context, auth.Principal, *Widget) error { return nil },
+		}),
+	)
+	if err != nil {
+		t.Fatalf("NewAuthorizer: %v", err)
+	}
+
+	if !auth.HasCollectionAbility[Widget](authorizer, auth.AbilityViewAny) {
+		t.Error("HasCollectionAbility(viewAny) = false, want true")
+	}
+
+	if auth.HasCollectionAbility[Widget](authorizer, auth.AbilityCreate) {
+		t.Error("HasCollectionAbility(create) = true, want false")
+	}
+
+	if auth.HasCollectionAbility[Report](authorizer, auth.AbilityViewAny) {
+		t.Error("HasCollectionAbility(Report viewAny) = true, want false")
+	}
+
+	if !auth.HasResourceAbility[Widget](authorizer, auth.AbilityUpdate) {
+		t.Error("HasResourceAbility(update) = false, want true")
+	}
+
+	if auth.HasResourceAbility[Widget](authorizer, "publish") {
+		t.Error("HasResourceAbility(publish) = true, want false")
+	}
+
+	if !auth.HasNamedAbility(authorizer, "reports.export") {
+		t.Error("HasNamedAbility(reports.export) = false, want true")
+	}
+
+	if auth.HasNamedAbility(authorizer, "reports.missing") {
+		t.Error("HasNamedAbility(reports.missing) = true, want false")
+	}
+
+	for name, check := range map[string]func() bool{
+		"nil collection": func() bool { return auth.HasCollectionAbility[Widget](nil, auth.AbilityViewAny) },
+		"nil resource":   func() bool { return auth.HasResourceAbility[Widget](nil, auth.AbilityUpdate) },
+		"nil named":      func() bool { return auth.HasNamedAbility(nil, "reports.export") },
+		"empty named":    func() bool { return auth.HasNamedAbility(authorizer, "") },
+	} {
+		if check() {
+			t.Errorf("%s = true, want false", name)
+		}
+	}
+}

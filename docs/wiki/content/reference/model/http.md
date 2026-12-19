@@ -41,6 +41,32 @@ not invent authentication or security schemes. Wrap adapter routes with Echo
 middleware through `Mount` (or global middleware) and keep raw Echo controllers
 as the escape hatch for low-level, streaming, or hand-shaped endpoints.
 
+For model authorization, attach a `modelauthz.Policy` to the model definition
+so collection actions (`index→viewAny`, `store→create`) and named metadata
+checks run in the dispatcher, and mount authentication middleware so the
+request context carries the `auth.Principal` and `auth.Authorizer`. Resource
+actions (`show`/`update`/`destroy` and resource custom actions) need the
+resource loaded before ownership checks: use `authhttp.Can` on raw Echo
+controller routes (404 on missing before 403, `authhttp.ResourceFrom[T]` for
+the loaded instance) or restrict adapter actions. The dispatcher never fetches
+resources for ownership policy and defers defined resource abilities to the
+controller so checks are not duplicated or contradictory. See
+[[Model authorization]].
+
+```go
+mw := func(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		ctx := auth.WithAuthorizer(c.Request().Context(), authorizer)
+		ctx = auth.WithPrincipal(ctx, principalFromRequest(c))
+		c.SetRequest(c.Request().WithContext(ctx))
+		return next(c)
+	}
+}
+if err := adapter.Mount(srv, mw); err != nil {
+	return err
+}
+```
+
 ## Construction and mounting
 
 ```go
@@ -305,7 +331,9 @@ coexist with adapter routes on the same Echo instance. See [[hex make]] and
 | Route collision on the Echo instance | Mount error naming method and path. |
 | Malformed/typed-wrong JSON body or query value | `400 application/problem+json`. |
 | Validation failure | `422 application/problem+json` with `model`, `action`, `fields`. |
-| Missing row / not found | `404 application/problem+json` from the typed `ErrNotFound`. |
+| Missing row / not found | `404 application/problem+json` from the typed `ErrNotFound`; with `authhttp.Can`, loader 404 runs before 401/403. |
+| Unauthenticated authz check | `401 application/problem+json` (`unauthorized`). |
+| Denied authz check | `403 application/problem+json` (`forbidden`) with safe `action`/`resource_type`/`resource_id` attrs, no policy internals. |
 | Hook, policy, transaction, or handler failure | Mapped typed error status with model/action context; transaction rolled back. |
 | Hidden field in response or body | Never bound or encoded on the HTTP surface. |
 
@@ -321,6 +349,9 @@ coexist with adapter routes on the same Echo instance. See [[hex make]] and
   `*model.Catalog` and `*web.Server` in the application provider.
 - Middleware passed to `Mount` runs only on adapter routes; global Echo
   middleware and raw routes keep their existing behavior.
+- Route-level resource ownership guards belong on raw Echo controller routes
+  with `authhttp.Can`; the shared dispatcher checks collection/named abilities
+  and never fetches resources for ownership policy. See [[Model authorization]].
 
 ## References
 
@@ -330,4 +361,5 @@ coexist with adapter routes on the same Echo instance. See [[hex make]] and
   ADR-0030 (`docs/adr/0030-model-http-openapi-adapter.md`)
 - Tests: `model/http/http_test.go` (adapter and generated OpenAPI document)
 - Example: `examples/widgets/` (`http_test.go`, `app/provider/http.go`)
-- Related: [[Model]], [[HTTP server]], [[MCP]], [[Site engine]], [[hex make]]
+- Related: [[Model]], [[Model authorization]], [[Auth]], [[HTTP server]],
+  [[MCP]], [[Site engine]], [[hex make]]

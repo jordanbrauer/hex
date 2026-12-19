@@ -73,6 +73,15 @@ adds its groups to an existing Cobra root; the package-level
 wiring. Applications resolve the `*model.Catalog` after Bootstrap (for example
 the `"models"` binding from `hex/model/provider`).
 
+Handlers dispatch with `cmd.Context()`, so model authorization sees whatever
+Principal and Authorizer the application installs on the Cobra context. Trusted
+CLI model commands normally run with `auth.System()` via
+`root.ExecuteContext(auth.WithPrincipal(ctx, auth.System()))`; a command acting
+for a user can supply that user's principal instead. Without a principal, authz
+policies see anonymous and deny (401). Authz denials bubble unchanged as
+`*model.Error` with canonical `forbidden`/`unauthorized` metadata. See
+[[Model authorization]].
+
 | Option | Default | Meaning |
 |---|---|---|
 | `Dispatcher` | default over the catalog | Shared `*model.Dispatcher` to call. |
@@ -170,6 +179,7 @@ same action dispatcher, not a separate implementation of CRUD.
 | Existing root command has the same group name | Mount error; no groups are added. |
 | Flag/argument binding fails | Error with model/action context. |
 | Validation / policy / handler / rollback error | Dispatcher `*model.Error` returned unchanged with canonical code/kind/fields/attrs and model/action context; transaction rolled back. |
+| Authz denial / unauthenticated caller | Bubbled `*model.Error` with canonical `forbidden` (403) or `unauthorized` (401) and safe auth attrs; no policy internals. |
 | Hidden field (`cli:"-"`) | Omitted from flags and output. |
 | Cyclic pointer output | Encode error with model/action context. |
 
@@ -181,5 +191,5 @@ same action dispatcher, not a separate implementation of CRUD.
   (`docs/adr/0007-lua-runtime-only.md`)
 - Tests: `model/cli/registration_test.go`, `model/cli/invocation_test.go`,
   `model/cli/coexist_test.go`, `model/cli/architecture_test.go`
-- Related: [[Model]], [[CLI]], [[Lua plugins]], [[Model HTTP and OpenAPI]],
-  [[Model MCP projection]]
+- Related: [[Model]], [[Model authorization]], [[CLI]], [[Lua plugins]],
+  [[Model HTTP and OpenAPI]], [[Model MCP projection]]

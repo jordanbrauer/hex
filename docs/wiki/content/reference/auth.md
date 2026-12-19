@@ -17,9 +17,12 @@ infobox:
 defines the framework `Principal` carried in context, typed application-user
 context storage, small provider ports for app-owned users, and typed Go
 authorization policies. Guards and adapters wrap this core in separate
-packages: `hex/auth/http` (session guard, Attempt/Login/Logout, middleware,
+packages: `hex/auth/http` (session guard, Attempt/Login/Logout, `Require`/
+`Optional` middleware, route `Can`/`CanNamed`/`Require` authorization helpers,
 login throttle), `hex/auth/basic` (HTTP Basic), `hex/auth/file` (htpasswd
-provider), and `hex/auth/provider` (config/lifecycle wiring).
+provider), and `hex/auth/provider` (config/lifecycle wiring). The package-only
+`hex/model/authz` adapter wires typed abilities into model actions and the
+dispatcher policy seam; see [[Model authorization]].
 
 The core imports only the standard library and `hex/errors`. It does not import
 Echo/`hex/web`, `hex/session`, `hex/ratelimit`, `hex/model`, `hex/lua`,
@@ -116,7 +119,7 @@ type PasswordProvider[T any] interface {
 
 | Package | Purpose | Key dependencies |
 |---|---|---|
-| `hex/auth/http` (import `authhttp`) | Session guard, `Attempt`/`Login`/`Logout`, `Require`/`Optional` middleware, default login throttle | `hex/auth`, `hex/session`, `hex/session/http`, `hex/ratelimit`, Echo v5 |
+| `hex/auth/http` (import `authhttp`) | Session guard, `Attempt`/`Login`/`Logout`, `Require`/`Optional` middleware, route `Can`/`CanNamed`/`Require` helpers, default login throttle | `hex/auth`, `hex/session`, `hex/session/http`, `hex/ratelimit`, Echo v5 |
 | `hex/auth/basic` | Stateless HTTP Basic guard with TLS requirement and `WWW-Authenticate` | `hex/auth`, Echo v5, `hex/log` |
 | `hex/auth/file` | htpasswd-compatible `UserProvider[User]` + `PasswordProvider[User]` | `hex/auth`, `hex/hash`, `x/crypto/bcrypt` |
 | `hex/auth/provider` | `auth.toml`/`auth.cue` defaults, guard/provider selection, lifecycle and container bindings | adapters, `hex/config`, `hex/session/provider`, `hex/container` |
@@ -282,7 +285,11 @@ ability with a nil `*T` returns `auth.nil_resource` (`invalid_argument`). Use
 custom action names freely; `AbilityViewAny`, `AbilityCreate`, `AbilityView`,
 `AbilityUpdate`, and `AbilityDelete` are provided constants for the common
 vocabulary. Model action mapping (`index→viewAny`, `show→view`, `store→create`,
-`update→update`, `destroy→delete`) belongs to the model integration adapter.
+`update→update`, `destroy→delete`, custom by action name) and dispatcher
+integration live in `hex/model/authz`: collection/named abilities are checked
+in the dispatcher, while resource abilities are deferred to resource-loading
+controllers/route guards and are never fetched or double-checked by the
+dispatcher. See [[Model authorization]].
 
 ### Authorizer
 
@@ -351,6 +358,16 @@ change the policy.
 | `AllowsNamed` | `func AllowsNamed(ctx, action string) bool` | Boolean named check. |
 | `Require` | `func Require(ctx) error` | Canonical `unauthorized` unless authenticated. |
 
+Route middleware helpers live in `hex/auth/http` (no transport imports in
+`hex/auth`):
+
+| Helper | Signature | Semantics |
+|---|---|---|
+| `authhttp.Can` | `func Can[T any](ability string, load ResourceLoader[T]) echo.MiddlewareFunc` | Loads `*T` via `load` first (loader error such as 404 short-circuits), then evaluates `auth.Can` on the loaded resource, stores it for `authhttp.ResourceFrom[T]`, and continues. No nil-resource callbacks. |
+| `authhttp.CanNamed` | `func CanNamed(ability string) echo.MiddlewareFunc` | Evaluates a named standalone ability with no resource (`auth.CheckNamed`). |
+| `authhttp.Require` | `func Require() echo.MiddlewareFunc` | HTTP wrapper around `auth.Require`: 401 unless authenticated, never 403. |
+| `authhttp.ResourceFrom` | `func ResourceFrom[T any](ctx) (*T, bool)` | Returns the resource loaded by `Can` earlier in the request. |
+
 ### 401 vs 403, 404-before-403, and default deny
 
 - **401 `unauthorized`**: authentication is missing, anonymous, or a policy
@@ -358,13 +375,14 @@ change the policy.
   normalized to `unauthorized`.
 - **403 `forbidden`**: the caller is authenticated but the policy, missing
   ability, or missing resource type denied the action.
-- **404 before 403**: resource-loading controllers and route guards must load
-  the model/resource first, returning `not_found` (404) when it does not exist,
-  and only then evaluate ownership/resource abilities. The model dispatcher must
-  not fetch resources for ownership policy; it checks collection/metadata rules
-  or invokes an explicit check on an already-loaded resource. This keeps
-  non-existent resources indistinguishable from inaccessible ones where required
-  and prevents double or contradictory decisions.
+- **404 before 403**: resource-loading controllers and `authhttp.Can` route
+  guards load the resource first, returning `not_found` (404) when it does not
+  exist, and only then evaluate ownership/resource abilities (anonymous 401,
+  denied 403). The model dispatcher never fetches resources for ownership
+  policy; `modelauthz.Policy` checks collection/named abilities and defers
+  defined resource abilities to the loader/controller. This keeps non-existent
+  resources indistinguishable from inaccessible ones where required and prevents
+  double or contradictory decisions.
 - **Default deny**: an installed `Authorizer` denies actions or resource types
   it has no ability for. Declare public actions explicitly with `Allow()`.
 
@@ -414,6 +432,7 @@ policy errors are not attached to the public error.
 | `provider.ErrNotInitialized` | `auth.not_initialized` | `unavailable` | Auth binding resolved before Boot or after Shutdown. |
 | `provider.ErrSessionGuardRequired` | `auth.session_guard_required` | `invalid_argument` | Session operation on a stateless guard. |
 | `provider.ErrFileIdentityMismatch` | `auth.provider.file_identity_mismatch` | `invalid_argument` | FileMapper returned a Principal ID different from the htpasswd username. |
+| `modelauthz.ErrInvalidConfig` | `model.authz.invalid_config` | `invalid_argument` | `NewPolicy` received a nil Authorizer or invalid action binding override. |
 
 See [[Errors]] for envelopes, reporting, and HTTP status mapping.
 
@@ -424,8 +443,13 @@ See [[Errors]] for envelopes, reporting, and HTTP status mapping.
   type. Policies needing repository data capture it explicitly.
 - Never place passwords, session IDs, or raw tokens in `Principal.Attributes`,
   policy errors, or `Deny` resources; `Deny` only extracts an ID.
-- Load resources before ownership checks (404 before 403) and avoid checking the
-  same ability twice in both a route guard and a handler with different rules.
+- Load resources before ownership checks (404 before 403) with
+  `authhttp.Can`/controllers, and avoid checking the same ability twice in both
+  a route guard and a handler with different rules; the dispatcher defers
+  defined resource abilities instead of re-checking them.
+- CLI/REPL work may run with `auth.System()`; anonymous/unauthenticated requests
+  stay `auth.Anonymous()` and receive canonical 401. See [[Model authorization]]
+  for projection context wiring.
 - `Authorizer` is immutable after `NewAuthorizer`; do not add a global mutable
   facade. Install one authorizer per application context/request and reuse it
   concurrently.
@@ -435,5 +459,5 @@ See [[Errors]] for envelopes, reporting, and HTTP status mapping.
 - Use `Require`/`Check` core errors and let the shared HTTP boundary map 401/403;
   auth middleware adapters do not invent new error shapes.
 
-Related: [[Authorize requests with auth]], [[Session]], [[CSRF]],
-[[HTTP server]], [[Errors]].
+Related: [[Authorize requests with auth]], [[Model authorization]], [[Session]],
+[[CSRF]], [[HTTP server]], [[Errors]].

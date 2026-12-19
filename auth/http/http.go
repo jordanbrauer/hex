@@ -22,6 +22,16 @@
 // CSRF tokens rotate on login and are cleared (including the XSRF cookie) on
 // logout when CSRF middleware is installed.
 //
+// Authorization middleware helpers complete the route guard side without
+// importing model or web packages. Can[T] loads a resource through a caller
+// loader before evaluating a resource ability with auth.Can (missing resource
+// 404 before unauthenticated 401/denied 403), stores the loaded *T for the
+// downstream handler via ResourceFrom[T], and never invokes a policy callback
+// with a nil resource. CanNamed evaluates a named standalone ability with no
+// resource, and Require wraps auth.Require as an Echo middleware. These
+// helpers authenticate/authorize only; they do not fetch resources for the
+// model dispatcher or duplicate collection checks.
+//
 // Invalid credentials always return the generic canonical auth
 // ErrInvalidCredentials error so account existence is not revealed, and
 // password values are never logged or included in errors. The guard imports

@@ -21,7 +21,8 @@ The adapter packages follow the same layering:
 
 | Package | Owns | Depends on |
 |---|---|---|
-| `hex/auth/http` | Session guard, `Attempt`/`Login`/`Logout`, `Require`/`Optional` middleware, default login throttle | `hex/auth`, `hex/session`, `hex/session/http`, `hex/ratelimit` |
+| `hex/auth/http` | Session guard, `Attempt`/`Login`/`Logout`, `Require`/`Optional` middleware, route `Can`/`CanNamed`/`Require` helpers, default login throttle | `hex/auth`, `hex/session`, `hex/session/http`, `hex/ratelimit` |
+| `hex/model/authz` | Model action → split ability mapping and dispatcher `model.Policy` adapter | `hex/auth`, `hex/model`, `hex/errors` |
 | `hex/auth/basic` | Stateless HTTP Basic guard with TLS requirement and `WWW-Authenticate` | `hex/auth` |
 | `hex/auth/file` | htpasswd `user:hash` loader/provider (Argon2id + bcrypt) | `hex/auth`, `hex/hash`, `x/crypto/bcrypt` |
 | `hex/auth/provider` | Embedded `auth.toml`/`auth.cue`, guard/provider selection, lifecycle, container bindings | the adapters, `hex/config`, `hex/session/provider` |
@@ -252,10 +253,56 @@ func updateWidget(ctx context.Context, widgets WidgetRepository, id string, inpu
 ```
 
 The same ordering applies to route guards: load first, then check the loaded
-instance. The model dispatcher does not fetch resources for ownership policies;
-it evaluates collection/metadata rules or calls an explicit check on an
-already-loaded resource. Avoid checking the same action in both a route guard
-and handler with different rules so decisions cannot contradict each other.
+instance. Use `authhttp.Can` on Echo routes and read the loaded `*T` back with
+`authhttp.ResourceFrom[T]` instead of fetching twice:
+
+```go
+loader := func(c *echo.Context) (*Widget, error) {
+	widget, err := repo.Get(c.Request().Context(), c.Param("id"))
+	if err != nil {
+		return nil, err // missing -> 404 before authz
+	}
+	return widget, nil
+}
+
+srv.Echo().PATCH("/widgets/:id", updateWidget,
+	guard.Require(), // authenticate (401)
+	authhttp.Can(auth.AbilityUpdate, loader), // load -> 404, authorize -> 403
+)
+
+func updateWidget(c *echo.Context) error {
+	widget, _ := authhttp.ResourceFrom[Widget](c.Request().Context())
+	return actOnWidget(c, widget)
+}
+```
+
+`authhttp.Can` returns loader errors (including 404) before authorization;
+anonymous callers with an existing resource get canonical 401 and authenticated
+denials get canonical 403 with safe `action`/`resource_type`/`resource_id`
+attributes. A nil resource never reaches a policy callback. `authhttp.CanNamed`
+guards named standalone abilities with no resource, and `authhttp.Require()` is
+the HTTP counterpart of `auth.Require` (authentication only, never 403).
+
+For models, wire `hex/model/authz` into the dispatcher policy seam with
+`model.WithPolicy(policy)`. `modelauthz.Policy[T]` checks collection abilities
+(`index→viewAny`, `store→create`, custom overrides) and named abilities in the
+dispatcher with default deny, and defers defined resource abilities
+(`show→view`, `update→update`, `destroy→delete`, resource custom) to the
+resource-loading controller/route guard above. The dispatcher never fetches
+resources for ownership policy and never double-checks the controller decision;
+missing collection/named abilities still deny (401 anonymous, 403
+authenticated). Apps without a policy keep existing behavior; enabling authz
+default-denies missing abilities. See [[Model authorization]] for action
+mapping, routes, and projection context.
+
+`auth.System()` is the canonical authenticated system principal for CLI/REPL
+work; `auth.Anonymous()` is unauthenticated. Pass a system context to model
+projections that should run trusted: `modellua.Options.Context` (or the
+Lua provider's `Context` field) for Lua/REPL, and `root.ExecuteContext(ctx)` for
+Cobra CLI commands. The MCP projection uses its request context; without a
+principal, policies see anonymous and deny. Restrict exposed actions with
+`Options.Actions`/`WithoutCRUD` on projections that should not call resource
+actions without a controller guard.
 
 `hex/auth` does no HTTP work itself; guards and `Require`/`Can` HTTP middleware
 adapters wrap these checks and `Require` with the shared error boundary. See
@@ -513,8 +560,10 @@ must be `file.User`.
 - Use `auth.Require`/`auth.Check` core errors and canonical `Deny` metadata; do
   not leak policy reasons, roles, or resource fields in 403 payloads.
 - Declare public actions explicitly with `auth.Allow()`; missing abilities deny.
-- Load resources before ownership checks (404 before 403) and do not fetch
-  resources inside the model dispatcher for ownership policy.
+- Load resources before ownership checks (404 before 403) with
+  `authhttp.Can`/controllers and do not fetch resources inside the model
+  dispatcher for ownership policy; `modelauthz.Policy` defers defined resource
+  abilities so route guards and controllers are not double-checked.
 - Return generic invalid-credential errors from password providers; never log
   `auth.Credentials` password values. Never include session IDs, hashes, or
   Basic credentials in errors or logs.

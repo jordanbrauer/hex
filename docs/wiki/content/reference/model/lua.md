@@ -48,6 +48,7 @@ adapter, err := modellua.New(catalog, modellua.Options{
 	Dispatcher: dispatcher, // optional; nil builds a default dispatcher
 	Models:     []string{"Widget"},
 	Actions:    map[string][]string{"Widget": {"index", "show", "store", "publish"}},
+	Context:    auth.WithPrincipal(context.Background(), auth.System()),
 })
 if err != nil {
 	return err
@@ -61,6 +62,7 @@ modules := adapter.Modules() // immutable descriptors in registration order
 | `Dispatcher` | default over the catalog | Shared `*model.Dispatcher` to call. |
 | `Models` | every registered model | Restrict which model names are exposed. |
 | `Actions` | every enabled action | Map of model name to whitelisted action names. |
+| `Context` | `context.Background()` | Base context for dispatches; supply `auth.System()`/an `auth.Authorizer` for REPL/CLI authz instead of anonymous. |
 
 `New` fails fast on a nil catalog, unknown or disabled model/action selections,
 duplicate module names, unsupported field types, and invalid Lua descriptors.
@@ -130,6 +132,7 @@ The provider fields are:
 | `Models` | all | Restrict exposed model names. |
 | `Actions` | all enabled | Per-model action whitelist. |
 | `Dispatcher` | default over catalog | Shared dispatcher to call. |
+| `Context` | `context.Background()` | Base context passed to model dispatches (for example `auth.System()`). |
 | `ModelBinding` | `"models"` | Container key for `*model.Catalog`. |
 | `LuaBinding` | `"lua"` | Container key for `*lua.Environment`. |
 
@@ -170,8 +173,10 @@ with its stub installed, so `require("widgets")` type-checks. Validation
 failures and typed model errors return `(nil, err)` where `err` is a structured
 Lua error table carrying the canonical `code`, `kind`, `message`, `fields`,
 details, retryability, and public `attrs`; public model errors also carry
-`model`/`action` in `attrs` (and in the rendered message) alongside the same
-`model <Name> action <name>` context as other surfaces. Writes share the model
+`model`/`action` in `attrs` when those keys are not already used by a safe
+error attribute, and always carry the `model <Name> action <name>` context in
+the rendered message; auth denials preserve their canonical `action` attr
+(ability name) while model/action context stays in the message. Writes share the model
 transaction pipeline, and the cross-projection suite in
 `model/conformance_test.go` verifies the same canonical error metadata across
 HTTP, Lua, MCP, and CLI.
@@ -266,7 +271,7 @@ render pages. See [[Views]] and [[Site engine]].
 | `Adapter.Module` | `func (a *Adapter) Module(modelName string) (*lua.Module, bool)` | Look up by registered Go model name. |
 | `Adapter.Install` | `func (a *Adapter) Install(env *lua.Environment) error` | Validate and install all modules. |
 | `provider.Install` | `func Install(env *lua.Environment, catalog *model.Catalog, opts modellua.Options) error` | Build, render stubs, and install in one helper. |
-| `provider.Provider` | struct with `Models`, `Actions`, `Dispatcher`, `ModelBinding`, `LuaBinding` | Boot-time provider wiring. |
+| `provider.Provider` | struct with `Models`, `Actions`, `Dispatcher`, `Context`, `ModelBinding`, `LuaBinding` | Boot-time provider wiring. |
 
 ## References
 
@@ -278,5 +283,5 @@ render pages. See [[Views]] and [[Site engine]].
 - Tests: `model/lua/registration_test.go`, `model/lua/invocation_test.go`,
   `model/lua/catalogue_test.go`, `model/lua/provider/provider_test.go`
 - Example: `examples/widgets/` (`lua_test.go`, `app/provider/lua.go`)
-- Related: [[Model]], [[Lua runtime]], [[Lua bindings]], [[REPL]],
-  [[Model HTTP and OpenAPI]]
+- Related: [[Model]], [[Model authorization]], [[Lua runtime]],
+  [[Lua bindings]], [[REPL]], [[Model HTTP and OpenAPI]]

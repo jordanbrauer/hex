@@ -113,9 +113,12 @@ ModelSchema, Hook (model), Transactor, Policy seam.
   `destroy`) plus custom Go actions; options whitelist/disable them or replace
   them by name with a custom action.
   `hex/model` is transport-free — it imports no web, Lua, CLI, MCP, events,
-  queue, or provider adapter. Surfaces (`model/http`, `model/lua`, `model/cli`,
-  `model/mcp`) are package-only projections that call the shared
-  `model.Dispatcher`; never reimplement action logic in a surface.
+  queue, auth, or provider adapter. Surfaces (`model/http`, `model/lua`,
+  `model/cli`, `model/mcp`) are package-only projections that call the shared
+  `model.Dispatcher`; never reimplement action logic in a surface. The
+  `model/authz` adapter wires `hex/auth` abilities into the policy seam
+  (collection/named checks in the dispatcher, resource abilities deferred to
+  `auth/http.Can` resource-loading guards/controllers; no HRN or registry).
 - Hexagonal persistence: repository ports live in `domain/<name>/`; SQL adapters
   live in `infrastructure/<dialect>/`; raw SQL migrations are standalone files
   generated/hand-edited, never executed by reflecting models. `hex make model`

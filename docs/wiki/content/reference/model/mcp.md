@@ -36,9 +36,14 @@ untouched.
   transport failures.
 
 Do not use it to expose arbitrary non-model Go functions — use `hex/mcp`
-directly for custom tools. Do not expect an auth layer: MCP transport and tool
-access follow the app's MCP server configuration; wrap or gate the endpoint as
-needed.
+directly for custom tools. Do not expect an auth layer from the adapter itself:
+MCP transport and tool access follow the app's MCP server configuration; wrap
+or gate the endpoint as needed. Tool calls dispatch with the MCP request
+`context.Context`, so auth middleware that binds a Principal and Authorizer
+reaches `modelauthz.Policy`; without a Principal the policy sees anonymous and
+denies (401). Restrict exposed actions with `Options.Actions` when resource
+actions are not backed by a resource-loading controller. See
+[[Model authorization]].
 
 ## Construction and mounting
 
@@ -190,6 +195,7 @@ fails mounting before any tool is added.
 | Nil server or server without `MCP()` | Mount error. |
 | Arguments fail to bind | Structured `invalid_argument` MCP tool error (`invalid arguments: ...`, model/action context). |
 | Validation / policy / handler / rollback error | Structured MCP tool error with canonical envelope, model/action and field context; transaction rolled back. |
+| Authz denial / unauthenticated caller | Structured `forbidden` (403) or `unauthorized` (401) tool error with safe `action`/`resource_type`/`resource_id` attrs, no policy internals. |
 | Plain Go error or action panic | Generic internal structured tool error; cause/stack stays local and is not serialized. |
 | Hidden field in arguments or result | Ignored on input; omitted from output. |
 | Missing catalog/dispatcher binding in app wiring | The application provider's resolve error (`container: binding "…" not found`). |
@@ -203,5 +209,5 @@ fails mounting before any tool is added.
 - Tests: `model/mcp/registration_test.go`, `model/mcp/invocation_test.go`,
   `model/mcp/errors_test.go`, `model/mcp/reporting_test.go`, `model/mcp/lifecycle_test.go`,
   `model/mcp/architecture_test.go`, `model/conformance_test.go`
-- Related: [[Model]], [[MCP]], [[Model HTTP and OpenAPI]],
+- Related: [[Model]], [[Model authorization]], [[MCP]], [[Model HTTP and OpenAPI]],
   [[Model Lua projection]], [[Model CLI projection]]
