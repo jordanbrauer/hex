@@ -15,9 +15,8 @@ You may be running as a **subagent** (spawned by a driver via `agent_spawn`). If
 `.agents/skills/drive-backlog-run` — you are an implementer, not an orchestrator, and you must not spawn
 further implementers. You may spawn exactly one reviewer (step 5), reusing it via `agent_spawn`'s `resume`
 (or `persistent: true` + `agent_send`) for the second round. When you finish — clean commit, blocker, or
-failure — send a concise final report (commit SHA, AC evidence, gates, reviewer verdict) to `@parent` via
-`agent_send` before ending your turn; if the harness says the root session has no parent, return that
-report as your final response instead so the driver receives the completion notification.
+failure — end your turn with a concise final report (commit SHA, AC evidence, gates, reviewer verdict);
+the driver receives your completion notification.
 
 Read before doing anything else:
 
