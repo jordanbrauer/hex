@@ -481,7 +481,7 @@ func TestMakeAuth_generatedAppsCompileBootAndRunFlows(t *testing.T) {
 		t.Run(variant.name, func(t *testing.T) {
 			project := variant.scaffold(t)
 			prepareGeneratedAuthProject(t, project)
-			runGo(t, project, "mod", "tidy")
+			runGoOnline(t, project, "mod", "tidy")
 			runGo(t, project, "build", "-o", "demo", ".")
 
 			assertGeneratedKeyGenerate(t, project)
@@ -504,6 +504,47 @@ func TestMakeAuth_generatedAppsCompileBootAndRunFlows(t *testing.T) {
 
 			runGo(t, project, "test", "./...")
 		})
+	}
+}
+
+// TestRunGoOnline_preservesModuleProxyForTidy proves the generated-app auth
+// harness runs go mod tidy with the caller's module proxy while workspace mode
+// stays off, and that runGo keeps GOPROXY disabled for offline build/test.
+func TestRunGoOnline_preservesModuleProxyForTidy(t *testing.T) {
+	t.Setenv("GOPROXY", "https://proxy.example.invalid")
+	t.Setenv("GOWORK", "")
+	t.Setenv("GOFLAGS", "-tags=fixture")
+
+	dir := t.TempDir()
+
+	online := strings.Split(strings.TrimSpace(runGoOnline(t, dir, "env", "GOPROXY", "GOWORK", "GOFLAGS")), "\n")
+	if len(online) != 3 {
+		t.Fatalf("runGoOnline go env output = %q, want 3 lines", online)
+	}
+
+	if online[0] != "https://proxy.example.invalid" {
+		t.Errorf("runGoOnline GOPROXY = %q, want preserved proxy", online[0])
+	}
+
+	if online[1] != "off" {
+		t.Errorf("runGoOnline GOWORK = %q, want off", online[1])
+	}
+
+	if online[2] != "-mod=mod" {
+		t.Errorf("runGoOnline GOFLAGS = %q, want -mod=mod", online[2])
+	}
+
+	offline := strings.Split(strings.TrimSpace(runGo(t, dir, "env", "GOPROXY", "GOFLAGS")), "\n")
+	if len(offline) != 2 {
+		t.Fatalf("runGo go env output = %q, want 2 lines", offline)
+	}
+
+	if offline[0] != "off" {
+		t.Errorf("runGo GOPROXY = %q, want off", offline[0])
+	}
+
+	if offline[1] != "-mod=mod" {
+		t.Errorf("runGo GOFLAGS = %q, want -mod=mod", offline[1])
 	}
 }
 

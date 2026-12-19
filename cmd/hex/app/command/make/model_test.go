@@ -700,16 +700,37 @@ func TestMakeModel_commandHelpAndFlags(t *testing.T) {
 }
 
 // runGo runs the go tool in dir with the module proxy disabled so generated
-// project compilation stays hermetic.
-func runGo(t *testing.T, dir string, args ...string) {
+// project compilation stays hermetic. Use it for build and test steps after
+// module resolution is complete.
+func runGo(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+
+	return runGoWithEnv(t, dir, []string{"GOPROXY=off", "GOFLAGS=-mod=mod"}, args...)
+}
+
+// runGoOnline runs the go tool in dir with normal module resolution while
+// keeping workspace mode off, so commands like go mod tidy can reach the
+// configured proxy when the local module cache lacks transitive go.mod files.
+// It preserves the caller's GOPROXY.
+func runGoOnline(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+
+	return runGoWithEnv(t, dir, []string{"GOWORK=off", "GOFLAGS=-mod=mod"}, args...)
+}
+
+// runGoWithEnv runs the go tool in dir with extraEnv appended to the current
+// process environment and returns its combined output.
+func runGoWithEnv(t *testing.T, dir string, extraEnv []string, args ...string) string {
 	t.Helper()
 
 	cmd := exec.Command("go", args...) //nolint:gosec // G204: test invokes the pinned go tool with fixed args
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOFLAGS=-mod=mod")
+	cmd.Env = append(os.Environ(), extraEnv...)
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("go %v: %v\n%s", args, err, out)
 	}
+
+	return string(out)
 }
