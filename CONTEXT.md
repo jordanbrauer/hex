@@ -242,7 +242,7 @@ A rule row evaluated by an Enforcer against a Casbin Model, e.g. `p, alice, data
 _Avoid_: Rule (used for validation elsewhere), Grant.
 
 **Adapter** (policy):
-The storage backend for policies. hex/policy ships memory + file adapters; SQL lands later via a subpackage. Different from **Provider** (framework-level lifecycle).
+The storage backend for policies. hex/policy ships memory + file adapters; SQL lives in the hex/policy/sql subpackage over the neutral authz_rules table. Different from **Provider** (framework-level lifecycle).
 _Avoid_: Store, Backend.
 
 **Enforcer** (policy):

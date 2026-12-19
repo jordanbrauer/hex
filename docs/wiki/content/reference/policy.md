@@ -141,6 +141,7 @@ a surprise on the first request.
 | `NewMemoryAdapterWithPolicies(rows)` | Process memory, seeded | Same | Same | Bootstrapping a small rule set in code |
 | `NewFileAdapter(path)` | Casbin CSV file | Update the in-memory model only; the file is **not** rewritten | Writes the full CSV | Development, Git-versioned policies, a single writer |
 | `NewFileAdapterFS(f, path)` | Embedded/read-only `fs.FS` | Return `policy: fs adapter is read-only` | Returns the same error | Shipping immutable baseline policies in the binary |
+| `policysql.New(db, opts)` (`hex/policy/sql`) | Neutral `authz_rules` SQL table | Insert/delete neutral rows (transactional) | Replace all rows in one transaction | Shared multi-process RBAC rules on SQLite or Postgres |
 
 The file adapter deserves one rule: calling `AddPolicy` or `RemovePolicy` on a
 file-backed Enforcer changes the in-memory model and returns `nil`, but Casbin's
@@ -154,6 +155,43 @@ policies, and two Enforcers in one process do not share them either. For a
 policy set that must be consistent across a fleet, implement `Adapter` over a
 database and coordinate writes there; an in-process mutex cannot do that for
 you.
+
+## SQL adapter (`hex/policy/sql`)
+
+`hex/policy/sql` implements `policy.Adapter` over a `*sql.DB` and stores rules
+in a neutral `authz_rules` table with columns `kind`, `subject`, `object`,
+`action`, and `effect`, plus a uniqueness constraint over all five. The schema
+never uses Casbin's `casbin_rule` table, `ptype`, or `v0..v5` column names;
+Casbin's `p` rows map to `kind = 'grant'` (effect `allow` or `deny`) and
+grouping `g` rows map to `kind = 'role'` (empty action/effect). A grant without
+an explicit effect is stored as `allow`.
+
+```go
+conn, err := db.Open(ctx, db.Config{Driver: "sqlite", DSN: dsn})
+if err != nil {
+	return err
+}
+if err := policysql.Migrate(ctx, conn, policysql.SQLite); err != nil {
+	return err
+}
+
+store, err := policysql.New(conn, policysql.Options{Dialect: policysql.SQLite})
+if err != nil {
+	return err
+}
+enf, err := policy.NewFromString(rbacModel, store)
+```
+
+The package ships embedded raw up/down migrations for SQLite and Postgres.
+`MigrationSQL(dialect)` returns them for an app-owned migration file, while
+`Migrate` executes the idempotent up statement directly for tests and tooling.
+`LoadPolicy` re-reads the table on every call, so `enf.LoadPolicy()` is the
+reload path; `SavePolicy` validates first and replaces the table inside one
+transaction. `AddPolicy`/`RemovePolicy`/`RemoveFilteredPolicy` validate rules
+and return canonical `hex/errors` sentinels (`ErrInvalidConfig`,
+`ErrInvalidRule`, `ErrUnsupportedPolicy`, `ErrCorrupt`, `ErrExists`,
+`ErrStore`). `Store.List(ctx, Filter)` provides neutral row listing with
+wildcard filter fields and reports malformed stored rows as `ErrCorrupt`.
 
 ## Constructing an Enforcer
 
