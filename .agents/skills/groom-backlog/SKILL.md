@@ -11,7 +11,7 @@ the owner what to do — one finding at a time.
 
 ## Recursion guard
 
-Top-level only. If you are a subagent (spawned by `Agent`/`SubagentWorkflow`), stop — do not run this
+Top-level only. If you are a subagent (spawned by `agent_spawn` or a parent agent), stop — do not run this
 skill or edit the board. Implementers follow `ship-backlog-task`; the owner drives `drive-backlog-run`.
 
 ## Delegation (optional, breadth only)
@@ -19,7 +19,9 @@ skill or edit the board. Implementers follow `ship-backlog-task`; the owner driv
 Investigating is parallel; deciding is not. Fan out **only for a full-board sweep** (no `--milestone`): the
 board plus docs/ADR history is more context than one pass should hold.
 
-- One `Explore` (or read-only `general-purpose`) subagent per audit lane: *task auditor* (per-milestone:
+- One read-only `agent_spawn` subagent per audit lane (for example `tools: ["read", "bash"]`, or omit
+  `tools` and require read-only behavior; issue independent spawns together and end your turn when they are
+  the only work left — completion notifications resume you, no polling/sleeping): *task auditor* (per-milestone:
   refs exist, `git log --grep="TASK-N"`, ACs/status), *docs auditor* (doc-1 vs package tree, README matrix,
   `gen man` diff, ADR/decision cross-refs, site content naming), *decision auditor* (proposed/superseded
   decisions vs tickets depending on them, open items), *problem auditor* (`TODO/FIXME` sweep, docs

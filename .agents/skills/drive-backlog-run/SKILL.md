@@ -17,20 +17,20 @@ Completed milestones (`m-2`, `m-4`) are historical.
 
 This skill runs **only** in the top-level agent the owner is talking to.
 
-If you are a subagent (spawned by the `Agent` tool or a `SubagentWorkflow` script), **stop**: do not load,
+If you are a subagent (spawned by the `agent_spawn` tool or by a parent agent), **stop**: do not load,
 follow, or imitate this skill, do not spawn orchestrators or implementers, and do not work any ticket
 other than the one you were handed. Implementers follow `ship-backlog-task`; reviewers only review.
 
-An implementer may spawn exactly **one** reviewer subagent (with `resume` for a second round) — never a
-second implementer, never this skill.
+An implementer may spawn exactly **one** reviewer subagent (with `agent_spawn`'s `resume` for a second
+round, or `persistent: true` + `agent_send`) — never a second implementer, never this skill.
 
 ## The loop
 
 ```
 while the chosen milestone has an eligible ticket:
   1. pick it            backlog task list --plain   (filter to the milestone)
-  2. delegate it        Agent(general-purpose, one ticket only, run_in_background: false)
-  3. verify it          see "Verification" — never skip, never trust the summary
+  2. delegate it        agent_spawn(label: "TASK-N implementer", prompt: ...)
+  3. await + verify it  end turn to await completion; see "Verification" — never skip or trust the summary
   4. boundary?          backlog milestone list --plain → milestone complete ⇒ stop and report
 ```
 
@@ -74,7 +74,11 @@ Every delegation is self-contained — the subagent has no conversation context.
 - "if genuinely blocked by a decision the repo does not settle, record the blocker with
   `backlog task edit TASK-N --notes ...` and stop — do not ask for permission to proceed otherwise".
 
-Use `run_in_background: false`: the next step depends on the result.
+Use the native `agent_spawn` tool: it returns an agent ID immediately and runs asynchronously. After
+spawning, continue only if you have independent work; when the implementer is the only thing left, end
+your turn and let the completion notification resume you — do not poll or sleep. Omit `tools` so the
+implementer has all tools, or allowlist the read/edit/write/bash tools plus `agent_spawn`/`agent_send` so
+it can spawn its own reviewer.
 
 ## Verification (your job, not the subagent's)
 

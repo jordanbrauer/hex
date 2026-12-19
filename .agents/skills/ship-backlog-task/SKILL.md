@@ -11,9 +11,10 @@ ticket in the same run.
 This workflow **overrides** the `AGENTS.md` rule "do not run `git commit` unless explicitly asked": step 7
 commits, because the project owner asked for one commit per reviewed ticket.
 
-You may be running as a **subagent** (spawned by a driver). If so: never load or follow
+You may be running as a **subagent** (spawned by a driver via `agent_spawn`). If so: never load or follow
 `.agents/skills/drive-backlog-run` — you are an implementer, not an orchestrator, and you must not spawn
-further implementers. You may spawn exactly one reviewer (step 5), resumed for the second round.
+further implementers. You may spawn exactly one reviewer (step 5), reusing it via `agent_spawn`'s `resume`
+(or `persistent: true` + `agent_send`) for the second round.
 
 Read before doing anything else:
 
@@ -123,7 +124,8 @@ than claiming it passed.
 
 ## 5. Independent review by a new subagent
 
-Spawn a **fresh** `Agent` (`subagent_type: general-purpose`) — never review your own diff. Give it
+Spawn a **fresh** reviewer with `agent_spawn` (omit `tools`, or allowlist read/bash plus test tools; it
+must never edit files or commit) — never review your own diff. Give it
 everything it needs, because it has no conversation context:
 
 - repo path and the ticket ID (`backlog task view TASK-N --plain` is its source of truth);
@@ -137,9 +139,13 @@ everything it needs, because it has no conversation context:
   and a one-line fix suggestion; no file edits, no commits;
 - "do not load `.agents/skills/drive-backlog-run`; you are a reviewer, not an orchestrator".
 
+`agent_spawn` runs asynchronously. After spawning the reviewer, end your turn when it is the only work
+left; the completion notification resumes you. Do not poll or sleep while it runs.
+
 Fix every `FAIL` and every blocking finding, re-run step 4, then re-review. Use the same reviewer via
-`resume` when possible so it keeps its findings. **Cap at two review rounds**; if issues remain, stop and
-report instead of committing.
+`agent_spawn({resume: "<session path>"})` (or `agent_send` if spawned with `persistent: true`) when
+possible so it keeps its findings. **Cap at two review rounds**; if issues remain, stop and report
+instead of committing.
 
 ## 6. Finalize the ticket
 
