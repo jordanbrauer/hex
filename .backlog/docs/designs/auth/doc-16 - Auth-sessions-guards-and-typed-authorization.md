@@ -373,10 +373,12 @@ Durable non-goals:
 - No mandatory generated roles schema; default auth is role-free code-as-policy.
 
 Deferred work (capture for later slices, do not silently drop):
-- **RBAC/managed authorization:** optional `--rbac` managed system + neutral
-  `authz_rules` SQL adapter/migrations/provider, role/permission admin CLI and
-  HTTP UI, Lua/REPL RBAC module, role hierarchy/ABAC expressions, tenant-scoped
-  roles, list/query filtering and field-level policy, policy caching/distributed
+- **RBAC/managed authorization:** base managed RBAC landed in m-21
+  (`hex/policy/sql`, `hex/auth/rbac`, `hex/auth/rbac/provider`, `--rbac`
+  scaffold/CLI): remaining work is RBAC hardening (reload propagation to auth
+  guards, generated config/dialect DX, live Postgres adapter tests), admin HTTP
+  UI, Lua/REPL RBAC module, ABAC/tenant-scoped roles, list/query filtering and
+  field-level policy, role hierarchy edge policy, policy caching/distributed
   invalidation, MCP/actor/queue principal propagation, automatic
   `security.denied` audit events.
 - **Authentication/flows:** JWT guard/JWKS, API-key guard, OAuth/OIDC adapters,
@@ -491,3 +493,15 @@ Deferred RBAC/auth work remains listed in §13; no admin HTTP UI/Lua module,
 role hierarchy/ABAC/tenant/list-field/caching, JWT/API-key/OAuth, auth flows,
 browser auth acceptance tests, crypt extras, actor/queue propagation, or
 event-bus hardening are scheduled in `m-21`.
+
+
+### Deferred auth/security task backlog (future/icebox; not eligible to drive)
+
+- `TASK-241` — RBAC provider hardening follow-ups (reload propagation, generated
+  config/dialect DX, live Postgres policy/sql tests)
+- `TASK-242` — API-key, JWT/JWKS, and OAuth/OIDC adapters
+- `TASK-243` — account lifecycle flows and session hardening
+- `TASK-244` — browser acceptance smoke test for generated auth/RBAC
+- `TASK-245` — RBAC admin UI, Lua/REPL module, and deferred policy capabilities
+- `TASK-246` — crypt extras, env encryption, and rotation jobs
+- `TASK-247` — audit events, principal propagation, and event-bus hardening
