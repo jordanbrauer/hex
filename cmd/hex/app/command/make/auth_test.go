@@ -231,7 +231,7 @@ func assertRBACWiring(t *testing.T, project, usersUp, authzUp string) {
 	t.Helper()
 
 	authConfig := mustRead(t, project, "config/auth.toml")
-	mustContain(t, "rbac config section", authConfig, "[rbac]", "enabled = true", `dialect = ""`)
+	mustContain(t, "rbac config section", authConfig, "[rbac]", "enabled = true")
 
 	rbacProvider := mustRead(t, project, "app/provider/rbac.go")
 	mustContain(t, "rbac provider wiring", rbacProvider,

@@ -54,7 +54,6 @@ func fixture(t *testing.T, name string) []byte {
 
 var envKeys = []string{
 	rbacprovider.EnvEnabled,
-	rbacprovider.EnvDialect,
 	authprovider.EnvGuard,
 	authprovider.EnvProvider,
 	authprovider.EnvBasicRealm,

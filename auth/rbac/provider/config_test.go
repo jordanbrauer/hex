@@ -10,7 +10,6 @@ import (
 	"github.com/jordanbrauer/hex"
 	rbacprovider "github.com/jordanbrauer/hex/auth/rbac/provider"
 	hexerrors "github.com/jordanbrauer/hex/errors"
-	policysql "github.com/jordanbrauer/hex/policy/sql"
 )
 
 func TestConfigs_exposeEmbeddedRBACDefaults(t *testing.T) {
@@ -32,10 +31,14 @@ func TestConfigs_exposeEmbeddedRBACDefaults(t *testing.T) {
 		t.Fatalf("read auth.toml: %v", err)
 	}
 
-	for _, want := range []string{"[rbac]", "enabled = true", "dialect = \"\""} {
+	for _, want := range []string{"[rbac]", "enabled = true"} {
 		if !strings.Contains(string(toml), want) {
 			t.Errorf("auth.toml missing %q", want)
 		}
+	}
+
+	if strings.Contains(string(toml), "dialect =") {
+		t.Error("auth.toml must not define an RBAC dialect override")
 	}
 }
 
@@ -91,8 +94,8 @@ func TestProvider_bootDefaultsToEnabledSQLiteAndBindsAllComponents(t *testing.T)
 	bootstrap(t, kernel)
 
 	cfg := makeConfig(t, kernel)
-	if !cfg.Enabled || cfg.Dialect != policysql.SQLite {
-		t.Fatalf("config = %+v, want enabled sqlite", cfg)
+	if !cfg.Enabled {
+		t.Fatalf("config = %+v, want enabled", cfg)
 	}
 
 	services := makeServices(t, kernel)
@@ -105,8 +108,8 @@ func TestProvider_bootDefaultsToEnabledSQLiteAndBindsAllComponents(t *testing.T)
 	}
 }
 
-//nolint:gocognit,funlen // subtests cover config/env precedence, disable, and dialect fallback together.
-func TestProvider_configPrecedenceDisableAndEnvDialect(t *testing.T) {
+//nolint:gocognit,funlen // subtests cover config/env precedence, disable, and database driver derivation together.
+func TestProvider_configPrecedenceDisableAndDatabaseDriver(t *testing.T) {
 	t.Run("config file overrides default enabled and skips database resolution", func(t *testing.T) {
 		clearEnv(t)
 
@@ -123,8 +126,8 @@ func TestProvider_configPrecedenceDisableAndEnvDialect(t *testing.T) {
 		bootstrap(t, kernel)
 
 		cfg := makeConfig(t, kernel)
-		if cfg.Enabled || cfg.Dialect != policysql.SQLite {
-			t.Fatalf("config = %+v, want disabled sqlite", cfg)
+		if cfg.Enabled {
+			t.Fatalf("config = %+v, want disabled", cfg)
 		}
 
 		services := makeServices(t, kernel)
@@ -188,7 +191,7 @@ func TestProvider_configPrecedenceDisableAndEnvDialect(t *testing.T) {
 		}
 	})
 
-	t.Run("dialect derives from database driver and env overrides it", func(t *testing.T) {
+	t.Run("database driver selects the policy SQL dialect", func(t *testing.T) {
 		clearEnv(t)
 
 		conn := openSQLite(t)
@@ -204,22 +207,13 @@ func TestProvider_configPrecedenceDisableAndEnvDialect(t *testing.T) {
 		}
 
 		if err := kernel.Bootstrap(context.Background()); err != nil {
-			t.Fatalf("Bootstrap: %v", err)
+			t.Fatalf("Bootstrap with postgres database.driver: %v", err)
 		}
 
 		t.Cleanup(func() { _ = kernel.Shutdown(context.Background()) })
 
-		if cfg := makeConfig(t, kernel); cfg.Dialect != policysql.Postgres {
-			t.Fatalf("dialect = %q, want postgres from database.driver", cfg.Dialect)
-		}
-
-		t.Setenv(rbacprovider.EnvDialect, "sqlite3")
-		if err := p.Reload(context.Background(), kernel); err != nil {
-			t.Fatalf("Reload with sqlite env: %v", err)
-		}
-
-		if cfg := makeConfig(t, kernel); cfg.Dialect != policysql.SQLite {
-			t.Fatalf("dialect after env override = %q, want sqlite", cfg.Dialect)
+		if services := makeServices(t, kernel); services.Enforcer == nil {
+			t.Fatal("postgres database driver did not build an enforcer")
 		}
 	})
 }
@@ -245,13 +239,12 @@ func TestProvider_invalidConfigAndMissingDependenciesUseCanonicalErrors(t *testi
 		}
 	})
 
-	t.Run("invalid env dialect", func(t *testing.T) {
+	t.Run("invalid database driver", func(t *testing.T) {
 		clearEnv(t)
-		t.Setenv(rbacprovider.EnvDialect, "mysql")
 
 		kernel := hex.New()
 		if err := kernel.Register(
-			configProvider(rbacprovider.Configs()),
+			configProvider(rbacprovider.Configs(), testdataSub(t, "testdata/baddriver")),
 			&dbProvider{db: openSQLite(t)},
 			&rbacprovider.Provider{},
 		); err != nil {

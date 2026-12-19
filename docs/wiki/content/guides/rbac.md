@@ -45,7 +45,7 @@ Generated additions on top of the normal auth scaffold:
 |---|---|
 | `database/migrations/<ts>_create_authz_rules.{up,down}.sql` | Neutral `authz_rules` table copied from `hex/policy/sql` for the app's dialect. |
 | `app/provider/rbac.go` | `provider.RBAC()` wiring `hex/auth/rbac/provider` with namespace `auth.rbac`. |
-| `config/auth.toml` | Adds `[rbac] enabled = true` and `dialect = ""` under the auth config namespace. |
+| `config/auth.toml` | Adds `[rbac] enabled = true` under the auth config namespace. |
 | `app/provider/config.go` | Adds `rbacprovider.Configs()` to the config sources. |
 | `app/provider/auth.go` | Uses `rbac.Named`, `rbac.Collection`, `rbac.Authorize`, and `rbac.Require` inside typed abilities; ownership checks stay in Go. |
 | `app/command/rbac/root.go` | Mounts `myapp rbac assign/remove/grant/revoke/list` persisted through `authz_rules`. |
@@ -142,12 +142,11 @@ kernel.Register(
 )
 ```
 
-Embedded `auth.toml` defaults `[rbac]` `enabled = true` and `dialect = ""`
-(derives from `database.driver`, SQLite fallback). The provider's default
-namespace is `auth.rbac`, so `config/auth.toml` `[rbac]` keys are
-`auth.rbac.enabled`/`auth.rbac.dialect`.
-`HEX_RBAC_ENABLED` and `HEX_RBAC_DIALECT` override config; invalid values fail
-Boot with `auth.rbac.invalid_config`. Disable managed RBAC with `enabled = false`
+Embedded `auth.toml` defaults `[rbac] enabled = true`. The provider's default
+namespace is `auth.rbac`, so the `config/auth.toml` `[rbac]` key is
+`auth.rbac.enabled`; `HEX_RBAC_ENABLED` overrides it and invalid values fail
+Boot with `auth.rbac.invalid_config`. The SQL dialect is derived from
+`database.driver`. Disable managed RBAC with `enabled = false`
 (or `HEX_RBAC_ENABLED=false`): the provider skips database/enforcer resolution,
 component bindings return `auth.rbac.disabled`, and custom `Principal.Roles`
 claims stay untouched.

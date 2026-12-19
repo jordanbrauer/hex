@@ -98,7 +98,6 @@ var (
 // Options configures a Store.
 type Options struct {
 	// Dialect selects the SQL placeholder syntax. Empty defaults to SQLite.
-	// "sqlite3", "postgresql", and "pgx" are accepted aliases.
 	Dialect Dialect
 }
 
@@ -133,9 +132,9 @@ type Store struct {
 // Dialect. Empty defaults to SQLite. Unknown names return ErrInvalidConfig.
 func ParseDialect(raw string) (Dialect, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", "sqlite", "sqlite3":
+	case "", "sqlite":
 		return SQLite, nil
-	case "postgres", "postgresql", "pgx":
+	case "postgres":
 		return Postgres, nil
 	default:
 		return "", ErrInvalidConfig.With("field", "sql.dialect")

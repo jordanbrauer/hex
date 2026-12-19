@@ -116,12 +116,9 @@ func TestMigrationSQL_neutralSchemaAndDialectPaths(t *testing.T) {
 	}
 
 	for raw, want := range map[string]policysql.Dialect{
-		"":           policysql.SQLite,
-		"sqlite":     policysql.SQLite,
-		"sqlite3":    policysql.SQLite,
-		"postgres":   policysql.Postgres,
-		"postgresql": policysql.Postgres,
-		"pgx":        policysql.Postgres,
+		"":         policysql.SQLite,
+		"sqlite":   policysql.SQLite,
+		"postgres": policysql.Postgres,
 	} {
 		got, err := policysql.ParseDialect(raw)
 		if err != nil || got != want {

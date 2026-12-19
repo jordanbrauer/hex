@@ -2,5 +2,4 @@
 
 rbac?: {
 	enabled?: bool
-	dialect?: "" | "sqlite" | "sqlite3" | "postgres" | "postgresql" | "pgx"
 }

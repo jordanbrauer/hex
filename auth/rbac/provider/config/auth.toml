@@ -2,8 +2,6 @@
 # [rbac] lives in the auth config namespace; auth.rbac.enabled toggles managed
 # RBAC when the provider is registered (false leaves Principal role claims
 # untouched and makes RBAC service bindings report auth.rbac.disabled).
-# auth.rbac.dialect overrides database.driver for the neutral authz_rules
-# adapter; empty derives from database.driver (SQLite by default).
+# The SQL dialect is derived from database.driver, not RBAC configuration.
 [rbac]
 enabled = true
-dialect = ""

@@ -583,8 +583,8 @@ kernel.Register(
 ```
 
 `auth.toml` `[rbac]` defaults `enabled = true`; `auth.rbac.enabled`/
-`HEX_RBAC_ENABLED` and `auth.rbac.dialect`/`HEX_RBAC_DIALECT` override them. The provider builds the
-neutral `hex/policy/sql` adapter over the bound `*sql.DB` and `authz_rules`
+`HEX_RBAC_ENABLED` overrides it. The SQL dialect comes from `database.driver`.
+The provider builds the neutral `hex/policy/sql` adapter over the bound `*sql.DB` and `authz_rules`
 (applications own the migration), loads rules into the RBAC Enforcer/Service/
 Enricher, and binds `rbac`, `rbac.config`, `rbac.service`, `rbac.enricher`,
 and `rbac.enforcer`. `hex/auth/provider` picks up `rbac.enricher`, so custom,

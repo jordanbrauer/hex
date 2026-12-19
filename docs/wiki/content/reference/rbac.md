@@ -115,14 +115,14 @@ abilities as described in [[Model authorization]]. Denial errors carry only
 ## Provider (`hex/auth/rbac/provider`)
 
 Config keys live in the `auth` namespace under the `[rbac]` table:
-`auth.rbac.enabled`/`auth.rbac.dialect` from `config/auth.toml`. The provider
-default namespace is `auth.rbac`; its embedded `auth.toml`/`auth.cue` defaults
-and schema merge into the auth namespace.
+`auth.rbac.enabled` from `config/auth.toml`. The provider default namespace is
+`auth.rbac`; its embedded `auth.toml`/`auth.cue` defaults and schema merge into
+the auth namespace. The SQL dialect comes from `database.driver`, not RBAC
+configuration.
 
 | Config key / env | Default | Meaning |
 |---|---|---|
 | `auth.rbac.enabled` / `HEX_RBAC_ENABLED` | `true` | Toggle managed RBAC. Disabled skips database/enforcer resolution and leaves custom `Principal.Roles` claims untouched; component bindings return `auth.rbac.disabled`. |
-| `auth.rbac.dialect` / `HEX_RBAC_DIALECT` | `""` | `sqlite`/`postgres` (aliases accepted); empty derives from `database.driver`, SQLite fallback. Invalid values fail Boot with `auth.rbac.invalid_config`. |
 
 Provider fields: `Binding` (`"rbac"`), `Namespace` (default `"auth.rbac"`),
 `DBBinding` (`"db"`), `DBNamespace` (`"database"`). Bindings after Boot:
@@ -156,7 +156,7 @@ database) adds:
   above, never `casbin_rule`/`ptype`/`v0..v5`/`user_roles`);
 - `app/provider/rbac.go` — `provider.RBAC()` with `Namespace: "auth.rbac"`,
   wired after the database and before `provider.Auth()`;
-- `config/auth.toml` `[rbac] enabled = true`, `dialect = ""`;
+- `config/auth.toml` `[rbac] enabled = true`;
 - `rbacprovider.Configs()` in `app/provider/config.go`;
 - Option A RBAC helpers in the generated `Authorizer` (ownership stays Go);
 - `app/command/rbac/root.go` mounted in the app command tree.

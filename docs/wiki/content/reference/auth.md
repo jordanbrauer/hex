@@ -512,13 +512,13 @@ the `[rbac]` table in the `auth` namespace via `Configs()`:
 ```toml
 [rbac]
 enabled = true
-dialect = "" # empty derives from database.driver; SQLite default
 ```
 
-`auth.rbac.enabled` and `auth.rbac.dialect` are overridden by direct environment
-variables `HEX_RBAC_ENABLED` and `HEX_RBAC_DIALECT`; invalid booleans or
-unknown dialects fail Boot with `auth.rbac.invalid_config` (`field` =
-`enabled`/`dialect`). Disabled (`enabled = false`) skips database/enforcer
+`auth.rbac.enabled` is overridden by direct environment variable
+`HEX_RBAC_ENABLED`; invalid booleans fail Boot with
+`auth.rbac.invalid_config` (`field` = `enabled`). The SQL dialect is derived
+from `database.driver`; an unknown database driver fails with `field` =
+`database.driver`. Disabled (`enabled = false`) skips database/enforcer
 resolution, leaves custom `Principal.Roles` claims untouched, and makes the
 component bindings return `auth.rbac.disabled`.
 
@@ -617,7 +617,7 @@ stays role-free. Custom apps can replace the generated
 (neutral `kind`/`subject`/`object`/`action`/`effect` columns — no
 `casbin_rule`/`ptype`/`v0..v5`), `app/provider/rbac.go` wiring
 `hex/auth/rbac/provider` into `app/boot.go` after the database and before
-`provider.Auth()`, `[rbac] enabled = true` / `dialect = ""` settings in
+`provider.Auth()`, `[rbac] enabled = true` settings in
 `config/auth.toml`, `rbacprovider.Configs()` in `app/provider/config.go`,
 Option A `rbac.Named`/`rbac.Collection`/`rbac.Authorize`/`rbac.Require`
 helpers inside the typed `Authorizer`, and `rbac

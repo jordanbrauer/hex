@@ -1,8 +1,8 @@
 // Package provider wires managed RBAC into a hex application.
 //
 // It contributes embedded auth.toml/auth.cue defaults for the [rbac] table in
-// the auth config namespace (auth.rbac.*), resolves enable/dialect settings
-// with environment overrides, and
+// the auth config namespace (auth.rbac.*), resolves the enable setting with
+// environment overrides, derives the SQL dialect from database.driver, and
 // during Boot constructs the neutral hex/policy/sql authz_rules adapter over
 // the bound hex/db *sql.DB, builds the hex/auth/rbac Enforcer/Service/Enricher,
 // and binds them into the container. Auth flows pick up the enricher through
@@ -73,15 +73,11 @@ const (
 	// DefaultDBBinding is the container key resolved for the *sql.DB.
 	DefaultDBBinding = "db"
 
-	// DefaultDBNamespace is the config namespace read for database.driver when
-	// auth.rbac.dialect is empty.
+	// DefaultDBNamespace is the config namespace read for database.driver.
 	DefaultDBNamespace = "database"
 
 	// EnvEnabled overrides auth.rbac.enabled ("true"/"false").
 	EnvEnabled = "HEX_RBAC_ENABLED"
-
-	// EnvDialect overrides auth.rbac.dialect and the database.driver fallback.
-	EnvDialect = "HEX_RBAC_DIALECT"
 )
 
 // Canonical RBAC provider errors. Messages are safe to surface and never
@@ -122,8 +118,9 @@ type Config struct {
 	// resolves no database or enforcer and leaves custom role claims alone.
 	Enabled bool
 
-	// Dialect is the normalized SQL dialect used by hex/policy/sql.
-	Dialect policysql.Dialect
+	// dialect is derived from the configured database driver; it is not RBAC
+	// configuration and is never exposed as a separate setting.
+	dialect policysql.Dialect
 }
 
 // Services holds the resolved RBAC provider values bound into the container
@@ -160,8 +157,8 @@ type Provider struct {
 	// "db".
 	DBBinding string
 
-	// DBNamespace is the config namespace read for database.driver when
-	// auth.rbac.dialect is empty. Defaults to "database".
+	// DBNamespace is the config namespace read for database.driver. Defaults
+	// to "database".
 	DBNamespace string
 
 	mu       sync.RWMutex
@@ -290,7 +287,7 @@ func (p *Provider) Reload(_ context.Context, app provider.Application) error {
 		active.Config != nil &&
 		active.Config.Enabled &&
 		activeDB == sqldb &&
-		active.Config.Dialect == cfg.Dialect {
+		active.Config.dialect == cfg.dialect {
 		if err := active.Enforcer.LoadPolicy(); err != nil {
 			return fmt.Errorf("rbac/provider: reload policy: %w", err)
 		}
@@ -302,12 +299,12 @@ func (p *Provider) Reload(_ context.Context, app provider.Application) error {
 			return err
 		}
 
-		log.Info("rbac/provider: reloaded", "binding", p.binding(), "dialect", string(cfg.Dialect))
+		log.Info("rbac/provider: reloaded", "binding", p.binding(), "dialect", string(cfg.dialect))
 
 		return nil
 	}
 
-	storeAdapter, err := policysql.New(sqldb, policysql.Options{Dialect: cfg.Dialect})
+	storeAdapter, err := policysql.New(sqldb, policysql.Options{Dialect: cfg.dialect})
 	if err != nil {
 		return fmt.Errorf("rbac/provider: sql store: %w", err)
 	}
@@ -338,7 +335,7 @@ func (p *Provider) Reload(_ context.Context, app provider.Application) error {
 		return err
 	}
 
-	log.Info("rbac/provider: ready", "binding", p.binding(), "dialect", string(cfg.Dialect))
+	log.Info("rbac/provider: ready", "binding", p.binding(), "dialect", string(cfg.dialect))
 
 	return nil
 }
@@ -413,26 +410,16 @@ func (p *Provider) resolveConfig(store *config.Store) (Config, error) {
 		cfg.Enabled = store.Bool(ns + ".enabled")
 	}
 
-	if raw := strings.TrimSpace(store.String(ns + ".dialect")); raw != "" {
-		cfg.Dialect = policysql.Dialect(raw)
-	}
-
 	if err := applyEnvOverrides(&cfg); err != nil {
 		return Config{}, err
 	}
 
-	if cfg.Dialect == "" {
-		if raw := strings.TrimSpace(store.String(p.dbNamespace() + ".driver")); raw != "" {
-			cfg.Dialect = policysql.Dialect(raw)
-		}
-	}
-
-	dialect, err := policysql.ParseDialect(string(cfg.Dialect))
+	dialect, err := policysql.ParseDialect(strings.TrimSpace(store.String(p.dbNamespace() + ".driver")))
 	if err != nil {
-		return Config{}, ErrInvalidConfig.With("field", "dialect")
+		return Config{}, ErrInvalidConfig.With("field", "database.driver")
 	}
 
-	cfg.Dialect = dialect
+	cfg.dialect = dialect
 
 	return cfg, nil
 }
@@ -445,10 +432,6 @@ func applyEnvOverrides(cfg *Config) error {
 		}
 
 		cfg.Enabled = parsed
-	}
-
-	if value, ok := envString(EnvDialect); ok {
-		cfg.Dialect = policysql.Dialect(value)
 	}
 
 	return nil

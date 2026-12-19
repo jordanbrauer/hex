@@ -320,7 +320,7 @@ With `--rbac`, managed RBAC is added on top of the same auth scaffold:
   into `app/boot.go` after the database and before `provider.Auth()`, so auth
   guards receive RBAC-enriched `Principal.Roles` and request context carries
   the RBAC service.
-- `config/auth.toml` gains `[rbac] enabled = true, dialect = ""`
+- `config/auth.toml` gains `[rbac] enabled = true`
   (`auth.rbac.*`) and `app/provider/config.go` adds
   `rbacprovider.Configs()`.
 - `app/provider/auth.go`'s `Authorizer` uses the Option A RBAC helpers
