@@ -369,7 +369,10 @@ A boundary reports each error **once** through the canonical reporter. The
 (aliased from `telemetry.ErrorReport`), `log.NewErrorReport(ctx, err)`,
 `log.Correlation`, `log.Severity` (`SeverityError` default, `SeverityWarn`),
 `log.WithPrincipal`, and `log.PrincipalFromContext`. `log.ReportError` emits one
-structured `hex/log` record and records once through `hex/telemetry`.
+structured `hex/log` record and records once through `hex/telemetry`. Auth
+guards (`hex/auth/http`, `hex/auth/basic`) attach the authenticated Principal
+ID through `log.WithPrincipal`, so HTTP error reports carry principal
+correlation while public problem bodies never do.
 
 ```go
 ctx := log.WithPrincipal(context.Background(), "user-42")

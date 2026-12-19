@@ -14,9 +14,9 @@ type listedPackage struct {
 
 // TestArchitecture_authHTTPAdapterStaysOnAuthSessionBoundary guards the session
 // HTTP adapter: it may depend on stdlib, Echo v5, hex/auth, hex/errors,
-// hex/ratelimit, hex/session, and hex/session/http, but never on web/CSRF,
-// configuration, providers, models, Lua, or other transport packages, and it
-// must not reimplement session or CSRF behavior.
+// hex/log, hex/ratelimit, hex/session, and hex/session/http, but never on
+// web/CSRF, configuration, providers, models, Lua, or other transport packages,
+// and it must not reimplement session or CSRF behavior.
 func TestArchitecture_authHTTPAdapterStaysOnAuthSessionBoundary(t *testing.T) {
 	cmd := exec.Command("go", "list", "-json", ".")
 	out, err := cmd.Output()
@@ -37,6 +37,7 @@ func TestArchitecture_authHTTPAdapterStaysOnAuthSessionBoundary(t *testing.T) {
 		"github.com/labstack/echo/v5":              true,
 		"github.com/jordanbrauer/hex/auth":         true,
 		"github.com/jordanbrauer/hex/errors":       true,
+		"github.com/jordanbrauer/hex/log":          true,
 		"github.com/jordanbrauer/hex/ratelimit":    true,
 		"github.com/jordanbrauer/hex/session":      true,
 		"github.com/jordanbrauer/hex/session/http": true,
@@ -51,6 +52,6 @@ func TestArchitecture_authHTTPAdapterStaysOnAuthSessionBoundary(t *testing.T) {
 			continue // standard library
 		}
 
-		t.Errorf("auth/http imports %q; only stdlib, echo/v5, hex/auth, hex/errors, hex/ratelimit, hex/session, and hex/session/http are allowed", imp)
+		t.Errorf("auth/http imports %q; only stdlib, echo/v5, hex/auth, hex/errors, hex/log, hex/ratelimit, hex/session, and hex/session/http are allowed", imp)
 	}
 }

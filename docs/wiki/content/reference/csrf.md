@@ -187,8 +187,10 @@ a redirect) and old tokens are rejected. `Rotate` remains available when a
 handler wants an explicit rotation; calling it twice in one request is safe.
 
 `sessionhttp.Logout` destroys the session; the same hooks remove the CSRF token
-and expire the optional XSRF cookie immediately. Logout handlers that write a
-response themselves can also call `csrf.Clear` directly.
+and expire the optional XSRF cookie immediately. A stale XSRF cookie presented
+without an active session (for example after an auth guard clears an expired
+session before CSRF runs) is expired before the handler responds. Logout
+handlers that write a response themselves can also call `csrf.Clear` directly.
 
 ## Options
 
@@ -223,5 +225,6 @@ so session payload size bounds from [[Session]] still apply.
 - Do not expose tokens in URLs, query strings, error messages, or logs.
 
 See [[HTTP server]] for security headers/CORS/middleware order, [[Session]] for
-the session cookie adapter and stores, and [[Store server-side sessions]] for a
-walkthrough.
+the session cookie adapter and stores, [[Store server-side sessions]] for a
+walkthrough, and [[Threat model and security checklist]] for residual risks and
+the security checklist.

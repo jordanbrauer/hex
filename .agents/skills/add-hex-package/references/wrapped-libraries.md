@@ -7,7 +7,8 @@ documented in an ADR:
 |---|---|---|
 | `hex/cron` | `robfig/cron` | — |
 | `hex/log` | `charmbracelet/log` | — |
-| `hex/web` | `labstack/echo/v5` | 0006 |
+| `hex/web`, `hex/auth/http`, `hex/auth/basic`, `hex/session/http`, `hex/web/csrf` | `labstack/echo/v5` | 0006 / 0037 |
+| `hex/auth/file` | `golang.org/x/crypto/bcrypt` (htpasswd bcrypt compatibility; new hashes use `hex/hash` Argon2id) | 0037 |
 | `hex/lua` | `yuin/gopher-lua` | 0007 |
 | `hex/queue` | (bespoke; sqlite backend via `modernc.org/sqlite`) | 0009 |
 | `hex/pool` | `alitto/pond` | 0010 |
@@ -24,6 +25,7 @@ documented in an ADR:
 | `hex/site` | `yuin/goldmark` (through `hex/view`) | 0022/0028 |
 | `hex/config` | `spf13/viper` + `cuelang.org/go` | 0005 |
 | `hex/validate` | `Oudwins/zog` | — |
+| `hex/ratelimit` | `golang.org/x/time/rate` (used by `hex/auth/http` login throttle) | 0037 |
 | `hex/webtest/browser/chromedp` | `github.com/chromedp/chromedp` (installed Chrome-family browser over CDP; no bundled browser) | 0035 (decision-16) |
 | `hex/str` | `github.com/jinzhu/inflection` v1.0.0 (English singular/plural; frozen upstream, stable grammar) | decision-27 (proposed) |
 | `hex/view/md` | `yuin/goldmark` (compatibility adapter over `hex/view`) | 0028 |

@@ -139,8 +139,9 @@ type AuthRoutesProvider struct {
 	provider.Base
 }
 
-// Register mounts session loading, authorization context, and the generated
-// auth routes onto the server's Echo instance.
+// Register mounts authorizer context, session loading, identity loading,
+// CSRF, and the generated auth routes onto the server's Echo instance in the
+// documented order: session → auth guard → CSRF → route guard.
 func (p *AuthRoutesProvider) Register(app provider.Application) error {
 	server, err := container.Make[*web.Server](app, "http")
 	if err != nil {
@@ -179,6 +180,10 @@ func (p *AuthRoutesProvider) Register(app provider.Application) error {
 			handler := next
 {{- if .SessionGuard }}
 			handler = csrfMiddleware.Handler()(handler)
+			// Load the session Principal/user before CSRF so authenticated
+			// requests preserve the documented guard ordering and report the
+			// actor in error correlation.
+			handler = services.Optional()(handler)
 {{- end }}
 			if services.SessionMiddleware != nil {
 				handler = services.SessionMiddleware.Handler()(handler)

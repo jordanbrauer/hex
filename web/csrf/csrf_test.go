@@ -637,6 +637,26 @@ func TestCSRF_rotationStaysConsistentWhenHandlerReturnsError(t *testing.T) {
 	}
 }
 
+func TestCSRF_expiresStaleXSRFCookieWhenNoSessionIsActive(t *testing.T) {
+	s := newStack(t, session.CookieConfig{}, csrf.Options{XSRFCookie: true}, web.Options{})
+
+	rec := do(s.server, http.MethodGet, "/safe", []*http.Cookie{
+		inboundCookie(csrf.DefaultXSRFCookieName, "stale-token"),
+	}, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /safe with stale XSRF cookie = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if expired := responseCookie(rec, csrf.DefaultXSRFCookieName); expired == nil || expired.MaxAge >= 0 {
+		t.Errorf("stale XSRF cookie = %+v, want expired", expired)
+	}
+
+	clean := do(s.server, http.MethodGet, "/safe", nil, "", nil)
+	if responseCookie(clean, csrf.DefaultXSRFCookieName) != nil {
+		t.Error("request without XSRF cookie unexpectedly received one")
+	}
+}
+
 func TestCSRF_explicitRotateAndClearHelpers(t *testing.T) {
 	s := newStack(t, session.CookieConfig{}, csrf.Options{XSRFCookie: true}, web.Options{})
 	token1, cookie, _ := startSession(t, s)

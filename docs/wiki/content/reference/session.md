@@ -420,6 +420,7 @@ ID, stored value, or backend credential.
 - Never log session IDs or values. Error messages and provider logs include
   only binding/driver/store selection, not session data.
 
-See [[Store server-side sessions]] for a walkthrough, [[Database]] for the
-`hex/db` connection and migration setup, and `docs/adr/0037-auth-sessions-guards-and-typed-authorization.md`
+See [[Store server-side sessions]] for a walkthrough, [[Threat model and security checklist]]
+for session/CSRF/auth threats and residual risks, [[Database]] for the `hex/db`
+connection and migration setup, and `docs/adr/0037-auth-sessions-guards-and-typed-authorization.md`
 for the auth/session direction.

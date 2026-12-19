@@ -119,7 +119,7 @@ type PasswordProvider[T any] interface {
 
 | Package | Purpose | Key dependencies |
 |---|---|---|
-| `hex/auth/http` (import `authhttp`) | Session guard, `Attempt`/`Login`/`Logout`, `Require`/`Optional` middleware, route `Can`/`CanNamed`/`Require` helpers, default login throttle | `hex/auth`, `hex/session`, `hex/session/http`, `hex/ratelimit`, Echo v5 |
+| `hex/auth/http` (import `authhttp`) | Session guard, `Attempt`/`Login`/`Logout`, `Require`/`Optional` middleware, route `Can`/`CanNamed`/`Require` helpers, default login throttle | `hex/auth`, `hex/session`, `hex/session/http`, `hex/ratelimit`, `hex/log`, Echo v5 |
 | `hex/auth/basic` | Stateless HTTP Basic guard with TLS requirement and `WWW-Authenticate` | `hex/auth`, Echo v5, `hex/log` |
 | `hex/auth/file` | htpasswd-compatible `UserProvider[User]` + `PasswordProvider[User]` | `hex/auth`, `hex/hash`, `x/crypto/bcrypt` |
 | `hex/auth/provider` | `auth.toml`/`auth.cue` defaults, guard/provider selection, lifecycle and container bindings | adapters, `hex/config`, `hex/session/provider`, `hex/container` |
@@ -145,8 +145,12 @@ the host from `Request.RemoteAddr` without trusting forwarding headers).
 `Attempt`/`Login`/`Logout` operate on `*echo.Context` because they write the
 session cookie and rotate/destroy the server-side session. The guard does not
 reimplement cookies, CSRF, web errors, security headers, or CORS: it calls
-`hex/session/http` helpers and relies on `hex/web/csrf` hooks. Middleware order:
-session load → auth guard → CSRF → authz → handler.
+`hex/session/http` helpers and relies on `hex/web/csrf` hooks. Authenticated
+requests also attach `log.WithPrincipal(ctx, principal.ID)` so one boundary
+error report carries actor correlation without putting the principal in public
+payloads. Middleware order: session load → auth guard → CSRF → authz → handler.
+The generated auth scaffold installs global session → optional auth guard →
+CSRF → route guards in that order.
 
 `ThrottleOptions` configures the `hex/ratelimit`-backed login throttle:
 `Disabled` (false default), `Limit` (5), `Window` (15m), `CountAttempts`
@@ -480,4 +484,4 @@ with their own `UserProvider`/`PasswordProvider` implementation. See
   auth middleware adapters do not invent new error shapes.
 
 Related: [[Authorize requests with auth]], [[Model authorization]], [[Session]],
-[[CSRF]], [[HTTP server]], [[Errors]].
+[[CSRF]], [[HTTP server]], [[Errors]], and [[Threat model and security checklist]].

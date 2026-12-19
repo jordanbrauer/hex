@@ -198,3 +198,6 @@ canonical `crypt.key_source` error without echoing backing-system details.
 - Validation errors never include the configured key string or plaintext.
 - The generated command prints the key once to stdout when no `--write` is
   given, or writes it to a `0600` file and prints only the path.
+
+See [[Threat model and security checklist]] for the broader key, session, CSRF,
+and authorization threat model.

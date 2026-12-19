@@ -130,6 +130,41 @@ func decodeBody(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	return body
 }
 
+func newCSRFSession(t *testing.T, stack testStack) (string, *http.Cookie) {
+	t.Helper()
+
+	manager, err := container.Make[*session.Manager](stack.kernel, "session")
+	if err != nil {
+		t.Fatalf("resolve session manager: %v", err)
+	}
+
+	ctx := context.Background()
+
+	sess, err := manager.Create(ctx)
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	token, err := csrf.GenerateToken()
+	if err != nil {
+		t.Fatalf("generate csrf token: %v", err)
+	}
+
+	if err := sess.Set(csrf.SessionKey, token); err != nil {
+		t.Fatalf("set csrf token: %v", err)
+	}
+
+	if err := manager.Save(ctx, sess); err != nil {
+		t.Fatalf("save session: %v", err)
+	}
+
+	return token, &http.Cookie{Name: session.DefaultCookieName, Value: sess.ID()}
+}
+
+func loginForm(identifier, password string) string {
+	return url.Values{"identifier": {identifier}, "password": {password}}.Encode()
+}
+
 func TestGeneratedAuth_noDefaultUserCRUDOrModelLeaks(t *testing.T) {
 	stack := bootStack(t)
 
@@ -388,6 +423,138 @@ func TestGeneratedAuth_sessionFlowAndCSRF(t *testing.T) {
 
 	if rec := stack.request(http.MethodGet, "/me", "", nil, newCookie); rec.Code != http.StatusUnauthorized {
 		t.Errorf("GET /me after logout = %d, want 401", rec.Code)
+	}
+}
+
+func TestGeneratedAuth_loginThrottleAndGenericCredentialErrors(t *testing.T) {
+	stack := bootStack(t)
+
+	if stack.services.Config.Guard != "session" {
+		t.Skipf("session-only test; guard=%s", stack.services.Config.Guard)
+	}
+
+	token, cookie := newCSRFSession(t, stack)
+	headers := map[string]string{
+		"Content-Type":  "application/x-www-form-urlencoded",
+		csrf.HeaderName: token,
+	}
+
+	var reports []web.ErrorReport
+	stack.server.SetErrorReporter(func(report web.ErrorReport) {
+		reports = append(reports, report)
+	})
+
+	attempt := func(identifier, password string) *httptest.ResponseRecorder {
+		return stack.request(http.MethodPost, "/login", loginForm(identifier, password), headers, cookie)
+	}
+
+	unknown := attempt("missing@example.com", "secret123")
+	wrong := attempt("alice@example.com", "wrong")
+
+	for name, rec := range map[string]*httptest.ResponseRecorder{"unknown": unknown, "wrong": wrong} {
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s login = %d, want 401: %s", name, rec.Code, rec.Body.String())
+		}
+
+		body := decodeBody(t, rec)
+		if body["code"] != "unauthorized" || body["kind"] != "unauthorized" || body["detail"] != "invalid credentials" {
+			t.Errorf("%s login body = %v, want generic unauthorized", name, body)
+		}
+	}
+
+	unknownBody := decodeBody(t, unknown)
+	wrongBody := decodeBody(t, wrong)
+	for _, key := range []string{"type", "title", "status", "detail", "code", "kind", "retryable"} {
+		if !reflect.DeepEqual(unknownBody[key], wrongBody[key]) {
+			t.Errorf("unknown vs wrong login field %q differs: %v != %v", key, unknownBody[key], wrongBody[key])
+		}
+	}
+
+	for i := 0; i < 4; i++ {
+		rec := attempt("alice@example.com", "wrong")
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d = %d, want 401: %s", i+2, rec.Code, rec.Body.String())
+		}
+	}
+
+	limited := attempt("alice@example.com", "secret123")
+	if limited.Code != http.StatusTooManyRequests {
+		t.Fatalf("throttled login = %d, want 429: %s", limited.Code, limited.Body.String())
+	}
+
+	limitedBody := decodeBody(t, limited)
+	if limitedBody["code"] != "rate_limited" || limitedBody["kind"] != "rate_limited" {
+		t.Errorf("throttled login body = %v, want rate_limited", limitedBody)
+	}
+
+	if len(reports) != 7 {
+		t.Fatalf("error reports = %d, want 7", len(reports))
+	}
+
+	if reports[len(reports)-1].Envelope.Code != hexerrors.CodeRateLimited {
+		t.Errorf("last report code = %q, want rate_limited", reports[len(reports)-1].Envelope.Code)
+	}
+
+	for _, report := range reports {
+		for _, secret := range []string{"secret123", "wrong", "$argon2id$"} {
+			if strings.Contains(report.Envelope.Message, secret) || strings.Contains(report.Error.Error(), secret) {
+				t.Errorf("error report leaked %q: %v", secret, report)
+			}
+		}
+	}
+}
+
+func TestGeneratedAuth_identityLoadsBeforeCSRFAndCorrelatesPrincipal(t *testing.T) {
+	stack := bootStack(t)
+
+	if stack.services.Config.Guard != "session" {
+		t.Skipf("session-only test; guard=%s", stack.services.Config.Guard)
+	}
+
+	token, oldCookie := newCSRFSession(t, stack)
+	login := stack.request(http.MethodPost, "/login", loginForm("alice@example.com", "secret123"), map[string]string{
+		"Content-Type":  "application/x-www-form-urlencoded",
+		csrf.HeaderName: token,
+	}, oldCookie)
+	if login.Code != http.StatusOK {
+		t.Fatalf("POST /login = %d, want 200: %s", login.Code, login.Body.String())
+	}
+
+	loginBody := decodeBody(t, login)
+	userID, _ := loginBody["id"].(string)
+	if userID == "" {
+		t.Fatalf("login body = %v, want user id", loginBody)
+	}
+
+	newSessionID := sessionCookieFor(login, session.DefaultCookieName)
+	if newSessionID == "" {
+		t.Fatal("login did not set a rotated session cookie")
+	}
+
+	newCookie := &http.Cookie{Name: session.DefaultCookieName, Value: newSessionID}
+
+	var reports []web.ErrorReport
+	stack.server.SetErrorReporter(func(report web.ErrorReport) {
+		reports = append(reports, report)
+	})
+
+	missing := stack.request(http.MethodPost, "/logout", "", nil, newCookie)
+	if missing.Code != http.StatusForbidden || !strings.Contains(missing.Body.String(), `"code":"csrf.invalid"`) {
+		t.Fatalf("POST /logout without CSRF = %d %s, want 403 csrf.invalid", missing.Code, missing.Body.String())
+	}
+
+	if len(reports) != 1 {
+		t.Fatalf("error reports = %d, want 1", len(reports))
+	}
+
+	if reports[0].Context.Principal != userID {
+		t.Errorf("error report principal = %q, want %q (auth guard must load before CSRF)", reports[0].Context.Principal, userID)
+	}
+
+	for _, secret := range []string{userID, "secret123", "$argon2id$"} {
+		if strings.Contains(missing.Body.String(), secret) {
+			t.Errorf("CSRF error response leaked %q: %s", secret, missing.Body.String())
+		}
 	}
 }
 

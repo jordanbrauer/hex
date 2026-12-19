@@ -391,7 +391,7 @@ The stable fields are:
 | `error.fields`, `error.attrs`, `error.details` | log only | Safe structured metadata. Never metric labels or span attributes. |
 | `error.operation`, `error.model`, `error.action` | log, span attributes/event, metric labels | Bounded context: boundary operation plus model/action when model-scoped. |
 | `error.recovered` | log, span attributes/event | `true` for recovered panics. |
-| `request_id`, `trace_id`, `span_id`, `principal` | log; `request_id`/`trace_id` also in HTTP problem correlation; `span_id`/`principal` log only | Local correlation. `log.WithPrincipal` attaches a principal; HTTP request ID and trace context are captured by the boundary. None are metric labels or span attributes. |
+| `request_id`, `trace_id`, `span_id`, `principal` | log; `request_id`/`trace_id` also in HTTP problem correlation; `span_id`/`principal` log only | Local correlation. `log.WithPrincipal` attaches a principal (the auth guards set it automatically for authenticated requests); HTTP request ID and trace context are captured by the boundary. None are metric labels or span attributes. |
 | `error.cause` | log only | Local cause text, never public, span, or metric metadata. |
 | `error.stack` | log only | Local Go stack or Lua traceback, never public, span, or metric metadata. |
 

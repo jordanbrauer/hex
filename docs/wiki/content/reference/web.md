@@ -521,6 +521,9 @@ origins with `web.invalid_cors`. `web.New` panics on an invalid config (as Echo'
 CORS middleware does); `hex/web/provider` validates during Register and returns
 the canonical error instead. CORS preflight requests are handled by the CORS
 middleware before session/auth/CSRF middleware and return `204`.
+`Options.CORS: true` uses wildcard origins without credentials, and a custom
+`UnsafeAllowOriginFunc` bypasses origin-list validation; never reflect `*` with
+credentials. CSP is omitted by default so each app sets its own policy.
 
 ## Compression
 
@@ -964,4 +967,5 @@ import. Regenerate or edit existing controllers accordingly.
   provider-built server; `examples/swapi/app/controller/controllers.go` renders
   through [[Views]].
 - Related: [[Providers]], [[Container]], [[Configuration]], [[Logging]],
-  [[Views]], [[Assets]], [[Model HTTP and OpenAPI]]
+  [[Views]], [[Assets]], [[Model HTTP and OpenAPI]],
+  [[Threat model and security checklist]]

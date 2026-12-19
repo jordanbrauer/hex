@@ -17,6 +17,7 @@ import (
 	"github.com/jordanbrauer/hex/auth"
 	"github.com/jordanbrauer/hex/auth/http"
 	"github.com/jordanbrauer/hex/errors"
+	"github.com/jordanbrauer/hex/log"
 	"github.com/jordanbrauer/hex/session"
 	"github.com/jordanbrauer/hex/session/file"
 	"github.com/jordanbrauer/hex/session/http"
@@ -280,6 +281,10 @@ func newStack(t *testing.T, opts stackOptions) *stack {
 		return c.String(http.StatusOK, "ok:"+principal.ID)
 	}, guard.Require())
 
+	srv.Echo().GET("/correlation", func(c *echo.Context) error {
+		return c.String(http.StatusOK, log.PrincipalFromContext(c.Request().Context()))
+	}, guard.Optional())
+
 	srv.Echo().GET("/authorize", func(c *echo.Context) error {
 		return auth.CheckNamed(c.Request().Context(), "reports.export")
 	}, guard.Require())
@@ -490,6 +495,27 @@ func TestSessionGuard_logoutDestroysSessionAndClearsCSRF(t *testing.T) {
 	privateRec := do(s, http.MethodGet, "/private", []*http.Cookie{sessionCookie}, nil)
 	if privateRec.Code != http.StatusUnauthorized {
 		t.Fatalf("GET /private after logout = %d, want 401", privateRec.Code)
+	}
+}
+
+func TestSessionGuard_attachesLogPrincipalCorrelation(t *testing.T) {
+	provider := newFakeProvider()
+	s := newStack(t, stackOptions{provider: provider})
+
+	login := do(s, http.MethodGet, "/direct-login", nil, nil)
+	cookie := responseCookie(login, session.DefaultCookieName)
+	if cookie == nil {
+		t.Fatal("login cookie missing")
+	}
+
+	rec := do(s, http.MethodGet, "/correlation", []*http.Cookie{cookie}, nil)
+	if rec.Code != http.StatusOK || rec.Body.String() != "u-2" {
+		t.Fatalf("GET /correlation = %d %q, want u-2", rec.Code, rec.Body.String())
+	}
+
+	anonymous := do(s, http.MethodGet, "/correlation", nil, nil)
+	if anonymous.Code != http.StatusOK || anonymous.Body.String() != "" {
+		t.Fatalf("anonymous GET /correlation = %d %q, want empty", anonymous.Code, anonymous.Body.String())
 	}
 }
 

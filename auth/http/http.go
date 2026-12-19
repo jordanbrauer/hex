@@ -34,10 +34,12 @@
 //
 // Invalid credentials always return the generic canonical auth
 // ErrInvalidCredentials error so account existence is not revealed, and
-// password values are never logged or included in errors. The guard imports
-// only hex/auth, hex/session, hex/session/http, hex/ratelimit, and hex/errors
-// plus Echo v5; it does not reimplement sessions, CSRF, web errors, security
-// headers, or CORS.
+// password values are never logged or included in errors. Authenticated
+// principals also attach log principal correlation for the shared error
+// boundary, so one report carries the actor ID without exposing it in public
+// payloads. The guard imports only hex/auth, hex/session, hex/session/http,
+// hex/ratelimit, hex/errors, and hex/log plus Echo v5; it does not reimplement
+// sessions, CSRF, web errors, security headers, or CORS.
 package authhttp
 
 import (
@@ -51,6 +53,7 @@ import (
 
 	"github.com/jordanbrauer/hex/auth"
 	"github.com/jordanbrauer/hex/errors"
+	"github.com/jordanbrauer/hex/log"
 	"github.com/jordanbrauer/hex/session/http"
 )
 
@@ -291,7 +294,7 @@ func (g *SessionGuard[T]) Login(c *echo.Context, user *T, principal auth.Princip
 	}
 
 	req := c.Request()
-	ctx := auth.WithPrincipal(req.Context(), principal)
+	ctx := withAuthenticatedPrincipal(req.Context(), principal)
 	ctx = auth.WithUser(ctx, user)
 	c.SetRequest(req.WithContext(ctx))
 
@@ -381,7 +384,7 @@ func (g *SessionGuard[T]) resolve(ctx context.Context, c *echo.Context) (context
 		return g.clearStale(ctx, c)
 	}
 
-	ctx = auth.WithPrincipal(ctx, principal)
+	ctx = withAuthenticatedPrincipal(ctx, principal)
 	ctx = auth.WithUser(ctx, user)
 
 	return ctx, nil
@@ -393,6 +396,15 @@ func (g *SessionGuard[T]) clearStale(ctx context.Context, c *echo.Context) (cont
 	}
 
 	return auth.WithPrincipal(ctx, auth.Anonymous()), nil
+}
+
+func withAuthenticatedPrincipal(ctx context.Context, principal auth.Principal) context.Context {
+	ctx = auth.WithPrincipal(ctx, principal)
+	if principal.IsAuthenticated() {
+		ctx = log.WithPrincipal(ctx, principal.ID)
+	}
+
+	return ctx
 }
 
 func (g *SessionGuard[T]) throttleKey(c *echo.Context, identifier string) string {

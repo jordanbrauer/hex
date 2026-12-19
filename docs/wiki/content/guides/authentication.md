@@ -21,9 +21,9 @@ The adapter packages follow the same layering:
 
 | Package | Owns | Depends on |
 |---|---|---|
-| `hex/auth/http` | Session guard, `Attempt`/`Login`/`Logout`, `Require`/`Optional` middleware, route `Can`/`CanNamed`/`Require` helpers, default login throttle | `hex/auth`, `hex/session`, `hex/session/http`, `hex/ratelimit` |
+| `hex/auth/http` | Session guard, `Attempt`/`Login`/`Logout`, `Require`/`Optional` middleware, route `Can`/`CanNamed`/`Require` helpers, default login throttle | `hex/auth`, `hex/session`, `hex/session/http`, `hex/ratelimit`, `hex/log` |
 | `hex/model/authz` | Model action → split ability mapping and dispatcher `model.Policy` adapter | `hex/auth`, `hex/model`, `hex/errors` |
-| `hex/auth/basic` | Stateless HTTP Basic guard with TLS requirement and `WWW-Authenticate` | `hex/auth` |
+| `hex/auth/basic` | Stateless HTTP Basic guard with TLS requirement and `WWW-Authenticate` | `hex/auth`, `hex/log` |
 | `hex/auth/file` | htpasswd `user:hash` loader/provider (Argon2id + bcrypt) | `hex/auth`, `hex/hash`, `x/crypto/bcrypt` |
 | `hex/auth/provider` | Embedded `auth.toml`/`auth.cue`, guard/provider selection, lifecycle, container bindings | the adapters, `hex/config`, `hex/session/provider` |
 
@@ -304,9 +304,12 @@ principal, policies see anonymous and deny. Restrict exposed actions with
 `Options.Actions`/`WithoutCRUD` on projections that should not call resource
 actions without a controller guard.
 
-`hex/auth` does no HTTP work itself; guards and `Require`/`Can` HTTP middleware
-adapters wrap these checks and `Require` with the shared error boundary. See
-[[Session]], [[CSRF]], and [[HTTP server]] for the surrounding security stack.
+`hex/auth` does no HTTP work itself; guards set the `auth.Principal` and the
+shared log principal correlation (so one boundary error report carries the
+actor ID without exposing it publicly), while HTTP middleware adapters wrap
+`Require`/`Can` checks with the shared error boundary. See [[Session]],
+[[CSRF]], [[HTTP server]], and [[Threat model and security checklist]] for the
+surrounding security stack.
 
 ## Test policies without a database
 
@@ -581,11 +584,11 @@ code is editable and wired through the usual `// hex:*` markers:
   `hex/crypt/provider`, `hex/auth/provider` with the generated repository
   factory, binds an example typed `Authorizer` (`profile.view`,
   `users.manage`, collection/resource user abilities) under `"authz"`, and
-  mounts session loading, authorizer context, and (for the session guard)
-  `hex/web/csrf` globally, with `/login`/`/logout` optional auth and `/me`
-  required auth. Global CSRF middleware exempts safe methods and bearer
-  requests, sets the optional `__Host-XSRF-TOKEN` cookie on rendered pages,
-  and rotates/clears the token through the session hooks.
+  mounts authorizer context plus session loading → optional session guard
+  (Principal/user) → `hex/web/csrf` → route guards. `/login`/`/logout` run
+  optional auth and `/me` requires auth. Global CSRF middleware exempts safe
+  methods and bearer requests, sets the optional `__Host-XSRF-TOKEN` cookie on
+  rendered pages, and rotates/clears the token through the session hooks.
 - `app/controller/auth.go` — `POST /login`, `POST /logout`, and `GET /me`
   only (no self-registration, change-password, or reset UI). Responses return
   only `id` and `email`; password hashes and role claims never appear.
@@ -665,3 +668,9 @@ provider or a Boot-time `Factory`; `hex/auth` and the guards are unchanged.
   an account exists in throttled or invalid-credential responses.
 - Never add a global mutable authorizer or `AuthRoles()` interface; install a
   built `Authorizer` in context and use provider role/attribute claims.
+- Resource abilities are deferred by the model dispatcher; restrict
+  `Options.Actions`/`WithoutCRUD` on Lua, MCP, or CLI projections that cannot
+  load resources and enforce ownership in custom handlers.
+
+For the full threat model, trust boundaries, residual risks, and deferred
+features, see [[Threat model and security checklist]].

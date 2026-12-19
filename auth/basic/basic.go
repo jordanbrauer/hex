@@ -7,6 +7,9 @@
 // stateless: it creates no session, writes no cookies, and does not use CSRF.
 // Missing, malformed, or invalid credentials return the canonical unauthorized
 // error (401) with a WWW-Authenticate: Basic realm="..." challenge.
+// Authenticated principals attach log principal correlation for the shared
+// error boundary, so one report carries the actor ID without exposing it in
+// public payloads.
 //
 // HTTP Basic sends credentials with every request, so TLS is required by
 // default: requests without TLS are rejected with the same generic 401 and
@@ -205,6 +208,7 @@ func (g *Guard[T]) authenticate(c *echo.Context) error {
 	}
 
 	ctx := auth.WithPrincipal(req.Context(), principal)
+	ctx = log.WithPrincipal(ctx, principal.ID)
 	ctx = auth.WithUser(ctx, user)
 	c.SetRequest(req.WithContext(ctx))
 

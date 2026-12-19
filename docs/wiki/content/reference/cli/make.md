@@ -40,6 +40,7 @@ error: go.mod not found (are you inside a hex project?)
 | `hex make controller` | `<name>` | `app/controller/<pkg>.go` | `// hex:routes` in `app/provider/routes.go` |
 | `hex make command` | `<name>` | `app/command/<name>.go` | `// hex:commands` in `app/command/root.go` |
 | `hex make command --group` | `<name>` | `app/command/<group>/<name>.go` plus the group's `root.go` | `// hex:commands:<group>`, then `// hex:commands` |
+| `hex make auth` | — | auth-safe `domain/user` model, SQL auth repository, `/login`/`/logout`/`/me` controller and routes, `config/auth.toml`, `user create` CLI, key command mount, idempotent `users`/`sessions` migrations | `// hex:providers`, `// hex:commands`, `// hex:models`, `// hex:auth-forms` (frontend) |
 | `hex make migration` | `<name>` | `database/migrations/<timestamp>_<name>.{up,down}.sql` | nothing |
 | `hex make frontend` | — | the frontend stack (see below) | `// hex:providers` in `app/boot.go` |
 | `hex make docs` | — | `docs/wiki/{content,theme,resources,package.json,vite.config.js}` plus a README | a managed `docs-*` recipe block in `justfile`, and the docs outputs in `.gitignore` |
@@ -404,6 +405,64 @@ hex make command delete --group user
 > ```
 >
 > Run it without `--dry-run` first, then preview later subcommands.
+
+## Adding authentication
+
+```text
+hex make auth [flags]
+
+--guard string     auth guard: session, basic, or file (default "session")
+--roles            add a simple roles claim column to the generated User model
+--dialect string   sqlite or postgres (default detected from config)
+```
+
+`hex make auth` adds app-owned password authentication to an existing web app
+using the same generator engine and marker wiring as the other commands. It
+preflights conflicts and markers before writing:
+
+- `domain/user/user.go` — a real `hex/model` `User` with unique `email`,
+  `password_hash` hidden from every public surface/serializer
+  (`httpx:"-" lua:"-" cli:"-" json:"-" yaml:"-" toml:"-"`), and readonly
+  timestamps. `--roles` adds a hidden JSON/text `roles` claim column; no
+  normalized RBAC tables are generated.
+- `app/provider/models.go` (created or wired above `// hex:models`) registers the
+  User with `model.WithoutDefaultActions()` so no `/users` routes, MCP tools,
+  Lua actions, or CLI model commands are exposed by default.
+- `infrastructure/<dialect>/user_auth_repository.go` — a SQL adapter over
+  `database/sql` and `hex/hash` implementing `auth.UserProvider[user.User]`
+  and `auth.PasswordProvider[user.User]` (`FindByID`, `Authenticate`,
+  `SetPasswordHash`) plus `Create`; invalid credentials are generic and
+  unknown accounts run a dummy Argon2id verification.
+- `database/migrations/` gains one `create_users` pair and, when a database is
+  configured, one `create_sessions` pair; reruns keep existing migrations.
+- `app/provider/auth.go` wires `hex/auth/provider`, `hex/session/provider`, and
+  `hex/crypt/provider` with the repository factory and an example typed
+  `Authorizer` bound as `"authz"`. For the session guard, global middleware runs
+  session load → optional session guard (Principal/user) → `hex/web/csrf` →
+  route guard; `/login` and `/logout` use optional auth and `/me` requires auth.
+- `app/controller/auth.go` exposes only `POST /login`, `POST /logout`, and
+  `GET /me`, returning only `id` and `email` — no self-registration,
+  change-password, or reset UI.
+- `config/auth.toml` holds the guard/provider and login throttle settings;
+  config defaults are wired into `app/provider/config.go`.
+- `app/command/user/create.go` provides `myapp user create --email ...`, reading
+  the password from stdin, `--password-stdin`, or a hidden prompt and hashing it
+  with `hex/hash`; passwords are never accepted as arguments.
+- `app/command/root.go` mounts the user command and
+  `cryptprovider.KeyCommand()`, giving the app `myapp key generate`.
+- With `--guard file`, `config/users.htpasswd` is generated with mode `0600` and
+  an Argon2id entry (the one-time password is printed by the generator), is
+  added to `.gitignore`, and works with `--db none` using the local file session
+  store. `--guard basic` is stateless HTTP Basic over the SQL repository and
+  requires a database; both basic and file guards enforce TLS by default.
+- When a frontend is present, layouts already carry the CSRF meta tag and the
+  home page gains `/login` and `/logout` forms with hidden `_csrf` fields above
+  the `hex:auth-forms` marker, plus the JS/TS HTMX/fetch/XSRF helper.
+
+`--dry-run` previews actions and `--format json` emits the shared action
+envelope. See [[Authorize requests with auth]], [[Auth]], and
+[[Threat model and security checklist]] for provider ports, custom providers,
+CSRF contracts, and residual risks.
 
 ## Making a migration
 

@@ -265,6 +265,21 @@ Runnable example apps under [`examples/`](./examples):
   — the Model/action/repository reference, plus the
   [`Build a model-first app`](./docs/wiki/content/guides/model-first-app.md)
   guide and the model HTTP/OpenAPI, Lua, CLI, and MCP projection references.
+- [`docs/wiki/content/guides/authentication.md`](./docs/wiki/content/guides/authentication.md)
+  — the auth/security guide: principals, provider ports, session/Basic guards,
+  htpasswd files, login throttle, typed collection/resource abilities, CSRF,
+  and the generated auth scaffold; references are under
+  [`docs/wiki/content/reference/`](./docs/wiki/content/reference/)
+  (`auth`, `session`, `csrf`, `crypt`, `model/authz`, `web`).
+- [`docs/wiki/content/operations/threat-model.md`](./docs/wiki/content/operations/threat-model.md)
+  — the auth/security threat model: protected assets, trust boundaries,
+  implemented controls, residual risks, deferred features, and the security
+  checklist for session/CSRF/auth/authz/crypt/HTTP boundaries.
+- [`docs/wiki/content/guides/sessions.md`](./docs/wiki/content/guides/sessions.md)
+  and
+  [`docs/wiki/content/guides/secrets-and-app-keys.md`](./docs/wiki/content/guides/secrets-and-app-keys.md)
+  — server-side session stores/rotation and AEAD keyring/key generation
+  walkthroughs.
 - [`docs/wiki/content/guides/error-handling.md`](./docs/wiki/content/guides/error-handling.md)
   — the error-handling guide: domain errors, attrs/templates, envelope and
   visibility, custom HTTP mapping/renderer/reporter, Lua `require("errors")`,

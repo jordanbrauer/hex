@@ -214,7 +214,10 @@ emits one structured `hex/log` record and records once through `hex/telemetry`
 (`telemetry.RecordError`): bounded span attributes/event plus the bounded
 `hex.errors` metric. `log.NewErrorReport(ctx, err)` builds the report from any
 error and captures trace/span/principal correlation from `ctx`;
-`log.WithPrincipal(ctx, id)` attaches a local principal for correlation.
+`log.WithPrincipal(ctx, id)` attaches a local principal for correlation; the
+`hex/auth/http` and `hex/auth/basic` guards attach the authenticated Principal
+ID automatically, and `log.PrincipalFromContext(ctx)` reads it back without
+exposing it in public payloads.
 
 Stable log fields are `error.code`, `error.kind`, `error.message`,
 `error.retryable`, `error.operation`, `error.model`, `error.action`,

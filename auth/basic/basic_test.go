@@ -16,6 +16,7 @@ import (
 	"github.com/jordanbrauer/hex/auth"
 	"github.com/jordanbrauer/hex/auth/basic"
 	"github.com/jordanbrauer/hex/errors"
+	"github.com/jordanbrauer/hex/log"
 	"github.com/jordanbrauer/hex/web"
 )
 
@@ -114,6 +115,10 @@ func TestGuard_validCredentialsOverTLSSetPrincipalUserAndNoCookies(t *testing.T)
 		user, ok := auth.User[testUser](ctx)
 		if !ok || user.ID != "u-1" || user.Email != "alice@example.com" {
 			return fmt.Errorf("typed user missing from context")
+		}
+
+		if got := log.PrincipalFromContext(ctx); got != "u-1" {
+			return fmt.Errorf("log principal correlation = %q, want u-1", got)
 		}
 
 		return c.String(http.StatusOK, principal.ID)

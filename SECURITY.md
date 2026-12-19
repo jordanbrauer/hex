@@ -40,6 +40,19 @@ Out of scope:
 - Vulnerabilities in applications *built with* hex that stem from
   application code, not the framework
 
+### Auth and security model
+
+The framework's auth/security foundation (session and Basic guards, htpasswd
+files, typed authorization, hybrid CSRF, secure cookie defaults, CORS/security
+headers, AEAD keyring/key generation, canonical auth errors) is documented in
+the public [threat model and security checklist](docs/wiki/content/operations/threat-model.md)
+and ADR-0037 (`docs/adr/0037-auth-sessions-guards-and-typed-authorization.md`).
+Applications own their users, migrations, role claims, login UX, and
+authorization policies; generated auth code is editable application source.
+Deferred features are listed in that threat model (optional RBAC/Casbin,
+JWT/OAuth/API-key guards, registration/password reset/2FA/remember, crypt
+Lua/CLI encrypt helpers, and actor/queue principal propagation).
+
 ### Lua plugins (`.hex/command/`)
 
 Lua, Teal, and Fennel plugins discovered under `.hex/command/` are

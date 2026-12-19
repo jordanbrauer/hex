@@ -729,9 +729,13 @@ vary per run.
 
 ## Draw the security boundaries
 
-hex gives you mechanisms, not a security blanket. The framework does not
-authenticate users, does not decide who may call a route, and does not sandbox
-Lua. Each boundary below is something you configure or accept explicitly.
+hex gives you mechanisms, not a security blanket. The framework ships session
+and Basic authentication, htpasswd users, typed authorization, hybrid CSRF,
+secure cookie defaults, CORS/security headers, and AEAD encryption/key
+rotation, but your app owns its users, login UX, role/claim source, and
+authorization rules. The framework does not sandbox Lua. Each boundary below
+is something you configure or accept explicitly; the full threat model,
+residual risks, and checklist are in [[Threat model and security checklist]].
 
 ### Configuration and secrets
 
@@ -752,7 +756,13 @@ the baseline security headers, and the shared error boundary by default. CORS
 and compression are opt-in. The recommended order for application middleware
 is `panic recovery → request ID/logger → security headers → CORS/preflight →
 session → auth guard → CSRF → authz → handler`; install session/auth/CSRF
-through the provider or `Echo().Use` after the built-in stack.
+through the provider or `Echo().Use` after the built-in stack. The generated
+session-auth app wires `hex/session/http`, the optional session guard, and
+`hex/web/csrf` globally in that order, with `/me` behind the required guard
+and route `Can` guards after CSRF. Session cookies default to `Secure`,
+`HttpOnly`, and `SameSite=Lax`; CSRF failures return canonical `csrf.invalid`
+(403 by default, or 419 via `csrf.ErrorMapping`); see [[Session]], [[CSRF]],
+and [[Authorize requests with auth]].
 
 The baseline security headers set `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: strict-origin-when-cross-origin`, and
@@ -823,6 +833,10 @@ ok
 CSP is configurable and empty by default; set `ContentSecurityPolicy` or
 `server.security_headers.content_security_policy` when the app has a policy.
 HSTS only makes sense on HTTPS, behind a TLS-terminating proxy you trust.
+CORS is opt-in and explicit-origin on purpose: `ValidateCORSConfig` rejects
+wildcard origins combined with credentials or explicit origins, and preflight
+requests short-circuit before session/auth/CSRF. Never enable a custom
+`UnsafeAllowOriginFunc` that reflects `*` with credentials.
 
 Compression is opt-in through `web.Options{Compression: true}` when you
 construct the server. It is streaming-safe and deliberately does not pre-set
@@ -846,9 +860,20 @@ eviction.
 
 ### Authorization
 
-`hex/policy` is Casbin behind a thin wrapper. The provider builds an
-`*Enforcer` from the model and adapter your factory supplies (usually embedded
-files), and authorization is a call in your handler or middleware:
+hex has two authorization layers. Application authorization is typed Go policy
+in `hex/auth`: build one immutable `Authorizer` from collection, resource, and
+named abilities, install it in request context, and return canonical 401/403
+with safe metadata. `hex/model/authz` wires those abilities into the model
+dispatcher policy seam: collection/named abilities are checked there, while
+resource ownership abilities are deferred to resource-loading route guards or
+controllers (`authhttp.Can`) so missing records are 404 before denied
+ownership is 403. Missing abilities, missing resource types, and a missing
+Authorizer all deny; public actions must be explicit with `auth.Allow()`. See
+[[Auth]], [[Model authorization]], and [[Authorize requests with auth]].
+
+`hex/policy` is the optional dynamic RBAC/Casbin wrapper for rule engines. The
+provider builds an `*Enforcer` from the model and adapter your factory supplies
+(usually embedded files), and a handler or middleware calls it:
 
 ```go
 allowed, err := enf.Enforce(user.ID, c.Request().URL.Path, c.Request().Method)
@@ -875,12 +900,13 @@ Three rules keep that call honest:
   shipped baseline. A file adapter's `AddPolicy` changes memory only until an
   explicit `SavePolicy`, which is easy to lose across a restart.
 
-There is no authentication in hex. Sessions, tokens, and password flows are the
-application's job, and they must establish the subject before policy runs. A
-future framework-level authorization core — principals, object names, a registry,
-and boundary enforcement — is still **proposed**, not shipped; do not build
-against a principal type or authorization registry that does not exist yet.
-[[Policy]] is the exact surface.
+Authentication is separate from both layers: session guards
+(`hex/auth/http`), HTTP Basic (`hex/auth/basic`), and htpasswd files
+(`hex/auth/file`) establish the `auth.Principal` and typed application user
+before policy runs. Default roles are provider/IdP claims in
+`Principal.Roles`; no role tables are generated. Dynamic Casbin-backed
+RBAC (`hex/auth/rbac`) is an optional later slice, not a prerequisite for
+typed authorization. [[Policy]] is the exact surface for the Casbin engine.
 
 ### Lua plugins and the REPL
 
@@ -946,8 +972,18 @@ people who already have production database credentials. See [[REPL]] and
   `hex.errors` labels; public payloads carry no cause, stack, or internal
   attributes.
 - [ ] Security headers are installed (or deliberately supplied by the proxy),
-  CORS is narrowed, rate limits are keyed by a trusted identity, and every
-  mutating route enforces policy.
+  CORS is explicit-origin (never `*` with credentials), rate limits are keyed
+  by a trusted identity, and every mutating route enforces policy.
+- [ ] Auth session cookies are `Secure`/`HttpOnly`/`SameSite=Lax`, login
+  rotates the session, logout destroys it, and cookie mutations (including
+  login/logout) run behind `hex/web/csrf`.
+- [ ] The default login throttle is enabled (or replaced by a shared/gateway
+  limit), invalid credentials are generic, and Basic requires TLS.
+- [ ] `HEX_APP_KEY`/`HEX_APP_KEY_PREVIOUS` come from the environment or secret
+  manager, keys are rotated by version ID, and generated `User` CRUD/projections
+  stay disabled unless deliberately exposed.
+- [ ] The threat model checklist in [[Threat model and security checklist]] has
+  been reviewed for custom providers, projections, and admin surfaces.
 - [ ] No REPL, plugin runner, or admin route is reachable over the network;
   `.hex/command` plugins and the admin surface are reviewed like code.
 - [ ] `go vet ./...` and `go test -race ./...` pass; a scaffolded app's
@@ -1000,6 +1036,13 @@ people who already have production database credentials. See [[REPL]] and
   attributes, and failure modes.
 - [[Logging]] — levels, handlers, `Fatal` semantics, and the correlation
   option's limits.
+- [[Threat model and security checklist]] — protected assets, trust
+  boundaries, auth/session/CSRF/crypto controls, residual risks, and deferred
+  features.
+- [[Authorize requests with auth]] and [[Auth]] — principals, providers,
+  guards, login throttle, and typed authorization.
+- [[Session]], [[CSRF]], and [[Crypt]] — cookie sessions, hybrid CSRF, and
+  keyring encryption/rotation.
 - [[Policy]] — Casbin models, adapters, `Enforce`, roles, and the read-only Lua
   module.
 - [[HTTP server]] — the middleware order, readiness details, compression rules,

@@ -353,7 +353,11 @@ resolve model/action -> coerce input -> validate -> policy check
   `AfterCommit`/`AfterRollback`.
 - `WithPolicy` attaches an authorization seam called after validation and before
   the transaction; `PolicyRequest` carries model, action, kind, and input but no
-  principal. Principal/auth enforcement remains separate.
+  principal. Principal/auth enforcement stays separate: install a
+  `hex/auth` `Authorizer` in context and use `hex/model/authz` to map model
+  actions to collection/named abilities, with resource ownership checked by
+  resource-loading controllers or `authhttp.Can` guards. See
+  [[Model authorization]] and [[Auth]].
 - `*model.Error` wraps `hex/errors`, carries `Model()`, `Action()`, `Fields()`,
   and `Data()`, and maps consistently to each surface's error shape.
 

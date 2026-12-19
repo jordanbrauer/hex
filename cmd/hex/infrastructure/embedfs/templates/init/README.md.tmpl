@@ -45,10 +45,11 @@ printf 'secret\n' | go run . user create --email alice@example.com --password-st
 go run . key generate --write .env
 ```
 
-The generated session app mounts `hex/web/csrf` for cookie-authenticated
-mutations. Views can call `csrfToken` (meta tag) and `csrfField` (hidden
-`_csrf` input); they render empty/no-op values when a session is not
-configured. {{ if .HasFrontend }}The layout renders the meta tag, home includes
+The generated session app mounts `hex/web/csrf` globally after session load
+and the optional auth guard, before route guards, so cookie-authenticated
+mutations (including login/logout) are protected. Views can call `csrfToken`
+(meta tag) and `csrfField` (hidden `_csrf` input); they render empty/no-op
+values when a session is not configured. {{ if .HasFrontend }}The layout renders the meta tag, home includes
 login/logout forms with hidden fields, and `web/resources/js/csrf.{{ if .FrontendTS }}ts{{ else }}js{{ end }}`
 reads the token at runtime and sends `X-CSRF-Token` (or the optional
 `__Host-XSRF-TOKEN` cookie as `X-XSRF-TOKEN`) on HTMX/fetch mutations without

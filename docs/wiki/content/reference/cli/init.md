@@ -74,6 +74,9 @@ success banner is suppressed by `--format json` and by `--dry-run`.
 | `--interactivity` | `alpine-htmx` | Frontend client stack. Only `alpine-htmx` is supported today. |
 | `--templating` | `gohtml` | View engine: `gohtml` (Go `html/template`) or `jade` (Pug/Jade via `hex/view/jade`). |
 | `--testing` | `vitest` | Frontend test runner. Only `vitest` is supported today. |
+| `--auth` | `false` | Scaffold password authentication (implies `--web`): auth-safe User model, auth repository, session login/logout/me, `user create` CLI, key command mount, and migrations. |
+| `--guard` | `session` | Auth guard used with `--auth`: `session`, `basic`, or `file`. `session`/`basic` require a database; `file` runs without one using `config/users.htpasswd`. |
+| `--roles` | `false` | Add a simple hidden `roles` claim column to the generated User model (used with `--auth`; no normalized RBAC tables). |
 | `--editorconfig` | `true` | Write `.editorconfig`; opt out with `--editorconfig=false`. |
 | `--lint` | `true` | Write `.golangci.yml`; opt out with `--lint=false`. |
 | `--goreleaser` | `true` | Write `.goreleaser.yaml`; opt out with `--goreleaser=false`. |
@@ -84,8 +87,9 @@ success banner is suppressed by `--format json` and by `--dry-run`.
 | `--format` | `text` | `text` or `json`. |
 
 Values are validated before anything is written. An unknown `--db`, `--queue`,
-`--telemetry`, `--ai`, `--frontend`, or `--templating` value, and a frontend
-without `--web`, fail with `error: ...` and exit 1:
+`--telemetry`, `--ai`, `--frontend`, `--templating`, or `--guard` value, a
+frontend without `--web`, `--roles` without `--auth`, or a non-default
+`--guard basic|file` without `--auth` fail with `error: ...` and exit 1:
 
 ```bash
 hex init bad --frontend js --yes
@@ -106,7 +110,8 @@ toggled on, and what you leave selected in a multi-select wins over the flag.
 | Go module path | input | the flag default |
 | Binary name | input | the project name |
 | Database dialect | select | SQLite, Postgres, None |
-| Framework components | multi-select | cache, cron, web, queue, telemetry, policy, i18n, featureflag, ai, frontend-js, frontend-ts |
+| Framework components | multi-select | cache, cron, web, queue, telemetry, policy, i18n, featureflag, ai, auth, frontend-js, frontend-ts |
+| Auth guard | select | session, basic, file (applied when auth is selected) |
 | Frontend: styling | select | tailwind |
 | Frontend: interactivity | select | alpine + htmx |
 | Frontend: templating | select | Go `html/template`, Pug/Jade |
@@ -158,6 +163,7 @@ its config:
 | `--policy` | `app/provider/policy.go`, `policy/rbac_model.conf`, `policy/rbac_policy.csv`, `policy/policy.go` |
 | `--i18n` | `app/provider/i18n.go`, `locales/en/LC_MESSAGES/messages.po`, `locales/locales.go` |
 | `--featureflag` | `app/provider/featureflag.go`, `flags/flags.yaml`, `flags/flags.go` |
+| `--auth` | `domain/user/user.go`, `infrastructure/<dialect>/user_auth_repository.go`, `app/provider/auth.go`, `app/controller/auth.go`, `config/auth.toml`, `app/command/user/{root,create}.go`, `users`/`sessions` migrations (plus `config/users.htpasswd` and `.gitignore` entry for `--guard file`) |
 
 `--frontend js` adds a no-build stack collocated under `web/`:
 `web/package.json`, `web/biome.json`, `web/vitest.config.js`,
@@ -170,6 +176,23 @@ its config:
 later `just build-fe` writes `dist/web`. The generated `web/views/views.go`
 uses `//go:embed all:*`, so templates and optional `.lua`/`.tl`/`.fnl`
 template scripts at any depth are embedded.
+
+`--auth` reuses the same auth generator as [[hex make|`hex make auth`]], wiring
+app-owned auth code through the `// hex:providers`, `// hex:commands`,
+`// hex:models`, and (with a frontend) `// hex:auth-forms` markers. The
+generated `User` model hides `password_hash` and optional `roles` from HTTP,
+Lua, CLI, and JSON/YAML/TOML serialization and disables default CRUD actions;
+`/login`, `/logout`, and `/me` are the only auth routes (no registration,
+change-password, or reset UI), and `myapp user create` plus
+`myapp key generate` are mounted by default. The session guard mounts
+`hex/web/csrf` globally after session load and the optional auth guard, before
+route guards; with `--frontend js|ts`, layouts include the CSRF meta tag, the
+home page gains login/logout forms with hidden `_csrf` fields, and
+`web/resources/js/csrf.*` ships the HTMX/fetch/XSRF helper. `--roles` adds a
+simple hidden claim column only; dynamic RBAC/Casbin is a separate later
+slice. See [[Authorize requests with auth]], [[Auth]], and
+[[Threat model and security checklist]] for flows, flags, guards, and residual
+risks.
 
 `--templating jade` keeps the same `web/` layout and asset contract but swaps
 the starter `.gotmpl` files for `web/views/layouts/main.pug`,

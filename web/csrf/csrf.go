@@ -150,6 +150,7 @@ type requestState struct {
 	middleware     *Middleware
 	startSessionID string
 	startToken     string
+	hadXSRFCookie  bool
 }
 
 func stateFromEcho(c *echo.Context) *requestState {
@@ -183,6 +184,7 @@ func (m *Middleware) Handler() echo.MiddlewareFunc {
 				middleware:     m,
 				startSessionID: startID,
 				startToken:     startToken,
+				hadXSRFCookie:  requestHasCookie(req, m.opts.XSRFCookieName),
 			}
 
 			c.SetRequest(req.WithContext(context.WithValue(req.Context(), contextKey{}, state)))
@@ -193,6 +195,13 @@ func (m *Middleware) Handler() echo.MiddlewareFunc {
 			_ = sessionhttp.AddDestroyHook(c, func(_ context.Context, sess *session.Session) error {
 				return m.clearSessionToken(c, sess)
 			})
+
+			// Expire a stale XSRF cookie before the handler commits a response
+			// when no server-side session backs it (for example a stale session
+			// cleared by the auth guard before CSRF ran).
+			if m.opts.XSRFCookie && startID == "" && state.hadXSRFCookie {
+				m.expireXSRFCookie(c)
+			}
 
 			if m.requiresToken(c) {
 				if err := m.validate(c); err != nil {
@@ -356,6 +365,20 @@ func (m *Middleware) requiresToken(c *echo.Context) bool {
 	}
 
 	return true
+}
+
+func requestHasCookie(req *http.Request, name string) bool {
+	if req == nil || name == "" {
+		return false
+	}
+
+	for _, cookie := range req.Cookies() {
+		if cookie.Name == name {
+			return true
+		}
+	}
+
+	return false
 }
 
 func hasBearerToken(req *http.Request) bool {

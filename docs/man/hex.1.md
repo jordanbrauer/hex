@@ -285,7 +285,9 @@ Emits app-owned auth code using the generator engine and markers:
   `hex/crypt/provider`, the generated repository factory, an example
   `Authorizer` with typed abilities, and `/login`, `/logout`, `/me` routes
   with session-load, auth-guard, and authorizer middleware. With the session
-  guard it mounts `hex/web/csrf` globally (safe/bearer exempt) so rendered
+  guard, global middleware runs session load → optional auth guard (Principal
+  and user) → CSRF → route guard; it mounts `hex/web/csrf` globally (safe/bearer
+  exempt) so rendered
   pages set the XSRF cookie and all cookie-authenticated mutations, including
   login/logout, require a token.
 - With a generated frontend (`--templating`/`--frontend` or `hex make

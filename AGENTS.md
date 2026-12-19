@@ -94,6 +94,20 @@ The full wrapper table and dependency policy live in
 `.agents/skills/add-hex-package/references/wrapped-libraries.md` —
 update it when adding a wrapper.
 
+### Auth and security
+
+Hex auth/security follows ADR-0037 and the threat model at
+`docs/wiki/content/operations/threat-model.md`: `hex/auth`, `hex/session`, and
+`hex/crypt` cores stay transport/model/provider-free; guards/adapters live in
+subpackages and set `Principal` plus log principal correlation; middleware order
+is session → auth guard → CSRF → authz; invalid credentials are generic; CSRF
+uses the session-bound token (optional `__Host-XSRF-TOKEN` is never trusted
+alone); authz is typed Go policy with default deny and 404-before-403
+resource loading (no HRN/registry); secrets, hashes, tokens, and keys never
+appear in public errors or logs. Deferred features (optional RBAC/Casbin,
+JWT/OAuth/API-key, password reset/2FA/registration UI, crypt Lua/CLI encrypt,
+actor/queue propagation) stay behind the same seams.
+
 ### Model layer
 
 Hex is model-first (ADR-0029). The public term is **Model** — never "resource"

@@ -145,6 +145,14 @@ _Avoid_: Auth token, cookie (the cookie carries the session ID), user (auth iden
 The persistence driver behind `hex/session` (`file` for local/demo, `sql` over `hex/db` when a database is configured). Drivers persist a hash of the session ID alongside the encoded payload and timestamps; stores provide Create/Load/Save/Destroy/GC. `hex/session/provider` selects one at Boot. No shipped memory driver.
 _Avoid_: Cache backend, repository (that's domain persistence), adapter (generic).
 
+**CSRF** (web):
+Laravel-hybrid cross-site request forgery protection in `hex/web/csrf`: a crypto-random token stored in the server-side Session is the canonical source, rendered as `csrfToken`/`csrfField` (meta tag and hidden `_csrf`) and accepted via `X-CSRF-Token`, `_csrf`, or `X-XSRF-TOKEN`. The optional JS-readable `__Host-XSRF-TOKEN` cookie mirrors the session token and is never trusted alone; tokens rotate on login, clear on logout, and failures map to canonical `csrf.invalid` (403/419). Safe methods and bearer requests without an active session are exempt.
+_Avoid_: XSRF cookie (it is only a mirror), CSRF token in a static asset, session token (the CSRF token is separate from the session ID).
+
+**User provider** / **Password provider** (auth):
+The application-owned identity ports in `hex/auth`: `UserProvider[T]` supplies `FindByID`, and `PasswordProvider[T]` adds `Authenticate` and `SetPasswordHash`. Providers map application records or IdP claims into `(*T, Principal)`; guards and middleware depend on the ports, not on a framework user table or `AuthRoles()` interface.
+_Avoid_: User repository (that is domain persistence), auth adapter (the provider implements the port), Auth facade.
+
 **Principal** (auth):
 The framework identity carried in request context: `ID`, `Kind` (`user`/`service`/`system`/`anonymous`), `Roles` claims, and cheap `Attributes`. Policies, audit, and error correlation read the principal without a database query; it pairs with the application's typed user record loaded by a guard/provider (`auth.User[T](ctx)`), never an `AuthRoles()` interface. Distinct from the application user and from error-report principal correlation strings.
 _Avoid_: User (that is the application record), token, session.
@@ -154,7 +162,7 @@ The immutable, concurrency-safe policy registry built with `auth.NewAuthorizer` 
 _Avoid_: Gate, guard (a guard authenticates; the Authorizer authorizes), policy engine (that is `hex/policy`/Casbin).
 
 **Guard** (auth):
-An HTTP authentication adapter that verifies credentials and binds the framework `Principal` plus the application's typed user into request context. Session guards use `hex/auth/http` over `hex/session` + `hex/session/http` and rotate/destroy sessions on login/logout; HTTP Basic guards use `hex/auth/basic` with TLS defaults and `WWW-Authenticate` challenges; htpasswd credentials come from `hex/auth/file`. Guards authenticate (401); the `Authorizer` authorizes (403).
+An HTTP authentication adapter that verifies credentials and binds the framework `Principal` plus the application's typed user into request context, and attaches the Principal ID to log/error-report correlation. Session guards use `hex/auth/http` over `hex/session` + `hex/session/http` and rotate/destroy sessions on login/logout; HTTP Basic guards use `hex/auth/basic` with TLS defaults and `WWW-Authenticate` challenges; htpasswd credentials come from `hex/auth/file`. Guards authenticate (401); the `Authorizer` authorizes (403). Default login throttling uses `hex/ratelimit` inside the session guard, not auth core.
 _Avoid_: Gate, Authorizer (a guard authenticates; the Authorizer authorizes), login handler.
 
 **Ability** (auth):

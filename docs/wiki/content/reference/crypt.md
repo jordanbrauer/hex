@@ -8,7 +8,7 @@ infobox:
   package: "`hex/crypt`"
   provider: "`hex/crypt/provider`"
   config: "`crypt.key`, `crypt.previous`, `HEX_APP_KEY`, `HEX_APP_KEY_PREVIOUS` ([[Configuration]])"
-  related: "[[Crypt and app keys]], [[Configuration]], [[Providers]], [[Errors]]"
+  related: "[[Encrypt data and manage app keys]], [[Configuration]], [[Providers]], [[Errors]]"
 ---
 
 # Crypt
@@ -266,7 +266,8 @@ always writes the current key ID into the envelope.
   what you need and avoid treating ciphertext as opaque for untrusted size
   limits.
 
-See [[Crypt and app keys]] for an end-to-end setup and rotation walkthrough,
-[[Configuration]] for config layering, and
+See [[Encrypt data and manage app keys]] for an end-to-end setup and rotation
+walkthrough, [[Threat model and security checklist]] for key/secrets threats
+and residual risks, [[Configuration]] for config layering, and
 [ADR-0037](../../../../docs/adr/0037-auth-sessions-guards-and-typed-authorization.md)
 for the auth/security direction.

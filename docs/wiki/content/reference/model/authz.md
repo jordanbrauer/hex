@@ -197,4 +197,5 @@ the dispatcher and projected consistently:
   `model/authz_conformance_test.go`,
   `model/authz_http_conformance_test.go`
 - Related: [[Model]], [[Auth]], [[Model HTTP and OpenAPI]],
-  [[Authorize requests with auth]], [[Errors]]
+  [[Authorize requests with auth]], [[Errors]],
+  [[Threat model and security checklist]]

@@ -280,6 +280,9 @@ cookies, and store/save failures return canonical `session.http.*` /
 `session.*` errors. The limits default to 8192 header bytes, 256 value bytes,
 and 64 cookies and are configurable through `sessionhttp.Options`. The cookie
 carries only the opaque ID; drivers store a SHA-256 hash of the ID at rest.
+`session.CookieConfig.Validate` also accepts a `__Host-` cookie name (for
+example `__Host-hex_session`) when `Secure` is on, `Path` is `/`, and `Domain`
+is empty.
 
 ## Wire CSRF protection
 
@@ -401,3 +404,6 @@ package, never in application code.
   leak whether a session was missing, expired, or corrupt to clients.
 - Use the SQL store when more than one application instance must share
   sessions; the file store is single-host.
+
+See [[Threat model and security checklist]] for the full session, CSRF, and
+auth threat analysis and checklist.
