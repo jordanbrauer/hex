@@ -37,6 +37,7 @@ package web
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -52,8 +53,14 @@ import (
 // (CORS and compression are opt-in; no Disable* switch is set).
 type Options struct {
 	// Address is the listen address (e.g. ":8080", "127.0.0.1:3000").
-	// Defaults to ":8080".
+	// Defaults to ":8080", or to Listener's bound address when Listener is set.
 	Address string
+
+	// Listener, when non-nil, is a pre-bound listener the server serves on
+	// instead of binding Address. Server.Start serves on it and closes it when
+	// the server stops. It removes the close-then-rebind race for callers that
+	// must know the bound address before boot.
+	Listener net.Listener
 
 	// ReadTimeout, WriteTimeout, IdleTimeout configure the underlying
 	// net/http server. Zero uses net/http's default (no timeout).
@@ -146,9 +153,7 @@ type Server struct {
 // instead. The HTTP error boundary (application/problem+json) is always
 // installed; DisableRecover only skips the panic-recovery middleware.
 func New(opts Options) *Server {
-	if opts.Address == "" {
-		opts.Address = ":8080"
-	}
+	opts.Address = listenAddress(opts)
 
 	e := echo.New()
 	s := &Server{
@@ -287,6 +292,20 @@ func (s *Server) errorSnapshot() errorConfig {
 	return s.errorCfg
 }
 
+// listenAddress resolves the server's effective address: a pre-bound
+// listener's address wins, then configured Address, then :8080.
+func listenAddress(opts Options) string {
+	if opts.Listener != nil {
+		return opts.Listener.Addr().String()
+	}
+
+	if opts.Address != "" {
+		return opts.Address
+	}
+
+	return ":8080"
+}
+
 // resolveHealthPath applies our two conventions: "" means default, "-" means
 // disabled, anything else is the exact path.
 func resolveHealthPath(input, fallback string) string {
@@ -317,6 +336,10 @@ func (s *Server) Address() string { return s.opts.Address }
 //	    return err
 //	}
 func (s *Server) Start() error {
+	if s.opts.Listener != nil {
+		return s.httpServer.Serve(s.opts.Listener)
+	}
+
 	return s.httpServer.ListenAndServe()
 }
 

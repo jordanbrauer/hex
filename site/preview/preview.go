@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -40,6 +41,7 @@ import (
 	"github.com/jordanbrauer/hex/site/lua"
 	siteprovider "github.com/jordanbrauer/hex/site/provider"
 	"github.com/jordanbrauer/hex/site/sitecfg"
+	"github.com/jordanbrauer/hex/web"
 	webprovider "github.com/jordanbrauer/hex/web/provider"
 )
 
@@ -53,8 +55,16 @@ type Options struct {
 	// watcher roots.
 	Source fs.FS
 
-	// Addr is the listen address.
+	// Addr is the listen address. Empty defaults to ":8080". When
+	// Listener is set, the actual bound address wins.
 	Addr string
+
+	// Listener, when non-nil, is a pre-bound listener the preview serves on
+	// instead of binding Addr itself. Serve takes ownership and closes it
+	// when it returns. Callers that need the base URL before startup can bind
+	// the listener first and read its address, avoiding a close-then-rebind
+	// race.
+	Listener net.Listener
 
 	// Title overrides the site title (site.toml's title is the
 	// fallback, then the humanized directory name).
@@ -108,6 +118,12 @@ type Options struct {
 // cancelled or the process receives SIGINT or SIGTERM, then shuts the kernel
 // down.
 func Serve(ctx context.Context, opts Options) error {
+	if opts.Listener != nil {
+		defer func() { _ = opts.Listener.Close() }()
+
+		opts.Addr = opts.Listener.Addr().String()
+	}
+
 	profileOpts := sitecfg.ProfileOptions{
 		Dir:         opts.Dir,
 		Source:      opts.Source,
@@ -123,6 +139,23 @@ func Serve(ctx context.Context, opts Options) error {
 	initial, err := sitecfg.ResolveProfile(cloneProfileRegistries(profileOpts))
 	if err != nil {
 		return fmt.Errorf("site preview: %w", err)
+	}
+
+	if opts.Listener == nil {
+		if opts.Addr == "" {
+			opts.Addr = ":8080"
+		}
+
+		listener, listenErr := net.Listen("tcp", opts.Addr)
+		if listenErr != nil {
+			_ = initial.Close()
+
+			return fmt.Errorf("site preview: listen %s: %w", opts.Addr, listenErr)
+		}
+
+		opts.Listener = listener
+		opts.Addr = listener.Addr().String()
+		defer func() { _ = opts.Listener.Close() }()
 	}
 
 	builder := newProfileBuilder(profileOpts, initial)
@@ -290,7 +323,9 @@ func boot(ctx context.Context, opts Options, prof *sitecfg.Profile, siteProvider
 		providers = append(providers, &mcpprovider.Provider{})
 	}
 
-	providers = append(providers, siteProvider, &webprovider.Provider{})
+	providers = append(providers, siteProvider, &webprovider.Provider{
+		ExtraOptions: web.Options{Listener: opts.Listener},
+	})
 
 	// Generated overrides win (highest priority last).
 	sources = append(sources, cfg)

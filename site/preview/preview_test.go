@@ -448,6 +448,52 @@ func TestServe_rejectsMissingContentDirectory(t *testing.T) {
 	}
 }
 
+func TestServe_servesOnAPreboundListener(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("bind listener: %v", err)
+	}
+
+	base, stop := startServe(t, preview.Options{Dir: writeContent(t), Title: "Test Docs", Listener: listener})
+
+	if html := getPage(t, base+"/"); !strings.Contains(html, "Test Docs") {
+		t.Errorf("index page missing title: %.200q", html)
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Serve returned error: %v", err)
+	}
+}
+
+func TestServe_returnsABindErrorPromptlyWhenAddressIsInUse(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("bind occupied listener: %v", err)
+	}
+
+	defer func() { _ = occupied.Close() }()
+
+	content := writeContent(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+
+	go func() {
+		errCh <- preview.Serve(ctx, preview.Options{Dir: content, Addr: occupied.Addr().String()})
+	}()
+
+	select {
+	case err := <-errCh:
+		if err == nil || !strings.Contains(err.Error(), "listen") {
+			t.Fatalf("Serve on occupied address = %v, want listen error", err)
+		}
+	case <-time.After(5 * time.Second):
+		cancel()
+		t.Fatal("Serve on occupied address did not return promptly")
+	}
+}
+
 // copyTree copies a directory tree.
 func copyTree(src, dst string) error {
 	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
@@ -719,7 +765,12 @@ func startServe(t *testing.T, opts preview.Options) (string, func() error) {
 
 	go func() { errCh <- preview.Serve(ctx, opts) }()
 
-	base := "http://" + opts.Addr
+	addr := opts.Addr
+	if opts.Listener != nil {
+		addr = opts.Listener.Addr().String()
+	}
+
+	base := "http://" + addr
 	deadline := time.Now().Add(5 * time.Second)
 
 	for {

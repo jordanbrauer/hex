@@ -242,6 +242,7 @@ func (p *Provider) buildOptions(store *config.Store) web.Options {
 
 	opts := web.Options{
 		Address:          fallback(store.String(ns+".address"), p.ExtraOptions.Address),
+		Listener:         p.ExtraOptions.Listener,
 		ReadTimeout:      firstDuration(store.Duration(ns+".read_timeout"), p.ExtraOptions.ReadTimeout),
 		WriteTimeout:     firstDuration(store.Duration(ns+".write_timeout"), p.ExtraOptions.WriteTimeout),
 		IdleTimeout:      firstDuration(store.Duration(ns+".idle_timeout"), p.ExtraOptions.IdleTimeout),

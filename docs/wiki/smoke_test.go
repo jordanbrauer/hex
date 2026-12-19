@@ -3,6 +3,7 @@ package wiki_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -142,35 +143,23 @@ func smokeHTMXSearch(t *testing.T, driver *chromedp.Driver) {
 func startDocsPreview(t testing.TB) (string, func()) {
 	t.Helper()
 
-	addr := reserveAddr(t)
-	base := "http://" + addr
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("bind docs preview listener: %v", err)
+	}
+
+	base := "http://" + listener.Addr().String()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 
 	go func() {
-		errCh <- preview.Serve(ctx, preview.Options{Dir: "content", Addr: addr})
+		errCh <- preview.Serve(ctx, preview.Options{Dir: "content", Listener: listener})
 	}()
 
-	deadline := time.Now().Add(10 * time.Second)
-
-	for {
-		resp, err := http.Get(base + "/") //nolint:bodyclose,gosec // local preview server started by the test; body closed below
-		if err == nil {
-			_, _ = io.Copy(io.Discard, resp.Body)
-			_ = resp.Body.Close()
-
-			if resp.StatusCode == http.StatusOK {
-				break
-			}
-		}
-
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatalf("docs preview at %s never became ready", base)
-		}
-
-		time.Sleep(25 * time.Millisecond)
+	if err := waitForPreviewReady(base, errCh, 10*time.Second); err != nil {
+		cancel()
+		t.Fatal(err)
 	}
 
 	var once bool
@@ -197,18 +186,56 @@ func startDocsPreview(t testing.TB) (string, func()) {
 	return base, stop
 }
 
-func reserveAddr(t testing.TB) string {
-	t.Helper()
+// waitForPreviewReady polls base until it answers 200, failing immediately
+// with the Serve error when startup exits instead of waiting out the timeout.
+func waitForPreviewReady(base string, serveErr <-chan error, timeout time.Duration) error {
+	client := &http.Client{Timeout: 250 * time.Millisecond}
+	deadline := time.Now().Add(timeout)
 
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("reserve port: %v", err)
+	for {
+		select {
+		case err := <-serveErr:
+			if err != nil {
+				return fmt.Errorf("docs preview at %s failed to start: %w", base, err)
+			}
+
+			return fmt.Errorf("docs preview at %s exited before becoming ready", base)
+		default:
+		}
+
+		if time.Now().After(deadline) {
+			return fmt.Errorf("docs preview at %s never became ready within %s", base, timeout)
+		}
+
+		resp, err := client.Get(base + "/") //nolint:bodyclose,gosec // local preview server started by the test; body closed below
+		if err == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+
+			if resp.StatusCode == http.StatusOK {
+				return nil
+			}
+		}
+
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func TestWaitForPreviewReady_returnsServeErrorPromptly(t *testing.T) {
+	sentinel := errors.New("site preview: listen 127.0.0.1:1234: address already in use")
+	errCh := make(chan error, 1)
+	errCh <- sentinel
+
+	started := time.Now()
+
+	err := waitForPreviewReady("http://127.0.0.1:1", errCh, 10*time.Second)
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("waitForPreviewReady error = %v, want wrapped Serve error", err)
 	}
 
-	addr := l.Addr().String()
-	_ = l.Close()
-
-	return addr
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("waitForPreviewReady took %s, want prompt failure", elapsed)
+	}
 }
 
 func captureFailureArtifacts(t *testing.T, driver *chromedp.Driver) {
