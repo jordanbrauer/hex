@@ -117,10 +117,24 @@ var blueprints = map[string]*generator.Blueprint{
 			{Template: "templates/lua/lua_test.go.tmpl", Target: "{{.Package}}/lua/lua_test.go"},
 		},
 	},
+	"auth": {
+		ID:          "auth",
+		Name:        "Authentication scaffold",
+		Description: "An app-owned auth-safe User model, SQL auth repository, auth provider/routes/controller, CLI user create command, and config.",
+		Files: []generator.FileSpec{
+			{Template: "templates/auth/domain_user.go.tmpl", Target: "domain/user/user.go"},
+			{Template: "templates/auth/auth_repository.go.tmpl", Target: "infrastructure/{{.Dialect}}/user_auth_repository.go"},
+			{Template: "templates/auth/provider_auth.go.tmpl", Target: "app/provider/auth.go"},
+			{Template: "templates/auth/controller_auth.go.tmpl", Target: "app/controller/auth.go"},
+			{Template: "templates/auth/config_auth.toml.tmpl", Target: "config/auth.toml"},
+			{Template: "templates/auth/command_user_root.go.tmpl", Target: "app/command/user/root.go"},
+			{Template: "templates/auth/command_user_create.go.tmpl", Target: "app/command/user/create.go"},
+		},
+	},
 }
 
 // blueprintOrder fixes List's output order.
-var blueprintOrder = []string{"provider", "domain", "model", "adapter", "controller", "command", "migration", "lua"}
+var blueprintOrder = []string{"provider", "domain", "model", "adapter", "controller", "command", "migration", "lua", "auth"}
 
 // Repository implements generator.Repository over the embedded
 // templates tree. The built-in blueprint set is fixed at compile time —

@@ -130,8 +130,23 @@ func renderString(text string, data any) (string, error) {
 }
 
 // RenderFile loads templatePath from the Repository, executes it with
-// data, and writes the result to target.
+// data, and writes the result to target with the default scaffold mode (0644).
 func (s *Service) RenderFile(ctx context.Context, templatePath, target string, data any, opts Options) (Action, error) {
+	return s.RenderFileMode(ctx, templatePath, target, data, 0o644, opts)
+}
+
+// RenderFileMode is RenderFile with an explicit file mode. Generators use it
+// for scaffolded assets whose permissions are part of their contract (for
+// example an htpasswd file that must be 0600). Existing files are still
+// refused unless opts.Force is set and dry-run reports the projected action
+// without touching disk.
+func (s *Service) RenderFileMode(
+	ctx context.Context,
+	templatePath, target string,
+	data any,
+	mode fs.FileMode,
+	opts Options,
+) (Action, error) {
 	source, err := s.repo.Read(ctx, templatePath)
 	if err != nil {
 		return Action{}, fmt.Errorf("read template %s: %w", templatePath, err)
@@ -147,7 +162,7 @@ func (s *Service) RenderFile(ctx context.Context, templatePath, target string, d
 		return Action{}, fmt.Errorf("execute template %s: %w", templatePath, err)
 	}
 
-	return writeFile(target, buf.Bytes(), opts)
+	return writeFileMode(target, buf.Bytes(), mode, opts)
 }
 
 // WriteRaw persists content to target verbatim (no template rendering).
@@ -219,6 +234,13 @@ func (s *Service) PublishAll(srcFS fs.FS, suffix, targetDir string, opts Options
 // because a template carried a stray blank line or an unsorted import
 // group — and a template that does not parse is rejected before it lands.
 func writeFile(target string, content []byte, opts Options) (Action, error) {
+	return writeFileMode(target, content, 0o644, opts)
+}
+
+// writeFileMode is the shared write path for RenderFile and WriteRaw. Go
+// targets are gofmt-formatted before they land; mode is applied on create
+// (0 defaults to 0644). Existing files are refused unless opts.Force is set.
+func writeFileMode(target string, content []byte, mode fs.FileMode, opts Options) (Action, error) {
 	if strings.HasSuffix(target, ".go") {
 		formatted, err := format.Source(content)
 		if err != nil {
@@ -226,6 +248,10 @@ func writeFile(target string, content []byte, opts Options) (Action, error) {
 		}
 
 		content = formatted
+	}
+
+	if mode == 0 {
+		mode = 0o644
 	}
 
 	_, statErr := os.Stat(target)
@@ -250,7 +276,7 @@ func writeFile(target string, content []byte, opts Options) (Action, error) {
 		return Action{}, fmt.Errorf("mkdir %s: %w", filepath.Dir(target), err)
 	}
 
-	if err := os.WriteFile(target, content, 0o644); err != nil { //nolint:gosec // G306: scaffolded sources are user-editable; 0644 is the intended mode
+	if err := os.WriteFile(target, content, mode); err != nil { //nolint:gosec // G306: mode is chosen by the generator contract (0644 sources, 0600 secrets)
 		return Action{}, fmt.Errorf("write %s: %w", target, err)
 	}
 

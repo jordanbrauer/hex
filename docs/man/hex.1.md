@@ -77,6 +77,17 @@ Frontend views default to Go `html/template` (`.gotmpl`). Pass
 `--templating jade` with `--web --frontend` to generate Pug starter views and
 wire the FS-aware Jade compiler into the view provider.
 
+Pass `--auth` to scaffold password authentication (implies `--web`): an
+auth-safe `domain/user` model (hidden `password_hash`, default CRUD actions
+disabled), SQL user repository, `config/auth.toml`, session middleware and
+provider wiring, `/login`, `/logout`, and `/me` routes, an app `user create`
+CLI command, a `myapp key generate` mount, and `users`/`sessions` migrations.
+The generated User model has no roles claim unless `--roles` is passed, which
+adds a simple JSON text `roles` column (no normalized RBAC tables). Choose the
+guard with `--guard session` (default), `--guard basic`, or `--guard file`
+(HTTP Basic backed by a 0600 Argon2id `config/users.htpasswd`; `file` is the
+only guard allowed with `--db none`).
+
 Usage:
 
 ```
@@ -87,6 +98,9 @@ Options:
 
 `--ai` *string*
 :   AI provider: openai, anthropic, none (default "none")
+
+`--auth`
+:   scaffold authentication (auth-safe User model, session login/logout/me, user create CLI)
 
 `--cache`
 :   scaffold a cache provider (memory backend)
@@ -121,6 +135,9 @@ Options:
 `--goreleaser`
 :   scaffold a .goreleaser.yaml release config (default "true")
 
+`--guard` *string*
+:   auth guard: session, basic, or file (used with --auth) (default "session")
+
 `--i18n`
 :   scaffold an i18n (gotext) provider
 
@@ -138,6 +155,9 @@ Options:
 
 `--queue` *string*
 :   queue backend: memory or none (default "none")
+
+`--roles`
+:   add a simple roles claim column to the generated User model (used with --auth)
 
 `--styling` *string*
 :   frontend styling: tailwind (default "tailwind")
@@ -179,6 +199,12 @@ hex init myapp --github --yes
 
 # Frontend with Pug/Jade starter views
 hex init myapp --web --frontend ts --templating jade --yes
+
+# Session/password authentication (SQLite + web implied) with the optional roles claim
+hex init myapp --auth --roles --yes
+
+# Auth with HTTP Basic backed by config/users.htpasswd (Argon2id)
+hex init myapp --auth --guard file --db none --yes
 ```
 
 ## hex make
@@ -230,6 +256,102 @@ hex make adapter order
 
 # A Postgres adapter
 hex make adapter order --dialect postgres
+```
+
+## hex make auth
+
+Add authentication to an existing hex project.
+
+Emits app-owned auth code using the generator engine and markers:
+
+- `domain/user/user.go` — a safe `hex/model` User with `id`, unique `email`,
+  `password_hash` (persisted but hidden from HTTP/Lua/CLI/JSON/YAML/TOML), and
+  readonly timestamps. `--roles` adds a simple JSON text `roles` claim column;
+  no normalized RBAC tables are generated.
+- `app/provider/models.go` (or wiring into the existing catalog) registers the
+  User with `model.WithoutDefaultActions()` so no automatic CRUD endpoints,
+  MCP tools, Lua actions, or CLI model commands appear.
+- `infrastructure/<dialect>/user_auth_repository.go` — a SQL adapter over
+  `database/sql` and `hex/hash` implementing `auth.UserProvider[user.User]`
+  and `auth.PasswordProvider[user.User]` (`FindByID`, `Authenticate`,
+  `SetPasswordHash`) plus a `Create` helper for the CLI.
+- `database/migrations/<ts>_create_users.{up,down}.sql` once, plus
+  `<ts>_create_sessions.{up,down}.sql` when the app has a database. Existing
+  users/sessions migrations are never duplicated.
+- `app/provider/auth.go` — wires `hex/auth/provider`, `hex/session/provider`,
+  `hex/crypt/provider`, the generated repository factory, an example
+  `Authorizer` with typed abilities, and `/login`, `/logout`, `/me` routes
+  with session-load, auth-guard, authorizer, and CSRF middleware.
+- `app/controller/auth.go` — login/logout/me handlers returning only the safe
+  public user projection (id + email). There is no self-registration,
+  password-change, or reset UI.
+- `config/auth.toml` — the selected guard/provider (session, basic, or file)
+  and throttle settings. Config sources are wired into
+  `app/provider/config.go`.
+- `app/command/user/create.go` — an app CLI `user create --email ...` command
+  that reads the password from stdin / `--password-stdin` or a hidden prompt
+  and hashes it with `hex/hash`. With the file guard it updates
+  `config/users.htpasswd`.
+- `config/users.htpasswd` (0600, Argon2id PHC) in `--guard file` mode, and
+  mounts `myapp key generate` from `hex/crypt/provider` in `app/command/root.go`.
+
+Flags:
+
+- `--guard session|basic|file` selects the auth guard (default `session`).
+  `session` and `basic` require a configured database; `file` can run without
+  one using the local file session store.
+- `--roles` adds the optional roles claim column.
+- `--dialect sqlite|postgres` overrides the dialect detected from
+  `config/database.toml`.
+
+Before writing anything the command preflights target conflicts and every
+marker/anchor wiring; a run that cannot wire cleanly leaves the project
+untouched. Existing migrations and `config/users.htpasswd` are kept. Use
+`--dry-run` to preview and `--format json` for machine-readable actions.
+
+Usage:
+
+```
+hex make auth [flags]
+```
+
+Options:
+
+`--dialect` *string*
+:   SQL dialect override: sqlite or postgres (default: read from app config)
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+`--guard` *string*
+:   auth guard: session, basic, or file (default "session")
+
+`--roles`
+:   add a simple roles claim column to the generated User model
+
+Examples:
+
+```sh
+# Add default session/password auth (SQLite detected from config/database.toml)
+hex make auth
+
+# Add auth with the optional simple roles claim column
+hex make auth --roles
+
+# Use HTTP Basic backed by config/users.htpasswd (Argon2id)
+hex make auth --guard file
+
+# Preview the auth scaffold without writing files
+hex make auth --dry-run
+
+# Machine-readable output for tooling / agents
+hex make auth --dry-run --format json
 ```
 
 ## hex make command

@@ -157,6 +157,7 @@ configuration, so the config provider may be registered before or after it.
 | `Binding` | `"crypt"` | Container name for the `*crypt.Keyring`. |
 | `Namespace` | `"crypt"` | Config namespace read for `key` and `previous`. |
 | `Source` | `nil` | Optional `KeySource` used during Boot (for example a secret manager). |
+| `AllowMissingKey` | `false` | Let Boot succeed without a current key; resolving `"crypt"` returns `crypt.ErrMissingKey` until one is set (used by generated auth apps so `key generate` works first). |
 
 ### Key resolution precedence
 

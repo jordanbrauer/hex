@@ -23,6 +23,7 @@ import (
 
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/build"
+	makeauth "github.com/jordanbrauer/hex/cmd/hex/app/command/make/auth"
 	makefrontend "github.com/jordanbrauer/hex/cmd/hex/app/command/make/frontend"
 	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
 )
@@ -76,6 +77,13 @@ type initConfig struct {
 	Templating    string
 	Testing       string
 
+	// Auth enables the generated authentication scaffold (ADR-0037):
+	// auth-safe User model, SQL auth repository, session/basic/file wiring,
+	// login/logout/me routes, and the app user create CLI.
+	Auth      bool
+	AuthGuard string // "session" | "basic" | "file"
+	AuthRoles bool   // optional simple roles claim column
+
 	// Developer tooling. On by default; pass the matching --no-x style
 	// flag (e.g. --editorconfig=false) to opt out.
 	Editorconfig  bool
@@ -109,6 +117,9 @@ func (c initConfig) HasAI() bool { return c.AI != "" && c.AI != "none" }
 func (c initConfig) HasFrontend() bool {
 	return c.Web && c.Frontend != "" && c.Frontend != "none"
 }
+
+// HasAuth reports whether the auth scaffold should be generated.
+func (c initConfig) HasAuth() bool { return c.Auth }
 
 // FrontendTS reports whether the TypeScript-with-build variant is
 // scaffolded (vs the no-build JS variant).
@@ -247,7 +258,7 @@ func runInit(cmd *cobra.Command, args []string, app *hex.App, f resolveFlags, fl
 		return err
 	}
 
-	actions, err := scaffold(cmd.Context(), svc, cfg, opts)
+	actions, authResult, err := scaffold(cmd.Context(), svc, cfg, opts)
 	if err != nil {
 		return err
 	}
@@ -257,6 +268,10 @@ func runInit(cmd *cobra.Command, args []string, app *hex.App, f resolveFlags, fl
 	}
 
 	if flags.Format != "json" && !opts.DryRun {
+		if authResult != nil {
+			makeauth.PrintHtpasswdNotice(cmd.OutOrStdout(), *authResult)
+		}
+
 		printInitSuccess(cmd, cfg)
 	}
 
@@ -281,6 +296,9 @@ func bindInitFlags(cmd *cobra.Command, f *resolveFlags, flags *generator.Flags) 
 	cmd.Flags().StringVar(&f.interactivity, "interactivity", "alpine-htmx", "frontend interactivity: alpine-htmx")
 	cmd.Flags().StringVar(&f.templating, "templating", "gohtml", "frontend templating: gohtml, jade")
 	cmd.Flags().StringVar(&f.testing, "testing", "vitest", "frontend testing: vitest")
+	cmd.Flags().BoolVar(&f.auth, "auth", false, "scaffold authentication (auth-safe User model, session login/logout/me, user create CLI)")
+	cmd.Flags().StringVar(&f.authGuard, "guard", "session", "auth guard: session, basic, or file (used with --auth)")
+	cmd.Flags().BoolVar(&f.authRoles, "roles", false, "add a simple roles claim column to the generated User model (used with --auth)")
 	cmd.Flags().BoolVar(&f.editorconfig, "editorconfig", true, "scaffold an .editorconfig")
 	cmd.Flags().BoolVar(&f.lint, "lint", true, "scaffold a .golangci.yml lint config")
 	cmd.Flags().BoolVar(&f.goreleaser, "goreleaser", true, "scaffold a .goreleaser.yaml release config")
@@ -308,6 +326,9 @@ type resolveFlags struct {
 	interactivity string
 	templating    string
 	testing       string
+	auth          bool
+	authGuard     string
+	authRoles     bool
 	editorconfig  bool
 	lint          bool
 	goreleaser    bool
@@ -335,6 +356,9 @@ func resolveInitConfig(args []string, f resolveFlags) (initConfig, error) {
 		Interactivity: f.interactivity,
 		Templating:    f.templating,
 		Testing:       f.testing,
+		Auth:          f.auth,
+		AuthGuard:     f.authGuard,
+		AuthRoles:     f.authRoles,
 		Editorconfig:  f.editorconfig,
 		Lint:          f.lint,
 		Goreleaser:    f.goreleaser,
@@ -377,6 +401,10 @@ func resolveInitConfig(args []string, f resolveFlags) (initConfig, error) {
 	// the version without it.
 	if cfg.HexVersion == "" {
 		cfg.HexVersion = goModuleVersion(build.Version())
+	}
+
+	if cfg.Auth {
+		cfg.Web = true
 	}
 
 	cfg.applyToolingDefaults()
@@ -431,10 +459,20 @@ func runInitPrompts(cfg *initConfig) error {
 					huh.NewOption("i18n       (gotext translations)", "i18n"),
 					huh.NewOption("featureflag (GOFF)", "featureflag"),
 					huh.NewOption("ai         (charm/fantasy LLM agent)", "ai"),
+					huh.NewOption("auth       (generated User model + sessions + login/logout/me)", "auth"),
 					huh.NewOption("frontend-js  (htmx + alpine + tailwind, no build)", "frontend-js"),
 					huh.NewOption("frontend-ts  (htmx + alpine + tailwind + Vite TS build)", "frontend-ts"),
 				).
 				Value(&extras),
+			huh.NewSelect[string]().
+				Title("Auth guard").
+				Description("applied when auth is selected above").
+				Options(
+					huh.NewOption("session (cookie sessions + password login)", "session"),
+					huh.NewOption("basic   (HTTP Basic over the SQL user store)", "basic"),
+					huh.NewOption("file    (HTTP Basic backed by users.htpasswd)", "file"),
+				).
+				Value(&cfg.AuthGuard),
 			huh.NewSelect[string]().
 				Title("Frontend: styling").
 				Description("applied when a frontend option is selected above").
@@ -496,6 +534,7 @@ func (c initConfig) preselectedExtras() []string {
 		{c.I18n, "i18n"},
 		{c.Featureflag, "featureflag"},
 		{c.HasAI(), "ai"},
+		{c.Auth, "auth"},
 	} {
 		if extra.enabled {
 			extras = append(extras, extra.name)
@@ -550,6 +589,11 @@ func applyExtras(cfg *initConfig, extras []string) {
 	cfg.Policy = set["policy"]
 	cfg.I18n = set["i18n"]
 	cfg.Featureflag = set["featureflag"]
+	cfg.Auth = set["auth"]
+	// Auth routes and middleware need the HTTP server.
+	if cfg.Auth {
+		cfg.Web = true
+	}
 
 	if set["queue"] {
 		if cfg.Queue == "" || cfg.Queue == "none" {
@@ -665,6 +709,24 @@ func (c initConfig) validate() error {
 		return fmt.Errorf("unknown --templating value %q (want gohtml or jade)", c.Templating)
 	}
 
+	switch c.AuthGuard {
+	case "", "session", "basic", "file":
+	default:
+		return fmt.Errorf("unknown --guard value %q (want session, basic, or file)", c.AuthGuard)
+	}
+
+	if c.AuthRoles && !c.Auth {
+		return errors.New("--roles requires --auth")
+	}
+
+	if !c.Auth && c.AuthGuard != "" && c.AuthGuard != "session" {
+		return fmt.Errorf("--guard %q requires --auth", c.AuthGuard)
+	}
+
+	if c.Auth && c.AuthGuard != "file" && !c.HasDatabase() {
+		return fmt.Errorf("--auth with --guard %s requires a database (use --db sqlite, --db postgres, or --guard file)", c.AuthGuard)
+	}
+
 	return nil
 }
 
@@ -679,21 +741,78 @@ func (c *initConfig) applyToolingDefaults() {
 
 // scaffold materialises the project files at cfg.Directory using svc,
 // honouring opts (dry-run / force / output format).
-func scaffold(ctx context.Context, svc *generator.Service, cfg initConfig, opts generator.Options) ([]generator.Action, error) {
+func scaffold(ctx context.Context, svc *generator.Service, cfg initConfig, opts generator.Options) ([]generator.Action, *makeauth.Result, error) {
 	var actions []generator.Action
+	var authResult *makeauth.Result
 
 	if !opts.Force {
 		if _, err := os.Stat(filepath.Join(cfg.Directory, "go.mod")); err == nil {
-			return actions, fmt.Errorf("%s already contains a go.mod (use --force to overwrite)", cfg.Directory)
+			return actions, nil, fmt.Errorf("%s already contains a go.mod (use --force to overwrite)", cfg.Directory)
 		}
 	}
 
 	if act, err := svc.Mkdirp(cfg.Directory, opts); err != nil {
-		return actions, err
+		return actions, nil, err
 	} else if act != nil {
 		actions = append(actions, *act)
 	}
 
+	files := scaffoldFileSpecs(cfg)
+
+	for _, f := range files {
+		act, err := svc.RenderFile(ctx, f.template, f.target, cfg, opts)
+		if err != nil {
+			return actions, nil, err
+		}
+
+		actions = append(actions, act)
+	}
+
+	// The frontend ignore rules and the provider wiring live in one place,
+	// shared with `hex make frontend`, so a scaffold and a later adoption of
+	// the frontend stack cannot drift apart. Wire registers the disk provider
+	// ahead of the web provider that resolves it.
+	if cfg.HasFrontend() {
+		if err := makefrontend.AppendGitignore(cfg.Directory, opts); err != nil {
+			return actions, nil, err
+		}
+
+		if err := makefrontend.Wire(svc, cfg.Directory, opts); err != nil {
+			return actions, nil, err
+		}
+	}
+
+	publishActions, err := publishFrameworkConfigs(svc, cfg, opts)
+	actions = append(actions, publishActions...)
+
+	if err != nil {
+		return actions, nil, err
+	}
+
+	dirActions, err := ensureEmptyDirs(svc, cfg.Directory, scaffoldDirs(cfg), opts)
+	actions = append(actions, dirActions...)
+
+	if err != nil {
+		return actions, nil, err
+	}
+
+	if cfg.HasAuth() {
+		authActions, result, authErr := scaffoldAuth(ctx, svc, cfg, opts)
+		actions = append(actions, authActions...)
+
+		if authErr != nil {
+			return actions, nil, authErr
+		}
+
+		authResult = &result
+	}
+
+	return actions, authResult, nil
+}
+
+// scaffoldFileSpecs assembles the template render jobs for a scaffold from the
+// selected components, frontend, and tooling flags.
+func scaffoldFileSpecs(cfg initConfig) []fileSpec {
 	files := coreFiles(cfg)
 
 	if cfg.HasDatabase() {
@@ -742,40 +861,30 @@ func scaffold(ctx context.Context, svc *generator.Service, cfg initConfig, opts 
 		}
 	}
 
-	for _, f := range files {
-		act, err := svc.RenderFile(ctx, f.template, f.target, cfg, opts)
-		if err != nil {
-			return actions, err
-		}
+	return files
+}
 
-		actions = append(actions, act)
+func scaffoldAuth(ctx context.Context, svc *generator.Service, cfg initConfig, opts generator.Options) ([]generator.Action, makeauth.Result, error) {
+	guard := cfg.AuthGuard
+	if guard == "" {
+		guard = "session"
 	}
 
-	// The frontend ignore rules and the provider wiring live in one place,
-	// shared with `hex make frontend`, so a scaffold and a later adoption of
-	// the frontend stack cannot drift apart. Wire registers the disk provider
-	// ahead of the web provider that resolves it.
-	if cfg.HasFrontend() {
-		if err := makefrontend.AppendGitignore(cfg.Directory, opts); err != nil {
-			return actions, err
-		}
-
-		if err := makefrontend.Wire(svc, cfg.Directory, opts); err != nil {
-			return actions, err
-		}
-	}
-
-	publishActions, err := publishFrameworkConfigs(svc, cfg, opts)
-	actions = append(actions, publishActions...)
-
+	result, err := makeauth.Generate(ctx, svc, makeauth.Options{
+		Dir:         cfg.Directory,
+		ModulePath:  cfg.ModulePath,
+		Dialect:     cfg.Dialect,
+		HasDatabase: cfg.HasDatabase(),
+		Guard:       guard,
+		Roles:       cfg.AuthRoles,
+		Init:        true,
+		Generator:   opts,
+	})
 	if err != nil {
-		return actions, err
+		return result.Actions, makeauth.Result{}, err
 	}
 
-	dirActions, err := ensureEmptyDirs(svc, cfg.Directory, scaffoldDirs(cfg), opts)
-	actions = append(actions, dirActions...)
-
-	return actions, err
+	return result.Actions, result, nil
 }
 
 // scaffoldDirs lists the empty directories worth committing, each created with

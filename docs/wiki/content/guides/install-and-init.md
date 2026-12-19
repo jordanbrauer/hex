@@ -98,6 +98,10 @@ hex init quickstart --db sqlite --web --yes
 - `--db sqlite` wires a pure-Go SQLite database provider and scaffolds
   migrations.
 - `--web` adds the Echo HTTP server and a routes provider.
+- `--auth` adds the generated authentication scaffold (implies `--web`):
+  auth-safe `domain/user` model, SQL auth repository, session login/logout/me
+  routes, `config/auth.toml`, `user create` CLI, and `myapp key generate`.
+  Add `--roles` for a simple roles claim; choose `--guard session|basic|file`.
 - `--yes` takes the flag defaults instead of prompting for the module path,
   binary name, database, and components. Drop it to answer those questions
   yourself; `hex init --help` lists every component flag.
@@ -242,7 +246,9 @@ Orders.Index
 
 The generated handler returns its own name until you fill in the method body.
 `hex make --help` lists the rest: `provider`, `command`, `adapter`,
-`migration`, `frontend`, `docs`, and `lua`.
+`migration`, `frontend`, `docs`, `auth`, and `lua`. `hex make auth` adds the
+same authentication scaffold to an existing web app; see
+[[Authorize requests with auth]].
 
 ## Troubleshooting
 

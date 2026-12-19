@@ -553,6 +553,85 @@ username so session lookups resolve the same account (otherwise Boot/requests
 return `auth.provider.file_identity_mismatch`). When no mapper is supplied, `T`
 must be `file.User`.
 
+## Scaffold password auth with the generators
+
+`hex init --auth` and `hex make auth` generate app-owned password auth on top
+of the packages in this guide. `hex init --auth` implies `--web`; use
+`hex make auth` to add the same tree to an existing web app. The generated
+code is editable and wired through the usual `// hex:*` markers:
+
+- `domain/user/user.go` — a real `hex/model` `User` with `id`, unique
+  `email`, `password_hash`, and readonly timestamps. `password_hash` is
+  persisted but hidden from HTTP, Lua, CLI, JSON, YAML, and TOML; default CRUD
+  actions are disabled in the catalog with `model.WithoutDefaultActions()` so
+  no `/users` routes, MCP tools, Lua actions, or CLI model commands appear.
+- `app/provider/models.go` — the User definition above `// hex:models` (or a
+  new catalog provider) with the default actions disabled. Opt into an admin
+  surface explicitly if you need one.
+- `infrastructure/<dialect>/user_auth_repository.go` — a SQL adapter over
+  `database/sql` and `hex/hash` implementing `auth.UserProvider[user.User]`
+  and `auth.PasswordProvider[user.User]` (`FindByID`, `Authenticate`,
+  `SetPasswordHash`) plus a `Create` helper. `Authenticate` returns generic
+  `unauthorized` errors and still runs a dummy Argon2id verification for
+  unknown accounts.
+- `database/migrations/<ts>_create_users.{up,down}.sql` once, plus
+  `<ts>_create_sessions.{up,down}.sql` when a database is configured. Re-runs
+  keep existing migrations and never duplicate them.
+- `app/provider/auth.go` — wires `hex/session/provider`,
+  `hex/crypt/provider`, `hex/auth/provider` with the generated repository
+  factory, binds an example typed `Authorizer` (`profile.view`,
+  `users.manage`, collection/resource user abilities) under `"authz"`, and
+  mounts session loading, auth guards, authorizer context, and CSRF on the
+  routes.
+- `app/controller/auth.go` — `POST /login`, `POST /logout`, and `GET /me`
+  only (no self-registration, change-password, or reset UI). Responses return
+  only `id` and `email`; password hashes and role claims never appear.
+- `config/auth.toml` — the selected `guard`/`provider` plus throttle
+  settings, with the framework auth/session/crypt config defaults wired into
+  `app/provider/config.go`.
+- `app/command/user/create.go` — `myapp user create --email ...`, reading the
+  password from stdin / `--password-stdin` or a hidden prompt and hashing it
+  with `hex/hash`. The password is never accepted as an argument or flag.
+- `app/command/root.go` — mounts the user command and
+  `cryptprovider.KeyCommand()`, giving the app `myapp key generate`. The
+  generated crypt provider allows booting before the first key exists; code
+  that resolves `"crypt"` gets `crypt.ErrMissingKey` until `HEX_APP_KEY` is
+  set.
+
+Guard selection:
+
+| Flag | Behaviour |
+|---|---|
+| `--guard session` (default) | Cookie sessions + password login. Requires a database for the generated SQL user repository; `hex/session` uses the SQL store when a database is configured and the local file store otherwise. |
+| `--guard basic` | Stateless HTTP Basic over the generated SQL user repository. Requires a database. |
+| `--guard file` | HTTP Basic backed by `config/users.htpasswd` (generated 0600 with an Argon2id entry; the generator prints the one-time password). Works without a database, using the local file session store. `user create` appends Argon2id entries to the htpasswd file. |
+
+`--roles` adds a simple JSON text `roles` column on `User` only; no
+`user_roles` normalized tables are generated. Default auth carries no roles
+column. The optional future RBAC/Casbin adapter remains separate.
+
+Run the generated app:
+
+```bash
+hex init myapp --auth --yes            # or: hex make auth in an existing web app
+cd myapp
+go mod tidy
+go run . key generate --write .env     # if using hex/crypt elsewhere; boot works without a key
+# Local plain-HTTP development only: HEX_SESSION_COOKIE_SECURE=false (and for
+# --guard basic/file, HEX_AUTH_BASIC_ALLOW_PLAIN_HTTP=true).
+printf 'secret\n' | go run . user create --email alice@example.com --password-stdin
+go run . serve
+```
+
+Mutation routes (`/login` and `/logout`) run behind `hex/web/csrf`; render
+`csrf.Token`/`csrf.Field` in your views (or send `X-CSRF-Token`) on requests
+that have an active session. Frontend template snippets are a separate
+follow-up; the generated routes and middleware already enforce the token.
+To replace the generated user store with an existing database, API, or IdP,
+implement `auth.UserProvider[T]`/`auth.PasswordProvider[T]` and swap the
+`authprovider.Provider[user.User]` wiring in `app/provider/auth.go` for your
+provider or a Boot-time `Factory`; `hex/auth` and the guards are unchanged.
+
 ## Security checklist
 
 - Keep principals cheap: ID, kind, role claims, and non-secret attributes. Load

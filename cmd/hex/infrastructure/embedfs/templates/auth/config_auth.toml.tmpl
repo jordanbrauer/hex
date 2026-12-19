@@ -1,0 +1,20 @@
+# Application auth configuration (hex/auth/provider).
+# guard: session (cookie sessions), basic (HTTP Basic), or file (HTTP Basic
+# backed by config/users.htpasswd). provider: custom (generated SQL user
+# repository) or file (htpasswd provider).
+guard = "{{.Guard}}"
+provider = "{{.Provider}}"
+
+[basic]
+realm = "Restricted"
+allow_plain_http = false
+
+[file]
+path = "config/users.htpasswd"
+
+[throttle]
+enabled = true
+limit = 5
+window = "15m"
+failure_only = true
+max_keys = 4096

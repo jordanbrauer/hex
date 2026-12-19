@@ -350,6 +350,32 @@ func TestProvider_missingKeyFailsClearly(t *testing.T) {
 	}
 }
 
+// TestProvider_allowMissingKeyBootsAndDefersFailure proves an app can boot
+// before its first key is generated (so `myapp key generate` works), while
+// resolving the keyring still fails with crypt.ErrMissingKey.
+func TestProvider_allowMissingKeyBootsAndDefersFailure(t *testing.T) {
+	clearKeyEnv(t)
+
+	kernel := hex.New()
+
+	if err := kernel.Register(
+		&configprovider.Provider{Sources: []fs.FS{cryptprovider.Configs()}},
+		&cryptprovider.Provider{AllowMissingKey: true},
+	); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	if err := kernel.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap with AllowMissingKey: %v", err)
+	}
+
+	t.Cleanup(func() { _ = kernel.Shutdown(context.Background()) })
+
+	if _, err := container.Make[*crypt.Keyring](kernel, cryptprovider.DefaultBinding); !errors.Is(err, crypt.ErrMissingKey) {
+		t.Fatalf("Make(crypt) error = %v, want crypt.ErrMissingKey", err)
+	}
+}
+
 func TestProvider_invalidKeyFailsClearlyWithoutLeaking(t *testing.T) {
 	clearKeyEnv(t)
 	t.Setenv(cryptprovider.EnvAppKey, "v1:not-base64-secret")

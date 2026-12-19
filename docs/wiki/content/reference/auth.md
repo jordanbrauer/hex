@@ -436,6 +436,22 @@ policy errors are not attached to the public error.
 
 See [[Errors]] for envelopes, reporting, and HTTP status mapping.
 
+## Generated auth scaffold
+
+`hex init --auth` and `hex make auth` (`--guard session|basic|file`,
+`--roles`, `--dialect`) emit app-owned auth code using the generator service:
+an auth-safe `domain/user` model (hidden `password_hash`, default CRUD
+actions disabled), a SQL `UserAuthRepository` implementing
+`auth.UserProvider[T]` and `auth.PasswordProvider[T]` over `hex/db` and
+`hex/hash`, `app/provider/auth.go` wiring session/basic/file guards plus an
+example `Authorizer`, `config/auth.toml`, `/login`/`/logout`/`/me`
+handlers/routes, a `user create` CLI command, `myapp key generate`, and
+idempotent `users`/`sessions` migrations. `--roles` adds only a simple JSON
+text role claim column; no normalized RBAC tables are generated. Custom apps
+can replace the generated `authprovider.Provider` wiring with their own
+`UserProvider`/`PasswordProvider` implementation. See
+[[Authorize requests with auth]] for the end-to-end scaffold walkthrough.
+
 ## Security notes
 
 - Keep `Principal.Attributes` to cheap, non-secret identity claims; policies

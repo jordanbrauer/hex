@@ -25,6 +25,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/jordanbrauer/hex/config"
 	"github.com/jordanbrauer/hex/container"
@@ -95,7 +96,19 @@ type Provider struct {
 	// secret manager). Environment and config keys are not consulted.
 	Source KeySource
 
-	ring *crypt.Keyring
+	// AllowMissingKey lets Boot succeed when no current key is configured.
+	// Resolving the keyring binding then returns crypt.ErrMissingKey so an
+	// app can still boot (for example to run `myapp key generate`) before
+	// the first key is written. Leave false in apps that require encryption.
+	AllowMissingKey bool
+
+	state *runtimeState
+}
+
+type runtimeState struct {
+	mu      sync.RWMutex
+	ring    *crypt.Keyring
+	missing bool
 }
 
 // Register binds the *crypt.Keyring lazily. It performs no I/O and does not
@@ -107,11 +120,22 @@ func (p *Provider) Register(app provider.Application) error {
 	}
 
 	app.Singleton(binding, func(*container.Container) (any, error) {
-		if p.ring == nil {
+		if p.state == nil {
 			return nil, errors.Unavailable("crypt.not_initialized", "keyring is not initialized (Boot has not run)")
 		}
 
-		return p.ring, nil
+		p.state.mu.RLock()
+		defer p.state.mu.RUnlock()
+
+		if p.state.missing {
+			return nil, crypt.ErrMissingKey
+		}
+
+		if p.state.ring == nil {
+			return nil, errors.Unavailable("crypt.not_initialized", "keyring is not initialized (Boot has not run)")
+		}
+
+		return p.state.ring, nil
 	})
 
 	return nil
@@ -139,6 +163,13 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 	}
 
 	if strings.TrimSpace(current) == "" {
+		if p.AllowMissingKey {
+			p.state = &runtimeState{missing: true}
+			hexlog.Info("crypt/provider: no key configured", "binding", p.binding())
+
+			return nil
+		}
+
 		return fmt.Errorf("crypt/provider: %w", crypt.ErrMissingKey)
 	}
 
@@ -147,7 +178,7 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 		return fmt.Errorf("crypt/provider: %w", err)
 	}
 
-	p.ring = ring
+	p.state = &runtimeState{ring: ring}
 	hexlog.Info("crypt/provider: ready", "key_id", ring.CurrentKeyID(), "keys", len(ring.KeyIDs()))
 
 	return nil
@@ -156,9 +187,17 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 // Shutdown releases the provider's keyring reference. The immutable keyring
 // owns no external resources.
 func (p *Provider) Shutdown(context.Context, provider.Application) error {
-	p.ring = nil
+	p.state = nil
 
 	return nil
+}
+
+func (p *Provider) binding() string {
+	if p.Binding != "" {
+		return p.Binding
+	}
+
+	return DefaultBinding
 }
 
 // String returns a redacted provider summary suitable for diagnostics.

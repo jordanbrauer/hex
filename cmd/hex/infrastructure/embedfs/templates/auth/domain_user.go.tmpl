@@ -1,0 +1,21 @@
+// Package user contains the application's auth-safe User model.
+//
+// PasswordHash (and the optional Roles claim) are persisted but hidden from
+// every public projection and serializer. Default model CRUD actions are
+// disabled in app/provider/models.go; opt into an admin surface explicitly if
+// the application needs one.
+package user
+
+import "time"
+
+// User is the application's authenticated identity stored in the users table.
+type User struct {
+	ID           string    `model:"primary" httpx:"id" lua:"id" cli:"id" db:"id" json:"id"`
+	Email        string    `httpx:"email" lua:"email" cli:"email" db:"email" json:"email" validate:"required,email"`
+	PasswordHash string    `httpx:"-" lua:"-" cli:"-" db:"password_hash" json:"-" yaml:"-" toml:"-"`
+{{- if .Roles }}
+	Roles        string    `httpx:"-" lua:"-" cli:"-" db:"roles" json:"-" yaml:"-" toml:"-"`
+{{- end }}
+	CreatedAt    time.Time `model:"readonly" httpx:"created_at" lua:"created_at" cli:"created_at" db:"created_at" json:"created_at"`
+	UpdatedAt    time.Time `model:"readonly" httpx:"updated_at" lua:"updated_at" cli:"updated_at" db:"updated_at" json:"updated_at"`
+}

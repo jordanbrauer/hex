@@ -18,3 +18,14 @@ tag push (implies `--goreleaser`).
 Frontend views default to Go `html/template` (`.gotmpl`). Pass
 `--templating jade` with `--web --frontend` to generate Pug starter views and
 wire the FS-aware Jade compiler into the view provider.
+
+Pass `--auth` to scaffold password authentication (implies `--web`): an
+auth-safe `domain/user` model (hidden `password_hash`, default CRUD actions
+disabled), SQL user repository, `config/auth.toml`, session middleware and
+provider wiring, `/login`, `/logout`, and `/me` routes, an app `user create`
+CLI command, a `myapp key generate` mount, and `users`/`sessions` migrations.
+The generated User model has no roles claim unless `--roles` is passed, which
+adds a simple JSON text `roles` column (no normalized RBAC tables). Choose the
+guard with `--guard session` (default), `--guard basic`, or `--guard file`
+(HTTP Basic backed by a 0600 Argon2id `config/users.htpasswd`; `file` is the
+only guard allowed with `--db none`).

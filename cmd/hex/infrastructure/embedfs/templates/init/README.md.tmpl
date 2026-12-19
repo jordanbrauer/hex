@@ -36,6 +36,15 @@ Scaffolded by [hex](https://github.com/jordanbrauer/hex).
 go mod tidy
 go run .
 ```
+{{- if .HasAuth }}
+
+Generated auth app: create a user and generate a `HEX_APP_KEY` when needed:
+
+```bash
+printf 'secret\n' | go run . user create --email alice@example.com --password-stdin
+go run . key generate --write .env
+```
+{{- end }}
 
 ## Development
 
@@ -155,6 +164,7 @@ hex make model widget --field name:string --adapter sqlite
                                   # domain/widget/{widget,repository}.go, raw SQL migration,
                                   # app/provider/models.go (+ // hex:models), optional SQL adapter
 hex make migration create_users   # database/migrations/<ts>_create_users.{up,down}.sql
+hex make auth                     # auth-safe User model, SQL auth repo, login/logout/me, user create CLI
 hex make command hello            # app/command/hello.go, wired into root cobra tree
 hex make adapter cache/redis      # infrastructure/cache/redis/redis.go stub
 ```

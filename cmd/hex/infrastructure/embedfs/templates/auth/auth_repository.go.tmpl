@@ -1,0 +1,221 @@
+package {{.Dialect}}
+
+import (
+	"context"
+	"database/sql"
+{{- if .Roles }}
+	"encoding/json"
+{{- end }}
+	"errors"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jordanbrauer/hex/auth"
+	"github.com/jordanbrauer/hex/hash"
+	"github.com/jordanbrauer/hex/id"
+
+	"{{.ModulePath}}/domain/user"
+)
+
+const userColumns = "id, email, password_hash, {{if .Roles}}roles, {{end}}created_at, updated_at"
+
+// UserAuthRepository persists application users in the users table and
+// implements hex/auth's UserProvider and PasswordProvider ports.
+type UserAuthRepository struct {
+	db *sql.DB
+}
+
+// NewUserAuthRepository wires a UserAuthRepository to db.
+func NewUserAuthRepository(db *sql.DB) *UserAuthRepository {
+	return &UserAuthRepository{db: db}
+}
+
+var (
+	_ auth.UserProvider[user.User]     = (*UserAuthRepository)(nil)
+	_ auth.PasswordProvider[user.User] = (*UserAuthRepository)(nil)
+)
+
+// FindByID loads a user and its framework principal by ID.
+func (r *UserAuthRepository) FindByID(ctx context.Context, userID string) (*user.User, auth.Principal, error) {
+	row := r.db.QueryRowContext(ctx, "SELECT "+userColumns+" FROM users WHERE id = {{if eq .Dialect "postgres"}}$1{{else}}?{{end}}", userID)
+
+	u, err := scanUser(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, auth.Principal{}, auth.ErrInvalidCredentials
+	}
+
+	if err != nil {
+		return nil, auth.Principal{}, err
+	}
+
+	return &u, principalFor(&u), nil
+}
+
+// Authenticate verifies an email/password pair using hex/hash and returns the
+// user and principal. Unknown accounts and wrong passwords share the same
+// canonical unauthorized error.
+func (r *UserAuthRepository) Authenticate(ctx context.Context, identifier, password string) (*user.User, auth.Principal, error) {
+	email := strings.ToLower(strings.TrimSpace(identifier))
+
+	row := r.db.QueryRowContext(ctx, "SELECT "+userColumns+" FROM users WHERE email = {{if eq .Dialect "postgres"}}$1{{else}}?{{end}}", email)
+
+	u, err := scanUser(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		verifyDummy(password)
+
+		return nil, auth.Principal{}, auth.ErrInvalidCredentials
+	}
+
+	if err != nil {
+		return nil, auth.Principal{}, err
+	}
+
+	if password == "" || hash.VerifyPassword(password, u.PasswordHash) != nil {
+		return nil, auth.Principal{}, auth.ErrInvalidCredentials
+	}
+
+	return &u, principalFor(&u), nil
+}
+
+// SetPasswordHash stores a password hash produced by hex/hash for userID.
+func (r *UserAuthRepository) SetPasswordHash(ctx context.Context, userID, encoded string) error {
+	result, err := r.db.ExecContext(
+		ctx,
+		"UPDATE users SET password_hash = {{if eq .Dialect "postgres"}}$1{{else}}?{{end}}, updated_at = {{if eq .Dialect "postgres"}}$2{{else}}?{{end}} WHERE id = {{if eq .Dialect "postgres"}}$3{{else}}?{{end}}",
+		encoded,
+		time.Now().UTC(),
+		userID,
+	)
+	if err != nil {
+		return err
+	}
+
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if affected == 0 {
+		return auth.ErrInvalidCredentials
+	}
+
+	return nil
+}
+
+// Create inserts a new user with a generated ID and returns the stored record.
+// The passwordHash argument must already be hashed by hex/hash.
+func (r *UserAuthRepository) Create(ctx context.Context, email, passwordHash string, roles []string) (*user.User, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	now := time.Now().UTC()
+	u := user.User{
+		ID:           id.UUIDv7(),
+		Email:        email,
+		PasswordHash: passwordHash,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+{{- if .Roles }}
+	u.Roles = encodeRoles(roles)
+	_, err := r.db.ExecContext(
+		ctx,
+		"INSERT INTO users (id, email, password_hash, roles, created_at, updated_at) VALUES ({{if eq .Dialect "postgres"}}$1, $2, $3, $4, $5, $6{{else}}?, ?, ?, ?, ?, ?{{end}})",
+		u.ID,
+		u.Email,
+		u.PasswordHash,
+		u.Roles,
+		u.CreatedAt,
+		u.UpdatedAt,
+	)
+{{- else }}
+	_ = roles
+	_, err := r.db.ExecContext(
+		ctx,
+		"INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES ({{if eq .Dialect "postgres"}}$1, $2, $3, $4, $5{{else}}?, ?, ?, ?, ?{{end}})",
+		u.ID,
+		u.Email,
+		u.PasswordHash,
+		u.CreatedAt,
+		u.UpdatedAt,
+	)
+{{- end }}
+	if err != nil {
+		return nil, err
+	}
+
+	return &u, nil
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanUser(scanner rowScanner) (user.User, error) {
+	var u user.User
+
+{{- if .Roles }}
+	if err := scanner.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Roles, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		return user.User{}, err
+	}
+{{- else }}
+	if err := scanner.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		return user.User{}, err
+	}
+{{- end }}
+
+	return u, nil
+}
+
+func principalFor(u *user.User) auth.Principal {
+	roles := {{if .Roles}}parseRoles(u.Roles){{else}}[]string(nil){{end}}
+
+	return auth.NewUserPrincipal(u.ID, roles, map[string]any{"email": u.Email})
+}
+
+{{- if .Roles }}
+func parseRoles(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+
+	var roles []string
+	if err := json.Unmarshal([]byte(raw), &roles); err != nil {
+		return nil
+	}
+
+	return roles
+}
+
+func encodeRoles(roles []string) string {
+	if len(roles) == 0 {
+		return "[]"
+	}
+
+	encoded, err := json.Marshal(roles)
+	if err != nil {
+		return "[]"
+	}
+
+	return string(encoded)
+}
+{{- end }}
+
+var dummyHash struct {
+	once  sync.Once
+	value string
+}
+
+func verifyDummy(password string) {
+	dummyHash.once.Do(func() {
+		encoded, err := hash.HashPassword("hex-dummy-password")
+		if err == nil {
+			dummyHash.value = encoded
+		}
+	})
+
+	if dummyHash.value != "" {
+		_ = hash.VerifyPassword(password, dummyHash.value)
+	}
+}

@@ -1,0 +1,159 @@
+package user
+
+import (
+	"bufio"
+	"database/sql"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/charmbracelet/x/term"
+	"github.com/spf13/cobra"
+
+	"github.com/jordanbrauer/hex"
+	authprovider "github.com/jordanbrauer/hex/auth/provider"
+	"github.com/jordanbrauer/hex/container"
+	hexerrors "github.com/jordanbrauer/hex/errors"
+	"github.com/jordanbrauer/hex/hash"
+
+	"{{.ModulePath}}/domain/user"
+	"{{.ModulePath}}/infrastructure/{{.Dialect}}"
+)
+
+// Create returns the `user create` command. Passwords are read from stdin (or
+// a hidden terminal prompt), never from an argument or flag so they cannot end
+// up in shell history.
+func Create(app *hex.App) *cobra.Command {
+	var (
+		email         string
+		passwordStdin bool
+{{- if .Roles }}
+		rolesFlag string
+{{- end }}
+	)
+
+	cmd := &cobra.Command{
+		Use:   "create",
+		Short: "Create an application user",
+		Long: "Create an application user with an Argon2id password hash.\n" +
+			"Provide --email and pipe the password with --password-stdin (or enter it\n" +
+			"at the hidden prompt). Passwords are never accepted as arguments.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			email = strings.ToLower(strings.TrimSpace(email))
+			if email == "" {
+				return hexerrors.Invalid("user.email_required", "--email is required")
+			}
+
+			password, err := readPassword(cmd, passwordStdin)
+			if err != nil {
+				return err
+			}
+
+			encoded, err := hash.HashPassword(password)
+			if err != nil {
+				return err
+			}
+
+			var roles []string
+{{- if .Roles }}
+			if strings.TrimSpace(rolesFlag) != "" {
+				roles = splitRoles(rolesFlag)
+			}
+{{- end }}
+
+			services, err := container.Make[*authprovider.Services[user.User]](app, "auth")
+			if err != nil {
+				return err
+			}
+
+			ctx := cmd.Context()
+			if services.File != nil {
+{{- if .Roles }}
+				if len(roles) > 0 {
+					return hexerrors.Invalid("user.roles_unavailable", "role claims require the database user provider")
+				}
+{{- end }}
+				if err := services.File.SetPasswordHash(ctx, email, encoded); err != nil {
+					return err
+				}
+			} else {
+				db, err := container.Make[*sql.DB](app, "db")
+				if err != nil {
+					return err
+				}
+
+				repo := {{.Dialect}}.NewUserAuthRepository(db)
+				if _, err := repo.Create(ctx, email, encoded, roles); err != nil {
+					return err
+				}
+			}
+
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "created user %s\n", email)
+
+			return err
+		},
+	}
+
+	cmd.Flags().StringVar(&email, "email", "", "user email (login identifier)")
+	cmd.Flags().BoolVar(&passwordStdin, "password-stdin", false, "read the password from stdin")
+{{- if .Roles }}
+	cmd.Flags().StringVar(&rolesFlag, "roles", "", "comma-separated role claims")
+{{- end }}
+
+	return cmd
+}
+
+func readPassword(cmd *cobra.Command, stdin bool) (string, error) {
+	if stdin || !term.IsTerminal(os.Stdin.Fd()) {
+		line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+		if err != nil && err != io.EOF {
+			return "", err
+		}
+
+		password := strings.TrimRight(line, "\r\n")
+		if password == "" {
+			return "", hexerrors.Invalid("user.password_required", "password is required")
+		}
+
+		return password, nil
+	}
+
+	if _, err := fmt.Fprint(cmd.ErrOrStderr(), "Password: "); err != nil {
+		return "", err
+	}
+
+	raw, err := term.ReadPassword(os.Stdin.Fd())
+	if err != nil {
+		return "", err
+	}
+
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr())
+
+	password := string(raw)
+	if password == "" {
+		return "", hexerrors.Invalid("user.password_required", "password is required")
+	}
+
+	return password, nil
+}
+
+{{- if .Roles }}
+func splitRoles(raw string) []string {
+	seen := map[string]bool{}
+	roles := make([]string, 0)
+
+	for _, part := range strings.Split(raw, ",") {
+		role := strings.TrimSpace(part)
+		if role == "" || seen[role] {
+			continue
+		}
+
+		seen[role] = true
+		roles = append(roles, role)
+	}
+
+	return roles
+}
+{{- end }}

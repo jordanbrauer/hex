@@ -1,0 +1,117 @@
+package controller
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"github.com/labstack/echo/v5"
+
+	"github.com/jordanbrauer/hex/auth"
+	authprovider "github.com/jordanbrauer/hex/auth/provider"
+	hexerrors "github.com/jordanbrauer/hex/errors"
+
+	"{{.ModulePath}}/domain/user"
+)
+
+// Auth exposes the generated login, logout, and current-user HTTP handlers.
+type Auth struct {
+	resolve func() (*authprovider.Services[user.User], error)
+}
+
+// NewAuth constructs an Auth controller. resolve returns the booted
+// hex/auth services and may be called per request because routes register
+// before providers boot.
+func NewAuth(resolve func() (*authprovider.Services[user.User], error)) *Auth {
+	return &Auth{resolve: resolve}
+}
+
+type authUserResponse struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+}
+
+// Login authenticates an identifier/password pair, rotates the session, and
+// returns the safe public user projection.
+func (a *Auth) Login(c *echo.Context) error {
+	services, err := a.resolve()
+	if err != nil {
+		return err
+	}
+
+	identifier, password, err := loginInput(c)
+	if err != nil {
+		return err
+	}
+
+	u, _, err := services.Attempt(c, auth.Credentials{Identifier: identifier, Password: password})
+	if err != nil {
+		return err
+	}
+
+	return c.JSON(http.StatusOK, authUserResponse{ID: u.ID, Email: u.Email})
+}
+
+// Logout destroys the active session and clears the session cookie.
+func (a *Auth) Logout(c *echo.Context) error {
+	services, err := a.resolve()
+	if err != nil {
+		return err
+	}
+
+	if err := services.Logout(c); err != nil {
+		return err
+	}
+
+	return c.NoContent(http.StatusNoContent)
+}
+
+// Me returns the authenticated user's safe public projection.
+func (a *Auth) Me(c *echo.Context) error {
+	if _, err := a.resolve(); err != nil {
+		return err
+	}
+
+	ctx := c.Request().Context()
+
+	u, ok := auth.User[user.User](ctx)
+	if !ok {
+		return auth.ErrUnauthorized
+	}
+
+	if err := auth.CheckNamed(ctx, "profile.view"); err != nil {
+		return err
+	}
+
+	return c.JSON(http.StatusOK, authUserResponse{ID: u.ID, Email: u.Email})
+}
+
+func loginInput(c *echo.Context) (string, string, error) {
+	req := c.Request()
+	contentType := strings.ToLower(strings.TrimSpace(req.Header.Get(echo.HeaderContentType)))
+	if strings.HasPrefix(contentType, echo.MIMEApplicationJSON) {
+		var payload struct {
+			Identifier string `json:"identifier"`
+			Email      string `json:"email"`
+			Password   string `json:"password"`
+		}
+
+		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+			return "", "", hexerrors.Invalid("auth.invalid_request", "invalid login request")
+		}
+
+		identifier := strings.TrimSpace(payload.Identifier)
+		if identifier == "" {
+			identifier = strings.TrimSpace(payload.Email)
+		}
+
+		return identifier, payload.Password, nil
+	}
+
+	identifier := strings.TrimSpace(c.FormValue("identifier"))
+	if identifier == "" {
+		identifier = strings.TrimSpace(c.FormValue("email"))
+	}
+
+	return identifier, c.FormValue("password"), nil
+}

@@ -1,0 +1,218 @@
+package provider
+
+import (
+	"context"
+	"database/sql"
+
+	"github.com/labstack/echo/v5"
+
+	"github.com/jordanbrauer/hex/auth"
+	authprovider "github.com/jordanbrauer/hex/auth/provider"
+	"github.com/jordanbrauer/hex/container"
+	cryptprovider "github.com/jordanbrauer/hex/crypt/provider"
+	"github.com/jordanbrauer/hex/provider"
+	sessionprovider "github.com/jordanbrauer/hex/session/provider"
+	"github.com/jordanbrauer/hex/web"
+{{- if .SessionGuard }}
+	"github.com/jordanbrauer/hex/web/csrf"
+{{- end }}
+
+	"{{.ModulePath}}/app/controller"
+	"{{.ModulePath}}/domain/user"
+	"{{.ModulePath}}/infrastructure/{{.Dialect}}"
+)
+
+// Session wires hex/session's provider. "auto" selects the SQL store when a
+// database provider is configured (with the sessions migration) and the local
+// file store otherwise.
+func Session() *sessionprovider.Provider {
+	return &sessionprovider.Provider{}
+}
+
+// Crypt wires hex/crypt's keyring provider. Key generation remains available
+// before the first HEX_APP_KEY is configured; code that resolves the keyring
+// receives crypt.ErrMissingKey until a key is set.
+func Crypt() *cryptprovider.Provider {
+	return &cryptprovider.Provider{AllowMissingKey: true}
+}
+
+// Auth wires the generated SQL user repository into hex/auth/provider for the
+// configured session, basic, or file guard. Custom apps can replace this
+// provider with their own UserProvider/PasswordProvider implementation.
+func Auth() *AuthProvider {
+	return &AuthProvider{}
+}
+
+// AuthProvider owns the generated auth user repository wiring and binds the
+// application's example authorizer under "authz".
+type AuthProvider struct {
+	provider.Base
+
+	inner *authprovider.Provider[user.User]
+}
+
+// Register binds the auth provider and authorizer lazily; Boot resolves
+// configuration, the user repository, session store, and selected guard.
+func (p *AuthProvider) Register(app provider.Application) error {
+	p.inner = &authprovider.Provider[user.User]{
+		Factory: func(ctx context.Context, cfg authprovider.Config) (auth.UserProvider[user.User], auth.PasswordProvider[user.User], error) {
+			db, err := container.Make[*sql.DB](app, "db")
+			if err != nil {
+				return nil, nil, err
+			}
+
+			repo := {{.Dialect}}.NewUserAuthRepository(db)
+
+			return repo, repo, nil
+		},
+		FileMapper: func(ctx context.Context, username string) (*user.User, auth.Principal, error) {
+			u := &user.User{ID: username, Email: username}
+
+			return u, auth.NewUserPrincipal(username, nil, map[string]any{"email": username}), nil
+		},
+	}
+
+	authorizer, err := Authorizer()
+	if err != nil {
+		return err
+	}
+
+	app.Singleton("authz", func(*container.Container) (any, error) {
+		return authorizer, nil
+	})
+
+	return p.inner.Register(app)
+}
+
+// Boot resolves auth configuration, providers, sessions, and the selected
+// guard.
+func (p *AuthProvider) Boot(ctx context.Context, app provider.Application) error {
+	return p.inner.Boot(ctx, app)
+}
+
+// Shutdown releases auth bindings.
+func (p *AuthProvider) Shutdown(ctx context.Context, app provider.Application) error {
+	return p.inner.Shutdown(ctx, app)
+}
+
+// Authorizer defines the example typed abilities for the generated User
+// model. Apps extend these policies as their authorization rules grow.
+func Authorizer() (*auth.Authorizer, error) {
+	return auth.NewAuthorizer(
+		auth.Define("profile.view", auth.Authenticated()),
+		auth.Define("users.manage", auth.AnyRole("admin")),
+		auth.Collection[user.User](auth.CollectionAbilities[user.User]{
+			auth.AbilityViewAny: auth.AnyRole("admin"),
+			auth.AbilityCreate:  auth.AnyRole("admin"),
+		}),
+		auth.Resource[user.User](auth.ResourceAbilities[user.User]{
+			auth.AbilityView: func(_ context.Context, principal auth.Principal, u *user.User) error {
+				if principal.HasRole("admin") || principal.ID == u.ID {
+					return nil
+				}
+
+				return auth.Deny(auth.AbilityView, u)
+			},
+			auth.AbilityUpdate: func(_ context.Context, principal auth.Principal, u *user.User) error {
+				if principal.ID == u.ID {
+					return nil
+				}
+
+				return auth.Deny(auth.AbilityUpdate, u)
+			},
+			auth.AbilityDelete: func(ctx context.Context, principal auth.Principal, _ *user.User) error {
+				return auth.AnyRole("admin")(ctx, principal)
+			},
+		}),
+	)
+}
+
+// AuthRoutes registers the generated /login, /logout, and /me routes plus the
+// session-load and authorizer middleware on the web server. Route middleware
+// resolves auth services lazily because providers register before Boot.
+func AuthRoutes() *AuthRoutesProvider {
+	return &AuthRoutesProvider{}
+}
+
+// AuthRoutesProvider mounts the generated authentication routes and middleware.
+type AuthRoutesProvider struct {
+	provider.Base
+}
+
+// Register mounts session loading, authorization context, and the generated
+// auth routes onto the server's Echo instance.
+func (p *AuthRoutesProvider) Register(app provider.Application) error {
+	server, err := container.Make[*web.Server](app, "http")
+	if err != nil {
+		return err
+	}
+
+	resolve := func() (*authprovider.Services[user.User], error) {
+		return container.Make[*authprovider.Services[user.User]](app, "auth")
+	}
+
+	authorizer, err := container.Make[*auth.Authorizer](app, "authz")
+	if err != nil {
+		return err
+	}
+
+{{- if .SessionGuard }}
+	csrfMiddleware, err := csrf.New(csrf.Options{XSRFCookie: true})
+	if err != nil {
+		return err
+	}
+{{- end }}
+
+	authController := controller.NewAuth(resolve)
+	e := server.Echo()
+
+	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			services, err := resolve()
+			if err != nil {
+				return err
+			}
+
+			req := c.Request()
+			c.SetRequest(req.WithContext(auth.WithAuthorizer(req.Context(), authorizer)))
+
+			handler := next
+			if services.SessionMiddleware != nil {
+				handler = services.SessionMiddleware.Handler()(handler)
+			}
+
+			return handler(c)
+		}
+	})
+
+	optional := guardMiddleware(resolve, false)
+	required := guardMiddleware(resolve, true)
+
+{{- if .SessionGuard }}
+	e.POST("/login", authController.Login, optional, csrfMiddleware.Handler())
+	e.POST("/logout", authController.Logout, optional, csrfMiddleware.Handler())
+{{- else }}
+	e.POST("/login", authController.Login, optional)
+	e.POST("/logout", authController.Logout, optional)
+{{- end }}
+	e.GET("/me", authController.Me, required)
+
+	return nil
+}
+
+func guardMiddleware(resolve func() (*authprovider.Services[user.User], error), require bool) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			services, err := resolve()
+			if err != nil {
+				return err
+			}
+
+			if require {
+				return services.Require()(next)(c)
+			}
+
+			return services.Optional()(next)(c)
+		}
+	}
+}

@@ -56,6 +56,16 @@ cd myproject
 go run . serve
 ```
 
+Add generated session/password auth (`--roles` optional, `--guard file` for
+htpasswd demos, `hex make auth` to add it later):
+
+```sh
+hex init myapp --auth --yes
+cd myapp && go mod tidy
+printf 'secret\n' | go run . user create --email alice@example.com --password-stdin
+go run . serve
+```
+
 Point a browser at <http://localhost:8080>.
 
 ## What's in the box
