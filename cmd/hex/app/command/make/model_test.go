@@ -184,8 +184,10 @@ func assertWidgetAdapter(t *testing.T, dir string) {
 		"func NewWidgetRepository(db *sql.DB) *WidgetRepository",
 		`"example.com/demo/domain/widget"`,
 		"var _ widget.Repository = (*WidgetRepository)(nil)",
-		"SELECT id, name, price_cents, bio, created_at, updated_at FROM widgets",
-		"INSERT INTO widgets (id, name, price_cents, bio, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+		`goqu.Dialect("sqlite3")`,
+		`r.qb.From("widgets").Select("id", "name", "price_cents", "bio", "created_at", "updated_at")`,
+		`r.qb.Insert("widgets")`,
+		"Prepared(true)",
 		"sql.NullString",
 		"scanBio",
 	)
@@ -321,11 +323,14 @@ func TestMakeModel_namingInflectionAndTableOverride(t *testing.T) {
 		adapterSrc := mustRead(t, dir, "infrastructure/postgres/blogpost_repository.go")
 		mustContain(t, "postgres adapter", adapterSrc,
 			"package postgres",
-			"SELECT id, title, created_at, updated_at FROM articles",
-			"VALUES ($1, $2, $3, $4)",
-			"UPDATE articles SET title = $1, created_at = $2, updated_at = $3 WHERE id = $4",
+			`goqu.Dialect("postgres")`,
+			`r.qb.From("articles").Select("id", "title", "created_at", "updated_at")`,
+			`r.qb.Insert("articles")`,
+			`r.qb.Update("articles")`,
+			`goqu.Ex{"id": id}`,
+			"Prepared(true)",
 		)
-		mustNotContain(t, "postgres adapter", adapterSrc, "VALUES (?,", "WHERE id = ?")
+		mustNotContain(t, "postgres adapter", adapterSrc, "VALUES (", "WHERE id = ")
 	})
 }
 

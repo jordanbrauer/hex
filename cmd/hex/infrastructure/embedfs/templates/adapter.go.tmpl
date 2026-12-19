@@ -5,6 +5,10 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/doug-martin/goqu/v9"
+	// Register goqu's SQLite and Postgres query dialects.
+	_ "github.com/doug-martin/goqu/v9/dialect/postgres"
+	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
 	"{{.ModulePath}}/domain/{{.Domain}}"
 )
 
@@ -12,11 +16,15 @@ import (
 // {{.Dialect}} database.
 type {{.DomainType}}Repository struct {
 	db *sql.DB
+	qb goqu.DialectWrapper
 }
 
 // New{{.DomainType}}Repository wires a {{.DomainType}}Repository to db.
 func New{{.DomainType}}Repository(db *sql.DB) *{{.DomainType}}Repository {
-	return &{{.DomainType}}Repository{db: db}
+	return &{{.DomainType}}Repository{
+		db: db,
+		qb: goqu.Dialect("{{if eq .Dialect "postgres"}}postgres{{else}}sqlite3{{end}}"),
+	}
 }
 
 // Store persists a {{.DomainType}}.

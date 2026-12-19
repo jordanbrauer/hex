@@ -6,6 +6,10 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/doug-martin/goqu/v9"
+	// Register goqu's SQLite and Postgres query dialects.
+	_ "github.com/doug-martin/goqu/v9/dialect/postgres"
+	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
 	"github.com/jordanbrauer/hex/model"
 
 	{{if .AdapterDomainAlias}}{{.AdapterDomainAlias}} {{end}}"{{.ModulePath}}/domain/{{.Package}}"
@@ -15,17 +19,29 @@ import (
 // {{.Dialect}} database. Columns map model fields through their db tags.
 type {{.Name}}Repository struct {
 	db *sql.DB
+	qb goqu.DialectWrapper
 }
 
 // New{{.Name}}Repository wires a {{.Name}}Repository to db.
 func New{{.Name}}Repository(db *sql.DB) *{{.Name}}Repository {
-	return &{{.Name}}Repository{db: db}
+	return &{{.Name}}Repository{
+		db: db,
+		qb: goqu.Dialect("{{.GoquDialect}}"),
+	}
+}
+
+func (r *{{.Name}}Repository) selectQuery() *goqu.SelectDataset {
+	return r.qb.From("{{.Table}}").Select({{.ColumnList}})
 }
 
 // List returns {{.Package}} rows.
 func (r *{{.Name}}Repository) List(ctx context.Context, query model.ListQuery) ([]{{.AdapterQualifier}}.{{.Name}}, error) {
 	_ = query
-	rows, err := r.db.QueryContext(ctx, "{{.SelectSQL}}")
+	sqlText, args, err := r.selectQuery().Prepared(true).ToSQL()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +63,11 @@ func (r *{{.Name}}Repository) List(ctx context.Context, query model.ListQuery) (
 
 // Get returns the {{.Name}} with id, or {{.AdapterQualifier}}.ErrNotFound.
 func (r *{{.Name}}Repository) Get(ctx context.Context, id string) ({{.AdapterQualifier}}.{{.Name}}, error) {
-	row := r.db.QueryRowContext(ctx, "{{.GetSQL}}", id)
+	sqlText, args, err := r.selectQuery().Where(goqu.Ex{"{{.PrimaryColumn}}": id}).Prepared(true).ToSQL()
+	if err != nil {
+		return {{.AdapterQualifier}}.{{.Name}}{}, err
+	}
+	row := r.db.QueryRowContext(ctx, sqlText, args...)
 	item, err := scan{{.Name}}(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return {{.AdapterQualifier}}.{{.Name}}{}, {{.AdapterQualifier}}.ErrNotFound
@@ -60,8 +80,15 @@ func (r *{{.Name}}Repository) Get(ctx context.Context, id string) ({{.AdapterQua
 
 // Create inserts input and returns it.
 func (r *{{.Name}}Repository) Create(ctx context.Context, input {{.AdapterQualifier}}.{{.Name}}) ({{.AdapterQualifier}}.{{.Name}}, error) {
-	_, err := r.db.ExecContext(ctx, "{{.InsertSQL}}", {{.InsertArgs}})
+	sqlText, args, err := r.qb.Insert("{{.Table}}").
+		Cols({{.ColumnList}}).
+		Vals([]any{ {{.InsertArgs}} }).
+		Prepared(true).
+		ToSQL()
 	if err != nil {
+		return {{.AdapterQualifier}}.{{.Name}}{}, err
+	}
+	if _, err := r.db.ExecContext(ctx, sqlText, args...); err != nil {
 		return {{.AdapterQualifier}}.{{.Name}}{}, err
 	}
 	return input, nil
@@ -69,7 +96,17 @@ func (r *{{.Name}}Repository) Create(ctx context.Context, input {{.AdapterQualif
 
 // Update rewrites the row with id from input.
 func (r *{{.Name}}Repository) Update(ctx context.Context, id string, input {{.AdapterQualifier}}.{{.Name}}) ({{.AdapterQualifier}}.{{.Name}}, error) {
-	result, err := r.db.ExecContext(ctx, "{{.UpdateSQL}}", {{.UpdateArgs}})
+	sqlText, args, err := r.qb.Update("{{.Table}}").
+		Set(goqu.Record{
+{{range .Persisted}}{{if not .Primary}}			"{{.DBColumn}}": input.{{.GoName}},
+{{end}}{{end}}		}).
+		Where(goqu.Ex{"{{.PrimaryColumn}}": id}).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return {{.AdapterQualifier}}.{{.Name}}{}, err
+	}
+	result, err := r.db.ExecContext(ctx, sqlText, args...)
 	if err != nil {
 		return {{.AdapterQualifier}}.{{.Name}}{}, err
 	}
@@ -81,7 +118,14 @@ func (r *{{.Name}}Repository) Update(ctx context.Context, id string, input {{.Ad
 
 // Delete removes the {{.Name}} with id.
 func (r *{{.Name}}Repository) Delete(ctx context.Context, id string) error {
-	result, err := r.db.ExecContext(ctx, "{{.DeleteSQL}}", id)
+	sqlText, args, err := r.qb.Delete("{{.Table}}").
+		Where(goqu.Ex{"{{.PrimaryColumn}}": id}).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return err
+	}
+	result, err := r.db.ExecContext(ctx, sqlText, args...)
 	if err != nil {
 		return err
 	}

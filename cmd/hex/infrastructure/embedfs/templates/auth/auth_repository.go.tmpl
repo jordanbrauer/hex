@@ -8,6 +8,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/doug-martin/goqu/v9"
+	// Register goqu's SQLite and Postgres query dialects.
+	_ "github.com/doug-martin/goqu/v9/dialect/postgres"
+	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
 	"github.com/jordanbrauer/hex/auth"
 	"github.com/jordanbrauer/hex/hash"
 	"github.com/jordanbrauer/hex/id"
@@ -15,17 +19,27 @@ import (
 	"{{.ModulePath}}/domain/user"
 )
 
-const userColumns = "id, email, password_hash, created_at, updated_at"
-
 // UserAuthRepository persists application users in the users table and
 // implements hex/auth's UserProvider and PasswordProvider ports.
 type UserAuthRepository struct {
 	db *sql.DB
+	qb goqu.DialectWrapper
 }
 
 // NewUserAuthRepository wires a UserAuthRepository to db.
 func NewUserAuthRepository(db *sql.DB) *UserAuthRepository {
-	return &UserAuthRepository{db: db}
+	return &UserAuthRepository{
+		db: db,
+		qb: goqu.Dialect("{{if eq .Dialect "postgres"}}postgres{{else}}sqlite3{{end}}"),
+	}
+}
+
+func (r *UserAuthRepository) userQuery(where goqu.Ex) (string, []any, error) {
+	return r.qb.From("users").
+		Select("id", "email", "password_hash", "created_at", "updated_at").
+		Where(where).
+		Prepared(true).
+		ToSQL()
 }
 
 var (
@@ -35,7 +49,12 @@ var (
 
 // FindByID loads a user and its framework principal by ID.
 func (r *UserAuthRepository) FindByID(ctx context.Context, userID string) (*user.User, auth.Principal, error) {
-	row := r.db.QueryRowContext(ctx, "SELECT "+userColumns+" FROM users WHERE id = {{if eq .Dialect "postgres"}}$1{{else}}?{{end}}", userID)
+	query, args, err := r.userQuery(goqu.Ex{"id": userID})
+	if err != nil {
+		return nil, auth.Principal{}, err
+	}
+
+	row := r.db.QueryRowContext(ctx, query, args...)
 
 	u, err := scanUser(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -55,7 +74,12 @@ func (r *UserAuthRepository) FindByID(ctx context.Context, userID string) (*user
 func (r *UserAuthRepository) Authenticate(ctx context.Context, identifier, password string) (*user.User, auth.Principal, error) {
 	email := strings.ToLower(strings.TrimSpace(identifier))
 
-	row := r.db.QueryRowContext(ctx, "SELECT "+userColumns+" FROM users WHERE email = {{if eq .Dialect "postgres"}}$1{{else}}?{{end}}", email)
+	query, args, err := r.userQuery(goqu.Ex{"email": email})
+	if err != nil {
+		return nil, auth.Principal{}, err
+	}
+
+	row := r.db.QueryRowContext(ctx, query, args...)
 
 	u, err := scanUser(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -77,13 +101,19 @@ func (r *UserAuthRepository) Authenticate(ctx context.Context, identifier, passw
 
 // SetPasswordHash stores a password hash produced by hex/hash for userID.
 func (r *UserAuthRepository) SetPasswordHash(ctx context.Context, userID, encoded string) error {
-	result, err := r.db.ExecContext(
-		ctx,
-		"UPDATE users SET password_hash = {{if eq .Dialect "postgres"}}$1{{else}}?{{end}}, updated_at = {{if eq .Dialect "postgres"}}$2{{else}}?{{end}} WHERE id = {{if eq .Dialect "postgres"}}$3{{else}}?{{end}}",
-		encoded,
-		time.Now().UTC(),
-		userID,
-	)
+	query, args, err := r.qb.Update("users").
+		Set(goqu.Record{
+			"password_hash": encoded,
+			"updated_at":    time.Now().UTC(),
+		}).
+		Where(goqu.Ex{"id": userID}).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return err
+	}
+
+	result, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -113,16 +143,16 @@ func (r *UserAuthRepository) Create(ctx context.Context, email, passwordHash str
 		UpdatedAt:    now,
 	}
 
-	_, err := r.db.ExecContext(
-		ctx,
-		"INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES ({{if eq .Dialect "postgres"}}$1, $2, $3, $4, $5{{else}}?, ?, ?, ?, ?{{end}})",
-		u.ID,
-		u.Email,
-		u.PasswordHash,
-		u.CreatedAt,
-		u.UpdatedAt,
-	)
+	query, args, err := r.qb.Insert("users").
+		Cols("id", "email", "password_hash", "created_at", "updated_at").
+		Vals([]any{u.ID, u.Email, u.PasswordHash, u.CreatedAt, u.UpdatedAt}).
+		Prepared(true).
+		ToSQL()
 	if err != nil {
+		return nil, err
+	}
+
+	if _, err := r.db.ExecContext(ctx, query, args...); err != nil {
 		return nil, err
 	}
 

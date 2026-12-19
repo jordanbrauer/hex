@@ -115,12 +115,9 @@ type modelData struct {
 	Pivots        []modelPivot
 	ScanArgs      string
 	InsertArgs    string
-	UpdateArgs    string
-	SelectSQL     string
-	GetSQL        string
-	InsertSQL     string
-	UpdateSQL     string
-	DeleteSQL     string
+	GoquDialect   string
+	ColumnList    string
+	PrimaryColumn string
 }
 
 // buildModelData validates and resolves every flag into template data. It
@@ -905,14 +902,12 @@ func assembleSQL(data *modelData) {
 
 	data.ScanArgs = joinScanArgs(data.Persisted)
 	data.InsertArgs = joinArgExprs(data.Persisted, "input")
-	data.UpdateArgs = joinUpdateArgs(data.Persisted)
-	data.SelectSQL = "SELECT " + joinColumns(data.Persisted) + " FROM " + data.Table
-
-	primary := primaryField(data.Persisted)
-	data.GetSQL = data.SelectSQL + " WHERE " + primary.DBColumn + " = " + placeholder(data.Dialect, 1)
-	data.DeleteSQL = "DELETE FROM " + data.Table + " WHERE " + primary.DBColumn + " = " + placeholder(data.Dialect, 1)
-	data.InsertSQL = buildInsertSQL(data)
-	data.UpdateSQL = buildUpdateSQL(data)
+	data.GoquDialect = "sqlite3"
+	if data.Dialect == "postgres" {
+		data.GoquDialect = "postgres"
+	}
+	data.ColumnList = quotedColumnList(data.Persisted)
+	data.PrimaryColumn = primaryField(data.Persisted).DBColumn
 }
 
 // assembleTags assigns the full struct tag strings for every field.
@@ -945,11 +940,11 @@ func primaryField(persisted []modelField) modelField {
 	return modelField{DBColumn: "id"}
 }
 
-// joinColumns joins persisted DB column names.
-func joinColumns(persisted []modelField) string {
+// quotedColumnList renders persisted DB columns as a Go argument list.
+func quotedColumnList(persisted []modelField) string {
 	cols := make([]string, len(persisted))
 	for i, field := range persisted {
-		cols[i] = field.DBColumn
+		cols[i] = strconv.Quote(field.DBColumn)
 	}
 
 	return strings.Join(cols, ", ")
@@ -973,59 +968,6 @@ func joinArgExprs(persisted []modelField, prefix string) string {
 	}
 
 	return strings.Join(args, ", ")
-}
-
-// joinUpdateArgs builds UPDATE argument expressions: non-primary fields then id.
-func joinUpdateArgs(persisted []modelField) string {
-	args := make([]string, 0, len(persisted))
-	for _, field := range persisted {
-		if !field.Primary {
-			args = append(args, "input."+field.GoName)
-		}
-	}
-
-	args = append(args, "id")
-
-	return strings.Join(args, ", ")
-}
-
-// buildInsertSQL builds the INSERT statement with dialect placeholders.
-func buildInsertSQL(data *modelData) string {
-	values := make([]string, len(data.Persisted))
-	for i := range data.Persisted {
-		values[i] = placeholder(data.Dialect, i+1)
-	}
-
-	return "INSERT INTO " + data.Table + " (" + joinColumns(data.Persisted) + ") VALUES (" + strings.Join(values, ", ") + ")"
-}
-
-// buildUpdateSQL builds the UPDATE statement with dialect placeholders.
-func buildUpdateSQL(data *modelData) string {
-	sets := make([]string, 0, len(data.Persisted))
-	next := 1
-
-	for _, field := range data.Persisted {
-		if field.Primary {
-			continue
-		}
-
-		sets = append(sets, field.DBColumn+" = "+placeholder(data.Dialect, next))
-		next++
-	}
-
-	primary := primaryField(data.Persisted)
-
-	return "UPDATE " + data.Table + " SET " + strings.Join(sets, ", ") +
-		" WHERE " + primary.DBColumn + " = " + placeholder(data.Dialect, next)
-}
-
-// placeholder returns the dialect-specific bind placeholder for one-based n.
-func placeholder(dialect string, n int) string {
-	if dialect == "postgres" {
-		return "$" + strconv.Itoa(n)
-	}
-
-	return "?"
 }
 
 // sqlType maps a field kind to a SQL column type for dialect.
