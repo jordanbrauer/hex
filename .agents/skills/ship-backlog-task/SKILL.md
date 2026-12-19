@@ -137,10 +137,13 @@ everything it needs, because it has no conversation context:
   `CONTEXT.md` vocabulary), and drift from settled decisions;
 - output format: a table `AC | PASS/FAIL/UNVERIFIED | evidence`, then blocking findings with `file:line`
   and a one-line fix suggestion; no file edits, no commits;
-- "do not load `.agents/skills/drive-backlog-run`; you are a reviewer, not an orchestrator".
+- "do not load `.agents/skills/drive-backlog-run`; you are a reviewer, not an orchestrator";
+- "before ending, send your final verdict to `@parent` with `agent_send` so the implementer resumes".
 
 `agent_spawn` runs asynchronously. After spawning the reviewer, end your turn when it is the only work
-left; the completion notification resumes you. Do not poll or sleep while it runs.
+left; do not poll or sleep while it runs. An idle persistent subagent is not reliably woken by a child's
+plain completion notification, so the reviewer must `agent_send` its verdict to `@parent` (or the
+supervisor must nudge you); never commit without receiving the verdict.
 
 Fix every `FAIL` and every blocking finding, re-run step 4, then re-review. Use the same reviewer via
 `agent_spawn({resume: "<session path>"})` (or `agent_send` if spawned with `persistent: true`) when
