@@ -465,3 +465,29 @@ actor/queue propagation.
 - RBAC taskout details: `authz_rules` column semantics/role naming, Casbin
   model/wildcard matcher, `hex/auth/rbac` service/CLI API, admin UI/Lua later.
 - `.env` writing safety/backup behavior for `myapp key generate`.
+
+
+## 17. RBAC taskout (milestone `m-21`; docs-only until taskout)
+
+1. **TASK-233 — neutral policy SQL store/adapter** — `hex/policy/sql`
+   `authz_rules` migrations + `policy.Adapter` mapping grant/role internally
+   to Casbin p/g; no `casbin_*` schema.
+2. **TASK-234 — `hex/auth/rbac` core** — RBAC service (AssignRole/RemoveRole/
+   Grant/Revoke/Roles/Permissions/Allows/Authorize), Principal role
+   enrichment, typed ability helpers honoring Option A (auth.Authorizer stays
+   the single enforcement spine; ownership/domain in Go; single role source).
+3. **TASK-235 — RBAC provider/auth integration** — lifecycle/config/DB +
+   `policy/sql` enforcer, bindings, reload/shutdown, role enrichment with
+   session/basic/file guards.
+4. **TASK-236 — `--rbac` scaffold and `--roles` removal** — generated
+   `authz_rules` migration, `app/provider/rbac.go`/config, typed Authorizer
+   examples, app RBAC management CLI; remove superseded `--roles`/`user.roles`
+   simple claims; no duplicate roles.
+5. **TASK-237 — RBAC docs/security audit** — guide/reference/threat model,
+   end-to-end generated RBAC/HTTP/Lua/MCP/CLI/model verification, boundary
+   reuse audit, and explicit deferred work capture (§13).
+
+Deferred RBAC/auth work remains listed in §13; no admin HTTP UI/Lua module,
+role hierarchy/ABAC/tenant/list-field/caching, JWT/API-key/OAuth, auth flows,
+browser auth acceptance tests, crypt extras, actor/queue propagation, or
+event-bus hardening are scheduled in `m-21`.
