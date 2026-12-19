@@ -177,6 +177,9 @@ func (p *AuthRoutesProvider) Register(app provider.Application) error {
 			c.SetRequest(req.WithContext(auth.WithAuthorizer(req.Context(), authorizer)))
 
 			handler := next
+{{- if .SessionGuard }}
+			handler = csrfMiddleware.Handler()(handler)
+{{- end }}
 			if services.SessionMiddleware != nil {
 				handler = services.SessionMiddleware.Handler()(handler)
 			}
@@ -188,13 +191,8 @@ func (p *AuthRoutesProvider) Register(app provider.Application) error {
 	optional := guardMiddleware(resolve, false)
 	required := guardMiddleware(resolve, true)
 
-{{- if .SessionGuard }}
-	e.POST("/login", authController.Login, optional, csrfMiddleware.Handler())
-	e.POST("/logout", authController.Logout, optional, csrfMiddleware.Handler())
-{{- else }}
 	e.POST("/login", authController.Login, optional)
 	e.POST("/logout", authController.Logout, optional)
-{{- end }}
 	e.GET("/me", authController.Me, required)
 
 	return nil

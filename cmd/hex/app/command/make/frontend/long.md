@@ -32,6 +32,19 @@ instead, and wires the FS-aware jade compiler into app/provider/view.go so
 the embedded views filesystem. Existing files are only replaced with
 --force.
 
+The generated layout always includes a CSRF meta tag rendered by the
+view/provider helper (`{{ csrfToken }}` in gohtml,
+`meta(name="csrf-token" content=csrfToken())` in Pug), and the JS/TS entry
+carries a `web/resources/js/csrf.js` or `csrf.ts` helper that adds
+`X-CSRF-Token` (or the optional `__Host-XSRF-TOKEN` cookie as
+`X-XSRF-TOKEN`) to mutating HTMX `configRequest` and `csrfFetch`/`apiFetch`
+requests without logging tokens. Without auth/CSRF the empty meta and absent
+cookie make the helper inert. When the project already has session auth/CSRF
+(config/auth.toml with guard = "session" or app/provider/auth.go wiring
+hex/web/csrf), the generator inserts login/logout forms with hidden
+`{{ csrfField }}` / `!= csrfField()` fields above the home template's
+`hex:auth-forms` marker.
+
 Wiring: the disk provider that serves dist/web must register before the
 web provider, so `hex make frontend` inserts provider.Disk() above
 provider.Web() in app/boot.go, sets AssetsFrom and Configure above the

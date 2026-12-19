@@ -15,6 +15,12 @@ in the scaffolded app's tree:
   framework modules arrive from `framework.ReadOnly()` and are filtered
   rather than commented out)
 
+- `<!-- hex:auth-forms -->` in `web/views/pages/home.gotmpl` and
+  `// hex:auth-forms` in `web/views/pages/home.pug`/`.jade` — where the
+  frontend template renders the marker and `hex make auth` /
+  `hex make frontend` insert the CSRF login/logout forms (`csrfField`)
+  above it when session auth/CSRF is configured
+
 `// hex:repl` in `app/provider/repl_bindings.go` is **reserved**, not
 wired: no generator writes above it yet, so consumer apps add Lua module
 bindings (`require("name")`) there by hand. REPL UI hooks are separate

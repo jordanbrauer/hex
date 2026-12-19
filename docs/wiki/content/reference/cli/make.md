@@ -462,10 +462,10 @@ which the web provider mounts under `/assets`:
 |---|---|---|
 | `web/package.json`, `web/biome.json`, `web/vitest.config.js` | yes | yes |
 | `web/resources/css/app.css` | yes | yes |
-| `web/resources/js/app.js` | yes | never |
+| `web/resources/js/app.js`, `web/resources/js/csrf.js` | yes | never |
 | `web/views/layouts/main.gotmpl`, `web/views/pages/home.gotmpl`, `web/views/views.go` (gohtml default); with `--templating jade`: `web/views/layouts/main.pug`, `web/views/pages/home.pug`, `web/views/partials/greeting.pug` | yes | yes |
 | `web/public/.gitkeep` | yes | yes |
-| `web/tsconfig.json`, `web/vite.config.js`, `web/resources/js/app.ts` | never | yes |
+| `web/tsconfig.json`, `web/vite.config.js`, `web/resources/js/app.ts`, `web/resources/js/csrf.ts` | never | yes |
 | `app/provider/view.go`, `app/provider/disk.go`, `app/provider/frontend.go`, `app/controller/home.go` | yes | yes |
 | `config/disk.toml` | yes | yes |
 

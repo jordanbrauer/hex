@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/frontend"
 	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
 	hexerrors "github.com/jordanbrauer/hex/errors"
 	sessionsql "github.com/jordanbrauer/hex/session/sql"
@@ -328,7 +329,15 @@ func preflight(svc *generator.Service, res resolvedOptions) error {
 		return err
 	}
 
-	return preflightConfig(svc, res)
+	if err := preflightConfig(svc, res); err != nil {
+		return err
+	}
+
+	if res.Guard == "session" {
+		return frontend.PreflightAuthForms(res.Dir)
+	}
+
+	return nil
 }
 
 func blueprintTargets(res resolvedOptions) []string {
@@ -741,7 +750,20 @@ func wireProject(
 	configActions, err := wireConfig(svc, res, gopts)
 	actions = append(actions, configActions...)
 
-	return actions, err
+	if err != nil {
+		return actions, err
+	}
+
+	if res.Guard == "session" {
+		formActions, formErr := frontend.InjectAuthForms(svc, res.Dir, gopts)
+		actions = append(actions, formActions...)
+
+		if formErr != nil {
+			return actions, formErr
+		}
+	}
+
+	return actions, nil
 }
 
 func wireRoot(svc *generator.Service, res resolvedOptions, gopts generator.Options) ([]generator.Action, error) {

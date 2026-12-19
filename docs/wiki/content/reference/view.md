@@ -117,7 +117,8 @@ a `func(*config)`, applied before parsing.
 
 | Option | Meaning |
 |---|---|
-| `WithFuncs(funcs template.FuncMap)` | Funcs available in every template. Set at construction; there is no per-render func map. Calls accumulate — a later call overrides a same-named func and keeps the rest. |
+| `WithFuncs(funcs template.FuncMap)` | Static funcs available in every template. Calls accumulate — a later call overrides a same-named func and keeps the rest. |
+| `WithRequestFuncs(func(*echo.Context) template.FuncMap)` | Resolve template funcs per render from the active Echo context (for example `csrfToken`/`csrfField`). The factory is called with `nil` at construction to establish parse-time signatures, and each `Render` executes a clone with that request's funcs so concurrent requests stay isolated. |
 | `WithExtension(ext string)` | Accept files ending in `ext` as raw `html/template` source. Call once per extension. |
 | `WithPreprocessor(ext string, fn Preprocessor)` | Accept `ext` and run `fn` on its source before parsing. Registering `.md` here replaces first-class Markdown page handling. |
 | `WithDir(dir string)` | Scan this subdirectory of the FS instead of the root. |
@@ -157,15 +158,19 @@ and preprocessor errors both fail `New` with the file path in the message.
 | `Extensions []string` | Raw `html/template` extensions, e.g. `.html`, `.gotmpl`. |
 | `Preprocessors map[string]Preprocessor` | Extension → source translator, e.g. `.pug`/`.jade` → `hex/view/jade.New(fsys).Preprocess` for FS-aware includes/extends. |
 | `Funcs template.FuncMap` | Template funcs available to every template; root baseline that overrides a same-named root scope entry and may be shadowed by a child scope. |
+| `RequestFuncs func(*echo.Context) template.FuncMap` | Request-scoped template funcs resolved from the render's Echo context; `hex/view/provider` uses it for `csrfToken`/`csrfField`. |
 | `Asset func(string) string` | Registers the `asset` func when non-nil; `Funcs` wins if both define `asset`. |
 | `Scopes *ScopeTree` | Lexical directory scope tree, typically filled by the `view/lua` loader; nil keeps the single root-scope behavior. |
 | `Options []Option` | Applied last, so options win over bundle fields. |
 
 `NewBundle` applies fields in a fixed order: `Dir`, `Extensions`,
-`Preprocessors` (sorted by extension), `Asset`, `Funcs`, `Scopes`, then
-`Options`. When both `Extensions` and `Preprocessors` are empty the engine
-keeps its default `.gotmpl` extension. `view` stays unaware of asset storage:
-callers pass a resolved URL function.
+`Preprocessors` (sorted by extension), `Asset`, `Funcs`, `RequestFuncs`,
+`Scopes`, then `Options`. When both `Extensions` and `Preprocessors` are empty
+the engine keeps its default `.gotmpl` extension. `view` stays unaware of asset
+storage and CSRF: callers pass a resolved URL function and, when needed, a
+request-func factory. `hex/view/provider` supplies `csrfToken`/`csrfField` so
+gotmpl and Pug layouts and forms render the active session's token (or safe
+empty values when no session middleware is configured).
 
 ## Directory template scopes
 
@@ -214,7 +219,7 @@ template parsing; direct callers pass `scripts.Scopes()` to `Bundle.Scopes` or
 | Symbol | Signature | Notes |
 |---|---|---|
 | `New` | `func New(fsys fs.FS, opts ...Option) (*Engine, error)` | Walks and parses the FS. A missing FS is an error; a missing scan directory yields an empty engine. |
-| `Render` | `func (e *Engine) Render(_ *echo.Context, w io.Writer, name string, data any) error` | `echo.Renderer`. Executes the named template against `data`. |
+| `Render` | `func (e *Engine) Render(c *echo.Context, w io.Writer, name string, data any) error` | `echo.Renderer`. Executes the named template against `data`; request-scoped funcs resolve from `c`. |
 | `Partial` | `func (e *Engine) Partial(w io.Writer, block string, data any) error` | Executes a `{{ define }}` block. Suited to HTMX and JSON-free fragment responses. |
 | `Names` | `func (e *Engine) Names() string` | Comma-joined names of the registered templates, in unspecified order. Used in error messages. |
 | `Lookup` | `func (e *Engine) Lookup(name string) *template.Template` | The underlying template, or nil. For tests and lower-level rendering. |
@@ -222,6 +227,7 @@ template parsing; direct callers pass `scripts.Scopes()` to `Bundle.Scopes` or
 | `Bundle`, `NewBundle` | `struct`, `func(Bundle) (*Engine, error)` | The single engine-construction seam shared with `view/provider` and `site/render`. |
 | `ScopeTree`, `NewScopeTree` | `struct`, `func() *ScopeTree` | Per-directory template scope tree; `Add(dir, source, funcs, data)` records one named source's exports with duplicate detection. |
 | `WithScopes` | `func(*ScopeTree) Option` | `view.New` option that attaches a directory scope tree. |
+| `WithRequestFuncs` | `func(func(*echo.Context) template.FuncMap) Option` | `view.New` option for request-scoped template funcs. |
 | `Loader`, `Page`, `Heading` | `struct` | The Markdown page pipeline and page model. |
 | `Loader.Scan`, `Loader.Render`, `Loader.Load`, `Loader.RenderInline` | methods on `*Loader` | Two-phase load (frontmatter only, then bodies) and one-shot/inline helpers. |
 | `ParseFrontmatter` | `func([]byte) (map[string]any, []byte, []byte, error)` | The strict frontmatter parser shared with `content` and `site`; returns meta, raw YAML, and body. |
@@ -287,6 +293,12 @@ engine is built with no `asset` func — a template that calls it fails at parse
 time, which is a startup error, not a silent wrong URL. `WithFuncs` calls merge,
 so an app's own funcs and the injected `asset` coexist; an app func with the same
 name wins.
+
+The provider also always injects request-scoped `csrfToken` and `csrfField`
+funcs for gotmpl and Pug templates. They return the active session's CSRF token
+and hidden `_csrf` field markup through `hex/web/csrf`, and degrade to empty
+values when the app has no session middleware. See [[CSRF]] for the token
+contract and generated frontend snippets.
 
 Then a handler renders a page:
 

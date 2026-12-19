@@ -70,6 +70,20 @@ func Web() *provider.Provider {
 	return dir
 }
 
+// writeProjectFile writes one seeded project file under dir.
+func writeProjectFile(t *testing.T, dir, rel, body string) {
+	t.Helper()
+
+	path := filepath.Join(dir, rel)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatalf("mkdir for %s: %v", rel, err)
+	}
+
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write %s: %v", rel, err)
+	}
+}
+
 // generate writes the frontend into dir with the given flavour, failing the
 // test on any error.
 func generate(t *testing.T, dir string, ts bool) {
@@ -143,7 +157,9 @@ func TestGenerate_collocatesTheFrontendUnderWeb(t *testing.T) {
 
 	assertContains(t, dir, "web/package.json",
 		`"alpinejs"`, `"htmx.org"`, `"tailwindcss"`, `"vitest"`, `"packageManager": "pnpm@9.15.0"`)
-	assertContains(t, dir, "web/views/layouts/main.gotmpl", `asset "css/app.css"`)
+	assertContains(t, dir, "web/views/layouts/main.gotmpl", `asset "css/app.css"`, `<meta name="csrf-token" content="{{ csrfToken }}">`, `asset "js/csrf.js"`)
+	assertContains(t, dir, "web/resources/js/csrf.js", "X-CSRF-Token", "X-XSRF-TOKEN", "__Host-XSRF-TOKEN", "htmx:configRequest", "csrfFetch")
+	assertContains(t, dir, "web/views/pages/home.gotmpl", "<!-- hex:auth-forms -->")
 	assertContains(t, dir, "app/provider/view.go", "viewprovider")
 	assertContains(t, dir, "web/views/views.go", "//go:embed all:*")
 	assertNotContains(t, dir, "web/views/views.go", "//go:embed layouts pages")
@@ -289,7 +305,7 @@ func TestGenerate_jadeScaffoldsPugViewsAndPreprocessors(t *testing.T) {
 			dir := project(t)
 			generateJade(t, dir, tc.ts)
 			assertJadeScaffold(t, dir, tc.ts)
-			assertJadeRenders(t, dir)
+			assertJadeRenders(t, dir, tc.ts)
 		})
 	}
 }
@@ -333,17 +349,20 @@ func assertJadeScaffold(t *testing.T, dir string, ts bool) {
 	)
 	assertContains(t, dir, "web/views/layouts/main.pug",
 		`link(rel="stylesheet" href=asset("css/app.css"))`,
+		`meta(name="csrf-token" content=csrfToken())`,
 	)
+	assertContains(t, dir, "web/views/pages/home.pug", "// hex:auth-forms")
 
 	if ts {
 		assertContains(t, dir, "web/views/layouts/main.pug", `type="module"`, `asset("js/app.js")`)
 		return
 	}
 
-	assertContains(t, dir, "web/views/layouts/main.pug", `asset("vendor/htmx.min.js")`, `asset("js/app.js")`)
+	assertContains(t, dir, "web/views/layouts/main.pug", `asset("vendor/htmx.min.js")`, `asset("js/csrf.js")`, `asset("js/app.js")`)
+	assertContains(t, dir, "web/resources/js/csrf.js", "htmx:configRequest", "X-CSRF-Token")
 }
 
-func assertJadeRenders(t *testing.T, dir string) {
+func assertJadeRenders(t *testing.T, dir string, ts bool) {
 	t.Helper()
 
 	views := os.DirFS(filepath.Join(dir, "web", "views"))
@@ -351,7 +370,13 @@ func assertJadeRenders(t *testing.T, dir string) {
 	engine, err := view.New(views,
 		view.WithPreprocessor(".pug", compiler.Preprocess),
 		view.WithPreprocessor(".jade", compiler.Preprocess),
-		view.WithFuncs(template.FuncMap{"asset": func(name string) string { return "/assets/" + name }}),
+		view.WithFuncs(template.FuncMap{
+			"asset":     func(name string) string { return "/assets/" + name },
+			"csrfToken": func() string { return "tok-123" },
+			"csrfField": func() template.HTML {
+				return template.HTML(`<input type="hidden" name="_csrf" value="tok-123">`)
+			},
+		}),
 	)
 	if err != nil {
 		t.Fatalf("view.New: %v", err)
@@ -366,15 +391,24 @@ func assertJadeRenders(t *testing.T, dir string) {
 		t.Fatalf("render pages/home: %v", err)
 	}
 
-	for _, want := range []string{
+	wants := []string{
 		`href="/assets/css/app.css"`,
+		`<meta name="csrf-token" content="tok-123"/>`,
 		`Welcome to demo`,
 		`x-data="{ count: 0 }"`,
 		`@click="count++"`,
 		`hx-get="/greet"`,
 		`x-text="count"`,
 		`<div id="greeting" class="mt-6 text-slate-700">`,
-	} {
+	}
+
+	if ts {
+		wants = append(wants, `src="/assets/js/app.js"`, `type="module"`)
+	} else {
+		wants = append(wants, `src="/assets/js/csrf.js"`)
+	}
+
+	for _, want := range wants {
 		if !strings.Contains(home.String(), want) {
 			t.Errorf("rendered home missing %q:\n%s", want, home.String())
 		}
@@ -391,6 +425,142 @@ func assertJadeRenders(t *testing.T, dir string) {
 	if !strings.Contains(greeting.String(), "Hello, friend — server said hi at 5:00PM.") {
 		t.Errorf("rendered greeting = %q", greeting.String())
 	}
+}
+
+func TestGenerate_rendersGotmplViewsWithInertCSRFMeta(t *testing.T) {
+	dir := project(t)
+
+	generate(t, dir, false)
+
+	views := os.DirFS(filepath.Join(dir, "web", "views"))
+	engine, err := view.New(views, view.WithFuncs(template.FuncMap{
+		"asset":     func(name string) string { return "/assets/" + name },
+		"csrfToken": func() string { return "" },
+		"csrfField": func() template.HTML { return "" },
+	}))
+	if err != nil {
+		t.Fatalf("view.New: %v", err)
+	}
+
+	var home bytes.Buffer
+	if err := engine.Render(nil, &home, "pages/home", map[string]any{
+		"Title":   "demo",
+		"Heading": "Welcome to demo",
+		"Message": "Edit web/views/pages/home.gotmpl and refresh — no rebuild needed.",
+	}); err != nil {
+		t.Fatalf("render pages/home: %v", err)
+	}
+
+	body := home.String()
+	for _, want := range []string{
+		`<meta name="csrf-token" content="">`,
+		`href="/assets/css/app.css"`,
+		`src="/assets/js/csrf.js"`,
+		`hx-get="/greet"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("rendered home missing %q:\n%s", want, body)
+		}
+	}
+
+	for _, unwanted := range []string{`action="/login"`, `action="/logout"`, `name="_csrf"`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("no-auth home unexpectedly contains %q:\n%s", unwanted, body)
+		}
+	}
+
+	assertContains(t, dir, "web/views/pages/home.gotmpl", "<!-- hex:auth-forms -->")
+}
+
+//nolint:gocognit // two templating variants asserting forms, idempotence, and helper fields.
+func TestGenerate_addsAuthFormsWhenSessionCSRFConfigured(t *testing.T) {
+	for _, templating := range []string{"gohtml", "jade"} {
+		t.Run(templating, func(t *testing.T) {
+			dir := project(t)
+			writeProjectFile(t, dir, "config/auth.toml", "guard = \"session\"\nprovider = \"custom\"\n")
+
+			opts := frontend.DefaultOptions()
+			opts.Dir = dir
+			opts.Templating = templating
+			opts.Force = true
+
+			if err := frontend.Generate(context.Background(), newService(t), opts,
+				frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
+				t.Fatalf("Generate: %v", err)
+			}
+
+			rel := "web/views/pages/home.gotmpl"
+			if templating == "jade" {
+				rel = "web/views/pages/home.pug"
+			}
+
+			body := readFile(t, dir, rel)
+			for _, want := range []string{`action="/login"`, `action="/logout"`, `name="identifier"`, `name="password"`} {
+				if templating == "jade" {
+					if !strings.Contains(body, want) {
+						t.Errorf("%s missing %q:\n%s", rel, want, body)
+					}
+				} else if !strings.Contains(body, want) {
+					t.Errorf("%s missing %q:\n%s", rel, want, body)
+				}
+			}
+
+			if templating == "jade" {
+				if got := strings.Count(body, "csrfField()"); got != 2 {
+					t.Errorf("Pug auth forms csrfField() count = %d, want 2:\n%s", got, body)
+				}
+			} else if got := strings.Count(body, "{{ csrfField }}"); got != 2 {
+				t.Errorf("gotmpl auth forms csrfField count = %d, want 2:\n%s", got, body)
+			}
+
+			if got := strings.Count(body, `action="/login"`); got != 1 {
+				t.Errorf("login form count = %d, want 1", got)
+			}
+
+			if err := frontend.Generate(context.Background(), newService(t), opts,
+				frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
+				t.Fatalf("second Generate: %v", err)
+			}
+
+			if got := strings.Count(readFile(t, dir, rel), `action="/login"`); got != 1 {
+				t.Errorf("second run duplicated auth forms (%d login forms)", got)
+			}
+		})
+	}
+
+	t.Run("auth provider fallback", func(t *testing.T) {
+		dir := project(t)
+		writeProjectFile(t, dir, "app/provider/auth.go", "package provider\n\nfunc csrfSetup() { _ = csrf.New(csrf.Options{}) }\n")
+
+		generate(t, dir, false)
+
+		assertContains(t, dir, "web/views/pages/home.gotmpl",
+			`action="/login"`, `action="/logout"`, "{{ csrfField }}")
+	})
+}
+
+func TestGenerate_tsEmitsCSRFModuleAndImportsIt(t *testing.T) {
+	dir := project(t)
+
+	opts := frontend.DefaultOptions()
+	opts.Dir = dir
+	opts.TS = true
+	opts.Force = true
+
+	if err := frontend.Generate(context.Background(), newService(t), opts,
+		frontend.TemplateData{ModulePath: "example.com/demo", BinaryName: "demo", Name: "demo"}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+
+	assertPresent(t, dir, "web/resources/js/csrf.ts")
+	assertAbsent(t, dir, "web/resources/js/csrf.js")
+	assertContains(t, dir, "web/resources/js/csrf.ts",
+		"export function csrfToken", "export function csrfFetch", "export function xsrfHeaders",
+		"htmx:configRequest", "X-CSRF-Token", "X-XSRF-TOKEN", "__Host-XSRF-TOKEN")
+	assertContains(t, dir, "web/resources/js/app.ts", `from "./csrf"`, "installCSRF()")
+	assertContains(t, dir, "web/views/layouts/main.gotmpl",
+		`<meta name="csrf-token" content="{{ csrfToken }}">`, `type="module"`)
+	assertNotContains(t, dir, "web/views/layouts/main.gotmpl", `asset "js/csrf.js"`)
 }
 
 func TestGenerate_refusesUnsupportedOptions(t *testing.T) {

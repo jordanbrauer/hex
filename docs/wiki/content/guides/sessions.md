@@ -298,10 +298,12 @@ if err != nil {
 srv.Echo().Use(sessionMW.Handler(), csrfMW.Handler())
 ```
 
-Render `csrf.Token(c)` in a meta tag and `csrf.Field(c)` inside forms. Mutating
-requests send the token as `X-CSRF-Token` or the hidden `_csrf` field; axios
-style clients may read the optional `__Host-XSRF-TOKEN` cookie and send
-`X-XSRF-TOKEN`. Every value is compared against the server-side session token;
+Render `csrf.Token(c)` in a meta tag and `csrf.Field(c)` inside forms, or use
+the `csrfToken`/`csrfField` template funcs that `hex/view/provider` injects for
+gotmpl and Pug/Jade layouts and forms (both are empty/no-op without session
+middleware). Mutating requests send the token as `X-CSRF-Token` or the hidden
+`_csrf` field; axios style clients may read the optional `__Host-XSRF-TOKEN`
+cookie and send `X-XSRF-TOKEN`. Every value is compared against the server-side session token;
 the cookie alone is never trusted. Safe methods and bearer requests without an
 active session are exempt; a request with an active session cookie must still
 present a token so cookie auth never skips CSRF. Failures return canonical

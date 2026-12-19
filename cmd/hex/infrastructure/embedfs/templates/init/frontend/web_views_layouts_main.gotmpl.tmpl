@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{`{{ csrfToken }}`}}">
     <title>{{`{{ .Title }}`}}</title>
     <link rel="stylesheet" href="{{`{{ asset "css/app.css" }}`}}">
 {{- if .FrontendTS }}
@@ -11,6 +12,7 @@
 {{- else }}
     <script src="{{`{{ asset "vendor/htmx.min.js" }}`}}" defer></script>
     <script src="{{`{{ asset "vendor/cdn.min.js" }}`}}" defer></script>
+    <script src="{{`{{ asset "js/csrf.js" }}`}}" defer></script>
     <script src="{{`{{ asset "js/app.js" }}`}}" defer></script>
 {{- end }}
 </head>

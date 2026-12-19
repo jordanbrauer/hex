@@ -97,7 +97,7 @@ sync-fe:
     @echo "sync-fe is a no-op in TS mode; htmx + alpine are bundled by vite into dist/web/js/app.js"
 {{- else }}
     cd web && pnpm exec cpy 'node_modules/htmx.org/dist/htmx.min.js' 'node_modules/alpinejs/dist/cdn.min.js' ../dist/web/vendor/ --flat
-    cd web && pnpm exec cpy 'resources/js/app.js' ../dist/web/js/ --flat
+    cd web && pnpm exec cpy 'resources/js/*.js' ../dist/web/js/ --flat
 {{- end }}
 
 # Lint JS/TS/CSS with biome.

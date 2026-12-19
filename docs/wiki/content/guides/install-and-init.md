@@ -102,6 +102,9 @@ hex init quickstart --db sqlite --web --yes
   auth-safe `domain/user` model, SQL auth repository, session login/logout/me
   routes, `config/auth.toml`, `user create` CLI, and `myapp key generate`.
   Add `--roles` for a simple roles claim; choose `--guard session|basic|file`.
+  Combined with `--frontend js|ts`, layouts get the CSRF meta tag, home gets
+  login/logout forms with hidden `_csrf` fields, and `web/resources/js/csrf.*`
+  sends the token on HTMX/fetch mutations.
 - `--yes` takes the flag defaults instead of prompting for the module path,
   binary name, database, and components. Drop it to answer those questions
   yourself; `hex init --help` lists every component flag.

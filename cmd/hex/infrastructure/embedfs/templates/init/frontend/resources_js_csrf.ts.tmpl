@@ -1,0 +1,160 @@
+// CSRF request helpers for cookie-authenticated mutations.
+//
+// Tokens are read at runtime from the layout's <meta name="csrf-token"> tag or
+// the optional JS-readable __Host-XSRF-TOKEN cookie. No token is embedded in
+// this module, and nothing here logs token values. Apps without auth/CSRF render
+// an empty meta tag, so the helpers are safe no-ops.
+
+type HeaderBag = Record<string, string>;
+type HeaderLike = Headers | HeaderBag;
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
+const XSRF_COOKIE_NAME = "__Host-XSRF-TOKEN";
+
+export function isMutating(method: string): boolean {
+    return !SAFE_METHODS.has(String(method || "GET").toUpperCase());
+}
+
+export function csrfToken(): string {
+    if (typeof document === "undefined" || !document) {
+        return "";
+    }
+
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (!meta) {
+        return "";
+    }
+
+    const value = meta.getAttribute("content");
+
+    return typeof value === "string" ? value.trim() : "";
+}
+
+export function readCookie(name: string): string {
+    if (typeof document === "undefined" || !document || !document.cookie) {
+        return "";
+    }
+
+    const prefix = `${name}=`;
+
+    for (const part of document.cookie.split(";")) {
+        const item = part.trim();
+        if (item.startsWith(prefix)) {
+            return decodeURIComponent(item.slice(prefix.length));
+        }
+    }
+
+    return "";
+}
+
+export function xsrfToken(name = XSRF_COOKIE_NAME): string {
+    return readCookie(name);
+}
+
+function headerValue(headers: HeaderLike | undefined, name: string): string {
+    if (!headers) {
+        return "";
+    }
+
+    if (typeof (headers as Headers).get === "function") {
+        return (headers as Headers).get(name) || "";
+    }
+
+    const lower = name.toLowerCase();
+    for (const [key, value] of Object.entries(headers as HeaderBag)) {
+        if (key.toLowerCase() === lower) {
+            return String(value || "");
+        }
+    }
+
+    return "";
+}
+
+function setHeader(headers: HeaderLike, name: string, value: string): void {
+    if (typeof (headers as Headers).set === "function") {
+        (headers as Headers).set(name, value);
+        return;
+    }
+
+    const bag = headers as HeaderBag;
+    const lower = name.toLowerCase();
+
+    for (const key of Object.keys(bag)) {
+        if (key.toLowerCase() === lower) {
+            delete bag[key];
+        }
+    }
+
+    bag[name] = value;
+}
+
+function isBearer(headers: HeaderLike): boolean {
+    return /^Bearer\s+\S+/i.test(headerValue(headers, "Authorization"));
+}
+
+export function applyCSRFHeaders<T extends HeaderLike>(headers: T, method: string): T {
+    if (!headers || !isMutating(method) || isBearer(headers)) {
+        return headers;
+    }
+
+    const token = csrfToken();
+    if (token) {
+        setHeader(headers, "X-CSRF-Token", token);
+        return headers;
+    }
+
+    const xsrf = xsrfToken();
+    if (xsrf) {
+        setHeader(headers, "X-XSRF-TOKEN", xsrf);
+    }
+
+    return headers;
+}
+
+export function csrfHeaders(headers: HeaderBag = {}, method = "POST"): HeaderBag {
+    return applyCSRFHeaders(headers, method);
+}
+
+export function xsrfHeaders(headers: HeaderBag = {}): HeaderBag {
+    const token = xsrfToken();
+    if (token) {
+        setHeader(headers, "X-XSRF-TOKEN", token);
+    }
+
+    return headers;
+}
+
+export function csrfFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+    const request =
+        typeof input === "object" && "headers" in input ? (input as Request) : undefined;
+    const method = init.method || request?.method || "GET";
+    const headers = new Headers(request?.headers);
+    if (init.headers) {
+        new Headers(init.headers).forEach((value, key) => {
+            headers.set(key, value);
+        });
+    }
+    applyCSRFHeaders(headers, method);
+
+    return fetch(input, { ...init, headers });
+}
+
+export function installHTMXCSRF(root: Document | HTMLElement = document): void {
+    root.addEventListener("htmx:configRequest", (event: Event) => {
+        const detail = (event as CustomEvent).detail as {
+            headers?: HeaderBag;
+            verb?: string;
+            method?: string;
+        };
+
+        if (!detail?.headers) {
+            return;
+        }
+
+        applyCSRFHeaders(detail.headers, detail.verb || detail.method || "GET");
+    });
+}
+
+export function installCSRF(): void {
+    installHTMXCSRF();
+}

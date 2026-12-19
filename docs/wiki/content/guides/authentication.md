@@ -581,8 +581,11 @@ code is editable and wired through the usual `// hex:*` markers:
   `hex/crypt/provider`, `hex/auth/provider` with the generated repository
   factory, binds an example typed `Authorizer` (`profile.view`,
   `users.manage`, collection/resource user abilities) under `"authz"`, and
-  mounts session loading, auth guards, authorizer context, and CSRF on the
-  routes.
+  mounts session loading, authorizer context, and (for the session guard)
+  `hex/web/csrf` globally, with `/login`/`/logout` optional auth and `/me`
+  required auth. Global CSRF middleware exempts safe methods and bearer
+  requests, sets the optional `__Host-XSRF-TOKEN` cookie on rendered pages,
+  and rotates/clears the token through the session hooks.
 - `app/controller/auth.go` — `POST /login`, `POST /logout`, and `GET /me`
   only (no self-registration, change-password, or reset UI). Responses return
   only `id` and `email`; password hashes and role claims never appear.
@@ -623,11 +626,18 @@ printf 'secret\n' | go run . user create --email alice@example.com --password-st
 go run . serve
 ```
 
-Mutation routes (`/login` and `/logout`) run behind `hex/web/csrf`; render
-`csrf.Token`/`csrf.Field` in your views (or send `X-CSRF-Token`) on requests
-that have an active session. Frontend template snippets are a separate
-follow-up; the generated routes and middleware already enforce the token.
-To replace the generated user store with an existing database, API, or IdP,
+Mutation routes (`/login` and `/logout`) run behind `hex/web/csrf`. Generated
+frontend layouts render `<meta name="csrf-token" content="{{ csrfToken }}">`
+(or `meta(name="csrf-token" content=csrfToken())` in Pug), and generated
+login/logout forms include the hidden `_csrf` field via `{{ csrfField }}` /
+`!= csrfField()`; `hex/view/provider` injects both helpers for gotmpl and
+Pug/Jade templates and returns safe empty values without session middleware.
+The generated JS/TS frontend helper (`web/resources/js/csrf.js|ts`) reads the
+meta token or optional `__Host-XSRF-TOKEN` cookie and adds `X-CSRF-Token` or
+`X-XSRF-TOKEN` to mutating HTMX `configRequest` and `csrfFetch`/`apiFetch`
+requests while leaving safe and bearer requests alone; tokens are never
+embedded in static assets or logged. See [[CSRF]] for the full contract. To
+replace the generated user store with an existing database, API, or IdP,
 implement `auth.UserProvider[T]`/`auth.PasswordProvider[T]` and swap the
 `authprovider.Provider[user.User]` wiring in `app/provider/auth.go` for your
 provider or a Boot-time `Factory`; `hex/auth` and the guards are unchanged.

@@ -89,7 +89,15 @@ the normal `web.ErrorMapping` path.
 | `GenerateToken` | `func GenerateToken() (string, error)` | Fresh 32-byte crypto-random token (43 base64url chars). |
 | `ErrorMapping` | `func ErrorMapping(status int) map[errors.Code]web.ErrorMapping` | Maps `csrf.invalid` to 403 (default) or 419 "Page Expired". |
 
-Use `Token` in a meta tag and `Field` inside every mutating form:
+`hex/view/provider` injects request-scoped `csrfToken` and `csrfField`
+template funcs for both Go `html/template` (`.gotmpl`) and Pug/Jade templates.
+They resolve against the active render's Echo context: `csrfToken` returns the
+canonical session token and `csrfField` renders the escaped hidden `_csrf`
+input. Both are inert — empty token, no field markup, no cookies — when no
+session middleware is installed, so templates in apps without auth still
+render safely.
+
+Use `csrfToken` in a meta tag and `csrfField` inside every mutating form:
 
 ```html
 <meta name="csrf-token" content="{{ csrfToken }}">
@@ -99,12 +107,50 @@ Use `Token` in a meta tag and `Field` inside every mutating form:
 </form>
 ```
 
+Pug uses the same funcs with call syntax:
+
+```pug
+meta(name="csrf-token" content=csrfToken())
+form(method="post" action="/logout")
+  != csrfField()
+```
+
 Client code sends `X-CSRF-Token: <token>` on fetch/HTMX mutations. When
 `Options.XSRFCookie` is enabled, the middleware sets a JS-readable
 `__Host-XSRF-TOKEN` cookie (`Secure`, `Path=/`, `HttpOnly=false`, SameSite
 matching the session cookie). Axios-style clients read it and send
 `X-XSRF-TOKEN`; the header is accepted only when its value equals the canonical
 session token. The cookie alone is never accepted.
+
+### Generated frontend wiring
+
+`hex init --auth --frontend js|ts`, `hex make auth` on a frontend app, and
+`hex make frontend` on a session-auth app emit the hybrid wiring into the
+generated app:
+
+- `web/views/layouts/main.gotmpl` includes
+  `<meta name="csrf-token" content="{{ csrfToken }}">`; the Pug layout uses
+  `meta(name="csrf-token" content=csrfToken())`. The meta tag is present in
+  no-auth frontends too and renders an empty value.
+- The generated home page logs in and out through `POST /login` and
+  `POST /logout` forms, each carrying `{{ csrfField }}` / `!= csrfField()`
+  (the Pug form uses the same helper). The forms are inserted above the
+  `<!-- hex:auth-forms -->` (or `// hex:auth-forms`) marker when session
+  auth/CSRF is present.
+- The JS entry loads `web/resources/js/csrf.js` before `app.js`; the TS entry
+  imports `installCSRF` from `web/resources/js/csrf.ts`. The helpers are
+  exported as `HexCSRF` in JS and named exports in TS:
+  - `csrfToken()` reads the meta tag at runtime and `csrfFetch`/`apiFetch`
+    sends `X-CSRF-Token` on mutating requests (never on safe methods or
+    `Authorization: Bearer` requests).
+  - `installCSRF()`/`installHTMXCSRF()` hooks HTMX's `htmx:configRequest`
+    event and adds `X-CSRF-Token` to mutating request headers.
+  - `xsrfHeaders()`/`xsrfToken()` read the optional `__Host-XSRF-TOKEN`
+    cookie and add `X-XSRF-TOKEN` for axios-style clients; the fetch wrapper
+    falls back to that header when no meta token exists.
+  Tokens are read at runtime and never embedded in static assets or logged.
+  Without auth/CSRF the empty meta tag and absent cookie make the helpers safe
+  no-ops.
 
 ## Accepted inputs and exemptions
 

@@ -14,6 +14,13 @@
 // dependency, not an error — so an app with only hand-authored files renders
 // unchanged.
 //
+// Request-scoped CSRF helpers are injected for every provider: csrfToken
+// renders the session-bound token (for a meta tag, or empty when no
+// session/CSRF middleware is configured) and csrfField renders the hidden
+// _csrf input for forms. They resolve against the active render's Echo
+// context, so gotmpl and Pug/Jade layouts get the current session's token
+// without app code and degrade to inert empty values in no-auth apps.
+//
 // Any provider that wants to reach the engine directly (rare —
 // usually you use c.Render on *echo.Context) resolves *view.Engine
 // from the container under "view".
@@ -33,15 +40,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"io/fs"
+
+	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/asset"
 	"github.com/jordanbrauer/hex/container"
 	"github.com/jordanbrauer/hex/provider"
+	"github.com/jordanbrauer/hex/session/http"
 	"github.com/jordanbrauer/hex/view"
 	"github.com/jordanbrauer/hex/view/jade"
 	"github.com/jordanbrauer/hex/view/lua"
 	"github.com/jordanbrauer/hex/web"
+	"github.com/jordanbrauer/hex/web/csrf"
 )
 
 // assetsBinding is the shared container key the web provider binds the built
@@ -101,11 +113,12 @@ func (p *Provider) Register(app provider.Application) error {
 	}
 
 	bundle := view.Bundle{
-		Templates: p.FS,
-		Dir:       p.Dir,
-		Funcs:     jade.RuntimeFuncMap(),
-		Scopes:    scripts.Scopes(),
-		Options:   p.Options,
+		Templates:    p.FS,
+		Dir:          p.Dir,
+		Funcs:        jade.RuntimeFuncMap(),
+		RequestFuncs: csrfFuncs,
+		Scopes:       scripts.Scopes(),
+		Options:      p.Options,
 	}
 
 	// Optional dependency: a built frontend. Its absence is the normal case
@@ -138,6 +151,43 @@ func (p *Provider) Register(app provider.Application) error {
 	})
 
 	return nil
+}
+
+// csrfFuncs resolves the CSRF view helpers against one render's Echo context.
+// Without session middleware both helpers are inert: token is empty and field
+// is empty, so templates render safely in apps that never configured auth or
+// CSRF. Errors bubble through html/template without ever including a token.
+func csrfFuncs(c *echo.Context) template.FuncMap {
+	return template.FuncMap{
+		"csrfToken": func() (string, error) { return csrfToken(c) },
+		"csrfField": func() (template.HTML, error) { return csrfField(c) },
+	}
+}
+
+func hasSessionMiddleware(c *echo.Context) bool {
+	if c == nil || c.Request() == nil {
+		return false
+	}
+
+	_, ok := sessionhttp.CookieConfigFromContext(c.Request().Context())
+
+	return ok
+}
+
+func csrfToken(c *echo.Context) (string, error) {
+	if !hasSessionMiddleware(c) {
+		return "", nil
+	}
+
+	return csrf.Token(c)
+}
+
+func csrfField(c *echo.Context) (template.HTML, error) {
+	if !hasSessionMiddleware(c) {
+		return "", nil
+	}
+
+	return csrf.Field(c)
 }
 
 // Shutdown releases the Lua states pooled by template scripts. Render through

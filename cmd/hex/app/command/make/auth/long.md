@@ -19,7 +19,14 @@ Emits app-owned auth code using the generator engine and markers:
 - `app/provider/auth.go` — wires `hex/auth/provider`, `hex/session/provider`,
   `hex/crypt/provider`, the generated repository factory, an example
   `Authorizer` with typed abilities, and `/login`, `/logout`, `/me` routes
-  with session-load, auth-guard, authorizer, and CSRF middleware.
+  with session-load, auth-guard, and authorizer middleware. With the session
+  guard it mounts `hex/web/csrf` globally (safe/bearer exempt) so rendered
+  pages set the XSRF cookie and all cookie-authenticated mutations, including
+  login/logout, require a token.
+- With a generated frontend (`--templating`/`--frontend` or `hex make
+  frontend`), the home template gains login/logout forms with hidden `_csrf`
+  fields (`csrfField`) above the `hex:auth-forms` marker; layouts already
+  carry the `csrfToken` meta tag and the JS/TS HTMX/fetch helper.
 - `app/controller/auth.go` — login/logout/me handlers returning only the safe
   public user projection (id + email). There is no self-registration,
   password-change, or reset UI.

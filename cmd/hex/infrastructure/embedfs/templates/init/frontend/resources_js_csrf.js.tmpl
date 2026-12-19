@@ -1,0 +1,187 @@
+// CSRF request helpers for cookie-authenticated mutations.
+//
+// Tokens are read at runtime from the layout's <meta name="csrf-token"> tag or
+// the optional JS-readable __Host-XSRF-TOKEN cookie. No token is embedded in
+// this file, and nothing here logs token values. Apps without auth/CSRF render
+// an empty meta tag, so the helpers are safe no-ops.
+((global) => {
+    const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
+    const XSRF_COOKIE_NAME = "__Host-XSRF-TOKEN";
+
+    function isMutating(method) {
+        return !SAFE_METHODS.has(String(method || "GET").toUpperCase());
+    }
+
+    function csrfToken() {
+        if (typeof document === "undefined" || !document) {
+            return "";
+        }
+
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        if (!meta) {
+            return "";
+        }
+
+        const value = meta.getAttribute("content");
+
+        return typeof value === "string" ? value.trim() : "";
+    }
+
+    function readCookie(name) {
+        if (typeof document === "undefined" || !document || !document.cookie) {
+            return "";
+        }
+
+        const prefix = `${name}=`;
+
+        for (const part of document.cookie.split(";")) {
+            const item = part.trim();
+            if (item.startsWith(prefix)) {
+                return decodeURIComponent(item.slice(prefix.length));
+            }
+        }
+
+        return "";
+    }
+
+    function xsrfToken(name) {
+        return readCookie(name || XSRF_COOKIE_NAME);
+    }
+
+    function headerValue(headers, name) {
+        if (!headers) {
+            return "";
+        }
+
+        if (typeof headers.get === "function") {
+            return headers.get(name) || "";
+        }
+
+        const lower = name.toLowerCase();
+
+        for (const key of Object.keys(headers)) {
+            if (key.toLowerCase() === lower) {
+                return String(headers[key] || "");
+            }
+        }
+
+        return "";
+    }
+
+    function setHeader(headers, name, value) {
+        if (!headers) {
+            return;
+        }
+
+        if (typeof headers.set === "function") {
+            headers.set(name, value);
+            return;
+        }
+
+        const lower = name.toLowerCase();
+
+        for (const key of Object.keys(headers)) {
+            if (key.toLowerCase() === lower) {
+                delete headers[key];
+            }
+        }
+
+        headers[name] = value;
+    }
+
+    function isBearer(headers) {
+        return /^Bearer\s+\S+/i.test(headerValue(headers, "Authorization"));
+    }
+
+    function applyCSRFHeaders(headers, method) {
+        if (!headers || !isMutating(method) || isBearer(headers)) {
+            return headers;
+        }
+
+        const token = csrfToken();
+        if (token) {
+            setHeader(headers, "X-CSRF-Token", token);
+            return headers;
+        }
+
+        const xsrf = xsrfToken();
+        if (xsrf) {
+            setHeader(headers, "X-XSRF-TOKEN", xsrf);
+        }
+
+        return headers;
+    }
+
+    function csrfHeaders(headers, method) {
+        return applyCSRFHeaders(headers || {}, method || "POST");
+    }
+
+    function xsrfHeaders(headers) {
+        const out = headers || {};
+        const token = xsrfToken();
+        if (token) {
+            setHeader(out, "X-XSRF-TOKEN", token);
+        }
+
+        return out;
+    }
+
+    function csrfFetch(input, init) {
+        const options = init || {};
+        const request = input && typeof input === "object" ? input : undefined;
+        const method = options.method || (request ? request.method : "") || "GET";
+        const headers = new Headers(request?.headers);
+        if (options.headers) {
+            new Headers(options.headers).forEach((value, key) => {
+                headers.set(key, value);
+            });
+        }
+        applyCSRFHeaders(headers, method);
+
+        return global.fetch(input, Object.assign({}, options, { headers: headers }));
+    }
+
+    function installHTMXCSRF(root) {
+        const target = root || (typeof document !== "undefined" ? document : null);
+        if (!target || typeof target.addEventListener !== "function") {
+            return;
+        }
+
+        target.addEventListener("htmx:configRequest", (event) => {
+            const detail = event?.detail;
+            if (!detail?.headers) {
+                return;
+            }
+
+            const method = detail.verb || detail.method || "GET";
+            applyCSRFHeaders(detail.headers, method);
+        });
+    }
+
+    function installCSRF() {
+        installHTMXCSRF();
+    }
+
+    const api = {
+        csrfToken: csrfToken,
+        xsrfToken: xsrfToken,
+        readCookie: readCookie,
+        applyCSRFHeaders: applyCSRFHeaders,
+        csrfHeaders: csrfHeaders,
+        xsrfHeaders: xsrfHeaders,
+        csrfFetch: csrfFetch,
+        apiFetch: csrfFetch,
+        installHTMXCSRF: installHTMXCSRF,
+        installCSRF: installCSRF,
+    };
+
+    global.HexCSRF = api;
+
+    if (typeof module !== "undefined" && module.exports) {
+        module.exports = api;
+    }
+
+    if (typeof document !== "undefined") {
+        installCSRF();
+    }
+})(typeof window !== "undefined" ? window : globalThis);

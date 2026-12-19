@@ -86,7 +86,10 @@ The generated User model has no roles claim unless `--roles` is passed, which
 adds a simple JSON text `roles` column (no normalized RBAC tables). Choose the
 guard with `--guard session` (default), `--guard basic`, or `--guard file`
 (HTTP Basic backed by a 0600 Argon2id `config/users.htpasswd`; `file` is the
-only guard allowed with `--db none`).
+only guard allowed with `--db none`). Combined with `--frontend js|ts`,
+session auth also emits CSRF-wired layouts/forms (meta token, hidden `_csrf`
+fields on login/logout) and the JS/TS HTMX/fetch/XSRF helper under
+`web/resources/js/`.
 
 Usage:
 
@@ -281,7 +284,14 @@ Emits app-owned auth code using the generator engine and markers:
 - `app/provider/auth.go` — wires `hex/auth/provider`, `hex/session/provider`,
   `hex/crypt/provider`, the generated repository factory, an example
   `Authorizer` with typed abilities, and `/login`, `/logout`, `/me` routes
-  with session-load, auth-guard, authorizer, and CSRF middleware.
+  with session-load, auth-guard, and authorizer middleware. With the session
+  guard it mounts `hex/web/csrf` globally (safe/bearer exempt) so rendered
+  pages set the XSRF cookie and all cookie-authenticated mutations, including
+  login/logout, require a token.
+- With a generated frontend (`--templating`/`--frontend` or `hex make
+  frontend`), the home template gains login/logout forms with hidden `_csrf`
+  fields (`csrfField`) above the `hex:auth-forms` marker; layouts already
+  carry the `csrfToken` meta tag and the JS/TS HTMX/fetch helper.
 - `app/controller/auth.go` — login/logout/me handlers returning only the safe
   public user projection (id + email). There is no self-registration,
   password-change, or reset UI.
@@ -607,6 +617,19 @@ instead, and wires the FS-aware jade compiler into app/provider/view.go so
 .pug (and the .jade alias) preprocessors resolve includes and extends over
 the embedded views filesystem. Existing files are only replaced with
 --force.
+
+The generated layout always includes a CSRF meta tag rendered by the
+view/provider helper (`{{ csrfToken }}` in gohtml,
+`meta(name="csrf-token" content=csrfToken())` in Pug), and the JS/TS entry
+carries a `web/resources/js/csrf.js` or `csrf.ts` helper that adds
+`X-CSRF-Token` (or the optional `__Host-XSRF-TOKEN` cookie as
+`X-XSRF-TOKEN`) to mutating HTMX `configRequest` and `csrfFetch`/`apiFetch`
+requests without logging tokens. Without auth/CSRF the empty meta and absent
+cookie make the helper inert. When the project already has session auth/CSRF
+(config/auth.toml with guard = "session" or app/provider/auth.go wiring
+hex/web/csrf), the generator inserts login/logout forms with hidden
+`{{ csrfField }}` / `!= csrfField()` fields above the home template's
+`hex:auth-forms` marker.
 
 Wiring: the disk provider that serves dist/web must register before the
 web provider, so `hex make frontend` inserts provider.Disk() above

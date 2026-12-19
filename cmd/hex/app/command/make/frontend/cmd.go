@@ -221,6 +221,12 @@ func Generate(ctx context.Context, svc renderer, opts Options, data TemplateData
 		return err
 	}
 
+	if SessionCSRFConfigured(opts.Dir) {
+		if err := PreflightAuthForms(opts.Dir); err != nil {
+			return err
+		}
+	}
+
 	gopts := generator.Options{Force: opts.Force}
 
 	// config/disk.toml is the app's own disk configuration, not a frontend
@@ -243,6 +249,12 @@ func Generate(ctx context.Context, svc renderer, opts Options, data TemplateData
 
 	if err := AppendGitignore(opts.Dir, gopts); err != nil {
 		return err
+	}
+
+	if SessionCSRFConfigured(opts.Dir) {
+		if _, err := InjectAuthForms(svc, opts.Dir, gopts); err != nil {
+			return err
+		}
 	}
 
 	return Wire(svc, opts.Dir, gopts)
@@ -446,10 +458,12 @@ func FileSpecs(opts Options) []FileSpec {
 			FileSpec{base + "/tsconfig.json.tmpl", filepath.Join(web, "tsconfig.json")},
 			FileSpec{base + "/vite.config.js.tmpl", filepath.Join(web, "vite.config.js")},
 			FileSpec{base + "/resources_js_app.ts.tmpl", filepath.Join(web, "resources", "js", "app.ts")},
+			FileSpec{base + "/resources_js_csrf.ts.tmpl", filepath.Join(web, "resources", "js", "csrf.ts")},
 		)
 	} else {
 		specs = append(specs,
 			FileSpec{base + "/resources_js_app.js.tmpl", filepath.Join(web, "resources", "js", "app.js")},
+			FileSpec{base + "/resources_js_csrf.js.tmpl", filepath.Join(web, "resources", "js", "csrf.js")},
 		)
 	}
 

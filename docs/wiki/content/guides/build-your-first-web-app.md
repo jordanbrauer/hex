@@ -560,24 +560,26 @@ just build-fe
 rm -rf dist/web
 just sync-fe
 cd web && pnpm exec cpy 'node_modules/htmx.org/dist/htmx.min.js' 'node_modules/alpinejs/dist/cdn.min.js' ../dist/web/vendor/ --flat
-cd web && pnpm exec cpy 'resources/js/app.js' ../dist/web/js/ --flat
+cd web && pnpm exec cpy 'resources/js/*.js' ../dist/web/js/ --flat
 cd web && pnpm exec tailwindcss -i ./resources/css/app.css -o ../dist/web/css/app.css --minify
 ≈ tailwindcss v4.3.5
 
 Done in 37ms
 ```
 
-After the build, the stylesheet, the app script, and the vendored htmx script
-are real files under `/assets`:
+After the build, the stylesheet, the app script, the CSRF helper, and the
+vendored htmx script are real files under `/assets`:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://localhost:8080/assets/css/app.css
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://localhost:8080/assets/js/app.js
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://localhost:8080/assets/js/csrf.js
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/assets/vendor/htmx.min.js
 ```
 
 ```text
 200 text/css; charset=utf-8
+200 text/javascript; charset=utf-8
 200 text/javascript; charset=utf-8
 200
 ```

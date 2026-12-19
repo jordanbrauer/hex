@@ -44,6 +44,15 @@ Generated auth app: create a user and generate a `HEX_APP_KEY` when needed:
 printf 'secret\n' | go run . user create --email alice@example.com --password-stdin
 go run . key generate --write .env
 ```
+
+The generated session app mounts `hex/web/csrf` for cookie-authenticated
+mutations. Views can call `csrfToken` (meta tag) and `csrfField` (hidden
+`_csrf` input); they render empty/no-op values when a session is not
+configured. {{ if .HasFrontend }}The layout renders the meta tag, home includes
+login/logout forms with hidden fields, and `web/resources/js/csrf.{{ if .FrontendTS }}ts{{ else }}js{{ end }}`
+reads the token at runtime and sends `X-CSRF-Token` (or the optional
+`__Host-XSRF-TOKEN` cookie as `X-XSRF-TOKEN`) on HTMX/fetch mutations without
+logging it.{{ end }}
 {{- end }}
 
 ## Development
@@ -74,7 +83,11 @@ optional server-side `.lua`/`.tl`/`.fnl` template scripts embedded at any
 depth), `resources/` (CSS/JS/TS), and `public/` (hand-authored static
 files served at `/`). `just build-fe` writes the build to `dist/web`, which
 the web provider mounts under `/assets`; templates reference files through
-`asset()`, never a hard-coded URL.
+`asset()`, never a hard-coded URL. The layout carries an inert-when-unauth
+`<meta name="csrf-token">` served by `csrfToken`, and the generated JS/TS
+entry wires `web/resources/js/csrf.{{ if .FrontendTS }}ts{{ else }}js{{ end }}` for
+HTMX `configRequest`, `csrfFetch`/`apiFetch`, and optional `__Host-XSRF-TOKEN`
+responses.
 {{ end }}
 Then:
 

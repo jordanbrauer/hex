@@ -57,10 +57,11 @@ go run . serve
 ```
 
 Add generated session/password auth (`--roles` optional, `--guard file` for
-htpasswd demos, `hex make auth` to add it later):
+htpasswd demos, `hex make auth` to add it later; add `--frontend ts` or `js`
+for CSRF-wired views/forms and the HTMX/fetch CSRF helper):
 
 ```sh
-hex init myapp --auth --yes
+hex init myapp --auth --frontend ts --yes
 cd myapp && go mod tidy
 printf 'secret\n' | go run . user create --email alice@example.com --password-stdin
 go run . serve

@@ -28,4 +28,7 @@ The generated User model has no roles claim unless `--roles` is passed, which
 adds a simple JSON text `roles` column (no normalized RBAC tables). Choose the
 guard with `--guard session` (default), `--guard basic`, or `--guard file`
 (HTTP Basic backed by a 0600 Argon2id `config/users.htpasswd`; `file` is the
-only guard allowed with `--db none`).
+only guard allowed with `--db none`). Combined with `--frontend js|ts`,
+session auth also emits CSRF-wired layouts/forms (meta token, hidden `_csrf`
+fields on login/logout) and the JS/TS HTMX/fetch/XSRF helper under
+`web/resources/js/`.

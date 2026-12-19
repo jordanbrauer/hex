@@ -50,12 +50,14 @@ type Preprocessor func(name string, source []byte) (string, error)
 
 // Engine holds the parsed template sets + optional per-render helpers.
 type Engine struct {
-	tmpl   *template.Template
-	fsys   fs.FS
-	dir    string
-	exts   map[string]Preprocessor
-	pages  map[string]string
-	scopes *engineScopes
+	tmpl         *template.Template
+	fsys         fs.FS
+	dir          string
+	exts         map[string]Preprocessor
+	pages        map[string]string
+	scopes       *engineScopes
+	requestFuncs func(*echo.Context) template.FuncMap
+	pinnedFuncs  map[string]bool
 }
 
 // Option configures a new Engine.
@@ -69,6 +71,7 @@ type config struct {
 	markdownSet       bool
 	markdownTemplates bool
 	scopes            *ScopeTree
+	requestFuncs      func(*echo.Context) template.FuncMap
 }
 
 // WithFuncs registers template funcs available in every template. Calls
@@ -90,6 +93,19 @@ func WithFuncs(funcs template.FuncMap) Option {
 			c.funcs[name] = fn
 		}
 	}
+}
+
+// WithRequestFuncs registers template functions resolved for each render from
+// the active *echo.Context. The factory is called with a nil context at
+// construction time to establish function names and signatures for template
+// parsing, then called with the render's Echo context on every Render. Each
+// render executes against a cloned template set, so request-scoped funcs stay
+// isolated across concurrent requests; templates that never call them behave
+// unchanged. The factory must return funcs with the same signatures for nil
+// and real contexts so html/template's contextual escaping analysis stays
+// accurate.
+func WithRequestFuncs(fn func(*echo.Context) template.FuncMap) Option {
+	return func(c *config) { c.requestFuncs = fn }
 }
 
 // WithExtension registers a template file extension. Files ending
@@ -200,6 +216,8 @@ func New(fsys fs.FS, opts ...Option) (*Engine, error) {
 		cfg.markdown = DefaultMarkdown()
 	}
 
+	pinnedFuncs := installRequestFuncs(&cfg)
+
 	scanDir := cfg.dir
 	if scanDir == "" {
 		scanDir = "."
@@ -211,13 +229,51 @@ func New(fsys fs.FS, opts ...Option) (*Engine, error) {
 	}
 
 	return &Engine{
-		tmpl:   scopes.root.tmpl,
-		fsys:   fsys,
-		dir:    scanDir,
-		exts:   cfg.exts,
-		pages:  pages,
-		scopes: scopes,
+		tmpl:         scopes.root.tmpl,
+		fsys:         fsys,
+		dir:          scanDir,
+		exts:         cfg.exts,
+		pages:        pages,
+		scopes:       scopes,
+		requestFuncs: cfg.requestFuncs,
+		pinnedFuncs:  pinnedFuncs,
 	}, nil
+}
+
+// installRequestFuncs registers the parse-time signatures for request-scoped
+// funcs and reports which names a consumer already pinned through WithFuncs so
+// render-time resolution leaves those overrides in place.
+func installRequestFuncs(cfg *config) map[string]bool {
+	if cfg.requestFuncs == nil {
+		return nil
+	}
+
+	funcs := cfg.requestFuncs(nil)
+	if len(funcs) == 0 {
+		return nil
+	}
+
+	if cfg.funcs == nil {
+		cfg.funcs = template.FuncMap{}
+	}
+
+	var pinned map[string]bool
+
+	for name, fn := range funcs {
+		if _, exists := cfg.funcs[name]; exists {
+			if pinned == nil {
+				pinned = map[string]bool{}
+			}
+
+			pinned[name] = true
+
+			continue
+		}
+
+		cfg.funcs[name] = fn
+	}
+
+	return pinned
 }
 
 // templateName returns the path relative to the scan root, minus ext.
@@ -264,14 +320,19 @@ func matchExtension(p string, exts map[string]Preprocessor) (string, Preprocesso
 //
 // The template name is the file path relative to the view root,
 // without extension.
-func (e *Engine) Render(_ *echo.Context, w io.Writer, name string, data any) error {
+func (e *Engine) Render(ctx *echo.Context, w io.Writer, name string, data any) error {
 	if e == nil || e.tmpl == nil {
 		return errors.New("view: engine not initialised")
 	}
 
 	br := e.scopes.branchForName(name)
 	if br != nil && br.tmpl != nil {
-		if t := br.tmpl.Lookup(name); t != nil {
+		tmplSet, err := e.renderTemplateSet(ctx, br.tmpl)
+		if err != nil {
+			return err
+		}
+
+		if t := tmplSet.Lookup(name); t != nil {
 			return t.Execute(w, mergeScopeData(br.data, data))
 		}
 	}
@@ -298,12 +359,48 @@ func (e *Engine) Partial(w io.Writer, block string, data any) error {
 		return fmt.Errorf("view: no block %q", block)
 	}
 
-	t := br.tmpl.Lookup(block)
+	tmplSet, err := e.renderTemplateSet(nil, br.tmpl)
+	if err != nil {
+		return err
+	}
+
+	t := tmplSet.Lookup(block)
 	if t == nil {
 		return fmt.Errorf("view: no block %q", block)
 	}
 
 	return t.Execute(w, mergeScopeData(br.data, data))
+}
+
+// renderTemplateSet returns the template set to execute for one render. When
+// request-scoped funcs are configured it clones the pristine parsed set and
+// overrides their definitions with the funcs resolved for ctx, keeping
+// concurrent renders isolated and the parsed root unexecuted.
+func (e *Engine) renderTemplateSet(ctx *echo.Context, root *template.Template) (*template.Template, error) {
+	if root == nil || e.requestFuncs == nil {
+		return root, nil
+	}
+
+	cloned, err := root.Clone()
+	if err != nil {
+		return nil, fmt.Errorf("view: clone template set: %w", err)
+	}
+
+	if funcs := e.requestFuncs(ctx); len(funcs) > 0 {
+		filtered := make(template.FuncMap, len(funcs))
+
+		for name, fn := range funcs {
+			if !e.pinnedFuncs[name] {
+				filtered[name] = fn
+			}
+		}
+
+		if len(filtered) > 0 {
+			cloned.Funcs(filtered)
+		}
+	}
+
+	return cloned, nil
 }
 
 // Names returns the loaded template names, comma-joined in unspecified

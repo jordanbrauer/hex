@@ -4,6 +4,8 @@ import (
 	"html/template"
 	"io/fs"
 	"sort"
+
+	"github.com/labstack/echo/v5"
 )
 
 // Bundle is the declarative description of one view template set: the
@@ -40,6 +42,12 @@ type Bundle struct {
 	// entry is overridden by Funcs.
 	Funcs template.FuncMap
 
+	// RequestFuncs resolves template functions from the active render's Echo
+	// context, such as request-scoped CSRF token helpers. The factory is
+	// called with nil at construction to establish names and signatures for
+	// parsing and again with the render context on each Render.
+	RequestFuncs func(*echo.Context) template.FuncMap
+
 	// Asset resolves a template asset name to a URL and is registered as the
 	// "asset" func. Nil leaves "asset" undefined unless Funcs or Options
 	// supplies it, so a view with no asset set renders plain templates
@@ -58,8 +66,8 @@ type Bundle struct {
 
 // NewBundle builds an Engine from b. Fields apply in a fixed order: Dir, raw
 // Extensions, Preprocessors (sorted by extension), the injected Asset func,
-// Funcs, Scopes, then Options. Options therefore win over bundle fields, and
-// Funcs overrides Asset when both define "asset".
+// Funcs, RequestFuncs, Scopes, then Options. Options therefore win over bundle
+// fields, and Funcs overrides Asset when both define "asset".
 func NewBundle(b Bundle) (*Engine, error) {
 	opts := make([]Option, 0, len(b.Extensions)+len(b.Preprocessors)+len(b.Options)+4)
 
@@ -88,6 +96,10 @@ func NewBundle(b Bundle) (*Engine, error) {
 
 	if len(b.Funcs) > 0 {
 		opts = append(opts, WithFuncs(b.Funcs))
+	}
+
+	if b.RequestFuncs != nil {
+		opts = append(opts, WithRequestFuncs(b.RequestFuncs))
 	}
 
 	if b.Scopes != nil {

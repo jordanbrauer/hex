@@ -464,6 +464,105 @@ func TestInit_jadeOptionScaffoldsPugViews(t *testing.T) {
 	}
 }
 
+func TestInit_authFrontendEmitsCSRFMetaFormsAndHelpers(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		flags  []string
+		home   string
+		layout string
+		helper string
+		field  string
+		meta   string
+	}{
+		{
+			name:   "gotmpl ts",
+			flags:  []string{"--auth", "--frontend", "ts"},
+			home:   "web/views/pages/home.gotmpl",
+			layout: "web/views/layouts/main.gotmpl",
+			helper: "web/resources/js/csrf.ts",
+			field:  "{{ csrfField }}",
+			meta:   `<meta name="csrf-token" content="{{ csrfToken }}">`,
+		},
+		{
+			name:   "pug js",
+			flags:  []string{"--auth", "--frontend", "js", "--templating", "jade"},
+			home:   "web/views/pages/home.pug",
+			layout: "web/views/layouts/main.pug",
+			helper: "web/resources/js/csrf.js",
+			field:  "!= csrfField()",
+			meta:   `meta(name="csrf-token" content=csrfToken())`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"example", "--yes", "--module", "example.com/demo"}, tc.flags...)
+			project := runInit(t, args...)
+
+			layout := mustRead(t, filepath.Join(project, tc.layout))
+			if !strings.Contains(layout, tc.meta) {
+				t.Errorf("%s missing CSRF meta %q:\n%s", tc.layout, tc.meta, layout)
+			}
+
+			home := mustRead(t, filepath.Join(project, tc.home))
+			for _, want := range []string{`action="/login"`, `action="/logout"`, `name="identifier"`, `name="password"`, "hex:auth-forms"} {
+				if !strings.Contains(home, want) {
+					t.Errorf("%s missing %q:\n%s", tc.home, want, home)
+				}
+			}
+
+			if got := strings.Count(home, tc.field); got != 2 {
+				t.Errorf("%s csrf field count = %d, want 2:\n%s", tc.home, got, home)
+			}
+
+			helper := mustRead(t, filepath.Join(project, tc.helper))
+			for _, want := range []string{"X-CSRF-Token", "X-XSRF-TOKEN", "__Host-XSRF-TOKEN", "htmx:configRequest", "csrfFetch"} {
+				if !strings.Contains(helper, want) {
+					t.Errorf("%s missing %q:\n%s", tc.helper, want, helper)
+				}
+			}
+		})
+	}
+}
+
+func TestInit_noAuthFrontendCSRFWiringIsInert(t *testing.T) {
+	project := runInit(t, "example", "--yes", "--module", "example.com/demo", "--web", "--frontend", "ts")
+
+	layout := mustRead(t, filepath.Join(project, "web", "views", "layouts", "main.gotmpl"))
+	if !strings.Contains(layout, `<meta name="csrf-token" content="{{ csrfToken }}">`) {
+		t.Errorf("layout missing inert CSRF meta:\n%s", layout)
+	}
+
+	home := mustRead(t, filepath.Join(project, "web", "views", "pages", "home.gotmpl"))
+	for _, unwanted := range []string{`action="/login"`, `action="/logout"`, `name="_csrf"`} {
+		if strings.Contains(home, unwanted) {
+			t.Errorf("no-auth home unexpectedly contains %q:\n%s", unwanted, home)
+		}
+	}
+
+	if !strings.Contains(home, "hex:auth-forms") {
+		t.Errorf("no-auth home lost the auth-forms marker:\n%s", home)
+	}
+
+	for _, rel := range []string{
+		"web/resources/js/csrf.ts",
+		"web/resources/js/app.ts",
+	} {
+		if _, err := os.Stat(filepath.Join(project, rel)); err != nil {
+			t.Errorf("no-auth frontend missing %s: %v", rel, err)
+		}
+	}
+
+	helper := mustRead(t, filepath.Join(project, "web", "resources", "js", "csrf.ts"))
+	for _, want := range []string{"X-CSRF-Token", "__Host-XSRF-TOKEN", "htmx:configRequest"} {
+		if !strings.Contains(helper, want) {
+			t.Errorf("csrf.ts missing inert helper piece %q:\n%s", want, helper)
+		}
+	}
+
+	if _, err := os.Stat(filepath.Join(project, "config", "auth.toml")); !os.IsNotExist(err) {
+		t.Errorf("no-auth init generated config/auth.toml (err=%v)", err)
+	}
+}
+
 func TestInit_rejectsUnsupportedTemplating(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -579,7 +678,7 @@ func TestInit_frontendJustfileBuildsDistWeb(t *testing.T) {
 	for _, want := range []string{
 		"rm -rf dist/web",
 		"cd web && pnpm exec tailwindcss -i ./resources/css/app.css -o ../dist/web/css/app.css",
-		"cd web && pnpm exec cpy 'resources/js/app.js' ../dist/web/js/ --flat",
+		"cd web && pnpm exec cpy 'resources/js/*.js' ../dist/web/js/ --flat",
 		"../dist/web/vendor/",
 		"[ -d web/node_modules ]",
 	} {

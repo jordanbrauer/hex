@@ -2,8 +2,9 @@
 // htmx and alpine are copied from node_modules to dist/web/vendor/ and
 // loaded by web/views/layouts/main.{{ if eq .Templating "jade" }}pug{{ else }}gotmpl{{ end }}.
 //
-// Any custom behaviour goes here — extra Alpine directives, HTMX
-// event listeners, keyboard shortcuts, etc.
+// CSRF request wiring lives in js/csrf.js, which the layout loads before
+// this file. Any custom behaviour goes here — extra Alpine directives,
+// HTMX event listeners, keyboard shortcuts, etc.
 
 document.addEventListener("DOMContentLoaded", () => {
     // Example: log every HTMX request in dev.

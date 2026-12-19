@@ -24,6 +24,9 @@ import (
 //go:embed testdata/auth/generated_auth_test.go
 var generatedAuthTest string
 
+//go:embed testdata/auth/generated_frontend_csrf_test.go
+var generatedFrontendCSRFTest string
+
 func runInitForAuth(t *testing.T, flags ...string) string {
 	t.Helper()
 
@@ -294,6 +297,86 @@ func TestMakeAuth_dryRunAndPreflightLeaveTreeUntouched(t *testing.T) {
 	assertTreeUnchanged(t, project, broken)
 }
 
+func TestMakeAuth_withFrontendInjectsCSRFMetaFormsAndHelpers(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		flags      []string
+		home       string
+		layout     string
+		csrfSource string
+		field      string
+	}{
+		{
+			name:       "gotmpl ts",
+			flags:      []string{"--web", "--frontend", "ts"},
+			home:       "web/views/pages/home.gotmpl",
+			layout:     "web/views/layouts/main.gotmpl",
+			csrfSource: "web/resources/js/csrf.ts",
+			field:      "{{ csrfField }}",
+		},
+		{
+			name:       "pug js",
+			flags:      []string{"--web", "--frontend", "js", "--templating", "jade"},
+			home:       "web/views/pages/home.pug",
+			layout:     "web/views/layouts/main.pug",
+			csrfSource: "web/resources/js/csrf.js",
+			field:      "!= csrfField()",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := runInitForAuth(t, tc.flags...)
+			if _, err := runAuthCmd(t); err != nil {
+				t.Fatalf("make auth: %v", err)
+			}
+
+			home := mustRead(t, project, tc.home)
+			mustContain(t, tc.home, home,
+				`action="/login"`, `action="/logout"`, `name="identifier"`, `name="password"`, "hex:auth-forms")
+			if got := strings.Count(home, tc.field); got != 2 {
+				t.Errorf("%s csrf field count = %d, want 2:\n%s", tc.home, got, home)
+			}
+
+			layout := mustRead(t, project, tc.layout)
+			if strings.Contains(tc.layout, ".pug") {
+				mustContain(t, tc.layout, layout, `meta(name="csrf-token" content=csrfToken())`)
+			} else {
+				mustContain(t, tc.layout, layout, `<meta name="csrf-token" content="{{ csrfToken }}">`)
+			}
+
+			helper := mustRead(t, project, tc.csrfSource)
+			mustContain(t, tc.csrfSource, helper,
+				"X-CSRF-Token", "X-XSRF-TOKEN", "__Host-XSRF-TOKEN", "htmx:configRequest", "csrfFetch")
+
+			// Forced rerun stays idempotent: forms are not duplicated.
+			if _, err := runAuthCmd(t, "--force"); err != nil {
+				t.Fatalf("forced rerun: %v", err)
+			}
+
+			if got := strings.Count(mustRead(t, project, tc.home), `action="/login"`); got != 1 {
+				t.Errorf("%s login forms after rerun = %d, want 1", tc.home, got)
+			}
+		})
+	}
+}
+
+func TestMakeAuth_frontendWithoutMarkerFailsBeforeWriting(t *testing.T) {
+	project := runInitForAuth(t, "--web", "--frontend", "ts")
+
+	homePath := filepath.Join(project, "web", "views", "pages", "home.gotmpl")
+	home := strings.ReplaceAll(mustRead(t, project, "web/views/pages/home.gotmpl"), "<!-- hex:auth-forms -->", "")
+	if err := os.WriteFile(homePath, []byte(home), 0o600); err != nil {
+		t.Fatalf("write home: %v", err)
+	}
+
+	before := tree(t, project)
+	_, err := runAuthCmd(t)
+	if err == nil || !strings.Contains(err.Error(), "hex:auth-forms") {
+		t.Fatalf("make auth without frontend marker = %v, want hex:auth-forms error", err)
+	}
+
+	assertTreeUnchanged(t, project, before)
+}
+
 func TestMakeAuth_forcedRerunIsIdempotentAndKeepsMigrations(t *testing.T) {
 	project := runInitForAuth(t, "--web")
 
@@ -354,10 +437,23 @@ func TestMakeAuth_generatedAppsCompileBootAndRunFlows(t *testing.T) {
 		name       string
 		scaffold   func(*testing.T) string
 		extraUsers [][]string
+		frontend   bool
 	}{
 		{
 			name:     "session init auth",
 			scaffold: func(t *testing.T) string { return runInitForAuth(t, "--auth") },
+		},
+		{
+			name:     "session auth with gotmpl frontend",
+			scaffold: func(t *testing.T) string { return runInitForAuth(t, "--auth", "--frontend", "ts") },
+			frontend: true,
+		},
+		{
+			name: "session auth with pug frontend",
+			scaffold: func(t *testing.T) string {
+				return runInitForAuth(t, "--auth", "--frontend", "js", "--templating", "jade")
+			},
+			frontend: true,
 		},
 		{
 			name:       "session roles",
@@ -397,9 +493,14 @@ func TestMakeAuth_generatedAppsCompileBootAndRunFlows(t *testing.T) {
 				createUserWithCLIArgs(t, project, "secret123", args...)
 			}
 
-			writeFiles(t, project, map[string]string{
+			extra := map[string]string{
 				"app/generated_auth_test.go": generatedAuthTest,
-			})
+			}
+			if variant.frontend {
+				extra["app/generated_frontend_csrf_test.go"] = generatedFrontendCSRFTest
+			}
+
+			writeFiles(t, project, extra)
 
 			runGo(t, project, "test", "./...")
 		})

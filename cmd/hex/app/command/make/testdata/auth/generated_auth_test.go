@@ -136,14 +136,24 @@ func TestGeneratedAuth_noDefaultUserCRUDOrModelLeaks(t *testing.T) {
 	for _, tc := range []struct {
 		method string
 		path   string
+		want   []int
 	}{
-		{http.MethodGet, "/users"},
-		{http.MethodPost, "/users"},
-		{http.MethodGet, "/users/u-1"},
+		{http.MethodGet, "/users", []int{http.StatusNotFound}},
+		{http.MethodPost, "/users", []int{http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed}},
+		{http.MethodGet, "/users/u-1", []int{http.StatusNotFound}},
 	} {
 		rec := stack.request(tc.method, tc.path, "", nil)
-		if rec.Code != http.StatusNotFound {
-			t.Errorf("%s %s = %d, want 404 (no default user CRUD)", tc.method, tc.path, rec.Code)
+		ok := false
+
+		for _, status := range tc.want {
+			if rec.Code == status {
+				ok = true
+				break
+			}
+		}
+
+		if !ok {
+			t.Errorf("%s %s = %d, want %v (no default user CRUD)", tc.method, tc.path, rec.Code, tc.want)
 		}
 	}
 

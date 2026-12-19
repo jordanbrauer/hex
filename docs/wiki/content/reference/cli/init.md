@@ -161,11 +161,12 @@ its config:
 
 `--frontend js` adds a no-build stack collocated under `web/`:
 `web/package.json`, `web/biome.json`, `web/vitest.config.js`,
-`web/resources/css/app.css`, `web/resources/js/app.js`,
+`web/resources/css/app.css`, `web/resources/js/app.js`, `web/resources/js/csrf.js`,
 `web/views/{layouts/main.gotmpl,pages/home.gotmpl,views.go}`, `web/public/.gitkeep`,
 `app/provider/{view,disk,frontend}.go`, `app/controller/home.go`, and
 `config/disk.toml`. `--frontend ts` swaps the inline script for
-`web/tsconfig.json`, `web/vite.config.js`, and `web/resources/js/app.ts`, and a
+`web/tsconfig.json`, `web/vite.config.js`, `web/resources/js/app.ts`, and
+`web/resources/js/csrf.ts`, and a
 later `just build-fe` writes `dist/web`. The generated `web/views/views.go`
 uses `//go:embed all:*`, so templates and optional `.lua`/`.tl`/`.fnl`
 template scripts at any depth are embedded.

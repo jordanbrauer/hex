@@ -446,11 +446,15 @@ actions disabled), a SQL `UserAuthRepository` implementing
 `hex/hash`, `app/provider/auth.go` wiring session/basic/file guards plus an
 example `Authorizer`, `config/auth.toml`, `/login`/`/logout`/`/me`
 handlers/routes, a `user create` CLI command, `myapp key generate`, and
-idempotent `users`/`sessions` migrations. `--roles` adds only a simple JSON
-text role claim column; no normalized RBAC tables are generated. Custom apps
-can replace the generated `authprovider.Provider` wiring with their own
-`UserProvider`/`PasswordProvider` implementation. See
-[[Authorize requests with auth]] for the end-to-end scaffold walkthrough.
+idempotent `users`/`sessions` migrations. Session-auth scaffolds also mount
+`hex/web/csrf` globally, supply the `csrfToken`/`csrfField` template helpers
+through `hex/view/provider`, and emit CSRF meta tags, hidden `_csrf` form
+fields, and JS/TS HTMX/fetch/XSRF helpers when a frontend is present. `--roles`
+adds only a simple JSON text role claim column; no normalized RBAC tables are
+generated. Custom apps can replace the generated `authprovider.Provider` wiring
+with their own `UserProvider`/`PasswordProvider` implementation. See
+[[Authorize requests with auth]] for the end-to-end scaffold walkthrough and
+[[CSRF]] for the frontend snippet contract.
 
 ## Security notes
 

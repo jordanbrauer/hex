@@ -3,6 +3,7 @@ html(lang="en")
   head
     meta(charset="UTF-8")
     meta(name="viewport" content="width=device-width, initial-scale=1.0")
+    meta(name="csrf-token" content=csrfToken())
     title= Title
     link(rel="stylesheet" href=asset("css/app.css"))
 {{ if .FrontendTS }}    script(
@@ -16,6 +17,10 @@ html(lang="en")
     )
     script(
       src=asset("vendor/cdn.min.js")
+      defer
+    )
+    script(
+      src=asset("js/csrf.js")
       defer
     )
     script(
