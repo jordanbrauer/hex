@@ -1,0 +1,5 @@
+guard = "session"
+provider = "custom"
+
+[throttle]
+window = "-1m"

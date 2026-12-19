@@ -20,6 +20,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"golang.org/x/crypto/argon2"
@@ -61,10 +62,16 @@ func (p Argon2Params) validate() error {
 	switch {
 	case p.Memory == 0:
 		return errors.New("hash: Memory is zero")
+	case p.Memory > maxArgon2Memory:
+		return fmt.Errorf("hash: Memory %d above maximum %d", p.Memory, maxArgon2Memory)
 	case p.Time == 0:
 		return errors.New("hash: Time is zero")
+	case p.Time > maxArgon2Time:
+		return fmt.Errorf("hash: Time %d above maximum %d", p.Time, maxArgon2Time)
 	case p.Parallelism == 0:
 		return errors.New("hash: Parallelism is zero")
+	case p.Parallelism > maxArgon2Parallelism:
+		return fmt.Errorf("hash: Parallelism %d above maximum %d", p.Parallelism, maxArgon2Parallelism)
 	case p.SaltLength < 8:
 		return fmt.Errorf("hash: SaltLength %d below minimum 8", p.SaltLength)
 	case p.KeyLength < 16:
@@ -107,6 +114,17 @@ func HashPasswordWith(password string, p Argon2Params) (string, error) {
 	), nil
 }
 
+// ValidatePasswordHash reports whether encoded is a well-formed argon2id PHC
+// hash string as produced by HashPasswordWith. It parses the version,
+// parameters, salt, and key without running argon2, so file providers can
+// reject malformed hashes at load time without paying the hashing cost or
+// duplicating the PHC format parser.
+func ValidatePasswordHash(encoded string) error {
+	_, err := parseArgon2id(encoded)
+
+	return err
+}
+
 // VerifyPassword returns nil if password hashes to encoded (which must be
 // a PHC-format string produced by HashPassword or any argon2id-compatible
 // tool). Errors on malformed input; ErrMismatch on wrong password.
@@ -115,44 +133,130 @@ func VerifyPassword(password, encoded string) error {
 		return errors.New("hash: password is empty")
 	}
 
-	if encoded == "" {
-		return errors.New("hash: encoded hash is empty")
-	}
-
-	parts := strings.Split(encoded, "$")
-	// PHC: ["", "argon2id", "v=19", "m=...,t=...,p=...", "<salt>", "<key>"]
-	if len(parts) != 6 || parts[1] != "argon2id" {
-		return errors.New("hash: not an argon2id PHC string")
-	}
-
-	var version int
-	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil {
-		return fmt.Errorf("hash: parse version: %w", err)
-	}
-
-	var mem, t uint32
-	var par uint8
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &mem, &t, &par); err != nil {
-		return fmt.Errorf("hash: parse params: %w", err)
-	}
-
-	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
+	parsed, err := parseArgon2id(encoded)
 	if err != nil {
-		return fmt.Errorf("hash: decode salt: %w", err)
+		return err
 	}
 
-	want, err := base64.RawStdEncoding.DecodeString(parts[5])
-	if err != nil {
-		return fmt.Errorf("hash: decode key: %w", err)
-	}
+	got := argon2.IDKey(
+		[]byte(password),
+		parsed.salt,
+		parsed.time,
+		parsed.memory,
+		parsed.parallelism,
+		uint32(len(parsed.key)), //nolint:gosec // G115: key length comes from the stored PHC hash; a >4GiB digest is not addressable
+	)
 
-	got := argon2.IDKey([]byte(password), salt, t, mem, par, uint32(len(want))) //nolint:gosec // G115: key length comes from the stored PHC hash; a >4GiB digest is not addressable
-
-	if subtle.ConstantTimeCompare(got, want) != 1 {
+	if subtle.ConstantTimeCompare(got, parsed.key) != 1 {
 		return ErrMismatch
 	}
 
 	return nil
+}
+
+type argon2idHash struct {
+	version     int
+	memory      uint32
+	time        uint32
+	parallelism uint8
+	salt        []byte
+	key         []byte
+}
+
+const (
+	maxArgon2Memory      uint32 = 256 * 1024 // KiB (256 MiB)
+	maxArgon2Time        uint32 = 128
+	maxArgon2Parallelism uint8  = 64
+	minArgon2SaltBytes          = 8
+	minArgon2KeyBytes           = 16
+)
+
+func parseArgon2id(encoded string) (argon2idHash, error) {
+	if encoded == "" {
+		return argon2idHash{}, errors.New("hash: encoded hash is empty")
+	}
+
+	parts := strings.Split(encoded, "$")
+	// PHC: ["", "argon2id", "v=19", "m=...,t=...,p=...", "<salt>", "<key>"]
+	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
+		return argon2idHash{}, errors.New("hash: not an argon2id PHC string")
+	}
+
+	versionRaw, ok := strings.CutPrefix(parts[2], "v=")
+	if !ok || versionRaw == "" {
+		return argon2idHash{}, errors.New("hash: parse version: missing v= prefix")
+	}
+
+	version, err := strconv.Atoi(versionRaw)
+	if err != nil {
+		return argon2idHash{}, fmt.Errorf("hash: parse version: %w", err)
+	}
+
+	if version != argon2.Version {
+		return argon2idHash{}, fmt.Errorf("hash: unsupported argon2 version %d", version)
+	}
+
+	params := strings.Split(parts[3], ",")
+	if len(params) != 3 {
+		return argon2idHash{}, errors.New("hash: parse params: expected m,t,p")
+	}
+
+	memRaw, ok := strings.CutPrefix(params[0], "m=")
+	if !ok {
+		return argon2idHash{}, errors.New("hash: parse params: missing m=")
+	}
+
+	timeRaw, ok := strings.CutPrefix(params[1], "t=")
+	if !ok {
+		return argon2idHash{}, errors.New("hash: parse params: missing t=")
+	}
+
+	parRaw, ok := strings.CutPrefix(params[2], "p=")
+	if !ok {
+		return argon2idHash{}, errors.New("hash: parse params: missing p=")
+	}
+
+	mem, err := strconv.ParseUint(memRaw, 10, 32)
+	if err != nil {
+		return argon2idHash{}, fmt.Errorf("hash: parse params: m: %w", err)
+	}
+
+	t, err := strconv.ParseUint(timeRaw, 10, 32)
+	if err != nil {
+		return argon2idHash{}, fmt.Errorf("hash: parse params: t: %w", err)
+	}
+
+	par, err := strconv.ParseUint(parRaw, 10, 8)
+	if err != nil {
+		return argon2idHash{}, fmt.Errorf("hash: parse params: p: %w", err)
+	}
+
+	if mem == 0 || mem > uint64(maxArgon2Memory) || t == 0 || t > uint64(maxArgon2Time) || par == 0 || par > uint64(maxArgon2Parallelism) {
+		return argon2idHash{}, errors.New("hash: invalid argon2id parameters")
+	}
+
+	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
+	if err != nil {
+		return argon2idHash{}, fmt.Errorf("hash: decode salt: %w", err)
+	}
+
+	key, err := base64.RawStdEncoding.DecodeString(parts[5])
+	if err != nil {
+		return argon2idHash{}, fmt.Errorf("hash: decode key: %w", err)
+	}
+
+	if len(salt) < minArgon2SaltBytes || len(key) < minArgon2KeyBytes {
+		return argon2idHash{}, errors.New("hash: invalid argon2id parameters")
+	}
+
+	return argon2idHash{
+		version:     version,
+		memory:      uint32(mem),
+		time:        uint32(t),
+		parallelism: uint8(par),
+		salt:        salt,
+		key:         key,
+	}, nil
 }
 
 // ErrMismatch is returned by VerifyPassword when the password does not

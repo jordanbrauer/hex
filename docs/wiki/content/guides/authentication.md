@@ -1,6 +1,6 @@
 ---
 title: Authorize requests with auth
-summary: "Use hex/auth to model principals and typed users, implement user/password provider ports, define split collection/resource and named abilities, evaluate default-deny checks, and return canonical 401/403/404 decisions without a database."
+summary: "Use hex/auth and its session/basic/file guards and providers to model principals and typed users, authenticate via sessions, HTTP Basic or htpasswd, throttle logins, define split collection/resource and named abilities, and return canonical 401/403/404 decisions."
 aliases: [auth guide, authentication, authorization guide, authz guide, principal context, abilities guide]
 tags: [guides, security]
 owner: "@jordanbrauer"
@@ -11,10 +11,20 @@ verified_until: 2027-06-18
 
 `hex/auth` is the transport-free core for identity and authorization. This
 guide builds principals and typed users, implements provider ports with fakes,
-defines collection/resource/named abilities, and returns canonical 401/403
-decisions with safe metadata. The complete API lives in [[Auth]]; error shapes
-are in [[Errors]]. HTTP guards, sessions, basic/file providers, and middleware
-wrap this core in adapter packages.
+authenticates browser sessions and HTTP Basic clients, loads htpasswd files,
+throttles login attempts, defines collection/resource/named abilities, and
+returns canonical 401/403 decisions with safe metadata. The complete API lives
+in [[Auth]]; error shapes are in [[Errors]]. HTTP guards, sessions, basic/file
+providers, and middleware wrap this core in adapter packages.
+
+The adapter packages follow the same layering:
+
+| Package | Owns | Depends on |
+|---|---|---|
+| `hex/auth/http` | Session guard, `Attempt`/`Login`/`Logout`, `Require`/`Optional` middleware, default login throttle | `hex/auth`, `hex/session`, `hex/session/http`, `hex/ratelimit` |
+| `hex/auth/basic` | Stateless HTTP Basic guard with TLS requirement and `WWW-Authenticate` | `hex/auth` |
+| `hex/auth/file` | htpasswd `user:hash` loader/provider (Argon2id + bcrypt) | `hex/auth`, `hex/hash`, `x/crypto/bcrypt` |
+| `hex/auth/provider` | Embedded `auth.toml`/`auth.cue`, guard/provider selection, lifecycle, container bindings | the adapters, `hex/config`, `hex/session/provider` |
 
 ## Attach a principal and a typed user
 
@@ -291,6 +301,211 @@ func TestWidgetUpdateOwnership(t *testing.T) {
 Run tests with `-race`; the principal context helpers and immutable authorizer
 are designed for concurrent reads.
 
+## Authenticate browser sessions
+
+`hex/auth/http` (import name `authhttp`) is the Echo v5 session guard. Mount the
+`hex/session/http` cookie middleware first, then the guard middleware, then
+`hex/web/csrf` for cookie-authenticated mutations:
+
+```go
+guard, err := authhttp.NewSessionGuard(authhttp.SessionOptions[domain.User]{
+	Provider:  userProvider, // auth.UserProvider[domain.User]
+	Passwords: userProvider, // auth.PasswordProvider[domain.User]
+})
+if err != nil {
+	return err
+}
+
+sessionMW, err := sessionhttp.New(sessionhttp.Options{Manager: manager})
+if err != nil {
+	return err
+}
+
+csrfMW, err := csrf.New(csrf.Options{})
+if err != nil {
+	return err
+}
+
+// Order: session load -> auth guard -> CSRF -> handler.
+srv.Echo().Use(sessionMW.Handler())
+
+// Login/logout stay reachable: optional auth first, then CSRF.
+srv.Echo().POST("/login", loginHandler, guard.Optional(), csrfMW.Handler())
+srv.Echo().POST("/logout", logoutHandler, guard.Optional(), csrfMW.Handler())
+
+// Protected routes require auth before CSRF runs.
+srv.Echo().GET("/dashboard", dashboard, guard.Require(), csrfMW.Handler())
+```
+
+`Attempt` verifies credentials through the password provider, applies the
+default login throttle keyed per IP + identifier, rotates or creates the
+session, stores the Principal ID under `authhttp.SessionUserKey`, and binds
+both `auth.Principal` and the typed user into the request context:
+
+```go
+func loginHandler(c *echo.Context) error {
+	_, principal, err := guard.Attempt(c, auth.Credentials{
+		Identifier: c.FormValue("email"),
+		Password:   c.FormValue("password"),
+	})
+	if err != nil {
+		return err // generic unauthorized (401) or canonical rate_limited (429)
+	}
+
+	return c.JSON(http.StatusOK, map[string]string{"id": principal.ID})
+}
+```
+
+`Login(c, user, principal)` performs the same session rotation for an identity
+verified elsewhere (for example an SSO handoff). `Logout(c)` destroys the
+active session and expires the session cookie. Both rely on the lifecycle hooks
+owned by adjacent packages: session rotation triggers the CSRF token rotate
+hook registered by `hex/web/csrf`, and logout triggers the destroy hook that
+clears the server-side CSRF token and expires the optional XSRF cookie. Do not
+reimplement cookies or CSRF tokens in login/logout handlers.
+
+Middleware modes:
+
+- `Optional()` loads the session user when present and otherwise installs the
+  canonical anonymous principal, so login/logout and public pages stay
+  reachable.
+- `Require()` loads the session and returns canonical `unauthorized` (401)
+  when no authenticated Principal is present. It never returns 403: this layer
+  only authenticates. Authenticated callers denied by `Authorizer`/`auth.Check`
+  receive `forbidden` (403) from the later authz layer.
+
+Invalid credentials return the same generic `auth.ErrInvalidCredentials` error
+whether the account exists or the password is wrong. Stale sessions whose user
+no longer resolves are destroyed and their cookie cleared; backend failures
+other than missing/unauthorized propagate instead of silently authenticating.
+
+## Protect APIs with HTTP Basic
+
+`hex/auth/basic` verifies HTTP Basic credentials through
+`auth.PasswordProvider`, binds Principal and typed user per request, and is
+stateless: it creates no session, writes no cookie, and does not use CSRF.
+
+```go
+guard, err := basic.New(basic.Options[domain.User]{
+	Provider: userProvider,
+	Realm:    "Admin",
+})
+if err != nil {
+	return err
+}
+srv.Echo().GET("/admin", adminHandler, guard.Require())
+```
+
+Missing, malformed, or invalid credentials return canonical `unauthorized`
+(401) with `WWW-Authenticate: Basic realm="Admin"`. HTTP Basic repeats
+credentials on every request, so the guard rejects non-TLS requests with the
+same generic 401 by default and logs one warning. Enable `AllowPlainHTTP` only
+for local development, or provide `IsTLS` when a trusted reverse proxy
+terminates TLS. Credentials are never logged. Use `Optional()` when a route
+should authenticate when a Basic header is present but continue anonymously
+when it is absent; a present but invalid header is still rejected.
+
+## Load htpasswd users
+
+`hex/auth/file` implements `auth.UserProvider[file.User]` and
+`auth.PasswordProvider[file.User]` over standard htpasswd lines
+(`username:hash`). Blank lines and `#` comments are ignored. Both Argon2id PHC
+hashes from `hex/hash` and bcrypt hashes from `golang.org/x/crypto/bcrypt` are
+accepted; generate new files with Argon2id. Malformed lines, duplicate users,
+unknown hash formats, and oversized sources fail at load with canonical errors.
+
+```go
+provider, err := file.FromString("alice:$argon2id$...\n# comment\nbob:$2b$...\n")
+if err != nil {
+	return err
+}
+
+// Or: file.FromFS(fsys, "users.htpasswd"), file.FromPath(path),
+// file.FromBytes(data), file.FromReader(reader)
+```
+
+`FromPath` loads from the OS filesystem and supports `SetPasswordHash` through
+an atomic 0600 rewrite; on Unix the file must be a regular non-symlink file
+with no group or world permissions. `FromFS`, `FromBytes`, `FromString`, and
+`FromReader` are read-only and return `file.ErrReadOnly` from `SetPasswordHash`.
+The provider returns generic `auth.ErrInvalidCredentials` for unknown users and
+wrong passwords; missing accounts still run a dummy Argon2id verification so
+timing does not trivially enumerate them. There is intentionally no separate
+memory provider: tests and demos use these loaders or a generated
+`users.htpasswd`.
+
+## Throttle login attempts
+
+`SessionGuard.Attempt` applies a default throttle through `hex/ratelimit`,
+keyed by client IP + identifier (hashed in memory). The default allows 5
+failures per 15 minutes, bounded to 4096 keys; successful logins do not consume
+the failure budget. Exhausted budgets return canonical `rate_limited`
+(`errors.CodeRateLimited`, HTTP 429) before verifying credentials, without
+revealing whether the account exists. Configure limits, window, key bound, or
+count-all behavior through `authhttp.ThrottleOptions`; set `DisableThrottle` to
+turn it off. The default IP extraction uses `Request.RemoteAddr` and ignores
+forwarding headers; provide `SessionOptions.IPFunc` behind a trusted proxy.
+`hex/auth` core remains independent of `hex/ratelimit`.
+
+## Wire auth with hex/auth/provider
+
+`hex/auth/provider` contributes `auth.toml` + `auth.cue` defaults and selects
+the guard/provider during Boot:
+
+```toml
+guard = "session"   # session | basic | file
+provider = "custom" # custom | file
+
+[basic]
+realm = "Restricted"
+allow_plain_http = false
+
+[file]
+path = "config/users.htpasswd"
+
+[throttle]
+enabled = true
+limit = 5
+window = "15m"
+failure_only = true
+max_keys = 4096
+```
+
+`guard = "file"` selects HTTP Basic backed by the htpasswd file provider;
+`guard = "basic"` pairs HTTP Basic with the configured custom or file provider.
+Add `authprovider.Configs()` to `hex/config` sources and register the provider
+after config (and after `hex/session/provider` for the session guard):
+
+```go
+kernel.Register(
+	&configprovider.Provider{Sources: []fs.FS{
+		authprovider.Configs(),
+		sessionprovider.Configs(),
+		config.Files,
+	}},
+	&sessionprovider.Provider{},
+	&authprovider.Provider[domain.User]{
+		UserProvider:     userProvider,
+		PasswordProvider: userProvider,
+	},
+)
+```
+
+After Boot, resolve `*authprovider.Services[domain.User]` under `"auth"`
+(config under `"auth.config"`, selected guard under `"auth.guard"`). Mount
+`services.SessionMiddleware.Handler()` when present, then `services.Require()`
+or `services.Optional()`, then CSRF. Register only binds lazy closures (no I/O,
+no `container.Make`); Boot resolves config, session manager/cookie config,
+providers/factory, and file contents; Shutdown clears bindings; `Reload`
+rebuilds services from current config/provider/file while keeping the previous
+services on failure. Direct `HEX_AUTH_*` environment variables override config
+values, and a `Factory` can build the custom provider at Boot time. Use
+`FileMapper` when a file-backed provider should map htpasswd usernames into an
+application user type; the mapper's Principal ID must equal the htpasswd
+username so session lookups resolve the same account (otherwise Boot/requests
+return `auth.provider.file_identity_mismatch`). When no mapper is supplied, `T`
+must be `file.User`.
+
 ## Security checklist
 
 - Keep principals cheap: ID, kind, role claims, and non-secret attributes. Load
@@ -301,6 +516,14 @@ are designed for concurrent reads.
 - Load resources before ownership checks (404 before 403) and do not fetch
   resources inside the model dispatcher for ownership policy.
 - Return generic invalid-credential errors from password providers; never log
-  `auth.Credentials` password values.
+  `auth.Credentials` password values. Never include session IDs, hashes, or
+  Basic credentials in errors or logs.
+- Keep cookie sessions on `hex/session/http` + `hex/auth/http` with CSRF
+  protection on login/logout and other mutations; rotate on login, destroy on
+  logout, and let the CSRF hooks rotate/clear tokens.
+- Require HTTPS for HTTP Basic (or supply a trusted-proxy `IsTLS`); use htpasswd
+  files with 0600/0400 permissions and Argon2id hashes for new entries.
+- Keep the default login throttle enabled in production; do not expose whether
+  an account exists in throttled or invalid-credential responses.
 - Never add a global mutable authorizer or `AuthRoles()` interface; install a
   built `Authorizer` in context and use provider role/attribute claims.

@@ -73,7 +73,8 @@ func WithUser[T any](ctx context.Context, user *T) context.Context {
 }
 
 // User returns the application user of type T stored by WithUser and whether
-// one was present. It is transport-free and requires no reflection in caller
+// one was present. Storing a nil pointer with WithUser clears the typed user
+// for that context. It is transport-free and requires no reflection in caller
 // code or global facade; the guard/provider owns loading and context binding.
 func User[T any](ctx context.Context) (*T, bool) {
 	if ctx == nil {
@@ -81,7 +82,7 @@ func User[T any](ctx context.Context) (*T, bool) {
 	}
 
 	user, ok := ctx.Value(userKey{typ: reflect.TypeFor[T]()}).(*T)
-	if !ok {
+	if !ok || user == nil {
 		return nil, false
 	}
 

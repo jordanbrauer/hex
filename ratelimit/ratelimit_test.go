@@ -155,3 +155,23 @@ func TestKeyed_waitPerKey(t *testing.T) {
 		t.Errorf("Wait: %v", err)
 	}
 }
+
+func TestKeyed_tokensReportsAvailabilityWithoutConsuming(t *testing.T) {
+	kl := ratelimit.NewKeyed(1, 2, 10)
+
+	if got := kl.Tokens("k"); got != 2 {
+		t.Fatalf("Tokens(initial) = %v, want 2", got)
+	}
+
+	if got := kl.Tokens("k"); got != 2 {
+		t.Fatalf("Tokens(repeat) = %v, want 2 (must not consume)", got)
+	}
+
+	if !kl.Allow("k") {
+		t.Fatal("Allow blocked with full burst")
+	}
+
+	if got := kl.Tokens("k"); got < 1 || got > 1.01 {
+		t.Fatalf("Tokens(after one) = %v, want about 1", got)
+	}
+}

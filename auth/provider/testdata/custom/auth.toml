@@ -1,0 +1,16 @@
+guard = "basic"
+provider = "file"
+
+[basic]
+realm = "Fixture Realm"
+allow_plain_http = true
+
+[file]
+path = "users.htpasswd"
+
+[throttle]
+enabled = false
+limit = 3
+window = "1m"
+failure_only = false
+max_keys = 64

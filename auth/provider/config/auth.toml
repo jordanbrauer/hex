@@ -1,0 +1,21 @@
+# hex/auth defaults (ADR-0037). The default guard is session-based password auth.
+# "session" uses hex/session + session/http and the configured user/password
+# provider; "basic" uses HTTP Basic with the configured password provider;
+# "file" uses HTTP Basic backed by the htpasswd file provider. "custom" uses
+# the application provider supplied in code; "file" loads users.htpasswd.
+guard = "session"
+provider = "custom"
+
+[basic]
+realm = "Restricted"
+allow_plain_http = false
+
+[file]
+path = "config/users.htpasswd"
+
+[throttle]
+enabled = true
+limit = 5
+window = "15m"
+failure_only = true
+max_keys = 4096

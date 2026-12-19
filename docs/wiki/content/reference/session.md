@@ -261,6 +261,17 @@ middleware writes the new cookie before the handler commits its response. On
 logout the session is destroyed and the cookie is expired; the old ID stops
 loading immediately.
 
+## Auth session guard integration
+
+`hex/auth/http` (import `authhttp`) is the session authentication guard built
+on this adapter. It uses `sessionhttp.FromContext` to load `auth.user_id`,
+`GetOrCreate`/`Regenerate` to create or rotate the session on
+`Attempt`/`Login`, and `Logout` to destroy it. Because session rotation and
+destruction run request-scoped hooks, `hex/web/csrf` automatically rotates its
+token on login and clears its token/XSRF cookie on logout. See [[Auth]] and
+[[Authorize requests with auth]] for the guard, Basic/file providers, default
+login throttle, and provider wiring.
+
 ## Provider
 
 `hex/session/provider` contributes embedded defaults, resolves configuration,

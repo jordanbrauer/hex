@@ -103,6 +103,16 @@ func (k *KeyedLimiter) Reserve(key string) *rate.Reservation {
 	return l.Reserve()
 }
 
+// Tokens returns the number of tokens currently available for key without
+// consuming one or advancing the limiter's state. A missing key starts with a
+// full burst and is tracked like any other key. Use it for non-destructive
+// admission checks (for example failure-only login throttles).
+func (k *KeyedLimiter) Tokens(key string) float64 {
+	l := k.limiterFor(key)
+
+	return l.Tokens()
+}
+
 // Len returns the number of tracked keys. Useful for tests and metrics.
 func (k *KeyedLimiter) Len() int {
 	k.mu.Lock()

@@ -1,12 +1,13 @@
 ---
 title: Auth
-summary: "Transport-free authentication and authorization core: immutable Principal and context helpers, typed user retrieval, UserProvider/PasswordProvider ports, split collection/resource abilities, named abilities, default-deny Authorizer evaluation, canonical 401/403 checks, and safe Deny metadata."
-aliases: [auth, hex/auth, principal, principal kind, user provider, password provider, collection abilities, resource abilities, named abilities, authorizer, authorization, authz, deny, forbidden, unauthorized]
+summary: "Authentication and authorization for hex: the transport-free core (Principal, typed users, provider ports, typed abilities) plus session/basic guards, htpasswd file provider, default login throttle, HTTP middleware, and auth config/provider wiring."
+aliases: [auth, hex/auth, hex/auth/http, hex/auth/basic, hex/auth/file, hex/auth/provider, principal, principal kind, user provider, password provider, collection abilities, resource abilities, named abilities, authorizer, authorization, authz, deny, forbidden, unauthorized, session guard, basic auth, htpasswd, login throttle]
 tags: [reference, security]
 verified_until: 2027-06-18
 infobox:
   package: "`hex/auth`"
-  subpackages: "guards, session/basic/file providers, and HTTP middleware are separate adapter packages"
+  subpackages: "`hex/auth/http`, `hex/auth/basic`, `hex/auth/file`, `hex/auth/provider`"
+  config: "`auth.*`, `HEX_AUTH_*` ([[Configuration]])"
   related: "[[Session]], [[CSRF]], [[Errors]], [[HTTP server]], [[Authorize requests with auth]]"
 ---
 
@@ -15,14 +16,16 @@ infobox:
 `hex/auth` is the transport-free authentication and authorization core. It
 defines the framework `Principal` carried in context, typed application-user
 context storage, small provider ports for app-owned users, and typed Go
-authorization policies. Guards, session/basic/file providers, and HTTP
-middleware wrap this core in separate adapter packages.
+authorization policies. Guards and adapters wrap this core in separate
+packages: `hex/auth/http` (session guard, Attempt/Login/Logout, middleware,
+login throttle), `hex/auth/basic` (HTTP Basic), `hex/auth/file` (htpasswd
+provider), and `hex/auth/provider` (config/lifecycle wiring).
 
 The core imports only the standard library and `hex/errors`. It does not import
-Echo/`hex/web`, `hex/session`, `hex/model`, `hex/lua`, providers,
-configuration, or logging. Authorization is typed Go policy — there is no HRN,
-resource registry, resolver, or global mutable auth facade, and application
-users do not implement a framework `AuthRoles()` method.
+Echo/`hex/web`, `hex/session`, `hex/ratelimit`, `hex/model`, `hex/lua`,
+providers, configuration, or logging. Authorization is typed Go policy — there
+is no HRN, resource registry, resolver, or global mutable auth facade, and
+application users do not implement a framework `AuthRoles()` method.
 
 ## When to use it
 
@@ -108,6 +111,161 @@ type PasswordProvider[T any] interface {
 - `Credentials` is the transport-neutral `{Identifier, Password}` value passed
   to login helpers. Its `String`, `GoString`, `Format`, and `MarshalJSON`
   methods redact the password so logs and diagnostics never serialize it.
+
+## Guards and adapters
+
+| Package | Purpose | Key dependencies |
+|---|---|---|
+| `hex/auth/http` (import `authhttp`) | Session guard, `Attempt`/`Login`/`Logout`, `Require`/`Optional` middleware, default login throttle | `hex/auth`, `hex/session`, `hex/session/http`, `hex/ratelimit`, Echo v5 |
+| `hex/auth/basic` | Stateless HTTP Basic guard with TLS requirement and `WWW-Authenticate` | `hex/auth`, Echo v5, `hex/log` |
+| `hex/auth/file` | htpasswd-compatible `UserProvider[User]` + `PasswordProvider[User]` | `hex/auth`, `hex/hash`, `x/crypto/bcrypt` |
+| `hex/auth/provider` | `auth.toml`/`auth.cue` defaults, guard/provider selection, lifecycle and container bindings | adapters, `hex/config`, `hex/session/provider`, `hex/container` |
+
+### Session guard (`hex/auth/http`)
+
+`NewSessionGuard(SessionOptions[T])` requires `Provider auth.UserProvider[T]`
+and accepts `Passwords auth.PasswordProvider[T]` (falling back to the provider
+when it also implements the password port). Options include `Throttle`
+(nil uses the default), `DisableThrottle`, `SessionKey` (default
+`authhttp.SessionUserKey` = `"auth.user_id"`), and `IPFunc` (default extracts
+the host from `Request.RemoteAddr` without trusting forwarding headers).
+
+| Method | Behaviour |
+|---|---|
+| `Optional() echo.MiddlewareFunc` | Loads session user when present; otherwise installs canonical anonymous principal. Stale sessions (user no longer resolves) are destroyed and their cookie cleared; backend failures other than missing/unauthorized propagate. |
+| `Require() echo.MiddlewareFunc` | Performs the same load and returns canonical `unauthorized` (401) when no authenticated Principal is present. Never returns 403; authorization denies later. |
+| `Attempt(c, auth.Credentials) (*T, Principal, error)` | Checks throttle per IP+identifier, verifies via PasswordProvider, rotates/creates the session, stores Principal ID under the session key, binds Principal+user into request context. Invalid credentials/missing accounts return the same `auth.ErrInvalidCredentials`; exhausted throttle returns canonical `ErrRateLimited`. |
+| `Login(c, user, principal) error` | For already-verified identities: validates identity, rotates/creates session, stores Principal ID, binds context. Session rotation triggers CSRF rotate hooks registered by `hex/web/csrf`. |
+| `Logout(c) error` | Destroys the active session and expires the cookie via `sessionhttp.Logout`; triggers CSRF destroy hooks (token cleared, XSRF cookie expired) and switches request context to anonymous. |
+| `SessionKey() string` | Returns the configured session value key. |
+
+`Attempt`/`Login`/`Logout` operate on `*echo.Context` because they write the
+session cookie and rotate/destroy the server-side session. The guard does not
+reimplement cookies, CSRF, web errors, security headers, or CORS: it calls
+`hex/session/http` helpers and relies on `hex/web/csrf` hooks. Middleware order:
+session load → auth guard → CSRF → authz → handler.
+
+`ThrottleOptions` configures the `hex/ratelimit`-backed login throttle:
+`Disabled` (false default), `Limit` (5), `Window` (15m), `CountAttempts`
+(false = failure-only: successes do not consume tokens), `MaxKeys` (4096).
+Keys hash client IP + lowercased/trimmed identifier in memory and never store
+passwords. `DefaultThrottleOptions`, `NewThrottle`, and `Throttle.Options`
+expose the policy. The auth core never imports `hex/ratelimit`.
+
+### Basic guard (`hex/auth/basic`)
+
+`basic.New(Options[T])` requires `Provider auth.PasswordProvider[T]` and
+accepts `Realm` (default `"Restricted"`), `AllowPlainHTTP` (default false),
+and `IsTLS func(*http.Request) bool` (default `req.TLS != nil`, useful behind a
+trusted proxy). `Require()` authenticates every request; `Optional()` continues
+as anonymous when no Authorization header is present but still rejects a
+present invalid header.
+
+- Parses standard `Authorization: Basic <base64(user:pass)>` credentials
+  (supports padded or raw base64), rejects malformed/overlong headers, and
+  never logs credentials.
+- Sets `Principal` + typed user in request context; creates no session, sets no
+  cookie, and uses no CSRF.
+- Missing/malformed/invalid credentials return canonical `unauthorized` (401)
+  with `WWW-Authenticate: Basic realm="..."`.
+- Plain HTTP is rejected with the same generic 401 by default and warns once;
+  `AllowPlainHTTP` is for local development only. Realms reject quotes,
+  backslashes, control characters, and overlong values with
+  `ErrInvalidConfig`.
+- Internal provider failures propagate (for example 503) without a Basic
+  challenge.
+
+### htpasswd provider (`hex/auth/file`)
+
+`file.Provider` satisfies `auth.UserProvider[file.User]` and
+`auth.PasswordProvider[file.User]`; `file.User` carries `Username` (also the
+Principal ID). Loaders:
+
+| Loader | Writable via `SetPasswordHash` |
+|---|---|
+| `file.FromFS(fsys, path, opts...)` | No (`ErrReadOnly`) |
+| `file.FromPath(path, opts...)` | Yes, atomic 0600 rewrite preserving comments/blanks |
+| `file.FromBytes(data, opts...)` | No |
+| `file.FromString(data, opts...)` | No |
+| `file.FromReader(reader, opts...)` | No |
+
+Options include `WithRoles(map[string][]string)` (static Principal role
+claims) and `WithMaxBytes` (default `DefaultMaxBytes` = 1 MiB). Parsing rules:
+lines are `user:hash`; blank lines and `#` comments are ignored; malformed
+lines return `ErrMalformedEntry`, duplicate usernames return `ErrDuplicateUser`,
+unknown/malformed hashes return `ErrInvalidHash`. Supported hashes are Argon2id
+PHC (validated with `hash.ValidatePasswordHash`, verified with
+`hash.VerifyPassword`) and bcrypt (`$2a$`, `$2b$`, `$2y$` via
+`golang.org/x/crypto/bcrypt`). Generated entries should use Argon2id.
+
+`FromPath` rejects symlinks, non-regular files, and group/world permissions on
+Unix (`ErrInsecurePermissions`) and opens with no-follow semantics. `Authenticate`
+returns the same generic `auth.ErrInvalidCredentials` for unknown users and
+wrong passwords; missing accounts still run a dummy Argon2id verification to
+avoid trivial timing enumeration. `SetPasswordHash` accepts an already-hashed
+Argon2id/bcrypt string (never plaintext), validates it, and updates or appends
+an entry in path-backed providers. There is no separate memory provider: use
+string/bytes/FS loaders for tests and demos.
+
+### Provider and config (`hex/auth/provider`)
+
+`Provider[T]` contributes embedded `auth.toml`/`auth.cue` via `Configs()`:
+
+```toml
+guard = "session"   # session | basic | file
+provider = "custom" # custom | file
+
+[basic]
+realm = "Restricted"
+allow_plain_http = false
+
+[file]
+path = "config/users.htpasswd"
+
+[throttle]
+enabled = true
+limit = 5
+window = "15m"
+failure_only = true
+max_keys = 4096
+```
+
+`guard = "file"` is HTTP Basic backed by the htpasswd file provider (forces
+`provider = "file"`); `guard = "basic"` uses the custom provider or htpasswd
+file source. Direct `HEX_AUTH_*` environment variables override config values:
+`HEX_AUTH_GUARD`, `HEX_AUTH_PROVIDER`, `HEX_AUTH_BASIC_REALM`,
+`HEX_AUTH_BASIC_ALLOW_PLAIN_HTTP`, `HEX_AUTH_FILE_PATH`,
+`HEX_AUTH_THROTTLE_ENABLED`, `HEX_AUTH_THROTTLE_LIMIT`,
+`HEX_AUTH_THROTTLE_WINDOW`, `HEX_AUTH_THROTTLE_FAILURE_ONLY`,
+`HEX_AUTH_THROTTLE_MAX_KEYS`. Invalid values fail Boot with
+`auth.invalid_config`.
+
+Provider fields: `UserProvider`/`PasswordProvider` (custom ports), `Factory`
+(Boot-time custom provider factory), `FileMapper` (map htpasswd username into
+application `T`; required unless `T` is `file.User`; the returned Principal ID
+must equal the htpasswd username so session lookups resolve the same account,
+otherwise callers get `auth.provider.file_identity_mismatch`), `FileFS` (load
+htpasswd from an `fs.FS`), `IPFunc`, and binding overrides (`Binding`,
+`Namespace`, `SessionBinding`, `SessionConfigBinding`).
+
+Bindings after Boot:
+
+| Key | Type |
+|---|---|
+| `auth` (`<Binding>`) | `*authprovider.Services[T]` |
+| `auth.config` | `*authprovider.Config` |
+| `auth.guard` | `authprovider.Guard[T]` |
+
+`Services[T]` exposes `Config`, `Guard`, `Session`, `Basic`,
+`SessionMiddleware`, `File`, `Users`, `Passwords`, `Throttle`, plus
+`Require`/`Optional` and `Attempt`/`Login`/`Logout` (the session operations
+return `ErrSessionGuardRequired` on stateless guards). Lifecycle: **Register**
+only installs lazy singleton closures (no I/O, no `container.Make`, no
+goroutine); **Boot** resolves config, session manager/cookie config for session
+guards, custom provider/factory, and htpasswd file; **Shutdown** clears
+services and cached bindings; **Reload** rebuilds from current config/provider/
+file and keeps previous services when rebuild fails. Resolving bindings before
+Boot or after Shutdown returns `auth.not_initialized`.
 
 ## Typed authorization
 
@@ -233,9 +391,29 @@ policy errors are not attached to the public error.
 | Error | Code | Kind | When |
 |---|---|---|---|
 | `ErrUnauthorized` | `unauthorized` | `unauthorized` | Missing/anonymous authentication or auth-required policy denial (401). |
+| `ErrInvalidCredentials` | `unauthorized` | `unauthorized` | Generic invalid login credentials from guards/password providers; never reveals account existence (401). |
 | `ErrForbidden` / `Deny` | `forbidden` | `forbidden` | Authenticated denial, missing ability/type, or explicit `Deny` (403). |
 | `ErrInvalidPolicy` | `auth.invalid_policy` | `invalid_argument` | Empty action, nil callback, or duplicate ability in `NewAuthorizer`. |
 | `ErrNilResource` | `auth.nil_resource` | `invalid_argument` | Resource ability evaluated with a nil `*T`; no callback runs. |
+| `authhttp.ErrRateLimited` | `rate_limited` | `rate_limited` | Login throttle budget exhausted (429), before credential verification. |
+| `authhttp.ErrInvalidConfig` | `auth.http.invalid_config` | `invalid_argument` | Invalid session guard options or throttle configuration. |
+| `authhttp.ErrInvalidLogin` | `auth.http.invalid_login` | `invalid_argument` | `Login` without a typed user or authenticated Principal ID. |
+| `authhttp.ErrPasswordProviderMissing` | `auth.http.password_provider_missing` | `unavailable` | `Attempt` without a `PasswordProvider`. |
+| `sessionhttp.ErrMiddlewareMissing`/session errors | `session.http.*` | varies | Session middleware missing or cookie/store failure from `hex/session/http`. |
+| `basic.ErrInvalidConfig` | `auth.basic.invalid_config` | `invalid_argument` | Nil provider or unsafe Basic realm. |
+| `file.ErrInvalidConfig` | `auth.file.invalid_config` | `invalid_argument` | Nil source, empty path, invalid options. |
+| `file.ErrMalformedEntry` | `auth.file.malformed_entry` | `invalid_argument` | Line missing user:hash shape or invalid username. |
+| `file.ErrInvalidHash` | `auth.file.invalid_hash` | `invalid_argument` | Unknown/malformed hash (never plaintext). |
+| `file.ErrDuplicateUser` | `auth.file.duplicate_user` | `invalid_argument` | Same username defined more than once. |
+| `file.ErrTooLarge` | `auth.file.too_large` | `invalid_argument` | htpasswd source exceeds byte limit. |
+| `file.ErrInsecurePermissions` | `auth.file.insecure_permissions` | `invalid_argument` | Symlink/non-regular/group-or-world-accessible path. |
+| `file.ErrReadOnly` | `auth.file.read_only` | `invalid_argument` | `SetPasswordHash` on a non-path source. |
+| `file.ErrInvalidUser` | `auth.file.invalid_user` | `invalid_argument` | Invalid username for `SetPasswordHash`. |
+| `file.ErrWrite` | `auth.file.write_failed` | `unavailable` | Atomic htpasswd rewrite failed. |
+| `provider.ErrInvalidConfig` | `auth.invalid_config` | `invalid_argument` | Invalid provider config/selection/required dependency. |
+| `provider.ErrNotInitialized` | `auth.not_initialized` | `unavailable` | Auth binding resolved before Boot or after Shutdown. |
+| `provider.ErrSessionGuardRequired` | `auth.session_guard_required` | `invalid_argument` | Session operation on a stateless guard. |
+| `provider.ErrFileIdentityMismatch` | `auth.provider.file_identity_mismatch` | `invalid_argument` | FileMapper returned a Principal ID different from the htpasswd username. |
 
 See [[Errors]] for envelopes, reporting, and HTTP status mapping.
 

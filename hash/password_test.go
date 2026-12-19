@@ -162,6 +162,9 @@ func TestHashPasswordWith_rejectsInvalidParams(t *testing.T) {
 		"zero parallelism": func() hash.Argon2Params { p := valid; p.Parallelism = 0; return p }(),
 		"short salt":       func() hash.Argon2Params { p := valid; p.SaltLength = 4; return p }(),
 		"short key":        func() hash.Argon2Params { p := valid; p.KeyLength = 8; return p }(),
+		"huge memory":      func() hash.Argon2Params { p := valid; p.Memory = 300 * 1024; return p }(),
+		"huge time":        func() hash.Argon2Params { p := valid; p.Time = 129; return p }(),
+		"huge parallelism": func() hash.Argon2Params { p := valid; p.Parallelism = 65; return p }(),
 	}
 
 	for name, p := range cases {
@@ -185,5 +188,33 @@ func TestDefaultArgon2Params_returnsFreshValueEachCall(t *testing.T) {
 
 	if got := hash.DefaultArgon2Params(); got.Memory != 19*1024 {
 		t.Errorf("DefaultArgon2Params().Memory = %d after mutating a copy, want %d", got.Memory, 19*1024)
+	}
+}
+
+func TestValidatePasswordHash_acceptsWellFormedAndRejectsMalformed(t *testing.T) {
+	encoded, err := hash.HashPassword("s3cret")
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+
+	if err := hash.ValidatePasswordHash(encoded); err != nil {
+		t.Errorf("ValidatePasswordHash(valid) = %v, want nil", err)
+	}
+
+	valid := "$argon2id$v=19$m=19456,t=2,p=1$0534EI+BCS05j7Nkj7JpyQ$f8dhdX2m+5Rg2p5fA3YUoZQicc0JuqgvbZgKZ+/t7v4"
+	for _, malformed := range []string{
+		"",
+		"not-a-hash",
+		"$bcrypt$blah",
+		"$argon2id$",
+		"$argon2id$v=19$m=1,t=1,p=1$not-base64!$also-bad!",
+		strings.Replace(valid, "$v=19$", "$v=99$", 1),
+		strings.Replace(valid, "p=1$", "p=1x$", 1),
+		strings.Replace(valid, "m=19456", "m=4294967295", 1),
+		strings.Replace(valid, "t=2", "t=999", 1),
+	} {
+		if err := hash.ValidatePasswordHash(malformed); err == nil {
+			t.Errorf("ValidatePasswordHash(%q) = nil, want error", malformed)
+		}
 	}
 }

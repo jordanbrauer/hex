@@ -153,6 +153,10 @@ _Avoid_: User (that is the application record), token, session.
 The immutable, concurrency-safe policy registry built with `auth.NewAuthorizer` from typed `CollectionAbilities[T]`, `ResourceAbilities[T]`, and named abilities, then installed in context with `auth.WithAuthorizer`. Evaluates Go policies with default deny and canonical 401/403 errors; no HRN, resource registry, resolver, or global mutable facade.
 _Avoid_: Gate, guard (a guard authenticates; the Authorizer authorizes), policy engine (that is `hex/policy`/Casbin).
 
+**Guard** (auth):
+An HTTP authentication adapter that verifies credentials and binds the framework `Principal` plus the application's typed user into request context. Session guards use `hex/auth/http` over `hex/session` + `hex/session/http` and rotate/destroy sessions on login/logout; HTTP Basic guards use `hex/auth/basic` with TLS defaults and `WWW-Authenticate` challenges; htpasswd credentials come from `hex/auth/file`. Guards authenticate (401); the `Authorizer` authorizes (403).
+_Avoid_: Gate, Authorizer (a guard authenticates; the Authorizer authorizes), login handler.
+
 **Ability** (auth):
 One typed authorization rule. Collection abilities (`viewAny`, `create`, custom) receive a Principal and no resource; resource abilities (`view`, `update`, `delete`, custom) receive the loaded `*T` and never a nil resource; named abilities cover standalone actions. Matching is by Go map key, not HRN strings.
 _Avoid_: Permission (RBAC), rule (Casbin policy), scope.

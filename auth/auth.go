@@ -103,6 +103,12 @@ var (
 	// Its canonical code is "unauthorized" and its kind is unauthorized (401).
 	ErrUnauthorized = errors.Unauthorized(errors.CodeUnauthorized, "authentication required")
 
+	// ErrInvalidCredentials is the generic canonical failure for invalid login
+	// credentials. Its code is "unauthorized" and its kind is unauthorized
+	// (401); guards and password providers return it without revealing whether
+	// the account exists.
+	ErrInvalidCredentials = errors.Unauthorized(errors.CodeUnauthorized, "invalid credentials")
+
 	// ErrForbidden is the base canonical denial error. Its canonical code is
 	// "forbidden" and its kind is forbidden (403). Deny returns a copy with
 	// safe action and resource attributes.

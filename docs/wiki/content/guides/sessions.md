@@ -314,6 +314,37 @@ The recommended middleware order is
 `panic recovery → request ID/logger → security headers → CORS/preflight →
 session → auth guard → CSRF → authz → handler`.
 
+## Authenticate through the session guard
+
+`hex/auth/http` builds on this session stack. Its `SessionGuard` loads the
+session user ID, resolves Principal + typed user through `auth.UserProvider`,
+rotates the session on `Attempt`/`Login`, and destroys it on `Logout`. Because
+it uses `sessionhttp.GetOrCreate`/`Regenerate`/`Logout`, the CSRF middleware's
+request-scoped hooks rotate the CSRF token on login and clear it (including the
+optional XSRF cookie) on logout automatically:
+
+```go
+guard, err := authhttp.NewSessionGuard(authhttp.SessionOptions[domain.User]{
+	Provider:  userProvider,
+	Passwords: userProvider,
+})
+if err != nil {
+	return err
+}
+
+srv.Echo().Use(sessionMW.Handler())
+srv.Echo().POST("/login", loginHandler, guard.Optional(), csrfMW.Handler())
+srv.Echo().POST("/logout", logoutHandler, guard.Optional(), csrfMW.Handler())
+srv.Echo().GET("/private", privateHandler, guard.Require(), csrfMW.Handler())
+```
+
+`Require()` returns canonical unauthorized (401) when no authenticated session
+is present; authorization (403) remains the job of `hex/auth` policies. Invalid
+credentials use the generic `auth.ErrInvalidCredentials` error, and stale
+sessions whose user no longer resolves are destroyed and their cookie cleared.
+See [[Authorize requests with auth]] for login throttle, HTTP Basic, htpasswd,
+and provider wiring.
+
 ## Test sessions without a database
 
 Hex intentionally ships no memory session driver. Use the file store in

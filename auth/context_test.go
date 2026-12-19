@@ -102,6 +102,11 @@ func TestContext_userTypedRetrievalAndIsolation(t *testing.T) {
 		t.Fatal("sibling context leaked user of another type")
 	}
 
+	cleared := auth.WithUser(ctx, (*user)(nil))
+	if _, ok := auth.User[user](cleared); ok {
+		t.Fatal("WithUser(nil) did not clear the typed user")
+	}
+
 	// Principal-only contexts (system/anonymous) carry no application user.
 	systemCtx := auth.WithPrincipal(base, auth.System())
 	if _, ok := auth.User[user](systemCtx); ok {

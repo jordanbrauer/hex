@@ -76,6 +76,7 @@ apply different limits to different classes of traffic, build separate limiters.
 | `KeyedLimiter.Allow` | `func (k *KeyedLimiter) Allow(key string) bool` | Consume a token for `key` if available. |
 | `KeyedLimiter.Wait` | `func (k *KeyedLimiter) Wait(ctx context.Context, key string) error` | Block until `key` has a token or `ctx` ends. |
 | `KeyedLimiter.Reserve` | `func (k *KeyedLimiter) Reserve(key string) *rate.Reservation` | Reserve for `key`; use `Delay()` / `Cancel()`. |
+| `KeyedLimiter.Tokens` | `func (k *KeyedLimiter) Tokens(key string) float64` | Current available tokens for `key` without consuming one (non-destructive admission checks such as failure-only login throttles). |
 | `KeyedLimiter.Len` | `func (k *KeyedLimiter) Len() int` | Number of tracked keys. |
 
 The zero value of `KeyedLimiter` is not usable — its internal map is nil, so
