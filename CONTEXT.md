@@ -169,6 +169,21 @@ _Avoid_: Gate, Authorizer (a guard authenticates; the Authorizer authorizes), lo
 One typed authorization rule. Collection abilities (`viewAny`, `create`, custom) receive a Principal and no resource; resource abilities (`view`, `update`, `delete`, custom) receive the loaded `*T` and never a nil resource; named abilities cover standalone actions. Matching is by Go map key, not HRN strings.
 _Avoid_: Permission (RBAC), rule (Casbin policy), scope.
 
+**RBAC service** (auth):
+The optional managed authorization layer in `hex/auth/rbac` over `hex/policy`/Casbin. It owns role assignment (`AssignRole`/`RemoveRole`, Casbin `g` rows), resource/action permission grants (`Grant`/`Revoke`, Casbin `p` rows with `allow`/`deny` effects and exact `*` wildcards), effective role/permission queries, and `Principal.Roles` enrichment from `authz_rules`. Option A is locked: typed `auth.Authorizer` abilities remain the single enforcement spine and RBAC only answers permission questions inside abilities; ownership/domain checks stay Go. When enabled it is the single role source (no `user.roles`/`user_roles`/`--roles`); disabled or non-RBAC apps keep provider/IdP `Principal.Roles` claims.
+_Avoid_: Authorizer (that is the typed enforcement spine), guard, policy engine (that is `hex/policy`), roles column.
+
+**Role** (auth/rbac):
+A named grouping subject in `hex/auth/rbac` stored as a `kind = 'role'` `authz_rules` row (Casbin `g`); roles may be assigned to principals or to other roles for hierarchy and carry permission grants. Distinct from **Ability** (typed Go rule), **Policy** (Casbin row), and app-owned role claims.
+
+**Permission** (auth/rbac):
+A resource/action grant with an explicit effect (`allow`/`deny`) in `hex/auth/rbac`, stored as a `kind = 'grant'` `authz_rules` row (Casbin `p`). Resource and action accept only the exact wildcard `*`; `deny` takes precedence over `allow`. Distinct from **Ability** (typed Go rule) and **Policy** (generic Casbin row).
+_Avoid_: Ability, scope, role (that is the grouping subject).
+
+**authz_rules** (policy/sql):
+The neutral SQL table owned by `hex/policy/sql` (columns `kind`, `subject`, `object`, `action`, `effect`) that stores Casbin `p`/`g` rules without Casbin table/column names (`casbin_rule`/`ptype`/`v0..v5` never appear in app migrations). Backed by embedded SQLite/Postgres migrations and `policy.Adapter`; applications own the table and run migrations, while `hex/auth/rbac/provider` loads/reloads it.
+_Avoid_: casbin_rule, user_roles, policy store (generic).
+
 **Keyring** (crypt):
 The immutable set of AES-256-GCM keys `hex/crypt` encrypts and decrypts with: one current key for new encryptions plus zero or more previous keys for rotation. Ciphertext envelopes name their key ID so a previous key keeps decrypting until retired; `hex/crypt/provider` binds the configured keyring under `"crypt"`. Distinct from password salts (internal to `hex/hash`) and from JWT/OAuth signing keys.
 _Avoid_: Key chain, key set, secret store (that is a KeySource/secret manager).

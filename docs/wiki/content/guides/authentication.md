@@ -26,6 +26,8 @@ The adapter packages follow the same layering:
 | `hex/auth/basic` | Stateless HTTP Basic guard with TLS requirement and `WWW-Authenticate` | `hex/auth`, `hex/log` |
 | `hex/auth/file` | htpasswd `user:hash` loader/provider (Argon2id + bcrypt) | `hex/auth`, `hex/hash`, `x/crypto/bcrypt` |
 | `hex/auth/provider` | Embedded `auth.toml`/`auth.cue`, guard/provider selection, lifecycle, container bindings | the adapters, `hex/config`, `hex/session/provider` |
+| `hex/auth/rbac` | Optional managed RBAC service, role enrichment, and Option A ability helpers over `hex/policy` | `hex/auth`, `hex/errors`, `hex/policy` |
+| `hex/auth/rbac/provider` | `rbac.toml`/`rbac.cue`, neutral `authz_rules` SQL adapter/enforcer lifecycle, auth enrichment bindings | `hex/auth/rbac`, `hex/policy/sql`, `hex/config`, `hex/container`, `hex/errors`, `hex/log`, `hex/policy`, `hex/provider` (resolves bound `*sql.DB` from `hex/db`) |
 
 ## Attach a principal and a typed user
 
@@ -558,7 +560,10 @@ must be `file.User`.
 
 ## Enable managed RBAC with hex/auth/rbac/provider
 
-For the optional `--rbac` managed path, add `hex/auth/rbac/provider` after the
+For the optional `--rbac` managed path, see [[Manage roles with RBAC]] for the
+end-to-end walkthrough (scaffold, role/permission CLI, Option A abilities,
+custom-claim migration) and [[RBAC management]] for the exact API, schema, and
+provider reference. Add `hex/auth/rbac/provider` after the
 config/database/session providers and before `hex/auth/provider`:
 
 ```go
@@ -648,13 +653,18 @@ Guard selection:
 | `--guard basic` | Stateless HTTP Basic over the generated SQL user repository. Requires a database. |
 | `--guard file` | HTTP Basic backed by `config/users.htpasswd` (generated 0600 with an Argon2id entry; the generator prints the one-time password). Works without a database, using the local file session store. `user create` appends Argon2id entries to the htpasswd file. |
 
-Default auth carries no roles column and generates no `user_roles` table.
-`hex init --auth --rbac` / `hex make auth --rbac` (requires a database) opts
-into managed RBAC: a neutral `authz_rules` migration from `hex/policy/sql`,
+Default auth carries no roles column and generates no `user_roles` table; the
+removed `--roles` simple-claim flag is not coming back. Custom providers/IdPs
+map non-RBAC roles into `Principal.Roles` (code-as-policy with
+`auth.AnyRole`/`AllRoles`). `hex init --auth --rbac` / `hex make auth --rbac`
+(requires a database) opts into managed RBAC: a neutral `authz_rules`
+migration from `hex/policy/sql` (no `casbin_rule`/`ptype`/`v0..v5` schema),
 `app/provider/rbac.go` wiring `hex/auth/rbac/provider` before `provider.Auth()`,
-`[rbac]` settings (`auth.rbac.enabled`/`dialect`) in `config/auth.toml`,
-Option A RBAC `Authorizer` helpers, and `myapp rbac
+`[rbac]` settings (`auth.rbac.enabled`/`dialect`) in `config/auth.toml`, Option
+A RBAC `Authorizer` helpers with Go ownership checks, and `myapp rbac
 assign/remove/grant/revoke/list` commands persisted through `authz_rules`.
+Enabling RBAC makes it the single role source and replaces custom role claims;
+migrate existing claims explicitly ([[Manage roles with RBAC]]).
 
 Run the generated app:
 
@@ -713,4 +723,5 @@ provider or a Boot-time `Factory`; `hex/auth` and the guards are unchanged.
   load resources and enforce ownership in custom handlers.
 
 For the full threat model, trust boundaries, residual risks, and deferred
-features, see [[Threat model and security checklist]].
+features, see [[Threat model and security checklist]]. For managed RBAC, see
+[[Manage roles with RBAC]] and [[RBAC management]].

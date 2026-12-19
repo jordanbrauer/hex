@@ -904,9 +904,14 @@ Authentication is separate from both layers: session guards
 (`hex/auth/http`), HTTP Basic (`hex/auth/basic`), and htpasswd files
 (`hex/auth/file`) establish the `auth.Principal` and typed application user
 before policy runs. Default roles are provider/IdP claims in
-`Principal.Roles`; no role tables are generated. Dynamic Casbin-backed
-RBAC (`hex/auth/rbac`) is an optional later slice, not a prerequisite for
-typed authorization. [[Policy]] is the exact surface for the Casbin engine.
+`Principal.Roles`; no role tables are generated and there is no `--roles`
+simple-claim flag. Optional managed RBAC (`hex/auth/rbac` +
+`hex/auth/rbac/provider`) sits over `hex/policy` with a neutral `authz_rules`
+table, role enrichment, and typed Option A ability helpers; it remains opt-in
+via `hex init --auth --rbac` / `hex make auth --rbac` and keeps
+`auth.Authorizer` as the single enforcement spine. See [[RBAC management]] and
+[[Manage roles with RBAC]]; [[Policy]] is the exact surface for the Casbin
+engine.
 
 ### Lua plugins and the REPL
 
@@ -982,6 +987,10 @@ people who already have production database credentials. See [[REPL]] and
 - [ ] `HEX_APP_KEY`/`HEX_APP_KEY_PREVIOUS` come from the environment or secret
   manager, keys are rotated by version ID, and generated `User` CRUD/projections
   stay disabled unless deliberately exposed.
+- [ ] If managed RBAC is enabled, `authz_rules` is migrated and reviewed,
+  RBAC is the single role source (no custom role column/claim dual-write), the
+  management CLI is local-only, deny rules are intentional, and denial payloads
+  contain no roles or policy rows.
 - [ ] The threat model checklist in [[Threat model and security checklist]] has
   been reviewed for custom providers, projections, and admin surfaces.
 - [ ] No REPL, plugin runner, or admin route is reachable over the network;
@@ -1045,6 +1054,9 @@ people who already have production database credentials. See [[REPL]] and
   keyring encryption/rotation.
 - [[Policy]] — Casbin models, adapters, `Enforce`, roles, and the read-only Lua
   module.
+- [[RBAC management]] and [[Manage roles with RBAC]] — optional managed RBAC
+  service/provider, neutral `authz_rules` storage, CLI, and typed ownership
+  integration.
 - [[HTTP server]] — the middleware order, readiness details, compression rules,
   and graceful shutdown.
 - [[Rate limiting]] — token buckets, keyed limiters, keying, and eviction.

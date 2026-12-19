@@ -8,7 +8,7 @@ The wrapper follows the pattern established for cron/log/web/lua/pool: type alia
 
 - **memory** — Casbin's built-in in-memory adapter. For tests and single-node deployments where policies are loaded at startup.
 - **file** — Casbin's built-in CSV file adapter. For dev workflows and Git-versioned policy sets.
-- **sql** deferred — landing when a consumer needs it, following the `hex/db/sqlite` + `hex/db/postgres` sub-package pattern. The plan is to wrap `github.com/casbin/sql-adapter` (raw database/sql, no gorm) so hex/policy inherits hex/db's driver-agnostic story.
+- **sql** — `hex/policy/sql` implements the adapter over a `*sql.DB` supplied by `hex/db`, with embedded SQLite/Postgres migrations for a neutral `authz_rules` table (`kind`, `subject`, `object`, `action`, `effect`). Casbin `p`/`g` rows map internally; the schema never uses `casbin_rule`/`ptype`/`v0..v5`, so the engine can be replaced without reshaping app migrations. It does not add `casbin/sql-adapter` or gorm.
 
 ## Test fixtures are files, not string literals
 

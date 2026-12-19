@@ -56,9 +56,10 @@ cd myproject
 go run . serve
 ```
 
-Add generated session/password auth (`--roles` optional, `--guard file` for
-htpasswd demos, `hex make auth` to add it later; add `--frontend ts` or `js`
-for CSRF-wired views/forms and the HTMX/fetch CSRF helper):
+Add generated session/password auth (`--guard file` for htpasswd demos, add
+`--rbac` for optional managed RBAC with neutral `authz_rules` storage,
+`hex make auth` to add it later; add `--frontend ts` or `js` for CSRF-wired
+views/forms and the HTMX/fetch CSRF helper):
 
 ```sh
 hex init myapp --auth --frontend ts --yes
@@ -91,8 +92,8 @@ Point a browser at <http://localhost:8080>.
 | Cron scheduler | [`cron`](./cron) |
 | Multi-backend filesystem | [`disk`](./disk), [`disk/local`](./disk/local) |
 | Worker pool | [`pool`](./pool) |
-| Authorisation policy | [`policy`](./policy) |
-| Auth core + guards/providers (session/basic HTTP middleware, htpasswd file provider, config/provider wiring, login throttle, optional RBAC service/provider) | [`auth`](./auth), [`auth/http`](./auth/http), [`auth/basic`](./auth/basic), [`auth/file`](./auth/file), [`auth/provider`](./auth/provider), [`auth/rbac`](./auth/rbac), [`auth/rbac/provider`](./auth/rbac/provider) |
+| Authorisation policy (Casbin wrapper, memory/file/FS adapters, neutral SQL `authz_rules`) | [`policy`](./policy), [`policy/sql`](./policy/sql) |
+| Auth core + guards/providers (session/basic HTTP middleware, htpasswd file provider, config/provider wiring, login throttle, optional managed RBAC service/provider) | [`auth`](./auth), [`auth/http`](./auth/http), [`auth/basic`](./auth/basic), [`auth/file`](./auth/file), [`auth/provider`](./auth/provider), [`auth/rbac`](./auth/rbac), [`auth/rbac/provider`](./auth/rbac/provider) |
 | Internationalisation | [`i18n`](./i18n) |
 | Feature flags | [`featureflag`](./featureflag) |
 | Authenticated encryption (AES-256-GCM keyring, rotation, key command) | [`crypt`](./crypt), [`crypt/provider`](./crypt/provider) |

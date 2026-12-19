@@ -214,6 +214,17 @@ func TestGeneratedRBAC_neutralSchemaAuthorizerHTTPSAndCLIPersistence(t *testing.
 		t.Fatalf("granted GET /rbac-check = %d, want 204: %s", rec.Code, rec.Body.String())
 	}
 
+	me := stack.request(http.MethodGet, "/me", "", headers, cookies...)
+	if me.Code != http.StatusOK {
+		t.Fatalf("GET /me = %d, want 200: %s", me.Code, me.Body.String())
+	}
+
+	for _, leaked := range []string{"role:admin", "admin", "secret123", "password", "authz_rules"} {
+		if strings.Contains(me.Body.String(), leaked) {
+			t.Errorf("GET /me leaked %q: %s", leaked, me.Body.String())
+		}
+	}
+
 	// Deny rules take precedence over allow rules and persist through the CLI.
 	out = runRBACBinary(t, "rbac", "grant", "admin", "users", "manage", "--effect", "deny")
 	if !strings.Contains(out, "granted deny users:manage to admin") {
@@ -226,6 +237,12 @@ func TestGeneratedRBAC_neutralSchemaAuthorizerHTTPSAndCLIPersistence(t *testing.
 	rec = stack.request(http.MethodGet, "/rbac-check", "", headers, cookies...)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("denied GET /rbac-check = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+
+	for _, leaked := range []string{record.ID, "role:admin", "admin", "authz_rules", "effect"} {
+		if strings.Contains(rec.Body.String(), leaked) {
+			t.Errorf("denied GET /rbac-check leaked %q: %s", leaked, rec.Body.String())
+		}
 	}
 
 	out = runRBACBinary(t, "rbac", "revoke", "admin", "users", "manage", "--effect", "deny")

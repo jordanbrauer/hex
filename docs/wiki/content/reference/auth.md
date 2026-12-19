@@ -45,9 +45,9 @@ application users do not implement a framework `AuthRoles()` method.
   providers.
 
 Do not use `hex/auth` to render responses or read cookies (that is an HTTP
-adapter), to store users or roles (apps own their users; roles are claims), or
-as a Casbin replacement (`hex/policy` remains the Casbin wrapper and
-`hex/auth/rbac` the optional managed RBAC service over it).
+adapter), to store users (apps own their users), or as a Casbin replacement
+(`hex/policy` remains the Casbin wrapper; `hex/auth/rbac` is the optional
+managed RBAC service over it, while non-RBAC roles are app/provider claims).
 
 ## Two identity layers
 
@@ -126,7 +126,7 @@ type PasswordProvider[T any] interface {
 | `hex/auth/basic` | Stateless HTTP Basic guard with TLS requirement and `WWW-Authenticate` | `hex/auth`, Echo v5, `hex/log` |
 | `hex/auth/file` | htpasswd-compatible `UserProvider[User]` + `PasswordProvider[User]` | `hex/auth`, `hex/hash`, `x/crypto/bcrypt` |
 | `hex/auth/provider` | `auth.toml`/`auth.cue` defaults, guard/provider selection, lifecycle and container bindings | adapters, `hex/config`, `hex/session/provider`, `hex/container` |
-| `hex/auth/rbac/provider` | `rbac.toml`/`rbac.cue` defaults, neutral `authz_rules` SQL adapter/enforcer lifecycle, RBAC auth enrichment bindings | `hex/auth/rbac`, `hex/policy/sql`, `hex/db`, `hex/config`, `hex/container` |
+| `hex/auth/rbac/provider` | `rbac.toml`/`rbac.cue` defaults, neutral `authz_rules` SQL adapter/enforcer lifecycle, RBAC auth enrichment bindings | `hex/auth/rbac`, `hex/policy/sql`, `hex/config`, `hex/container`, `hex/errors`, `hex/log`, `hex/policy`, `hex/provider` (resolves bound `*sql.DB` from `hex/db`) |
 
 ### Session guard (`hex/auth/http`)
 
@@ -427,6 +427,8 @@ policy errors are not attached to the public error.
 
 ## Optional RBAC (`hex/auth/rbac`)
 
+For the complete managed RBAC API, schema, CLI, and provider reference see
+[[RBAC management]]; for the task walkthrough see [[Manage roles with RBAC]].
 `hex/auth/rbac` is the optional managed RBAC service over `hex/policy` and
 Casbin. It imports only the standard library, `hex/auth`, `hex/errors`, and
 `hex/policy` — never HTTP, sessions, models, providers, generators, database
@@ -618,8 +620,10 @@ stays role-free. Custom apps can replace the generated
 Option A `rbac.Named`/`rbac.Collection`/`rbac.Authorize`/`rbac.Require`
 helpers inside the typed `Authorizer`, and `rbac
 assign/remove/grant/revoke/list` app CLI commands. See
-[[Authorize requests with auth]] for the end-to-end scaffold walkthrough and
-[[CSRF]] for the frontend snippet contract.
+[[Manage roles with RBAC]] for the end-to-end scaffold walkthrough and
+[[RBAC management]] for the exact schema/API contract; see
+[[Authorize requests with auth]] for the base auth scaffold and [[CSRF]] for
+the frontend snippet contract.
 
 ## Security notes
 
@@ -645,5 +649,6 @@ assign/remove/grant/revoke/list` app CLI commands. See
 - Use `Require`/`Check` core errors and let the shared HTTP boundary map 401/403;
   auth middleware adapters do not invent new error shapes.
 
-Related: [[Authorize requests with auth]], [[Model authorization]], [[Session]],
-[[CSRF]], [[HTTP server]], [[Errors]], and [[Threat model and security checklist]].
+Related: [[Authorize requests with auth]], [[RBAC management]], [[Manage roles with RBAC]],
+[[Model authorization]], [[Session]], [[CSRF]], [[HTTP server]], [[Errors]], and
+[[Threat model and security checklist]].

@@ -51,7 +51,7 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/lua` | Lua runtime (gopher-lua, ADR-0007) plus Teal/Fennel compilers, embeddable REPL, and repo-local command plugins (ADR-0017). Per-package bindings live in `<pkg>/lua` subpackages |
 | `hex/queue` | Generic message queue interface + Jobs layer (ADR-0009). Backends: memory, sqlite; later sqs/rabbitmq/kafka |
 | `hex/pool` | Worker pool for bounded in-process concurrency (wraps alitto/pond, ADR-0010) |
-| `hex/policy` | Authorisation via Casbin — model + adapter, ACL/RBAC/ABAC (ADR-0011). Adapters: memory, file; later sql |
+| `hex/policy` | Authorisation via Casbin — model + adapter, ACL/RBAC/ABAC (ADR-0011). Adapters: memory, file; SQL via `hex/policy/sql` neutral `authz_rules` |
 | `hex/i18n` | GNU gettext-compatible i18n via gotext + PO files (ADR-0012). Multi-locale Translator + package-level convenience |
 | `hex/featureflag` | Feature flags via go-feature-flag (ADR-0013). Retrievers: file, embed.FS |
 | `hex/clock` | Injectable time source for testable code |

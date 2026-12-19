@@ -33,8 +33,9 @@ principal attached. An app can use either or both; see [[Model]] for the action
 pipeline seam.
 
 For managed RBAC roles, permissions, wildcard/effect rules, and role
-enrichment over this wrapper, use `hex/auth/rbac` (see [[Auth]]). It wraps
-`policy.Enforcer` rather than adding a second engine. For a ready-wired
+enrichment over this wrapper, use `hex/auth/rbac` (see [[RBAC management]] and
+[[Manage roles with RBAC]]). It wraps `policy.Enforcer` rather than adding a
+second engine. For a ready-wired
 application slice, `hex/auth/rbac/provider` contributes `rbac.toml`/`rbac.cue`
 defaults, constructs the `hex/policy/sql` adapter over the bound `hex/db`
 connection, loads `authz_rules`, binds the RBAC Service/Enricher, and reloads
@@ -431,7 +432,9 @@ adapter accepts it and immediately enforces the new row.
 - ADR-0011 (`docs/adr/0011-policy-wraps-casbin.md`) — the Casbin wrapper,
   adapter roadmap, and the fixture rule.
 - Tests: `policy/policy_test.go`, `policy/provider/provider_test.go`,
-  `policy/lua/lua_test.go`
+  `policy/sql/*_test.go`, `policy/lua/lua_test.go`,
+  `auth/rbac/rbac_test.go`, `auth/rbac/provider/*_test.go`
 - Guide: [[Deploy, observe and secure a hex app]] — the authorization
   boundary, authenticated-subject rule, and production security posture.
-- Related: [[Providers]], [[Container]], [[Lua bindings]], [[Logging]], [[Model]]
+- Related: [[Providers]], [[Container]], [[Lua bindings]], [[Logging]], [[Model]],
+  [[Auth]], [[RBAC management]], [[Manage roles with RBAC]]

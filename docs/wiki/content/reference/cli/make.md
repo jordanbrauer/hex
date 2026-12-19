@@ -459,9 +459,9 @@ preflights conflicts and markers before writing:
   the `hex:auth-forms` marker, plus the JS/TS HTMX/fetch/XSRF helper.
 
 `--dry-run` previews actions and `--format json` emits the shared action
-envelope. See [[Authorize requests with auth]], [[Auth]], and
-[[Threat model and security checklist]] for provider ports, custom providers,
-CSRF contracts, and residual risks.
+envelope. See [[Authorize requests with auth]], [[Manage roles with RBAC]],
+[[RBAC management]], [[Auth]], and [[Threat model and security checklist]] for
+provider ports, custom providers, CSRF contracts, RBAC, and residual risks.
 
 ## Making a migration
 

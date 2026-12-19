@@ -102,7 +102,7 @@ func (r *UserAuthRepository) SetPasswordHash(ctx context.Context, userID, encode
 
 // Create inserts a new user with a generated ID and returns the stored record.
 // The passwordHash argument must already be hashed by hex/hash.
-func (r *UserAuthRepository) Create(ctx context.Context, email, passwordHash string, roles []string) (*user.User, error) {
+func (r *UserAuthRepository) Create(ctx context.Context, email, passwordHash string) (*user.User, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	now := time.Now().UTC()
 	u := user.User{
@@ -113,7 +113,6 @@ func (r *UserAuthRepository) Create(ctx context.Context, email, passwordHash str
 		UpdatedAt:    now,
 	}
 
-	_ = roles
 	_, err := r.db.ExecContext(
 		ctx,
 		"INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES ({{if eq .Dialect "postgres"}}$1, $2, $3, $4, $5{{else}}?, ?, ?, ?, ?{{end}})",

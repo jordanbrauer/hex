@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jordanbrauer/hex/auth"
+	"github.com/jordanbrauer/hex/auth/rbac"
 	"github.com/jordanbrauer/hex/errors"
 	"github.com/jordanbrauer/hex/lua"
 	hexmcp "github.com/jordanbrauer/hex/mcp"
@@ -26,6 +27,7 @@ import (
 	"github.com/jordanbrauer/hex/model/http"
 	"github.com/jordanbrauer/hex/model/lua"
 	"github.com/jordanbrauer/hex/model/mcp"
+	"github.com/jordanbrauer/hex/policy"
 	"github.com/jordanbrauer/hex/web"
 )
 
@@ -89,6 +91,67 @@ func authzAuthorizer(t *testing.T, includeCreate bool) *auth.Authorizer {
 	return authorizer
 }
 
+// rbacAuthzAuthorizer builds an Option A authorizer whose collection policy
+// delegates to an RBAC Service. The viewer principal is granted list but has
+// both allow and deny publish grants; deny wins, and none of the role, subject,
+// effect, or policy-row data may leak through projection error envelopes.
+func rbacAuthzAuthorizer(t *testing.T) (*auth.Authorizer, func(context.Context) context.Context) {
+	t.Helper()
+
+	enforcer, err := rbac.NewEnforcer(policy.NewMemoryAdapter())
+	if err != nil {
+		t.Fatalf("rbac.NewEnforcer: %v", err)
+	}
+
+	service, err := rbac.New(enforcer)
+	if err != nil {
+		t.Fatalf("rbac.New: %v", err)
+	}
+
+	ctx := context.Background()
+	if err := service.AssignRole(ctx, "u-viewer", "role:classified-admin"); err != nil {
+		t.Fatalf("AssignRole: %v", err)
+	}
+
+	if err := service.Grant(ctx, "role:classified-admin", "widget", "list", rbac.EffectAllow); err != nil {
+		t.Fatalf("Grant list: %v", err)
+	}
+
+	if err := service.Grant(ctx, "role:classified-admin", "widget", "publish", rbac.EffectAllow); err != nil {
+		t.Fatalf("Grant publish allow: %v", err)
+	}
+
+	if err := service.Grant(ctx, "role:classified-admin", "widget", "publish", rbac.EffectDeny); err != nil {
+		t.Fatalf("Grant publish deny: %v", err)
+	}
+
+	authorizer, err := auth.NewAuthorizer(
+		auth.Collection[ConformanceWidget](auth.CollectionAbilities[ConformanceWidget]{
+			auth.AbilityViewAny: auth.Authenticated(),
+			auth.AbilityCreate:  rbac.Collection("widget", "publish"),
+		}),
+	)
+	if err != nil {
+		t.Fatalf("NewAuthorizer: %v", err)
+	}
+
+	install := func(ctx context.Context) context.Context {
+		return rbac.WithService(ctx, service)
+	}
+
+	return authorizer, install
+}
+
+func authzScenarioAuthorizer(t *testing.T, scenario authzScenario) (*auth.Authorizer, func(context.Context) context.Context) {
+	t.Helper()
+
+	if scenario.rbac {
+		return rbacAuthzAuthorizer(t)
+	}
+
+	return authzAuthorizer(t, scenario.includeCreate), func(ctx context.Context) context.Context { return ctx }
+}
+
 func authzContext(principal auth.Principal, authorizer *auth.Authorizer) context.Context {
 	ctx := auth.WithPrincipal(context.Background(), principal)
 	if authorizer != nil {
@@ -118,6 +181,8 @@ type authzScenario struct {
 	action        string
 	principal     string
 	includeCreate bool
+	rbac          bool
+	noLeak        []string
 	wantSuccess   bool
 	wantStatus    int
 	wantCode      errors.Code
@@ -197,6 +262,18 @@ func authzConformanceScenarios() []authzScenario {
 			wantSuccess:   true,
 			wantStatus:    http.StatusOK,
 			wantList:      1,
+		},
+		{
+			name:          "rbac_deny_store",
+			action:        "store",
+			principal:     "viewer_acme",
+			includeCreate: true,
+			rbac:          true,
+			noLeak:        []string{"role:classified-admin", "u-viewer", "authz_rules", "publish", "effect"},
+			wantStatus:    http.StatusForbidden,
+			wantCode:      errors.CodeForbidden,
+			wantKind:      errors.KindForbidden,
+			wantAttrs:     map[string]any{auth.AttrAction: auth.AbilityCreate},
 		},
 	}
 }
@@ -330,9 +407,18 @@ func assertAuthzScenario(t *testing.T, surface string, scenario authzScenario, r
 		t.Errorf("%s: attrs = %v, want %v", surface, result.attrs, scenario.wantAttrs)
 	}
 
-	for _, leaked := range []string{"hunter2", "internal policy reason", "tenant.secret"} {
-		if strings.Contains(result.message, leaked) || strings.Contains(errorString(result.attrs), leaked) {
-			t.Errorf("%s: policy internals leaked: message=%q attrs=%v", surface, result.message, result.attrs)
+	leaks := []string{"hunter2", "internal policy reason", "tenant.secret"}
+	leaks = append(leaks, scenario.noLeak...)
+	surfaceText := strings.Join([]string{
+		result.message,
+		errorString(result.attrs),
+		errorString(result.details),
+		errorString(result.fields),
+	}, " ")
+
+	for _, leaked := range leaks {
+		if strings.Contains(surfaceText, leaked) {
+			t.Errorf("%s: policy internals leaked %q: message=%q attrs=%v details=%v fields=%v", surface, leaked, result.message, result.attrs, result.details, result.fields)
 		}
 	}
 }
@@ -366,7 +452,7 @@ func assertAuthzRepoCounts(t *testing.T, surface string, scenario authzScenario,
 func observeAuthzHTTP(t *testing.T, scenario authzScenario) authzResult {
 	t.Helper()
 
-	authorizer := authzAuthorizer(t, scenario.includeCreate)
+	authorizer, install := authzScenarioAuthorizer(t, scenario)
 	catalog, repo := newAuthzConformanceCatalog(t, authorizer)
 	principal := authzPrincipal(scenario.principal)
 
@@ -388,7 +474,7 @@ func observeAuthzHTTP(t *testing.T, scenario authzScenario) authzResult {
 	middleware := func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			req := c.Request()
-			ctx := auth.WithPrincipal(req.Context(), principal)
+			ctx := install(auth.WithPrincipal(req.Context(), principal))
 			ctx = auth.WithAuthorizer(ctx, authorizer)
 			c.SetRequest(req.WithContext(ctx))
 
@@ -462,9 +548,9 @@ func observeAuthzHTTP(t *testing.T, scenario authzScenario) authzResult {
 func observeAuthzLua(t *testing.T, scenario authzScenario) authzResult {
 	t.Helper()
 
-	authorizer := authzAuthorizer(t, scenario.includeCreate)
+	authorizer, install := authzScenarioAuthorizer(t, scenario)
 	catalog, repo := newAuthzConformanceCatalog(t, authorizer)
-	ctx := authzContext(authzPrincipal(scenario.principal), authorizer)
+	ctx := install(authzContext(authzPrincipal(scenario.principal), authorizer))
 
 	adapter, err := modellua.New(catalog, modellua.Options{Context: ctx})
 	if err != nil {
@@ -532,9 +618,9 @@ func observeAuthzLua(t *testing.T, scenario authzScenario) authzResult {
 func observeAuthzMCP(t *testing.T, scenario authzScenario) authzResult {
 	t.Helper()
 
-	authorizer := authzAuthorizer(t, scenario.includeCreate)
+	authorizer, install := authzScenarioAuthorizer(t, scenario)
 	catalog, repo := newAuthzConformanceCatalog(t, authorizer)
-	ctx := authzContext(authzPrincipal(scenario.principal), authorizer)
+	ctx := install(authzContext(authzPrincipal(scenario.principal), authorizer))
 
 	srv := hexmcp.New(hexmcp.Options{})
 	adapter, err := modelmcp.New(catalog, modelmcp.Options{})
@@ -647,9 +733,9 @@ func callAuthzMCP(t *testing.T, client *client.Client, tool string, args map[str
 func observeAuthzCLI(t *testing.T, scenario authzScenario) authzResult {
 	t.Helper()
 
-	authorizer := authzAuthorizer(t, scenario.includeCreate)
+	authorizer, install := authzScenarioAuthorizer(t, scenario)
 	catalog, repo := newAuthzConformanceCatalog(t, authorizer)
-	ctx := authzContext(authzPrincipal(scenario.principal), authorizer)
+	ctx := install(authzContext(authzPrincipal(scenario.principal), authorizer))
 
 	root := &cobra.Command{
 		Use:           "app",
@@ -699,9 +785,9 @@ func observeAuthzCLI(t *testing.T, scenario authzScenario) authzResult {
 func observeAuthzDispatcher(t *testing.T, scenario authzScenario) authzResult {
 	t.Helper()
 
-	authorizer := authzAuthorizer(t, scenario.includeCreate)
+	authorizer, install := authzScenarioAuthorizer(t, scenario)
 	catalog, repo := newAuthzConformanceCatalog(t, authorizer)
-	ctx := authzContext(authzPrincipal(scenario.principal), authorizer)
+	ctx := install(authzContext(authzPrincipal(scenario.principal), authorizer))
 
 	dispatcher, err := model.NewDispatcher(catalog)
 	if err != nil {

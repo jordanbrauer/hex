@@ -192,9 +192,9 @@ home page gains login/logout forms with hidden `_csrf` fields, and
 `User` stays role-free (no roles column, no `user_roles` table); `--rbac` adds
 the managed path with an `authz_rules` migration, `app/provider/rbac.go`,
 `[rbac]` config, RBAC Authorizer helpers, and `myapp rbac ...` CLI commands.
-See [[Authorize requests with auth]], [[Auth]], and
-[[Threat model and security checklist]] for flows, flags, guards, and residual
-risks.
+See [[Authorize requests with auth]], [[Manage roles with RBAC]],
+[[RBAC management]], [[Auth]], and [[Threat model and security checklist]] for
+flows, flags, guards, RBAC, and residual risks.
 
 `--templating jade` keeps the same `web/` layout and asset contract but swaps
 the starter `.gotmpl` files for `web/views/layouts/main.pug`,

@@ -53,7 +53,6 @@ func Create(app *hex.App) *cobra.Command {
 				return err
 			}
 
-			var roles []string
 
 			services, err := container.Make[*authprovider.Services[user.User]](app, "auth")
 			if err != nil {
@@ -72,7 +71,7 @@ func Create(app *hex.App) *cobra.Command {
 				}
 
 				repo := {{.Dialect}}.NewUserAuthRepository(db)
-				if _, err := repo.Create(ctx, email, encoded, roles); err != nil {
+				if _, err := repo.Create(ctx, email, encoded); err != nil {
 					return err
 				}
 			}

@@ -1,7 +1,7 @@
 # ADR 0037 — Auth, sessions, guards, and typed authorization
 
 - **Status:** Accepted
-- **Packages:** `hex/auth`, `hex/auth/provider`, `hex/auth/http`, `hex/auth/basic`, `hex/auth/file`, `hex/auth/rbac` (deferred), `hex/session`, `hex/session/{file,sql,http}`, `hex/web/csrf`, `hex/crypt`, `hex/crypt/provider`
+- **Packages:** `hex/auth`, `hex/auth/provider`, `hex/auth/http`, `hex/auth/basic`, `hex/auth/file`, `hex/auth/rbac`, `hex/auth/rbac/provider`, `hex/policy/sql`, `hex/session`, `hex/session/{file,sql,http}`, `hex/web/csrf`, `hex/crypt`, `hex/crypt/provider`
 - **Design:** [`doc-16`](../../.backlog/docs/designs/auth/doc-16%20-%20Auth-sessions-guards-and-typed-authorization.md)
 - **Supersedes:** decision-24 (HRN/resource-registry proposal) for the auth/authz core direction
 - **Relates to:** ADR-0011 (`hex/policy`/Casbin), ADR-0023 (frontend scaffolding), ADR-0036 (error model), decision-6 (trusted Lua), decision-11 (hex embeds nothing)
@@ -70,7 +70,7 @@ users and strict package boundaries:
 - **Default login throttle.** Login attempts use `hex/ratelimit` by default
   (per-IP + identifier, configurable limits) with canonical `rate_limited`/
   generic `unauthorized` behavior; auth core stays independent of ratelimit.
-- **Optional managed RBAC is a separate later slice.** Default auth generates
+- **Optional managed RBAC is a separate opt-in slice.** Default auth generates
   no roles schema, no `user.roles` column, no `--roles` flag and no Casbin
   dependency; simple roles are app-owned claims mapped into `Principal.Roles`
   (Laravel-style code-as-policy). `hex init --auth --rbac` / `hex make auth --rbac` opts into managed RBAC: `hex/auth/rbac` over `hex/policy`/Casbin,
@@ -99,13 +99,19 @@ users and strict package boundaries:
   session/CSRF middleware, auth core, guards/providers + default login throttle,
   authz integration, generated User/auth scaffold (login/logout/me + CLI user
   create; no self-registration/change-password UI), CSRF template snippets, then
-  docs/security audit. Deferred work is tracked explicitly in doc-16 §13: optional
-  managed RBAC/Casbin + neutral SQL adapter/admin UI/Lua module/hierarchy/ABAC/
-  caching, JWT/API-key/OAuth/JWKS, registration/change-password/password reset/
-  email verification/remember/2FA/logout-all, list filtering/field-level ABAC/
-  tenancy, browser auth acceptance tests, crypt Lua/CLI encrypt/env encryption/
-  re-encryption jobs, actor/queue/MCP propagation, automatic security audit
-  events, and event-bus hardening.
+  docs/security audit. Managed RBAC landed through m-21
+  (`hex/auth/rbac`, `hex/auth/rbac/provider`, `hex/policy/sql`, `--rbac`
+  scaffold). Deferred work is tracked explicitly in doc-16 §13: RBAC admin HTTP
+  UI, Lua/REPL RBAC module, role hierarchy edge policy/ABAC expressions,
+  tenant-scoped roles, list filtering/field-level policy, policy caching/
+  distributed invalidation, CLI management polish, MCP/actor/queue principal
+  propagation, automatic `security.denied` audit events; JWT/API-key/OAuth/
+  JWKS, registration/change-password/password reset/email verification/
+  remember/2FA/logout-all/distributed login throttle; browser auth acceptance
+  tests, CORS/CSRF/authority edge hardening, trusted-proxy/TLS guidance,
+  env-file encryption, crypt Lua/CLI encrypt-decrypt and re-encryption jobs;
+  event-bus hardening, actor runtime/principal propagation, distributed
+  session/cache drivers, and auth resource/OpenAPI error catalog introspection.
 
 ## Context
 
@@ -123,8 +129,8 @@ can plug in.
   `hex make auth`) or plug an existing user store via `UserProvider`/
   `PasswordProvider`; no framework user table/ORM.
 - Authorization stays type-safe and local (`Abilities[T]` + `auth.Check/Can`)
-  with no HRN grammar/registry; optional RBAC/Casbin adds dynamic role rules
-  later without duplicating roles.
+  with no HRN grammar/registry; optional managed RBAC adds dynamic role rules
+  through typed helpers without duplicating roles or policy storage.
 - Sessions/CSRF/CORS/cookies/security middleware have explicit package owners
   and defaults; generated HTML/HTMX apps include the required CSRF wiring.
 - Key management and encryption are centralized in a small AEAD keyring
@@ -132,6 +138,6 @@ can plug in.
   `hex/hash`.
 - Auth errors project consistently through the error model to HTTP/Lua/MCP/
   REPL/CLI/logs/telemetry.
-- Deferred authn adapters (JWT/API-key/OAuth), RBAC/Casbin, password reset/
-  remember/2FA, and crypt Lua/CLI helpers remain additive behind the same
-  provider/guard/policy seams.
+- Deferred authn adapters (JWT/API-key/OAuth), password reset/remember/2FA,
+  RBAC admin UI/Lua/ABAC/caching, and crypt Lua/CLI helpers remain additive
+  behind the same provider/guard/policy seams.

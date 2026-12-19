@@ -102,8 +102,9 @@ hex init quickstart --db sqlite --web --yes
   auth-safe `domain/user` model, SQL auth repository, session login/logout/me
   routes, `config/auth.toml`, `user create` CLI, and `myapp key generate`.
   Choose `--guard session|basic|file`; add `--rbac` for managed RBAC
-  (`authz_rules` migration, rbac provider, `rbac` CLI). Default auth is
-  role-free.
+  (`authz_rules` migration, rbac provider, `rbac` CLI; see
+  [[Manage roles with RBAC]]). Default auth is role-free with no `--roles`
+  flag or roles schema.
   Combined with `--frontend js|ts`, layouts get the CSRF meta tag, home gets
   login/logout forms with hidden `_csrf` fields, and `web/resources/js/csrf.*`
   sends the token on HTMX/fetch mutations.
@@ -284,6 +285,8 @@ outside a project. `cd` into the scaffold and run it again.
 
 - [[Build your first web app]] — continues from here with controllers, views,
   static assets, and a test; [Guides](/guides/) lists the rest.
+- [[Manage roles with RBAC]] — optional managed RBAC, `--rbac` scaffold,
+  neutral `authz_rules` store, role/permission CLI, and typed ownership.
 - [[CLI]] — the command tree, global flags, plugin commands, and exit codes.
 - [[hex init]] — every scaffold flag and prompt, the generated layout, and the
   traps around version pinning and `--force`.

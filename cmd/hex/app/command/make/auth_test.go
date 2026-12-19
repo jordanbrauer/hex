@@ -140,6 +140,8 @@ func TestMakeAuth_scaffoldsSafeSessionAuthAndWiresMarkers(t *testing.T) {
 	createCmd := mustRead(t, project, "app/command/user/create.go")
 	mustContain(t, "user create", createCmd, `Use:   "create"`, "--password-stdin", "hash.HashPassword", "readPassword")
 	mustNotContain(t, "no password flag", createCmd, `"password"`)
+	mustNotContain(t, "no roles claim in user create", createCmd, "roles []string", "var roles", "repo.Create(ctx, email, encoded, roles)")
+	mustNotContain(t, "no roles claim in auth repository", adapter, "roles []string", "_ = roles")
 
 	up := mustGlob(t, project, "database/migrations/*_create_users.up.sql")
 	down := mustGlob(t, project, "database/migrations/*_create_users.down.sql")

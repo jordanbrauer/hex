@@ -18,11 +18,11 @@ states what the framework protects, where the trust boundaries are, which
 controls are implemented and tested, and which risks remain yours or are
 deferred.
 
-The package contracts live in [[Auth]], [[Session]], [[CSRF]], [[Crypt]], and
-[[HTTP server]]; task-oriented walkthroughs are in
-[[Authorize requests with auth]], [[Store server-side sessions]], and
-[[Encrypt data and manage app keys]]. The deployment path is in
-[[Deploy, observe and secure a hex app]].
+The package contracts live in [[Auth]], [[Policy]], [[RBAC management]],
+[[Session]], [[CSRF]], [[Crypt]], and [[HTTP server]]; task-oriented
+walkthroughs are in [[Authorize requests with auth]], [[Manage roles with RBAC]],
+[[Store server-side sessions]], and [[Encrypt data and manage app keys]]. The
+deployment path is in [[Deploy, observe and secure a hex app]].
 
 ## Scope and protected assets
 
@@ -33,6 +33,7 @@ The package contracts live in [[Auth]], [[Session]], [[CSRF]], [[Crypt]], and
 | Session identifiers and cookies | Bearer credentials for browser sessions | 256-bit random IDs, hash-at-rest stores, `Secure`/`HttpOnly`/`SameSite` defaults, rotation on login, destruction on logout, cookie limits |
 | CSRF tokens | Prevent cross-site state changes with ambient cookies | Session-bound canonical token, constant-time comparison, rotation on login, clear on logout, hybrid form/header/XSRF support |
 | Authorization decisions | Prevent privilege escalation and cross-tenant access | Typed Go policies, default deny, split collection/resource abilities, load-before-check ordering, safe denial metadata |
+| Role/permission policy rows (`authz_rules`) | Prevents unauthorized role grants, denial bypass, or policy leakage | Typed Option A abilities, single role source when managed RBAC is enabled, explicit allow/deny with deny precedence, neutral `authz_rules` migration, local-only management CLI, generic denial errors without roles/policy rows |
 | Application encryption keys and ciphertext | Protect secrets at rest | AES-256-GCM with random nonces, versioned keyring, associated-data context, redacted diagnostics, app-owned key command |
 | User and domain data | Confidentiality and integrity | Application-owned repositories and migrations; parameterized SQL in generated adapters; authenticated encryption for sensitive columns |
 
@@ -48,8 +49,9 @@ hex HTTP server (web → security headers → CORS → session → auth → CSRF
   ├─ application providers, controllers, model dispatcher/projections
   ├─ session store (SQL when a database is configured, file otherwise)
   ├─ user/provider store (app SQL repository, htpasswd file, custom provider)
+  ├─ policy store (optional managed RBAC: app-owned neutral authz_rules table)
   ├─ secret source (environment/secret manager → crypt keyring)
-  └─ trusted local tooling (CLI user/key commands, Lua plugins, REPL)
+  └─ trusted local tooling (CLI user/key/rbac commands, migrations, Lua plugins, REPL)
 ```
 
 - **TLS is assumed for anything reachable off-host.** The framework sets HSTS
@@ -161,10 +163,38 @@ hex HTTP server (web → security headers → CORS → session → auth → CSRF
   deferred. Restrict `Options.Actions`/`WithoutCRUD` on those projections or
   enforce `auth.Check` in custom handlers. The generated `User` model disables
   default CRUD actions for this reason.
-- **Roles:** default roles are provider/IdP claims in `Principal.Roles`; no
-  roles column or role table is generated. Optional managed RBAC (`--rbac`)
-  uses `hex/auth/rbac` over `hex/policy` with neutral `authz_rules` storage
-  and session/basic/file guard role enrichment.
+- **Managed RBAC (optional):** default auth remains role-free — no
+  `user.roles` column, no `user_roles` table, no `--roles` flag; custom
+  providers/IdPs map simple claims into `Principal.Roles` (code-as-policy).
+  `hex init --auth --rbac` / `hex make auth --rbac` opts into `hex/auth/rbac`
+  over `hex/policy`/Casbin with the neutral `authz_rules` SQL adapter under
+  `hex/policy/sql`. There is no `casbin_rule`/`ptype`/`v0..v5` schema, and no
+  duplicate policy store, engine, wrapper, or provider; `hex/auth` core has no
+  Casbin dependency. Option A keeps typed `auth.Authorizer` abilities as the
+  single enforcement spine: RBAC only answers permission questions via
+  `Allow`/`Collection`/`Named`/`Resource`/`Authorize`/`Require`, ownership and
+  domain checks stay typed Go, and missing abilities/Authorizer/Service fail
+  closed. Role assignments use transitive Casbin hierarchy with cycle/self
+  rejection; grants require explicit `allow`/`deny` effects, allow only the
+  exact `*` wildcard for resource/action, and deny takes precedence. When
+  enabled, RBAC is the single authoritative role source: `Enricher` replaces
+  `Principal.Roles` with effective roles for custom, session, basic, and file
+  guards, and `Reload` refreshes `authz_rules` in place while preserving guard
+  wiring. `authz_rules` errors (`policy.sql.invalid_rule`/`exists`/`corrupt`/
+  `store_failed`) and RBAC errors (`auth.rbac.invalid_request`/`policy_failed`/
+  `invalid_config`/`not_initialized`/`disabled`) use canonical messages and safe
+  metadata; RBAC denials carry only `action`/`resource`, never roles, subjects,
+  effects, or policy rows.
+- **RBAC residual limits:** the generated `rbac` CLI is trusted local tooling
+  with full authority to mutate policy and is not authenticated by itself;
+  policy mutations are not audit-logged automatically. `authz_rules` is
+  app-owned data (review/back up manual changes), applications must run the
+  migration before Boot, and Boot fails closed if the table or database is
+  missing. Disabling RBAC restores provider/IdP claims; running two role
+  sources at once is an application error. External SQL changes require
+  `Reload`/`LoadPolicy` and are not pushed cross-process. Role hierarchy edge
+  policy/ABAC, tenant-scoped roles, list/field-level filtering, and policy
+  caching/distributed invalidation remain deferred.
 
 ### Secret and key compromise
 
@@ -253,6 +283,11 @@ Use this before shipping an auth-enabled app:
   403); model projections that cannot load resources restrict their actions.
 - [ ] Denial payloads carry only safe metadata; policy internals, roles, and
   record fields beyond an ID never appear in public errors.
+- [ ] If managed RBAC is enabled: `authz_rules` is migrated/reviewed; RBAC is
+  the single role source (no `user.roles`/`user_roles`/`--roles` or dual
+  custom claims); denied defaults are intentional; deny rules win over allow;
+  the management CLI stays local; and no roles, subjects, or policy rows appear
+  in HTTP/Lua/MCP/CLI/model errors or logs.
 - [ ] `HEX_APP_KEY` (and any `HEX_APP_KEY_PREVIOUS`) comes from the environment
   or a secret manager; keys are rotated with version IDs; generated key files
   are `0600`; no key material appears in logs or diagnostics.
@@ -267,21 +302,33 @@ Use this before shipping an auth-enabled app:
 
 ## Deferred features and accepted limits
 
-These are intentionally not part of the current auth/security foundation:
+These are intentionally not part of the current auth/security foundation or
+the managed RBAC slice (doc-16 §13):
 
-- RBAC admin HTTP UI/Lua module, role hierarchy/ABAC/tenant caching beyond the
-  `--rbac` managed scaffold; default auth roles remain provider/IdP claims.
-- JWT, API-key, and OAuth/OIDC guards and signing/JWKS key management.
-- Self-registration, change-password, forgot/reset password, email
-  verification, remember-me, and 2FA UI.
-- Password reset/API-key/reset token encryption helpers; crypt Lua module,
-  CLI encrypt/decrypt commands, and env-file encryption.
-- List filtering, field-level ABAC, multi-tenancy helpers, resource
-  introspection, and actor/queue Principal propagation.
-- Automatic `security.denied` audit events; apps may emit them explicitly.
-- A memory session or auth provider driver; tests use file/string/FS/test-local
-  implementations.
+- **RBAC/managed authorization:** admin HTTP UI, Lua/REPL RBAC management
+  module, role hierarchy edge policy and ABAC expressions, tenant-scoped roles,
+  list/query filtering and field-level policy, policy caching/distributed
+  invalidation, CLI management polish, MCP/actor/queue principal propagation,
+  and automatic `security.denied` audit events. Default non-RBAC roles remain
+  provider/IdP claims.
+- **Authentication/flows:** JWT guard/JWKS, API-key guard, OAuth/OIDC adapters,
+  self-registration/change-password UI, password reset/email verification,
+  remember-me, 2FA, logout-all/session revocation, distributed login throttle,
+  and OAuth/identity-provider integration.
+- **Security/browser/runtime:** browser auth acceptance smoke tests, CORS/CSRF/
+  authority edge-case hardening, trusted-proxy/TLS production guidance, env-file
+  encryption, `crypt` Lua module or CLI encrypt/decrypt helpers, and key
+  rotation/re-encryption jobs.
+- **Platform/integration:** event-bus hardening, actor runtime/principal
+  propagation, distributed session/cache drivers, and introspection of auth
+  resources/OpenAPI error catalog.
+- Trusted Lua policy (decision-6) is unchanged; there is no sandbox, and no
+  memory session/auth provider driver is shipped (tests use file/string/FS/
+  test-local implementations).
 
-If your threat model requires one of these, build it on the same seams
-(`UserProvider`/`PasswordProvider`, `Guard`, `Authorizer`,
-`session.Store`, `web.ErrorMapping`) rather than adding a second auth stack.
+Automatic `security.denied` audit events and policy-mutation audit logging may
+be emitted explicitly by applications from an error reporter or middleware. If
+your threat model requires any deferred item, build it on the same seams
+(`UserProvider`/`PasswordProvider`, `Guard`, `Authorizer`, `hex/policy`,
+`session.Store`, `web.ErrorMapping`) rather than adding a second auth/policy
+stack.
