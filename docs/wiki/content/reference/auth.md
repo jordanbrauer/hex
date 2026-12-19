@@ -126,7 +126,7 @@ type PasswordProvider[T any] interface {
 | `hex/auth/basic` | Stateless HTTP Basic guard with TLS requirement and `WWW-Authenticate` | `hex/auth`, Echo v5, `hex/log` |
 | `hex/auth/file` | htpasswd-compatible `UserProvider[User]` + `PasswordProvider[User]` | `hex/auth`, `hex/hash`, `x/crypto/bcrypt` |
 | `hex/auth/provider` | `auth.toml`/`auth.cue` defaults, guard/provider selection, lifecycle and container bindings | adapters, `hex/config`, `hex/session/provider`, `hex/container` |
-| `hex/auth/rbac/provider` | `rbac.toml`/`rbac.cue` defaults, neutral `authz_rules` SQL adapter/enforcer lifecycle, RBAC auth enrichment bindings | `hex/auth/rbac`, `hex/policy/sql`, `hex/config`, `hex/container`, `hex/errors`, `hex/log`, `hex/policy`, `hex/provider` (resolves bound `*sql.DB` from `hex/db`) |
+| `hex/auth/rbac/provider` | `auth.toml`/`auth.cue` `[rbac]` defaults/schema, neutral `authz_rules` SQL adapter/enforcer lifecycle, RBAC auth enrichment bindings | `hex/auth/rbac`, `hex/policy/sql`, `hex/config`, `hex/container`, `hex/errors`, `hex/log`, `hex/policy`, `hex/provider` (resolves bound `*sql.DB` from `hex/db`) |
 
 ### Session guard (`hex/auth/http`)
 
@@ -506,14 +506,16 @@ never roles, subjects, effects, or policy rows.
 
 ### RBAC provider (`hex/auth/rbac/provider`)
 
-`Provider` contributes embedded `rbac.toml`/`rbac.cue` via `Configs()`:
+`Provider` contributes embedded `auth.toml`/`auth.cue` defaults and schema for
+the `[rbac]` table in the `auth` namespace via `Configs()`:
 
 ```toml
+[rbac]
 enabled = true
 dialect = "" # empty derives from database.driver; SQLite default
 ```
 
-`rbac.enabled` and `rbac.dialect` are overridden by direct environment
+`auth.rbac.enabled` and `auth.rbac.dialect` are overridden by direct environment
 variables `HEX_RBAC_ENABLED` and `HEX_RBAC_DIALECT`; invalid booleans or
 unknown dialects fail Boot with `auth.rbac.invalid_config` (`field` =
 `enabled`/`dialect`). Disabled (`enabled = false`) skips database/enforcer
@@ -529,7 +531,7 @@ Enforcer/Service/Enricher with `hex/auth/rbac`, loads stored rules, and binds
 them. It never owns the database and never runs migrations; applications own
 the `authz_rules` migration generated from `hex/policy/sql`.
 
-Provider fields: `Binding` (default `"rbac"`), `Namespace` (`"rbac"`),
+Provider fields: `Binding` (default `"rbac"`), `Namespace` (default `"auth.rbac"`),
 `DBBinding` (`"db"`), `DBNamespace` (`"database"`).
 
 Bindings after Boot:

@@ -142,11 +142,10 @@ kernel.Register(
 )
 ```
 
-`rbac.toml` defaults `enabled = true` and `dialect = ""` (derives from
-`database.driver`, SQLite fallback). With the provider's default namespace the
-config keys are `rbac.enabled`/`rbac.dialect`; the generated app registers
-`provider.RBAC()` with namespace `auth.rbac`, so the keys in `config/auth.toml`
-under `[rbac]` are `auth.rbac.enabled`/`auth.rbac.dialect`.
+Embedded `auth.toml` defaults `[rbac]` `enabled = true` and `dialect = ""`
+(derives from `database.driver`, SQLite fallback). The provider's default
+namespace is `auth.rbac`, so `config/auth.toml` `[rbac]` keys are
+`auth.rbac.enabled`/`auth.rbac.dialect`.
 `HEX_RBAC_ENABLED` and `HEX_RBAC_DIALECT` override config; invalid values fail
 Boot with `auth.rbac.invalid_config`. Disable managed RBAC with `enabled = false`
 (or `HEX_RBAC_ENABLED=false`): the provider skips database/enforcer resolution,

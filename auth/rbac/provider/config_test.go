@@ -16,7 +16,7 @@ import (
 func TestConfigs_exposeEmbeddedRBACDefaults(t *testing.T) {
 	configs := rbacprovider.Configs()
 
-	for _, name := range []string{"rbac.toml", "rbac.cue"} {
+	for _, name := range []string{"auth.toml", "auth.cue"} {
 		data, err := fs.ReadFile(configs, name)
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
@@ -27,14 +27,14 @@ func TestConfigs_exposeEmbeddedRBACDefaults(t *testing.T) {
 		}
 	}
 
-	toml, err := fs.ReadFile(configs, "rbac.toml")
+	toml, err := fs.ReadFile(configs, "auth.toml")
 	if err != nil {
-		t.Fatalf("read rbac.toml: %v", err)
+		t.Fatalf("read auth.toml: %v", err)
 	}
 
-	for _, want := range []string{"enabled = true", "dialect = \"\""} {
+	for _, want := range []string{"[rbac]", "enabled = true", "dialect = \"\""} {
 		if !strings.Contains(string(toml), want) {
-			t.Errorf("rbac.toml missing %q", want)
+			t.Errorf("auth.toml missing %q", want)
 		}
 	}
 }
@@ -280,7 +280,7 @@ func TestProvider_invalidConfigAndMissingDependenciesUseCanonicalErrors(t *testi
 		}
 
 		if err := kernel.Bootstrap(context.Background()); err == nil {
-			t.Fatal("Bootstrap succeeded with invalid rbac.toml fixture")
+			t.Fatal("Bootstrap succeeded with invalid auth.toml fixture")
 		}
 	})
 

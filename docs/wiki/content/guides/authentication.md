@@ -27,7 +27,7 @@ The adapter packages follow the same layering:
 | `hex/auth/file` | htpasswd `user:hash` loader/provider (Argon2id + bcrypt) | `hex/auth`, `hex/hash`, `x/crypto/bcrypt` |
 | `hex/auth/provider` | Embedded `auth.toml`/`auth.cue`, guard/provider selection, lifecycle, container bindings | the adapters, `hex/config`, `hex/session/provider` |
 | `hex/auth/rbac` | Optional managed RBAC service, role enrichment, and Option A ability helpers over `hex/policy` | `hex/auth`, `hex/errors`, `hex/policy` |
-| `hex/auth/rbac/provider` | `rbac.toml`/`rbac.cue`, neutral `authz_rules` SQL adapter/enforcer lifecycle, auth enrichment bindings | `hex/auth/rbac`, `hex/policy/sql`, `hex/config`, `hex/container`, `hex/errors`, `hex/log`, `hex/policy`, `hex/provider` (resolves bound `*sql.DB` from `hex/db`) |
+| `hex/auth/rbac/provider` | `auth.toml`/`auth.cue` `[rbac]` defaults/schema, neutral `authz_rules` SQL adapter/enforcer lifecycle, auth enrichment bindings | `hex/auth/rbac`, `hex/policy/sql`, `hex/config`, `hex/container`, `hex/errors`, `hex/log`, `hex/policy`, `hex/provider` (resolves bound `*sql.DB` from `hex/db`) |
 
 ## Attach a principal and a typed user
 
@@ -582,8 +582,8 @@ kernel.Register(
 )
 ```
 
-`rbac.toml` defaults `enabled = true`; `rbac.enabled`/`HEX_RBAC_ENABLED` and
-`rbac.dialect`/`HEX_RBAC_DIALECT` override them. The provider builds the
+`auth.toml` `[rbac]` defaults `enabled = true`; `auth.rbac.enabled`/
+`HEX_RBAC_ENABLED` and `auth.rbac.dialect`/`HEX_RBAC_DIALECT` override them. The provider builds the
 neutral `hex/policy/sql` adapter over the bound `*sql.DB` and `authz_rules`
 (applications own the migration), loads rules into the RBAC Enforcer/Service/
 Enricher, and binds `rbac`, `rbac.config`, `rbac.service`, `rbac.enricher`,

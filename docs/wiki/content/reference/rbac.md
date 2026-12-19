@@ -19,7 +19,7 @@ static role claims but still wants typed Go authorization. It is composed of:
 | Package / surface | Owns | Depends on |
 |---|---|---|
 | `hex/auth/rbac` | `Service` (role/permission CRUD, `Allows`/`Authorize`), `Enricher`, context helpers (`WithService`/`ServiceFrom`), typed ability helpers (`Allow`/`Collection`/`Named`/`Resource`/`Authorize`/`Require`) over `hex/policy` | `hex/auth`, `hex/errors`, `hex/policy` (+ stdlib only) |
-| `hex/auth/rbac/provider` | Embedded `rbac.toml`/`rbac.cue`, config/env resolution, lazy bindings, Boot/Reload/Shutdown, neutral `hex/policy/sql` enforcer over `hex/db` | `hex/auth/rbac`, `hex/config`, `hex/container`, `hex/errors`, `hex/log`, `hex/policy`, `hex/policy/sql`, `hex/provider` |
+| `hex/auth/rbac/provider` | Embedded `auth.toml`/`auth.cue` `[rbac]` defaults/schema, config/env resolution, lazy bindings, Boot/Reload/Shutdown, neutral `hex/policy/sql` enforcer over `hex/db` | `hex/auth/rbac`, `hex/config`, `hex/container`, `hex/errors`, `hex/log`, `hex/policy`, `hex/policy/sql`, `hex/provider` |
 | `hex/policy/sql` | Neutral `authz_rules` table migrations and `policy.Adapter` implementation over `*sql.DB` | `hex/errors`, `hex/policy` (+ stdlib) |
 | `hex/policy` | Casbin wrapper, memory/file/FS adapters, read-only Lua `policy` module | Casbin |
 | `hex/auth` core | Principals, typed `Authorizer`, guards/adapters boundary | stdlib + `hex/errors` only; no Casbin |
@@ -114,18 +114,18 @@ abilities as described in [[Model authorization]]. Denial errors carry only
 
 ## Provider (`hex/auth/rbac/provider`)
 
-Config keys use the provider namespace: the default standalone namespace is
-`rbac` (`rbac.enabled`/`rbac.dialect` from `rbac.toml`); the generated app
-registers `provider.RBAC()` with namespace `auth.rbac`, so `config/auth.toml`
-`[rbac]` resolves as `auth.rbac.enabled`/`auth.rbac.dialect`.
+Config keys live in the `auth` namespace under the `[rbac]` table:
+`auth.rbac.enabled`/`auth.rbac.dialect` from `config/auth.toml`. The provider
+default namespace is `auth.rbac`; its embedded `auth.toml`/`auth.cue` defaults
+and schema merge into the auth namespace.
 
-| Config key(s) / env | Default | Meaning |
+| Config key / env | Default | Meaning |
 |---|---|---|
-| `rbac.enabled` (or `auth.rbac.enabled`) / `HEX_RBAC_ENABLED` | `true` | Toggle managed RBAC. Disabled skips database/enforcer resolution and leaves custom `Principal.Roles` claims untouched; component bindings return `auth.rbac.disabled`. |
-| `rbac.dialect` (or `auth.rbac.dialect`) / `HEX_RBAC_DIALECT` | `""` | `sqlite`/`postgres` (aliases accepted); empty derives from `database.driver`, SQLite fallback. Invalid values fail Boot with `auth.rbac.invalid_config`. |
+| `auth.rbac.enabled` / `HEX_RBAC_ENABLED` | `true` | Toggle managed RBAC. Disabled skips database/enforcer resolution and leaves custom `Principal.Roles` claims untouched; component bindings return `auth.rbac.disabled`. |
+| `auth.rbac.dialect` / `HEX_RBAC_DIALECT` | `""` | `sqlite`/`postgres` (aliases accepted); empty derives from `database.driver`, SQLite fallback. Invalid values fail Boot with `auth.rbac.invalid_config`. |
 
-Provider fields: `Binding` (`"rbac"`), `Namespace` (`"rbac"`), `DBBinding`
-(`"db"`), `DBNamespace` (`"database"`). Bindings after Boot:
+Provider fields: `Binding` (`"rbac"`), `Namespace` (default `"auth.rbac"`),
+`DBBinding` (`"db"`), `DBNamespace` (`"database"`). Bindings after Boot:
 `rbac` (`*Services` with `Config`, `Enforcer`, `Service`, `Enricher`),
 `rbac.config`, `rbac.service`, `rbac.enricher`, `rbac.enforcer`.
 

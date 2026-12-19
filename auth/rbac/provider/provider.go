@@ -1,7 +1,8 @@
 // Package provider wires managed RBAC into a hex application.
 //
-// It contributes embedded rbac.toml/rbac.cue defaults for the rbac config
-// namespace, resolves enable/dialect settings with environment overrides, and
+// It contributes embedded auth.toml/auth.cue defaults for the [rbac] table in
+// the auth config namespace (auth.rbac.*), resolves enable/dialect settings
+// with environment overrides, and
 // during Boot constructs the neutral hex/policy/sql authz_rules adapter over
 // the bound hex/db *sql.DB, builds the hex/auth/rbac Enforcer/Service/Enricher,
 // and binds them into the container. Auth flows pick up the enricher through
@@ -11,7 +12,7 @@
 //
 // Provider order matters: config, database, and this RBAC provider must boot
 // before hex/auth/provider resolves the enricher. A registered but disabled
-// provider (rbac.enabled = false or HEX_RBAC_ENABLED=false) resolves no
+// provider (auth.rbac.enabled = false or HEX_RBAC_ENABLED=false) resolves no
 // database/enforcer and leaves provider/IdP role claims untouched; its
 // component bindings return auth.rbac.disabled.
 //
@@ -67,19 +68,19 @@ const (
 	DefaultEnforcerBinding = "rbac.enforcer"
 
 	// DefaultNamespace is the config namespace read for RBAC settings.
-	DefaultNamespace = "rbac"
+	DefaultNamespace = "auth.rbac"
 
 	// DefaultDBBinding is the container key resolved for the *sql.DB.
 	DefaultDBBinding = "db"
 
 	// DefaultDBNamespace is the config namespace read for database.driver when
-	// rbac.dialect is empty.
+	// auth.rbac.dialect is empty.
 	DefaultDBNamespace = "database"
 
-	// EnvEnabled overrides rbac.enabled ("true"/"false").
+	// EnvEnabled overrides auth.rbac.enabled ("true"/"false").
 	EnvEnabled = "HEX_RBAC_ENABLED"
 
-	// EnvDialect overrides rbac.dialect and the database.driver fallback.
+	// EnvDialect overrides auth.rbac.dialect and the database.driver fallback.
 	EnvDialect = "HEX_RBAC_DIALECT"
 )
 
@@ -102,8 +103,9 @@ var (
 //go:embed config
 var configFS embed.FS
 
-// Configs returns the embedded default TOML + CUE files this provider
-// contributes to hex/config. Add it to hex/config.Provider.Sources.
+// Configs returns the embedded auth.toml + auth.cue defaults for the auth
+// namespace ([rbac] table) this provider contributes to hex/config. Add it to
+// hex/config.Provider.Sources.
 func Configs() fs.FS {
 	sub, err := fs.Sub(configFS, "config")
 	if err != nil {
@@ -151,7 +153,7 @@ type Provider struct {
 	Binding string
 
 	// Namespace is the config namespace read for RBAC settings. Defaults to
-	// "rbac".
+	// "auth.rbac".
 	Namespace string
 
 	// DBBinding is the container key resolved for the *sql.DB. Defaults to
@@ -159,7 +161,7 @@ type Provider struct {
 	DBBinding string
 
 	// DBNamespace is the config namespace read for database.driver when
-	// rbac.dialect is empty. Defaults to "database".
+	// auth.rbac.dialect is empty. Defaults to "database".
 	DBNamespace string
 
 	mu       sync.RWMutex
