@@ -101,7 +101,9 @@ hex init quickstart --db sqlite --web --yes
 - `--auth` adds the generated authentication scaffold (implies `--web`):
   auth-safe `domain/user` model, SQL auth repository, session login/logout/me
   routes, `config/auth.toml`, `user create` CLI, and `myapp key generate`.
-  Add `--roles` for a simple roles claim; choose `--guard session|basic|file`.
+  Choose `--guard session|basic|file`; add `--rbac` for managed RBAC
+  (`authz_rules` migration, rbac provider, `rbac` CLI). Default auth is
+  role-free.
   Combined with `--frontend js|ts`, layouts get the CSRF meta tag, home gets
   login/logout forms with hidden `_csrf` fields, and `web/resources/js/csrf.*`
   sends the token on HTMX/fetch mutations.

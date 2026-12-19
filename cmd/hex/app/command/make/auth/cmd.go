@@ -52,8 +52,10 @@ type Options struct {
 	// Guard selects session (default), basic, or file authentication.
 	Guard string
 
-	// Roles adds a simple roles JSON claim column on the generated User model.
-	Roles bool
+	// RBAC generates managed RBAC: neutral authz_rules migration, the
+	// auth/rbac/provider wiring, RBAC Option A Authorizer examples, and the
+	// app rbac management CLI.
+	RBAC bool
 
 	// Init marks scaffolding that is part of a fresh `hex init` run, where the
 	// core files are being rendered in the same pass.
@@ -80,7 +82,7 @@ type Result struct {
 func New(app *hex.App) *cobra.Command {
 	var (
 		guard   string
-		roles   bool
+		rbac    bool
 		dialect string
 		flags   generator.Flags
 	)
@@ -122,7 +124,7 @@ func New(app *hex.App) *cobra.Command {
 				Dialect:     detectedDialect,
 				HasDatabase: hasDB,
 				Guard:       guard,
-				Roles:       roles,
+				RBAC:        rbac,
 				Generator:   genOpts,
 			})
 			if err != nil {
@@ -142,7 +144,7 @@ func New(app *hex.App) *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&guard, "guard", "session", "auth guard: session, basic, or file")
-	cmd.Flags().BoolVar(&roles, "roles", false, "add a simple roles claim column to the generated User model")
+	cmd.Flags().BoolVar(&rbac, "rbac", false, "add managed RBAC (authz_rules migration, rbac provider, Authorizer helpers, rbac CLI)")
 	cmd.Flags().StringVar(&dialect, "dialect", "", "SQL dialect override: sqlite or postgres (default: read from app config)")
 	generator.AddFlags(cmd, &flags)
 

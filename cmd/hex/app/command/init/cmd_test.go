@@ -71,7 +71,7 @@ func TestInit_authDryRunAndFlagValidation(t *testing.T) {
 	cmd.SetErr(io.Discard)
 	cmd.SilenceErrors = true
 	cmd.SilenceUsage = true
-	cmd.SetArgs([]string{"example", "--yes", "--module", "example.com/demo", "--auth", "--roles", "--dry-run"})
+	cmd.SetArgs([]string{"example", "--yes", "--module", "example.com/demo", "--auth", "--rbac", "--dry-run"})
 
 	if err := cmd.ExecuteContext(context.Background()); err != nil {
 		t.Fatalf("dry-run init --auth: %v", err)
@@ -85,12 +85,15 @@ func TestInit_authDryRunAndFlagValidation(t *testing.T) {
 		t.Errorf("dry-run printed a file-mode password:\n%s", out.String())
 	}
 
-	if !strings.Contains(out.String(), "domain/user/user.go") || !strings.Contains(out.String(), "config/auth.toml") {
-		t.Errorf("dry-run report missing auth paths:\n%s", out.String())
+	if !strings.Contains(out.String(), "domain/user/user.go") || !strings.Contains(out.String(), "config/auth.toml") ||
+		!strings.Contains(out.String(), "app/provider/rbac.go") || !strings.Contains(out.String(), "app/command/rbac/root.go") {
+		t.Errorf("dry-run report missing auth/RBAC paths:\n%s", out.String())
 	}
 
 	for name, args := range map[string][]string{
-		"roles without auth":      {"example", "--yes", "--roles", "--dry-run"},
+		"roles flag removed":      {"example", "--yes", "--roles", "--dry-run"},
+		"rbac without auth":       {"example", "--yes", "--rbac", "--dry-run"},
+		"rbac without database":   {"example", "--yes", "--auth", "--rbac", "--db", "none", "--dry-run"},
 		"guard without auth":      {"example", "--yes", "--guard", "basic", "--dry-run"},
 		"session auth without db": {"example", "--yes", "--auth", "--db", "none", "--dry-run"},
 	} {

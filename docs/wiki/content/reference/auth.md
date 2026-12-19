@@ -592,7 +592,7 @@ See [[Errors]] for envelopes, reporting, and HTTP status mapping.
 ## Generated auth scaffold
 
 `hex init --auth` and `hex make auth` (`--guard session|basic|file`,
-`--roles`, `--dialect`) emit app-owned auth code using the generator service:
+`--rbac`, `--dialect`) emit app-owned auth code using the generator service:
 an auth-safe `domain/user` model (hidden `password_hash`, default CRUD
 actions disabled), a SQL `UserAuthRepository` implementing
 `auth.UserProvider[T]` and `auth.PasswordProvider[T]` over `hex/db` and
@@ -602,10 +602,22 @@ handlers/routes, a `user create` CLI command, `myapp key generate`, and
 idempotent `users`/`sessions` migrations. Session-auth scaffolds also mount
 `hex/web/csrf` globally, supply the `csrfToken`/`csrfField` template helpers
 through `hex/view/provider`, and emit CSRF meta tags, hidden `_csrf` form
-fields, and JS/TS HTMX/fetch/XSRF helpers when a frontend is present. `--roles`
-adds only a simple JSON text role claim column; no normalized RBAC tables are
-generated. Custom apps can replace the generated `authprovider.Provider` wiring
-with their own `UserProvider`/`PasswordProvider` implementation. See
+fields, and JS/TS HTMX/fetch/XSRF helpers when a frontend is present. The
+generated `User` has no roles column and no `user_roles` table; default auth
+stays role-free. Custom apps can replace the generated
+`authprovider.Provider` wiring with their own
+`UserProvider`/`PasswordProvider` implementation.
+
+`--rbac` (requires a database) opts into managed RBAC: an idempotent
+`<ts>_create_authz_rules.{up,down}.sql` migration from `hex/policy/sql`
+(neutral `kind`/`subject`/`object`/`action`/`effect` columns — no
+`casbin_rule`/`ptype`/`v0..v5`), `app/provider/rbac.go` wiring
+`hex/auth/rbac/provider` into `app/boot.go` after the database and before
+`provider.Auth()`, `[rbac] enabled = true` / `dialect = ""` settings in
+`config/auth.toml`, `rbacprovider.Configs()` in `app/provider/config.go`,
+Option A `rbac.Named`/`rbac.Collection`/`rbac.Authorize`/`rbac.Require`
+helpers inside the typed `Authorizer`, and `rbac
+assign/remove/grant/revoke/list` app CLI commands. See
 [[Authorize requests with auth]] for the end-to-end scaffold walkthrough and
 [[CSRF]] for the frontend snippet contract.
 
@@ -627,8 +639,9 @@ with their own `UserProvider`/`PasswordProvider` implementation. See
   facade. Install one authorizer per application context/request and reuse it
   concurrently.
 - There is no `AuthRoles()` interface, HRN parser, resource registry, resolver,
-  or mandatory role table. Optional dynamic RBAC/Casbin belongs to a separate
-  package over `hex/policy`.
+  or mandatory role table. Default auth scaffolds generate no roles schema;
+  optional managed RBAC uses the separate `--rbac` path over
+  `hex/auth/rbac/provider` and `hex/policy/sql`.
 - Use `Require`/`Check` core errors and let the shared HTTP boundary map 401/403;
   auth middleware adapters do not invent new error shapes.
 

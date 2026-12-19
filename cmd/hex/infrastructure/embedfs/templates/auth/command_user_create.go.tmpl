@@ -28,9 +28,6 @@ func Create(app *hex.App) *cobra.Command {
 	var (
 		email         string
 		passwordStdin bool
-{{- if .Roles }}
-		rolesFlag string
-{{- end }}
 	)
 
 	cmd := &cobra.Command{
@@ -57,11 +54,6 @@ func Create(app *hex.App) *cobra.Command {
 			}
 
 			var roles []string
-{{- if .Roles }}
-			if strings.TrimSpace(rolesFlag) != "" {
-				roles = splitRoles(rolesFlag)
-			}
-{{- end }}
 
 			services, err := container.Make[*authprovider.Services[user.User]](app, "auth")
 			if err != nil {
@@ -70,11 +62,6 @@ func Create(app *hex.App) *cobra.Command {
 
 			ctx := cmd.Context()
 			if services.File != nil {
-{{- if .Roles }}
-				if len(roles) > 0 {
-					return hexerrors.Invalid("user.roles_unavailable", "role claims require the database user provider")
-				}
-{{- end }}
 				if err := services.File.SetPasswordHash(ctx, email, encoded); err != nil {
 					return err
 				}
@@ -98,9 +85,6 @@ func Create(app *hex.App) *cobra.Command {
 
 	cmd.Flags().StringVar(&email, "email", "", "user email (login identifier)")
 	cmd.Flags().BoolVar(&passwordStdin, "password-stdin", false, "read the password from stdin")
-{{- if .Roles }}
-	cmd.Flags().StringVar(&rolesFlag, "roles", "", "comma-separated role claims")
-{{- end }}
 
 	return cmd
 }
@@ -138,22 +122,3 @@ func readPassword(cmd *cobra.Command, stdin bool) (string, error) {
 
 	return password, nil
 }
-
-{{- if .Roles }}
-func splitRoles(raw string) []string {
-	seen := map[string]bool{}
-	roles := make([]string, 0)
-
-	for _, part := range strings.Split(raw, ",") {
-		role := strings.TrimSpace(part)
-		if role == "" || seen[role] {
-			continue
-		}
-
-		seen[role] = true
-		roles = append(roles, role)
-	}
-
-	return roles
-}
-{{- end }}

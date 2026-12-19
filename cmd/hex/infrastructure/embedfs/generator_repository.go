@@ -131,10 +131,19 @@ var blueprints = map[string]*generator.Blueprint{
 			{Template: "templates/auth/command_user_create.go.tmpl", Target: "app/command/user/create.go"},
 		},
 	},
+	"auth-rbac": {
+		ID:          "auth-rbac",
+		Name:        "Managed RBAC auth scaffold",
+		Description: "App-owned RBAC provider wiring and role/permission management CLI over the neutral authz_rules table.",
+		Files: []generator.FileSpec{
+			{Template: "templates/auth/provider_rbac.go.tmpl", Target: "app/provider/rbac.go"},
+			{Template: "templates/auth/command_rbac_root.go.tmpl", Target: "app/command/rbac/root.go"},
+		},
+	},
 }
 
 // blueprintOrder fixes List's output order.
-var blueprintOrder = []string{"provider", "domain", "model", "adapter", "controller", "command", "migration", "lua", "auth"}
+var blueprintOrder = []string{"provider", "domain", "model", "adapter", "controller", "command", "migration", "lua", "auth", "auth-rbac"}
 
 // Repository implements generator.Repository over the embedded
 // templates tree. The built-in blueprint set is fixed at compile time —

@@ -1,0 +1,11 @@
+package provider
+
+import "github.com/jordanbrauer/hex/auth/rbac/provider"
+
+// RBAC wires managed RBAC over the neutral authz_rules table. Register it
+// after the database provider and before Auth so auth guards receive
+// RBAC-enriched Principal roles. Its settings live in config/auth.toml under
+// the auth.rbac namespace ([rbac] table).
+func RBAC() *provider.Provider {
+	return &provider.Provider{Namespace: "auth.rbac"}
+}

@@ -1,8 +1,8 @@
 # Add default session/password auth (SQLite detected from config/database.toml)
 hex make auth
 
-# Add auth with the optional simple roles claim column
-hex make auth --roles
+# Add auth with managed RBAC (authz_rules migration, rbac provider, rbac CLI)
+hex make auth --rbac
 
 # Use HTTP Basic backed by config/users.htpasswd (Argon2id)
 hex make auth --guard file

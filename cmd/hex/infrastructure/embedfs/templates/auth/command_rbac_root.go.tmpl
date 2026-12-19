@@ -1,0 +1,233 @@
+// Package rbac holds the generated RBAC management commands.
+package rbac
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/jordanbrauer/hex"
+	"github.com/jordanbrauer/hex/auth/rbac"
+	"github.com/jordanbrauer/hex/auth/rbac/provider"
+	"github.com/jordanbrauer/hex/container"
+	hexerrors "github.com/jordanbrauer/hex/errors"
+)
+
+// Root returns the `rbac` command group for managing roles and permission
+// grants stored in the neutral authz_rules table.
+func Root(app *hex.App) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "rbac",
+		Short: "Manage RBAC roles and permissions",
+		Long: "Manage managed RBAC roles and permission grants stored in\n" +
+			"authz_rules. Changes persist through hex/policy/sql and are loaded\n" +
+			"by the RBAC provider on Boot/Reload.",
+	}
+
+	cmd.AddCommand(
+		assignCommand(app),
+		removeCommand(app),
+		grantCommand(app),
+		revokeCommand(app),
+		listCommand(app),
+	)
+
+	return cmd
+}
+
+func rbacService(app *hex.App) (*rbac.Service, error) {
+	return container.Make[*rbac.Service](app, provider.DefaultServiceBinding)
+}
+
+func assignCommand(app *hex.App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "assign <subject> <role>",
+		Short: "Assign a role to a user or role",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			service, err := rbacService(app)
+			if err != nil {
+				return err
+			}
+
+			subject := strings.TrimSpace(args[0])
+			role := strings.TrimSpace(args[1])
+			if err := service.AssignRole(cmd.Context(), subject, role); err != nil {
+				return err
+			}
+
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "assigned role %s to %s\n", role, subject)
+
+			return err
+		},
+	}
+}
+
+func removeCommand(app *hex.App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "remove <subject> <role>",
+		Short: "Remove a role from a user or role",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			service, err := rbacService(app)
+			if err != nil {
+				return err
+			}
+
+			subject := strings.TrimSpace(args[0])
+			role := strings.TrimSpace(args[1])
+			if err := service.RemoveRole(cmd.Context(), subject, role); err != nil {
+				return err
+			}
+
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "removed role %s from %s\n", role, subject)
+
+			return err
+		},
+	}
+}
+
+func grantCommand(app *hex.App) *cobra.Command {
+	var effect string
+
+	cmd := &cobra.Command{
+		Use:   "grant <subject> <resource> <action>",
+		Short: "Grant a permission to a user or role",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			service, err := rbacService(app)
+			if err != nil {
+				return err
+			}
+
+			parsed, err := parseEffect(effect)
+			if err != nil {
+				return err
+			}
+
+			subject := strings.TrimSpace(args[0])
+			resource := strings.TrimSpace(args[1])
+			action := strings.TrimSpace(args[2])
+			if err := service.Grant(cmd.Context(), subject, resource, action, parsed); err != nil {
+				return err
+			}
+
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "granted %s %s:%s to %s\n", parsed, resource, action, subject)
+
+			return err
+		},
+	}
+
+	cmd.Flags().StringVar(&effect, "effect", string(rbac.EffectAllow), "grant effect: allow or deny")
+
+	return cmd
+}
+
+func revokeCommand(app *hex.App) *cobra.Command {
+	var effect string
+
+	cmd := &cobra.Command{
+		Use:   "revoke <subject> <resource> <action>",
+		Short: "Revoke a permission from a user or role",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			service, err := rbacService(app)
+			if err != nil {
+				return err
+			}
+
+			var effects []rbac.Effect
+			if strings.TrimSpace(effect) != "" {
+				parsed, err := parseEffect(effect)
+				if err != nil {
+					return err
+				}
+
+				effects = []rbac.Effect{parsed}
+			}
+
+			subject := strings.TrimSpace(args[0])
+			resource := strings.TrimSpace(args[1])
+			action := strings.TrimSpace(args[2])
+			if err := service.Revoke(cmd.Context(), subject, resource, action, effects...); err != nil {
+				return err
+			}
+
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "revoked %s:%s from %s\n", resource, action, subject)
+
+			return err
+		},
+	}
+
+	cmd.Flags().StringVar(&effect, "effect", "", "revoke only this effect: allow or deny (default: all effects)")
+
+	return cmd
+}
+
+func listCommand(app *hex.App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "list <subject>",
+		Short: "List a user or role's roles and permissions",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			service, err := rbacService(app)
+			if err != nil {
+				return err
+			}
+
+			subject := strings.TrimSpace(args[0])
+			roles, err := service.Roles(cmd.Context(), subject)
+			if err != nil {
+				return err
+			}
+
+			permissions, err := service.Permissions(cmd.Context(), subject)
+			if err != nil {
+				return err
+			}
+
+			out := cmd.OutOrStdout()
+			if _, err := fmt.Fprintf(out, "roles: %s\n", joinOrNone(roles)); err != nil {
+				return err
+			}
+
+			if _, err := fmt.Fprintln(out, "permissions:"); err != nil {
+				return err
+			}
+
+			if len(permissions) == 0 {
+				_, err = fmt.Fprintln(out, "  (none)")
+
+				return err
+			}
+
+			for _, permission := range permissions {
+				if _, err := fmt.Fprintf(out, "  %s %s %s\n", permission.Effect, permission.Resource, permission.Action); err != nil {
+					return err
+				}
+			}
+
+			return nil
+		},
+	}
+}
+
+func parseEffect(raw string) (rbac.Effect, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case string(rbac.EffectAllow):
+		return rbac.EffectAllow, nil
+	case string(rbac.EffectDeny):
+		return rbac.EffectDeny, nil
+	default:
+		return "", hexerrors.Invalid("rbac.invalid_effect", "--effect must be allow or deny")
+	}
+}
+
+func joinOrNone(values []string) string {
+	if len(values) == 0 {
+		return "(none)"
+	}
+
+	return strings.Join(values, ", ")
+}

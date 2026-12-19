@@ -18,3 +18,10 @@ limit = 5
 window = "15m"
 failure_only = true
 max_keys = 4096
+{{- if .RBAC }}
+
+# Managed RBAC settings read by hex/auth/rbac/provider (auth.rbac namespace).
+[rbac]
+enabled = true
+dialect = ""
+{{- end }}

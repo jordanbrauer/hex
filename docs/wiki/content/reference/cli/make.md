@@ -412,7 +412,7 @@ hex make command delete --group user
 hex make auth [flags]
 
 --guard string     auth guard: session, basic, or file (default "session")
---roles            add a simple roles claim column to the generated User model
+--rbac             add managed RBAC (authz_rules migration, rbac provider, Authorizer helpers, rbac CLI)
 --dialect string   sqlite or postgres (default detected from config)
 ```
 
@@ -423,8 +423,7 @@ preflights conflicts and markers before writing:
 - `domain/user/user.go` — a real `hex/model` `User` with unique `email`,
   `password_hash` hidden from every public surface/serializer
   (`httpx:"-" lua:"-" cli:"-" json:"-" yaml:"-" toml:"-"`), and readonly
-  timestamps. `--roles` adds a hidden JSON/text `roles` claim column; no
-  normalized RBAC tables are generated.
+  timestamps. There is no roles column; `--rbac` adds managed RBAC instead.
 - `app/provider/models.go` (created or wired above `// hex:models`) registers the
   User with `model.WithoutDefaultActions()` so no `/users` routes, MCP tools,
   Lua actions, or CLI model commands are exposed by default.

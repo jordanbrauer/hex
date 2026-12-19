@@ -3,9 +3,6 @@ package {{.Dialect}}
 import (
 	"context"
 	"database/sql"
-{{- if .Roles }}
-	"encoding/json"
-{{- end }}
 	"errors"
 	"strings"
 	"sync"
@@ -18,7 +15,7 @@ import (
 	"{{.ModulePath}}/domain/user"
 )
 
-const userColumns = "id, email, password_hash, {{if .Roles}}roles, {{end}}created_at, updated_at"
+const userColumns = "id, email, password_hash, created_at, updated_at"
 
 // UserAuthRepository persists application users in the users table and
 // implements hex/auth's UserProvider and PasswordProvider ports.
@@ -116,19 +113,6 @@ func (r *UserAuthRepository) Create(ctx context.Context, email, passwordHash str
 		UpdatedAt:    now,
 	}
 
-{{- if .Roles }}
-	u.Roles = encodeRoles(roles)
-	_, err := r.db.ExecContext(
-		ctx,
-		"INSERT INTO users (id, email, password_hash, roles, created_at, updated_at) VALUES ({{if eq .Dialect "postgres"}}$1, $2, $3, $4, $5, $6{{else}}?, ?, ?, ?, ?, ?{{end}})",
-		u.ID,
-		u.Email,
-		u.PasswordHash,
-		u.Roles,
-		u.CreatedAt,
-		u.UpdatedAt,
-	)
-{{- else }}
 	_ = roles
 	_, err := r.db.ExecContext(
 		ctx,
@@ -139,7 +123,6 @@ func (r *UserAuthRepository) Create(ctx context.Context, email, passwordHash str
 		u.CreatedAt,
 		u.UpdatedAt,
 	)
-{{- end }}
 	if err != nil {
 		return nil, err
 	}
@@ -154,53 +137,16 @@ type rowScanner interface {
 func scanUser(scanner rowScanner) (user.User, error) {
 	var u user.User
 
-{{- if .Roles }}
-	if err := scanner.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Roles, &u.CreatedAt, &u.UpdatedAt); err != nil {
-		return user.User{}, err
-	}
-{{- else }}
 	if err := scanner.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.CreatedAt, &u.UpdatedAt); err != nil {
 		return user.User{}, err
 	}
-{{- end }}
 
 	return u, nil
 }
 
 func principalFor(u *user.User) auth.Principal {
-	roles := {{if .Roles}}parseRoles(u.Roles){{else}}[]string(nil){{end}}
-
-	return auth.NewUserPrincipal(u.ID, roles, map[string]any{"email": u.Email})
+	return auth.NewUserPrincipal(u.ID, nil, map[string]any{"email": u.Email})
 }
-
-{{- if .Roles }}
-func parseRoles(raw string) []string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-
-	var roles []string
-	if err := json.Unmarshal([]byte(raw), &roles); err != nil {
-		return nil
-	}
-
-	return roles
-}
-
-func encodeRoles(roles []string) string {
-	if len(roles) == 0 {
-		return "[]"
-	}
-
-	encoded, err := json.Marshal(roles)
-	if err != nil {
-		return "[]"
-	}
-
-	return string(encoded)
-}
-{{- end }}
 
 var dummyHash struct {
 	once  sync.Once

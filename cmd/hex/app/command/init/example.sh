@@ -18,8 +18,8 @@ hex init myapp --github --yes
 # Frontend with Pug/Jade starter views
 hex init myapp --web --frontend ts --templating jade --yes
 
-# Session/password authentication (SQLite + web implied) with the optional roles claim
-hex init myapp --auth --roles --yes
+# Session/password authentication with managed RBAC (SQLite + web implied)
+hex init myapp --auth --rbac --yes
 
 # Auth with HTTP Basic backed by config/users.htpasswd (Argon2id)
 hex init myapp --auth --guard file --db none --yes

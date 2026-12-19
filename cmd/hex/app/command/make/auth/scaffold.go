@@ -12,6 +12,7 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/frontend"
 	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
 	hexerrors "github.com/jordanbrauer/hex/errors"
+	policysql "github.com/jordanbrauer/hex/policy/sql"
 	sessionsql "github.com/jordanbrauer/hex/session/sql"
 )
 
@@ -27,7 +28,7 @@ type authData struct {
 	Dialect           string
 	Guard             string
 	Provider          string
-	Roles             bool
+	RBAC              bool
 	SessionGuard      bool
 	HasDatabase       bool
 	HtpasswdUser      string
@@ -56,8 +57,10 @@ type resolvedOptions struct {
 	data          authData
 	usersVersion  string
 	sesVersion    string
+	authzVersion  string
 	usersExists   bool
 	sessionsExist bool
+	authzExists   bool
 	htpasswdHash  string
 	htpasswdPass  string
 	htpasswdUser  string
@@ -89,6 +92,15 @@ func Generate(ctx context.Context, svc *generator.Service, opts Options) (Result
 
 	if err != nil {
 		return Result{Actions: actions}, err
+	}
+
+	if resolved.RBAC {
+		rbacActions, rbacErr := svc.Run(ctx, "auth-rbac", resolved.Dir, resolved.data, gopts)
+		actions = append(actions, rbacActions...)
+
+		if rbacErr != nil {
+			return Result{Actions: actions}, rbacErr
+		}
 	}
 
 	// Models catalog: create it when absent, otherwise wire the User define
@@ -166,6 +178,10 @@ func resolve(opts Options) (resolvedOptions, error) {
 		return resolvedOptions{}, fmt.Errorf("auth: --guard %s requires a configured database (use --guard file or add a database provider)", guard)
 	}
 
+	if opts.RBAC && !opts.HasDatabase {
+		return resolvedOptions{}, errors.New("auth: --rbac requires a configured database for the authz_rules table")
+	}
+
 	providerName := "custom"
 	if guard == "file" {
 		providerName = "file"
@@ -175,6 +191,7 @@ func resolve(opts Options) (resolvedOptions, error) {
 		Options:       opts,
 		usersExists:   migrationExists(opts.Dir, "create_users"),
 		sessionsExist: migrationExists(opts.Dir, "create_sessions"),
+		authzExists:   migrationExists(opts.Dir, "create_authz_rules"),
 		htpasswdUser:  strings.TrimSpace(opts.HtpasswdUser),
 	}
 	resolved.Guard = guard
@@ -187,11 +204,16 @@ func resolve(opts Options) (resolvedOptions, error) {
 	if resolved.Init {
 		resolved.usersVersion = "00000000000001"
 		resolved.sesVersion = "00000000000002"
+		resolved.authzVersion = "00000000000003"
 	} else {
 		resolved.usersVersion = nextMigrationVersion(opts.Dir, 0)
 		resolved.sesVersion = nextMigrationVersion(opts.Dir, time.Second)
 		if resolved.sesVersion == resolved.usersVersion {
 			resolved.sesVersion = nextMigrationVersionFrom(opts.Dir, resolved.usersVersion)
+		}
+
+		if opts.RBAC {
+			resolved.authzVersion = nextMigrationVersionFrom(opts.Dir, resolved.sesVersion)
 		}
 	}
 
@@ -215,7 +237,7 @@ func resolve(opts Options) (resolvedOptions, error) {
 		Dialect:           dialect,
 		Guard:             guard,
 		Provider:          providerName,
-		Roles:             opts.Roles,
+		RBAC:              opts.RBAC,
 		SessionGuard:      guard == "session",
 		HasDatabase:       opts.HasDatabase,
 		HtpasswdUser:      resolved.htpasswdUser,
@@ -251,10 +273,6 @@ func userMigrationSpec(res resolvedOptions) migrationSpec {
 		{MigrationColumn: "id TEXT PRIMARY KEY NOT NULL"},
 		{MigrationColumn: "email TEXT NOT NULL UNIQUE"},
 		{MigrationColumn: "password_hash TEXT NOT NULL"},
-	}
-
-	if res.Roles {
-		columns = append(columns, migrationColumn{MigrationColumn: "roles TEXT NOT NULL DEFAULT '[]'"})
 	}
 
 	timestampType := "TIMESTAMP"
@@ -314,11 +332,8 @@ func preflight(svc *generator.Service, res resolvedOptions) error {
 		return fmt.Errorf("auth: %s has no bare %s marker", bootFile, providersMarker)
 	}
 
-	bootBlock := strings.Join(missingBootProviders(string(bootSource)), "\n")
-	if bootBlock != "" {
-		if err := svc.PreflightWire(bootFile, providersMarker, "", "", bootBlock); err != nil {
-			return fmt.Errorf("%w; no files were written", err)
-		}
+	if err := preflightBoot(svc, res, bootFile, bootSource); err != nil {
+		return err
 	}
 
 	if err := preflightModels(svc, res); err != nil {
@@ -340,8 +355,25 @@ func preflight(svc *generator.Service, res resolvedOptions) error {
 	return nil
 }
 
+func preflightBoot(svc *generator.Service, res resolvedOptions, bootFile string, bootSource []byte) error {
+	bootBlock := strings.Join(missingBootProviders(string(bootSource), res.RBAC), "\n")
+	if bootBlock != "" {
+		if err := svc.PreflightWire(bootFile, providersMarker, "", "", bootBlock); err != nil {
+			return fmt.Errorf("%w; no files were written", err)
+		}
+	}
+
+	if res.RBAC && sourceHasLine(string(bootSource), "provider.Auth(),") && !sourceHasLine(string(bootSource), "provider.RBAC(),") {
+		if err := svc.PreflightWire(bootFile, "provider.Auth(),", "", "", "provider.RBAC(),"); err != nil {
+			return fmt.Errorf("%w; no files were written", err)
+		}
+	}
+
+	return nil
+}
+
 func blueprintTargets(res resolvedOptions) []string {
-	return []string{
+	targets := []string{
 		filepath.Join(res.Dir, "domain", "user", "user.go"),
 		filepath.Join(res.Dir, "infrastructure", res.Dialect, "user_auth_repository.go"),
 		filepath.Join(res.Dir, "app", "provider", "auth.go"),
@@ -350,16 +382,32 @@ func blueprintTargets(res resolvedOptions) []string {
 		filepath.Join(res.Dir, "app", "command", "user", "root.go"),
 		filepath.Join(res.Dir, "app", "command", "user", "create.go"),
 	}
+
+	if res.RBAC {
+		targets = append(targets,
+			filepath.Join(res.Dir, "app", "provider", "rbac.go"),
+			filepath.Join(res.Dir, "app", "command", "rbac", "root.go"),
+		)
+	}
+
+	return targets
 }
 
-func missingBootProviders(source string) []string {
+func missingBootProviders(source string, rbac bool) []string {
 	wanted := []string{
 		"provider.Models(),",
 		"provider.Session(),",
 		"provider.Crypt(),",
+	}
+
+	if rbac && !sourceHasLine(source, "provider.Auth(),") && !sourceHasLine(source, "provider.RBAC(),") {
+		wanted = append(wanted, "provider.RBAC(),")
+	}
+
+	wanted = append(wanted,
 		"provider.Auth(),",
 		"provider.AuthRoutes(),",
-	}
+	)
 
 	var missing []string
 
@@ -447,7 +495,7 @@ func preflightRoot(svc *generator.Service, res resolvedOptions) error {
 
 	cryptPath := "github.com/jordanbrauer/hex/crypt/provider"
 	userPath := res.ModulePath + "/app/command/user"
-	block := strings.Join(missingRootCommands(string(source)), "\n")
+	block := strings.Join(missingRootCommands(string(source), res.RBAC), "\n")
 
 	if err := svc.PreflightWire(rootFile, commandsMarker, "cryptprovider", cryptPath, block); err != nil {
 		return fmt.Errorf("%w; no files were written", err)
@@ -457,13 +505,24 @@ func preflightRoot(svc *generator.Service, res resolvedOptions) error {
 		return fmt.Errorf("%w; no files were written", err)
 	}
 
+	if res.RBAC {
+		rbacPath := res.ModulePath + "/app/command/rbac"
+		if err := svc.PreflightWire(rootFile, commandsMarker, "", rbacPath, block); err != nil {
+			return fmt.Errorf("%w; no files were written", err)
+		}
+	}
+
 	return nil
 }
 
-func missingRootCommands(source string) []string {
+func missingRootCommands(source string, rbac bool) []string {
 	wanted := []string{
 		"cryptprovider.KeyCommand(),",
 		"user.Root(app),",
+	}
+
+	if rbac {
+		wanted = append(wanted, "rbac.Root(app),")
 	}
 
 	var missing []string
@@ -488,7 +547,7 @@ func preflightConfig(svc *generator.Service, res resolvedOptions) error {
 		return fmt.Errorf("auth: %s has no %s entry to wire config defaults before", configFile, configAnchor)
 	}
 
-	block := strings.Join(missingConfigSources(string(source)), "\n")
+	block := strings.Join(missingConfigSources(string(source), res.RBAC), "\n")
 
 	imports := []struct {
 		alias string
@@ -497,6 +556,13 @@ func preflightConfig(svc *generator.Service, res resolvedOptions) error {
 		{"authprovider", "github.com/jordanbrauer/hex/auth/provider"},
 		{"sessionprovider", "github.com/jordanbrauer/hex/session/provider"},
 		{"cryptprovider", "github.com/jordanbrauer/hex/crypt/provider"},
+	}
+
+	if res.RBAC {
+		imports = append(imports, struct {
+			alias string
+			path  string
+		}{"rbacprovider", "github.com/jordanbrauer/hex/auth/rbac/provider"})
 	}
 
 	for _, imp := range imports {
@@ -508,11 +574,15 @@ func preflightConfig(svc *generator.Service, res resolvedOptions) error {
 	return nil
 }
 
-func missingConfigSources(source string) []string {
+func missingConfigSources(source string, rbac bool) []string {
 	wanted := []string{
 		"authprovider.Configs(),",
 		"sessionprovider.Configs(),",
 		"cryptprovider.Configs(),",
+	}
+
+	if rbac {
+		wanted = append(wanted, "rbacprovider.Configs(),")
 	}
 
 	var missing []string
@@ -676,7 +746,50 @@ func scaffoldMigrations(
 		})
 	}
 
-	return actions, nil
+	authzActions, err := scaffoldAuthzMigration(svc, res, initDryRun, gopts)
+	actions = append(actions, authzActions...)
+
+	return actions, err
+}
+
+func scaffoldAuthzMigration(
+	svc *generator.Service,
+	res resolvedOptions,
+	initDryRun bool,
+	gopts generator.Options,
+) ([]generator.Action, error) {
+	if !res.RBAC {
+		return nil, nil
+	}
+
+	migrationsDir := filepath.Join(res.Dir, "database", "migrations")
+	if res.authzExists && !initDryRun {
+		return []generator.Action{{
+			Kind:   "skip",
+			Path:   migrationsDir,
+			Detail: "create_authz_rules migration already exists",
+		}}, nil
+	}
+
+	up, down, err := policysql.MigrationSQL(policysql.Dialect(res.Dialect))
+	if err != nil {
+		return nil, err
+	}
+
+	upTarget := filepath.Join(migrationsDir, res.authzVersion+"_create_authz_rules.up.sql")
+	downTarget := filepath.Join(migrationsDir, res.authzVersion+"_create_authz_rules.down.sql")
+
+	upAct, err := svc.WriteRaw(upTarget, []byte(up), gopts)
+	if err != nil {
+		return nil, err
+	}
+
+	downAct, err := svc.WriteRaw(downTarget, []byte(down), gopts)
+	if err != nil {
+		return nil, err
+	}
+
+	return []generator.Action{upAct, downAct}, nil
 }
 
 func scaffoldHtpasswd(
@@ -714,10 +827,20 @@ func wireProject(
 	gopts generator.Options,
 ) ([]generator.Action, error) {
 	if initDryRun {
+		bootDetail := "registered auth providers"
+		commandDetail := "mounted user and key commands"
+		configDetail := "wired auth config sources"
+
+		if res.RBAC {
+			bootDetail = "registered auth and RBAC providers"
+			commandDetail = "mounted user, rbac, and key commands"
+			configDetail = "wired auth and RBAC config sources"
+		}
+
 		return []generator.Action{
-			{Kind: "wire", Path: filepath.Join(res.Dir, "app", "boot.go"), Detail: "registered auth providers"},
-			{Kind: "wire", Path: filepath.Join(res.Dir, "app", "command", "root.go"), Detail: "mounted user and key commands"},
-			{Kind: "wire", Path: filepath.Join(res.Dir, "app", "provider", "config.go"), Detail: "wired auth config sources"},
+			{Kind: "wire", Path: filepath.Join(res.Dir, "app", "boot.go"), Detail: bootDetail},
+			{Kind: "wire", Path: filepath.Join(res.Dir, "app", "command", "root.go"), Detail: commandDetail},
+			{Kind: "wire", Path: filepath.Join(res.Dir, "app", "provider", "config.go"), Detail: configDetail},
 		}, nil
 	}
 
@@ -729,8 +852,26 @@ func wireProject(
 		return actions, err
 	}
 
-	if block := strings.Join(missingBootProviders(string(bootSource)), "\n"); block != "" {
-		act, err := svc.WireMarker(bootFile, providersMarker, block, "registered auth providers", gopts)
+	hadAuth := sourceHasLine(string(bootSource), "provider.Auth(),")
+	missingProviders := missingBootProviders(string(bootSource), res.RBAC)
+	providerDetail := "registered auth providers"
+	if res.RBAC {
+		providerDetail = "registered auth and RBAC providers"
+	}
+
+	if block := strings.Join(missingProviders, "\n"); block != "" {
+		act, err := svc.WireMarker(bootFile, providersMarker, block, providerDetail, gopts)
+		if err != nil {
+			return actions, err
+		}
+
+		if act != nil {
+			actions = append(actions, *act)
+		}
+	}
+
+	if res.RBAC && hadAuth && !sourceHasLine(string(bootSource), "provider.RBAC(),") {
+		act, err := svc.WireBefore(bootFile, "provider.Auth(),", "provider.RBAC(),", "registered RBAC provider before auth", gopts)
 		if err != nil {
 			return actions, err
 		}
@@ -789,13 +930,29 @@ func wireRoot(svc *generator.Service, res resolvedOptions, gopts generator.Optio
 		actions = append(actions, *act)
 	}
 
+	if res.RBAC {
+		act, err = svc.WireImport(rootFile, res.ModulePath+"/app/command/rbac", gopts)
+		if err != nil {
+			return actions, err
+		}
+
+		if act != nil {
+			actions = append(actions, *act)
+		}
+	}
+
 	source, err := os.ReadFile(rootFile) //nolint:gosec // G304: path is inside the project being scaffolded
 	if err != nil {
 		return actions, err
 	}
 
-	if block := strings.Join(missingRootCommands(string(source)), "\n"); block != "" {
-		act, err := svc.WireMarker(rootFile, commandsMarker, block, "mounted user and key commands", gopts)
+	commandDetail := "mounted user and key commands"
+	if res.RBAC {
+		commandDetail = "mounted user, rbac, and key commands"
+	}
+
+	if block := strings.Join(missingRootCommands(string(source), res.RBAC), "\n"); block != "" {
+		act, err := svc.WireMarker(rootFile, commandsMarker, block, commandDetail, gopts)
 		if err != nil {
 			return actions, err
 		}
@@ -822,6 +979,13 @@ func wireConfig(svc *generator.Service, res resolvedOptions, gopts generator.Opt
 		{"cryptprovider", "github.com/jordanbrauer/hex/crypt/provider"},
 	}
 
+	if res.RBAC {
+		imports = append(imports, struct {
+			alias string
+			path  string
+		}{"rbacprovider", "github.com/jordanbrauer/hex/auth/rbac/provider"})
+	}
+
 	for _, imp := range imports {
 		act, err := svc.WireImportAlias(configFile, imp.alias, imp.path, gopts)
 		if err != nil {
@@ -838,8 +1002,13 @@ func wireConfig(svc *generator.Service, res resolvedOptions, gopts generator.Opt
 		return actions, err
 	}
 
-	if block := strings.Join(missingConfigSources(string(source)), "\n"); block != "" {
-		act, err := svc.WireBefore(configFile, configAnchor, block, "wired auth config sources", gopts)
+	configDetail := "wired auth config sources"
+	if res.RBAC {
+		configDetail = "wired auth and RBAC config sources"
+	}
+
+	if block := strings.Join(missingConfigSources(string(source), res.RBAC), "\n"); block != "" {
+		act, err := svc.WireBefore(configFile, configAnchor, block, configDetail, gopts)
 		if err != nil {
 			return actions, err
 		}

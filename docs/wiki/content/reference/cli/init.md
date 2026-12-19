@@ -76,7 +76,7 @@ success banner is suppressed by `--format json` and by `--dry-run`.
 | `--testing` | `vitest` | Frontend test runner. Only `vitest` is supported today. |
 | `--auth` | `false` | Scaffold password authentication (implies `--web`): auth-safe User model, auth repository, session login/logout/me, `user create` CLI, key command mount, and migrations. |
 | `--guard` | `session` | Auth guard used with `--auth`: `session`, `basic`, or `file`. `session`/`basic` require a database; `file` runs without one using `config/users.htpasswd`. |
-| `--roles` | `false` | Add a simple hidden `roles` claim column to the generated User model (used with `--auth`; no normalized RBAC tables). |
+| `--rbac` | `false` | Add managed RBAC to the auth scaffold (used with `--auth`; requires a database): neutral `authz_rules` migration, `app/provider/rbac.go`, `[rbac]` config, Option A Authorizer helpers, and `rbac` CLI commands. |
 | `--editorconfig` | `true` | Write `.editorconfig`; opt out with `--editorconfig=false`. |
 | `--lint` | `true` | Write `.golangci.yml`; opt out with `--lint=false`. |
 | `--goreleaser` | `true` | Write `.goreleaser.yaml`; opt out with `--goreleaser=false`. |
@@ -88,7 +88,7 @@ success banner is suppressed by `--format json` and by `--dry-run`.
 
 Values are validated before anything is written. An unknown `--db`, `--queue`,
 `--telemetry`, `--ai`, `--frontend`, `--templating`, or `--guard` value, a
-frontend without `--web`, `--roles` without `--auth`, or a non-default
+frontend without `--web`, `--rbac` without `--auth` or a database, or a non-default
 `--guard basic|file` without `--auth` fail with `error: ...` and exit 1:
 
 ```bash
@@ -180,17 +180,19 @@ template scripts at any depth are embedded.
 `--auth` reuses the same auth generator as [[hex make|`hex make auth`]], wiring
 app-owned auth code through the `// hex:providers`, `// hex:commands`,
 `// hex:models`, and (with a frontend) `// hex:auth-forms` markers. The
-generated `User` model hides `password_hash` and optional `roles` from HTTP,
-Lua, CLI, and JSON/YAML/TOML serialization and disables default CRUD actions;
+generated `User` model hides `password_hash` from HTTP, Lua, CLI, and
+JSON/YAML/TOML serialization and disables default CRUD actions;
 `/login`, `/logout`, and `/me` are the only auth routes (no registration,
 change-password, or reset UI), and `myapp user create` plus
 `myapp key generate` are mounted by default. The session guard mounts
 `hex/web/csrf` globally after session load and the optional auth guard, before
 route guards; with `--frontend js|ts`, layouts include the CSRF meta tag, the
 home page gains login/logout forms with hidden `_csrf` fields, and
-`web/resources/js/csrf.*` ships the HTMX/fetch/XSRF helper. `--roles` adds a
-simple hidden claim column only; dynamic RBAC/Casbin is a separate later
-slice. See [[Authorize requests with auth]], [[Auth]], and
+`web/resources/js/csrf.*` ships the HTMX/fetch/XSRF helper. The generated
+`User` stays role-free (no roles column, no `user_roles` table); `--rbac` adds
+the managed path with an `authz_rules` migration, `app/provider/rbac.go`,
+`[rbac]` config, RBAC Authorizer helpers, and `myapp rbac ...` CLI commands.
+See [[Authorize requests with auth]], [[Auth]], and
 [[Threat model and security checklist]] for flows, flags, guards, and residual
 risks.
 

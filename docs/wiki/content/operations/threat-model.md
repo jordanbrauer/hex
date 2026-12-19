@@ -162,9 +162,9 @@ hex HTTP server (web → security headers → CORS → session → auth → CSRF
   enforce `auth.Check` in custom handlers. The generated `User` model disables
   default CRUD actions for this reason.
 - **Roles:** default roles are provider/IdP claims in `Principal.Roles`; no
-  role tables are generated. Optional `--roles` adds only a simple hidden
-  claim column. Dynamic RBAC/Casbin (`hex/auth/rbac` over `hex/policy`) is a
-  separate later slice.
+  roles column or role table is generated. Optional managed RBAC (`--rbac`)
+  uses `hex/auth/rbac` over `hex/policy` with neutral `authz_rules` storage
+  and session/basic/file guard role enrichment.
 
 ### Secret and key compromise
 
@@ -180,7 +180,7 @@ hex HTTP server (web → security headers → CORS → session → auth → CSRF
   them. Key resolution precedence is explicit `KeySource`, environment, then
   config.
 - **Generated auth defaults:** the generated `User` model hides `password_hash`
-  (and the optional `roles` claim) from HTTP, Lua, CLI, JSON, YAML, and TOML;
+  from HTTP, Lua, CLI, JSON, YAML, and TOML;
   default model CRUD/projections are disabled; login responses expose only
   `id` and `email`. The generated app mounts `/login`, `/logout`, and `/me`
   only — no self-registration, change-password, or reset UI.
@@ -246,7 +246,7 @@ Use this before shipping an auth-enabled app:
   throttle is enabled; custom `IPFunc` is behind a trusted proxy.
 - [ ] HTTP Basic requires TLS unless explicitly allowed for local development;
   htpasswd files are mode `0600`/`0400`, non-symlink, and ignored by git.
-- [ ] The generated `User` model still hides `password_hash`/roles; default CRUD
+- [ ] The generated `User` model still hides `password_hash`; default CRUD
   and MCP/Lua/CLI model actions stay disabled unless deliberately exposed.
 - [ ] Authorization uses typed `Authorizer` abilities; public actions are
   explicit with `Allow()`; resources load before ownership checks (404 before
@@ -269,9 +269,8 @@ Use this before shipping an auth-enabled app:
 
 These are intentionally not part of the current auth/security foundation:
 
-- Optional RBAC/Casbin (`hex/auth/rbac` over `hex/policy` with SQL adapter and
-  admin UI); default roles are claims only, with optional `--roles` simple
-  claim column.
+- RBAC admin HTTP UI/Lua module, role hierarchy/ABAC/tenant caching beyond the
+  `--rbac` managed scaffold; default auth roles remain provider/IdP claims.
 - JWT, API-key, and OAuth/OIDC guards and signing/JWKS key management.
 - Self-registration, change-password, forgot/reset password, email
   verification, remember-me, and 2FA UI.

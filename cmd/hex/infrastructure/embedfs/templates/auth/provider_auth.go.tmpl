@@ -7,6 +7,9 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/jordanbrauer/hex/auth"
+{{- if .RBAC }}
+	"github.com/jordanbrauer/hex/auth/rbac"
+{{- end }}
 	authprovider "github.com/jordanbrauer/hex/auth/provider"
 	"github.com/jordanbrauer/hex/container"
 	cryptprovider "github.com/jordanbrauer/hex/crypt/provider"
@@ -100,6 +103,34 @@ func (p *AuthProvider) Shutdown(ctx context.Context, app provider.Application) e
 func Authorizer() (*auth.Authorizer, error) {
 	return auth.NewAuthorizer(
 		auth.Define("profile.view", auth.Authenticated()),
+{{- if .RBAC }}
+		auth.Define("users.manage", rbac.Named("users", "manage")),
+		auth.Collection[user.User](auth.CollectionAbilities[user.User]{
+			auth.AbilityViewAny: rbac.Collection("users", "view"),
+			auth.AbilityCreate:  rbac.Collection("users", "create"),
+		}),
+		auth.Resource[user.User](auth.ResourceAbilities[user.User]{
+			// Ownership stays in typed Go; RBAC answers the permission check
+			// for other users without bypassing auth.Authorizer.
+			auth.AbilityView: func(ctx context.Context, principal auth.Principal, u *user.User) error {
+				if principal.ID == u.ID {
+					return nil
+				}
+
+				return rbac.Authorize(ctx, principal, "users", "view")
+			},
+			auth.AbilityUpdate: func(ctx context.Context, principal auth.Principal, u *user.User) error {
+				if principal.ID == u.ID {
+					return nil
+				}
+
+				return rbac.Authorize(ctx, principal, "users", "update")
+			},
+			auth.AbilityDelete: func(ctx context.Context, principal auth.Principal, u *user.User) error {
+				return rbac.Require(ctx, principal, "users", "delete")
+			},
+		}),
+{{- else }}
 		auth.Define("users.manage", auth.AnyRole("admin")),
 		auth.Collection[user.User](auth.CollectionAbilities[user.User]{
 			auth.AbilityViewAny: auth.AnyRole("admin"),
@@ -124,6 +155,7 @@ func Authorizer() (*auth.Authorizer, error) {
 				return auth.AnyRole("admin")(ctx, principal)
 			},
 		}),
+{{- end }}
 	)
 }
 

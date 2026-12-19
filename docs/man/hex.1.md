@@ -82,9 +82,13 @@ auth-safe `domain/user` model (hidden `password_hash`, default CRUD actions
 disabled), SQL user repository, `config/auth.toml`, session middleware and
 provider wiring, `/login`, `/logout`, and `/me` routes, an app `user create`
 CLI command, a `myapp key generate` mount, and `users`/`sessions` migrations.
-The generated User model has no roles claim unless `--roles` is passed, which
-adds a simple JSON text `roles` column (no normalized RBAC tables). Choose the
-guard with `--guard session` (default), `--guard basic`, or `--guard file`
+The generated User model has no roles column; roles stay application-owned or
+come from a custom provider. Pass `--rbac` with `--auth` (requires a database)
+to opt into managed RBAC: a neutral `authz_rules` migration from
+`hex/policy/sql`, `app/provider/rbac.go` wiring `hex/auth/rbac/provider`,
+`[rbac]` settings in `config/auth.toml`, Option A RBAC `Authorizer` helpers,
+and `rbac assign/remove/grant/revoke/list` app CLI commands. Choose the guard
+with `--guard session` (default), `--guard basic`, or `--guard file`
 (HTTP Basic backed by a 0600 Argon2id `config/users.htpasswd`; `file` is the
 only guard allowed with `--db none`). Combined with `--frontend js|ts`,
 session auth also emits CSRF-wired layouts/forms (meta token, hidden `_csrf`
@@ -159,8 +163,8 @@ Options:
 `--queue` *string*
 :   queue backend: memory or none (default "none")
 
-`--roles`
-:   add a simple roles claim column to the generated User model (used with --auth)
+`--rbac`
+:   add managed RBAC to the auth scaffold (authz_rules migration, rbac provider, rbac CLI; used with --auth)
 
 `--styling` *string*
 :   frontend styling: tailwind (default "tailwind")
@@ -203,8 +207,8 @@ hex init myapp --github --yes
 # Frontend with Pug/Jade starter views
 hex init myapp --web --frontend ts --templating jade --yes
 
-# Session/password authentication (SQLite + web implied) with the optional roles claim
-hex init myapp --auth --roles --yes
+# Session/password authentication with managed RBAC (SQLite + web implied)
+hex init myapp --auth --rbac --yes
 
 # Auth with HTTP Basic backed by config/users.htpasswd (Argon2id)
 hex init myapp --auth --guard file --db none --yes
@@ -269,8 +273,7 @@ Emits app-owned auth code using the generator engine and markers:
 
 - `domain/user/user.go` — a safe `hex/model` User with `id`, unique `email`,
   `password_hash` (persisted but hidden from HTTP/Lua/CLI/JSON/YAML/TOML), and
-  readonly timestamps. `--roles` adds a simple JSON text `roles` claim column;
-  no normalized RBAC tables are generated.
+  readonly timestamps. There is no roles column; use `--rbac` for managed RBAC.
 - `app/provider/models.go` (or wiring into the existing catalog) registers the
   User with `model.WithoutDefaultActions()` so no automatic CRUD endpoints,
   MCP tools, Lua actions, or CLI model commands appear.
@@ -299,7 +302,8 @@ Emits app-owned auth code using the generator engine and markers:
   password-change, or reset UI.
 - `config/auth.toml` — the selected guard/provider (session, basic, or file)
   and throttle settings. Config sources are wired into
-  `app/provider/config.go`.
+  `app/provider/config.go`. With `--rbac` it also carries the `[rbac]`
+  (`auth.rbac`) enabled/dialect settings.
 - `app/command/user/create.go` — an app CLI `user create --email ...` command
   that reads the password from stdin / `--password-stdin` or a hidden prompt
   and hashes it with `hex/hash`. With the file guard it updates
@@ -307,12 +311,30 @@ Emits app-owned auth code using the generator engine and markers:
 - `config/users.htpasswd` (0600, Argon2id PHC) in `--guard file` mode, and
   mounts `myapp key generate` from `hex/crypt/provider` in `app/command/root.go`.
 
+With `--rbac`, managed RBAC is added on top of the same auth scaffold:
+
+- `database/migrations/<ts>_create_authz_rules.{up,down}.sql` from
+  `hex/policy/sql` (neutral `kind/subject/object/action/effect` schema; no
+  `casbin_rule`, `ptype`, `v0..v5`, or `user_roles`).
+- `app/provider/rbac.go` — `provider.RBAC()` wiring `hex/auth/rbac/provider`
+  into `app/boot.go` after the database and before `provider.Auth()`, so auth
+  guards receive RBAC-enriched `Principal.Roles` and request context carries
+  the RBAC service.
+- `config/auth.toml` gains `[rbac] enabled = true, dialect = ""`
+  (`auth.rbac.*`) and `app/provider/config.go` adds
+  `rbacprovider.Configs()`.
+- `app/provider/auth.go`'s `Authorizer` uses the Option A RBAC helpers
+  (`rbac.Named`, `rbac.Collection`, `rbac.Authorize`, `rbac.Require`) inside
+  typed `auth.Authorizer` abilities, keeping ownership checks in Go.
+- `app/command/rbac/root.go` — `rbac assign/remove/grant/revoke/list`
+  commands persisted through `authz_rules`, mounted in `app/command/root.go`.
+
 Flags:
 
 - `--guard session|basic|file` selects the auth guard (default `session`).
   `session` and `basic` require a configured database; `file` can run without
   one using the local file session store.
-- `--roles` adds the optional roles claim column.
+- `--rbac` adds managed RBAC (requires a configured database).
 - `--dialect sqlite|postgres` overrides the dialect detected from
   `config/database.toml`.
 
@@ -344,8 +366,8 @@ Options:
 `--guard` *string*
 :   auth guard: session, basic, or file (default "session")
 
-`--roles`
-:   add a simple roles claim column to the generated User model
+`--rbac`
+:   add managed RBAC (authz_rules migration, rbac provider, Authorizer helpers, rbac CLI)
 
 Examples:
 
@@ -353,8 +375,8 @@ Examples:
 # Add default session/password auth (SQLite detected from config/database.toml)
 hex make auth
 
-# Add auth with the optional simple roles claim column
-hex make auth --roles
+# Add auth with managed RBAC (authz_rules migration, rbac provider, rbac CLI)
+hex make auth --rbac
 
 # Use HTTP Basic backed by config/users.htpasswd (Argon2id)
 hex make auth --guard file

@@ -24,9 +24,13 @@ auth-safe `domain/user` model (hidden `password_hash`, default CRUD actions
 disabled), SQL user repository, `config/auth.toml`, session middleware and
 provider wiring, `/login`, `/logout`, and `/me` routes, an app `user create`
 CLI command, a `myapp key generate` mount, and `users`/`sessions` migrations.
-The generated User model has no roles claim unless `--roles` is passed, which
-adds a simple JSON text `roles` column (no normalized RBAC tables). Choose the
-guard with `--guard session` (default), `--guard basic`, or `--guard file`
+The generated User model has no roles column; roles stay application-owned or
+come from a custom provider. Pass `--rbac` with `--auth` (requires a database)
+to opt into managed RBAC: a neutral `authz_rules` migration from
+`hex/policy/sql`, `app/provider/rbac.go` wiring `hex/auth/rbac/provider`,
+`[rbac]` settings in `config/auth.toml`, Option A RBAC `Authorizer` helpers,
+and `rbac assign/remove/grant/revoke/list` app CLI commands. Choose the guard
+with `--guard session` (default), `--guard basic`, or `--guard file`
 (HTTP Basic backed by a 0600 Argon2id `config/users.htpasswd`; `file` is the
 only guard allowed with `--db none`). Combined with `--frontend js|ts`,
 session auth also emits CSRF-wired layouts/forms (meta token, hidden `_csrf`

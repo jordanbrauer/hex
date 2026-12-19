@@ -4,8 +4,7 @@ Emits app-owned auth code using the generator engine and markers:
 
 - `domain/user/user.go` — a safe `hex/model` User with `id`, unique `email`,
   `password_hash` (persisted but hidden from HTTP/Lua/CLI/JSON/YAML/TOML), and
-  readonly timestamps. `--roles` adds a simple JSON text `roles` claim column;
-  no normalized RBAC tables are generated.
+  readonly timestamps. There is no roles column; use `--rbac` for managed RBAC.
 - `app/provider/models.go` (or wiring into the existing catalog) registers the
   User with `model.WithoutDefaultActions()` so no automatic CRUD endpoints,
   MCP tools, Lua actions, or CLI model commands appear.
@@ -34,7 +33,8 @@ Emits app-owned auth code using the generator engine and markers:
   password-change, or reset UI.
 - `config/auth.toml` — the selected guard/provider (session, basic, or file)
   and throttle settings. Config sources are wired into
-  `app/provider/config.go`.
+  `app/provider/config.go`. With `--rbac` it also carries the `[rbac]`
+  (`auth.rbac`) enabled/dialect settings.
 - `app/command/user/create.go` — an app CLI `user create --email ...` command
   that reads the password from stdin / `--password-stdin` or a hidden prompt
   and hashes it with `hex/hash`. With the file guard it updates
@@ -42,12 +42,30 @@ Emits app-owned auth code using the generator engine and markers:
 - `config/users.htpasswd` (0600, Argon2id PHC) in `--guard file` mode, and
   mounts `myapp key generate` from `hex/crypt/provider` in `app/command/root.go`.
 
+With `--rbac`, managed RBAC is added on top of the same auth scaffold:
+
+- `database/migrations/<ts>_create_authz_rules.{up,down}.sql` from
+  `hex/policy/sql` (neutral `kind/subject/object/action/effect` schema; no
+  `casbin_rule`, `ptype`, `v0..v5`, or `user_roles`).
+- `app/provider/rbac.go` — `provider.RBAC()` wiring `hex/auth/rbac/provider`
+  into `app/boot.go` after the database and before `provider.Auth()`, so auth
+  guards receive RBAC-enriched `Principal.Roles` and request context carries
+  the RBAC service.
+- `config/auth.toml` gains `[rbac] enabled = true, dialect = ""`
+  (`auth.rbac.*`) and `app/provider/config.go` adds
+  `rbacprovider.Configs()`.
+- `app/provider/auth.go`'s `Authorizer` uses the Option A RBAC helpers
+  (`rbac.Named`, `rbac.Collection`, `rbac.Authorize`, `rbac.Require`) inside
+  typed `auth.Authorizer` abilities, keeping ownership checks in Go.
+- `app/command/rbac/root.go` — `rbac assign/remove/grant/revoke/list`
+  commands persisted through `authz_rules`, mounted in `app/command/root.go`.
+
 Flags:
 
 - `--guard session|basic|file` selects the auth guard (default `session`).
   `session` and `basic` require a configured database; `file` can run without
   one using the local file session store.
-- `--roles` adds the optional roles claim column.
+- `--rbac` adds managed RBAC (requires a configured database).
 - `--dialect sqlite|postgres` overrides the dialect detected from
   `config/database.toml`.
 

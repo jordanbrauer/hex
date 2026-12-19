@@ -27,6 +27,9 @@ var generatedAuthTest string
 //go:embed testdata/auth/generated_frontend_csrf_test.go
 var generatedFrontendCSRFTest string
 
+//go:embed testdata/auth/generated_rbac_test.go
+var generatedRBACTest string
+
 func runInitForAuth(t *testing.T, flags ...string) string {
 	t.Helper()
 
@@ -88,7 +91,7 @@ func TestMakeAuth_scaffoldsSafeSessionAuthAndWiresMarkers(t *testing.T) {
 		`Email`,
 		`validate:"required,email"`,
 	)
-	mustNotContain(t, "no roles by default", userSrc, "Roles string")
+	mustNotContain(t, "no roles by default", userSrc, "Roles string", `db:"roles"`)
 
 	modelsSrc := mustRead(t, project, "app/provider/models.go")
 	mustContain(t, "catalog", modelsSrc,
@@ -163,7 +166,40 @@ func TestMakeAuth_scaffoldsSafeSessionAuthAndWiresMarkers(t *testing.T) {
 		t.Errorf("auth scaffold generated app/repl scripts: %v", err)
 	}
 
+	assertNoRBACArtifacts(t, project, up[0])
+
 	assertGoFormatted(t, project)
+}
+
+func assertNoRBACArtifacts(t *testing.T, project, usersUp string) {
+	t.Helper()
+
+	for _, rel := range []string{
+		"app/provider/rbac.go",
+		"app/command/rbac/root.go",
+	} {
+		if _, err := os.Stat(filepath.Join(project, rel)); !os.IsNotExist(err) {
+			t.Errorf("default auth generated %s (err=%v)", rel, err)
+		}
+	}
+
+	if rbacMigrations, err := filepath.Glob(filepath.Join(project, "database/migrations/*_create_authz_rules.up.sql")); err != nil {
+		t.Fatalf("glob authz migrations: %v", err)
+	} else if len(rbacMigrations) != 0 {
+		t.Errorf("default auth generated authz_rules migration: %v", rbacMigrations)
+	}
+
+	for rel, unwanted := range map[string][]string{
+		"app/boot.go":                                   {"provider.RBAC(),"},
+		"app/command/root.go":                           {"rbac.Root(app),", "app/command/rbac", "hex/auth/rbac"},
+		"app/provider/config.go":                        {"rbacprovider.Configs(),", "hex/auth/rbac/provider"},
+		"config/auth.toml":                              {"[rbac]"},
+		"app/provider/auth.go":                          {"hex/auth/rbac", "rbac.Named", "rbac.Collection", "rbac.Authorize", "rbac.Require"},
+		"infrastructure/sqlite/user_auth_repository.go": {"hex/policy/sql", "auth/rbac"},
+		filepath.Join("database/migrations", usersUp):   {"roles", "user_roles"},
+	} {
+		mustNotContain(t, "no-RBAC scaffold "+rel, mustRead(t, project, rel), unwanted...)
+	}
 }
 
 func assertAuthFilesCreated(t *testing.T, project string, before map[string]string) {
@@ -189,42 +225,277 @@ func assertAuthFilesCreated(t *testing.T, project string, before map[string]stri
 	}
 }
 
-func TestMakeAuth_rolesAddsClaimColumnWithoutRBACTables(t *testing.T) {
-	project := runInitForAuth(t, "--web")
+func assertRBACWiring(t *testing.T, project, usersUp, authzUp string) {
+	t.Helper()
 
-	if _, err := runAuthCmd(t, "--roles"); err != nil {
-		t.Fatalf("make auth --roles: %v", err)
+	authConfig := mustRead(t, project, "config/auth.toml")
+	mustContain(t, "rbac config section", authConfig, "[rbac]", "enabled = true", `dialect = ""`)
+
+	rbacProvider := mustRead(t, project, "app/provider/rbac.go")
+	mustContain(t, "rbac provider wiring", rbacProvider,
+		"func RBAC()",
+		`"github.com/jordanbrauer/hex/auth/rbac/provider"`,
+		`Namespace: "auth.rbac"`,
+	)
+
+	authProvider := mustRead(t, project, "app/provider/auth.go")
+	mustContain(t, "rbac authorizer helpers", authProvider,
+		`"github.com/jordanbrauer/hex/auth/rbac"`,
+		"func Authorizer()",
+		"rbac.Named(\"users\", \"manage\")",
+		"rbac.Collection(\"users\", \"view\")",
+		"rbac.Authorize(ctx, principal, \"users\", \"view\")",
+		"rbac.Require(ctx, principal, \"users\", \"delete\")",
+		"principal.ID == u.ID",
+	)
+	mustNotContain(t, "rbac authorizer keeps typed spine", authProvider, "AnyRole(\"admin\")")
+
+	rbacCmd := mustRead(t, project, "app/command/rbac/root.go")
+	mustContain(t, "rbac CLI", rbacCmd,
+		"func Root(app *hex.App)",
+		`Use:   "assign <subject> <role>"`,
+		`Use:   "remove <subject> <role>"`,
+		`Use:   "grant <subject> <resource> <action>"`,
+		`Use:   "revoke <subject> <resource> <action>"`,
+		`Use:   "list <subject>"`,
+		"AssignRole",
+		"RemoveRole",
+		"Grant",
+		"Revoke",
+		"Roles",
+		"Permissions",
+		"provider.DefaultServiceBinding",
+	)
+
+	boot := mustRead(t, project, "app/boot.go")
+	mustContain(t, "boot rbac", boot,
+		"provider.Models(),",
+		"provider.Session(),",
+		"provider.Crypt(),",
+		"provider.RBAC(),",
+		"provider.Auth(),",
+		"provider.AuthRoutes(),",
+	)
+	if rbacAt, authAt := strings.Index(boot, "provider.RBAC(),"), strings.Index(boot, "provider.Auth(),"); rbacAt < 0 || authAt < 0 || rbacAt > authAt {
+		t.Errorf("boot must register provider.RBAC() before provider.Auth():\n%s", boot)
 	}
+	mustWireAbove(t, "app/boot.go", boot, "provider.Auth(),", "// hex:providers")
 
-	userSrc := mustRead(t, project, "domain/user/user.go")
-	mustContain(t, "roles field", userSrc,
-		`Roles        string`,
-		`httpx:"-" lua:"-" cli:"-" db:"roles" json:"-" yaml:"-" toml:"-"`,
+	configSrc := mustRead(t, project, "app/provider/config.go")
+	mustContain(t, "rbac config sources", configSrc,
+		"rbacprovider.Configs(),",
+		`rbacprovider "github.com/jordanbrauer/hex/auth/rbac/provider"`,
 	)
 
-	up := mustGlob(t, project, "database/migrations/*_create_users.up.sql")
-	mustContain(t, "roles migration", mustRead(t, project, filepath.Join("database/migrations", up[0])),
-		"roles TEXT NOT NULL DEFAULT '[]'",
+	root := mustRead(t, project, "app/command/root.go")
+	mustContain(t, "root rbac", root,
+		"rbac.Root(app),",
+		`"example.com/demo/app/command/rbac"`,
 	)
-
-	createCmd := mustRead(t, project, "app/command/user/create.go")
-	mustContain(t, "roles create flag", createCmd, `StringVar(&rolesFlag, "roles"`, "splitRoles")
+	mustWireAbove(t, "app/command/root.go", root, "rbac.Root(app),", "// hex:commands")
 
 	for _, rel := range []string{
 		"domain/user/user.go",
 		"infrastructure/sqlite/user_auth_repository.go",
 		"app/provider/auth.go",
+		"app/provider/rbac.go",
 		"app/controller/auth.go",
 		"config/auth.toml",
 		"app/command/user/root.go",
 		"app/command/user/create.go",
-		"app/provider/models.go",
-		filepath.Join("database/migrations", up[0]),
+		"app/command/rbac/root.go",
+		filepath.Join("database/migrations", usersUp),
+		filepath.Join("database/migrations", authzUp),
 	} {
-		if src := mustRead(t, project, rel); strings.Contains(src, "user_roles") {
-			t.Errorf("%s contains user_roles normalized RBAC schema", rel)
+		src := mustRead(t, project, rel)
+		mustNotContain(t, "no forbidden RBAC/roles artifacts in "+rel, src,
+			"user_roles", "casbin_rule", `db:"roles"`,
+		)
+	}
+
+}
+
+func TestMakeAuth_rbacScaffoldsManagedRBACAndWiresMarkers(t *testing.T) {
+	project := runInitForAuth(t, "--web")
+
+	out, err := runAuthCmd(t, "--rbac")
+	if err != nil {
+		t.Fatalf("make auth --rbac: %v", err)
+	}
+
+	mustContain(t, "rbac report", out,
+		"app/provider/rbac.go",
+		"app/command/rbac/root.go",
+		"create_authz_rules",
+		"registered auth and RBAC providers",
+	)
+
+	userSrc := mustRead(t, project, "domain/user/user.go")
+	mustNotContain(t, "no roles column", userSrc, "Roles string", "db:\"roles\"")
+
+	up := mustGlob(t, project, "database/migrations/*_create_users.up.sql")
+	mustNotContain(t, "no roles in users migration", mustRead(t, project, filepath.Join("database/migrations", up[0])), "roles")
+
+	authzUp := mustGlob(t, project, "database/migrations/*_create_authz_rules.up.sql")
+	authzDown := mustGlob(t, project, "database/migrations/*_create_authz_rules.down.sql")
+	if len(authzUp) != 1 || len(authzDown) != 1 {
+		t.Fatalf("authz_rules migrations = %v/%v, want one up/down pair", authzUp, authzDown)
+	}
+
+	authzUpSrc := mustRead(t, project, filepath.Join("database/migrations", authzUp[0]))
+	mustContain(t, "authz_rules migration", authzUpSrc,
+		"CREATE TABLE IF NOT EXISTS authz_rules",
+		"kind",
+		"subject",
+		"object",
+		"action",
+		"effect",
+	)
+	mustNotContain(t, "neutral authz schema", authzUpSrc, "casbin_rule", "ptype", " v0", "user_roles")
+	mustContain(t, "authz_rules down migration", mustRead(t, project, filepath.Join("database/migrations", authzDown[0])), "DROP TABLE IF EXISTS authz_rules")
+
+	assertRBACWiring(t, project, up[0], authzUp[0])
+
+	assertGoFormatted(t, project)
+}
+
+func TestMakeAuth_rbacForcedRerunIsIdempotent(t *testing.T) {
+	project := runInitForAuth(t, "--web")
+
+	if _, err := runAuthCmd(t, "--rbac"); err != nil {
+		t.Fatalf("first make auth --rbac: %v", err)
+	}
+
+	if _, err := runAuthCmd(t, "--rbac", "--force"); err != nil {
+		t.Fatalf("forced rbac rerun: %v", err)
+	}
+
+	for rel, lines := range map[string][]string{
+		"app/boot.go":            {"provider.RBAC(),", "provider.Auth(),", "provider.AuthRoutes(),"},
+		"app/command/root.go":    {"rbac.Root(app),", "user.Root(app),", "cryptprovider.KeyCommand(),"},
+		"app/provider/config.go": {"rbacprovider.Configs(),", `"github.com/jordanbrauer/hex/auth/rbac/provider"`},
+		"app/provider/auth.go":   {`"github.com/jordanbrauer/hex/auth/rbac"`},
+	} {
+		src := mustRead(t, project, rel)
+		for _, line := range lines {
+			if got := strings.Count(src, line); got != 1 {
+				t.Errorf("%s contains %d %q after forced rerun, want 1", rel, got, line)
+			}
 		}
 	}
+
+	if got := mustGlob(t, project, "database/migrations/*_create_authz_rules.up.sql"); len(got) != 1 {
+		t.Errorf("authz_rules up migrations after rerun = %v, want 1", got)
+	}
+
+	assertGoFormatted(t, project)
+}
+
+func TestMakeAuth_rbacUpgradesExistingAuthBeforeAuthProvider(t *testing.T) {
+	project := runInitForAuth(t, "--web")
+
+	if _, err := runAuthCmd(t); err != nil {
+		t.Fatalf("initial make auth: %v", err)
+	}
+
+	if _, err := runAuthCmd(t, "--rbac", "--force"); err != nil {
+		t.Fatalf("make auth --rbac --force: %v", err)
+	}
+
+	boot := mustRead(t, project, "app/boot.go")
+	for _, line := range []string{"provider.RBAC(),", "provider.Auth()", "provider.AuthRoutes(),"} {
+		if got := strings.Count(boot, line); got != 1 {
+			t.Errorf("boot contains %d %q after RBAC upgrade, want 1", got, line)
+		}
+	}
+
+	if rbacAt, authAt := strings.Index(boot, "provider.RBAC(),"), strings.Index(boot, "provider.Auth(),"); rbacAt < 0 || authAt < 0 || rbacAt > authAt {
+		t.Errorf("boot must place provider.RBAC() before provider.Auth():\n%s", boot)
+	}
+
+	configSrc := mustRead(t, project, "app/provider/config.go")
+	if got := strings.Count(configSrc, "rbacprovider.Configs(),"); got != 1 {
+		t.Errorf("config contains %d rbacprovider.Configs(), want 1", got)
+	}
+
+	root := mustRead(t, project, "app/command/root.go")
+	if got := strings.Count(root, "rbac.Root(app),"); got != 1 {
+		t.Errorf("root contains %d rbac.Root(app), want 1", got)
+	}
+
+	mustContain(t, "upgraded rbac config", mustRead(t, project, "config/auth.toml"), "[rbac]", "enabled = true")
+	mustContain(t, "upgraded rbac authorizer", mustRead(t, project, "app/provider/auth.go"), "rbac.Named", "rbac.Collection", "rbac.Authorize")
+
+	if got := mustGlob(t, project, "database/migrations/*_create_authz_rules.up.sql"); len(got) != 1 {
+		t.Errorf("authz_rules migrations = %v, want 1", got)
+	}
+
+	if got := mustGlob(t, project, "database/migrations/*_create_users.up.sql"); len(got) != 1 {
+		t.Errorf("users migrations = %v, want 1", got)
+	}
+
+	assertGoFormatted(t, project)
+}
+
+func TestMakeAuth_rbacDryRunPreflightAndDatabaseRequirement(t *testing.T) {
+	t.Run("dry run reports rbac and leaves tree untouched", func(t *testing.T) {
+		project := runInitForAuth(t, "--web")
+		before := tree(t, project)
+
+		out, err := runAuthCmd(t, "--rbac", "--dry-run")
+		if err != nil {
+			t.Fatalf("rbac dry-run: %v", err)
+		}
+
+		assertTreeUnchanged(t, project, before)
+		mustContain(t, "rbac dry-run", out,
+			"app/provider/rbac.go",
+			"app/command/rbac/root.go",
+			"create_authz_rules",
+			"would wire",
+		)
+	})
+
+	t.Run("missing marker fails before writing", func(t *testing.T) {
+		project := runInitForAuth(t, "--web")
+		rootPath := filepath.Join(project, "app", "command", "root.go")
+		root := strings.ReplaceAll(mustRead(t, project, "app/command/root.go"), "// hex:commands", "")
+		if err := os.WriteFile(rootPath, []byte(root), 0o600); err != nil {
+			t.Fatalf("write root: %v", err)
+		}
+
+		before := tree(t, project)
+		_, err := runAuthCmd(t, "--rbac")
+		if err == nil || !strings.Contains(err.Error(), "hex:commands") {
+			t.Fatalf("make auth --rbac without commands marker = %v, want hex:commands error", err)
+		}
+
+		assertTreeUnchanged(t, project, before)
+	})
+
+	t.Run("requires a database", func(t *testing.T) {
+		project := runInitForAuth(t, "--web", "--db", "none")
+		before := tree(t, project)
+
+		_, err := runAuthCmd(t, "--guard", "file", "--rbac")
+		if err == nil || !strings.Contains(err.Error(), "database") {
+			t.Fatalf("make auth --rbac without database = %v, want database error", err)
+		}
+
+		assertTreeUnchanged(t, project, before)
+	})
+
+	t.Run("roles flag removed", func(t *testing.T) {
+		project := runInitForAuth(t, "--web")
+		before := tree(t, project)
+
+		_, err := runAuthCmd(t, "--roles")
+		if err == nil || !strings.Contains(err.Error(), "unknown flag") {
+			t.Fatalf("make auth --roles = %v, want unknown flag error", err)
+		}
+
+		assertTreeUnchanged(t, project, before)
+	})
 }
 
 func TestMakeAuth_fileGuardWithoutDatabase(t *testing.T) {
@@ -434,10 +705,10 @@ func TestMakeAuth_forcedRerunIsIdempotentAndKeepsMigrations(t *testing.T) {
 
 func TestMakeAuth_generatedAppsCompileBootAndRunFlows(t *testing.T) {
 	variants := []struct {
-		name       string
-		scaffold   func(*testing.T) string
-		extraUsers [][]string
-		frontend   bool
+		name     string
+		scaffold func(*testing.T) string
+		frontend bool
+		rbac     bool
 	}{
 		{
 			name:     "session init auth",
@@ -456,13 +727,18 @@ func TestMakeAuth_generatedAppsCompileBootAndRunFlows(t *testing.T) {
 			frontend: true,
 		},
 		{
-			name:       "session roles",
-			scaffold:   func(t *testing.T) string { return runInitForAuth(t, "--auth", "--roles") },
-			extraUsers: [][]string{{"--email", "admin@example.com", "--roles", "admin"}},
+			name:     "session auth rbac",
+			scaffold: func(t *testing.T) string { return runInitForAuth(t, "--auth", "--rbac") },
+			rbac:     true,
 		},
 		{
 			name:     "file guard no database",
 			scaffold: func(t *testing.T) string { return runInitForAuth(t, "--auth", "--guard", "file", "--db", "none") },
+		},
+		{
+			name:     "file guard rbac with database",
+			scaffold: func(t *testing.T) string { return runInitForAuth(t, "--auth", "--rbac", "--guard", "file") },
+			rbac:     true,
 		},
 		{
 			name: "basic guard via make auth",
@@ -474,6 +750,18 @@ func TestMakeAuth_generatedAppsCompileBootAndRunFlows(t *testing.T) {
 
 				return project
 			},
+		},
+		{
+			name: "basic guard rbac via make auth",
+			scaffold: func(t *testing.T) string {
+				project := runInitForAuth(t, "--web")
+				if _, err := runAuthCmd(t, "--guard", "basic", "--rbac"); err != nil {
+					t.Fatalf("make auth --guard basic --rbac: %v", err)
+				}
+
+				return project
+			},
+			rbac: true,
 		},
 	}
 
@@ -488,16 +776,14 @@ func TestMakeAuth_generatedAppsCompileBootAndRunFlows(t *testing.T) {
 
 			createUserWithCLI(t, project, "alice@example.com", "secret123")
 
-			for _, extra := range variant.extraUsers {
-				args := append([]string{"user", "create"}, extra...)
-				createUserWithCLIArgs(t, project, "secret123", args...)
-			}
-
 			extra := map[string]string{
 				"app/generated_auth_test.go": generatedAuthTest,
 			}
 			if variant.frontend {
 				extra["app/generated_frontend_csrf_test.go"] = generatedFrontendCSRFTest
+			}
+			if variant.rbac {
+				extra["app/generated_rbac_test.go"] = generatedRBACTest
 			}
 
 			writeFiles(t, project, extra)

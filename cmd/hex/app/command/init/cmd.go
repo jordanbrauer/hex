@@ -82,7 +82,7 @@ type initConfig struct {
 	// login/logout/me routes, and the app user create CLI.
 	Auth      bool
 	AuthGuard string // "session" | "basic" | "file"
-	AuthRoles bool   // optional simple roles claim column
+	AuthRBAC  bool   // optional managed RBAC scaffold
 
 	// Developer tooling. On by default; pass the matching --no-x style
 	// flag (e.g. --editorconfig=false) to opt out.
@@ -298,7 +298,7 @@ func bindInitFlags(cmd *cobra.Command, f *resolveFlags, flags *generator.Flags) 
 	cmd.Flags().StringVar(&f.testing, "testing", "vitest", "frontend testing: vitest")
 	cmd.Flags().BoolVar(&f.auth, "auth", false, "scaffold authentication (auth-safe User model, session login/logout/me, user create CLI)")
 	cmd.Flags().StringVar(&f.authGuard, "guard", "session", "auth guard: session, basic, or file (used with --auth)")
-	cmd.Flags().BoolVar(&f.authRoles, "roles", false, "add a simple roles claim column to the generated User model (used with --auth)")
+	cmd.Flags().BoolVar(&f.authRBAC, "rbac", false, "add managed RBAC to the auth scaffold (authz_rules migration, rbac provider, rbac CLI; used with --auth)")
 	cmd.Flags().BoolVar(&f.editorconfig, "editorconfig", true, "scaffold an .editorconfig")
 	cmd.Flags().BoolVar(&f.lint, "lint", true, "scaffold a .golangci.yml lint config")
 	cmd.Flags().BoolVar(&f.goreleaser, "goreleaser", true, "scaffold a .goreleaser.yaml release config")
@@ -328,7 +328,7 @@ type resolveFlags struct {
 	testing       string
 	auth          bool
 	authGuard     string
-	authRoles     bool
+	authRBAC      bool
 	editorconfig  bool
 	lint          bool
 	goreleaser    bool
@@ -358,7 +358,7 @@ func resolveInitConfig(args []string, f resolveFlags) (initConfig, error) {
 		Testing:       f.testing,
 		Auth:          f.auth,
 		AuthGuard:     f.authGuard,
-		AuthRoles:     f.authRoles,
+		AuthRBAC:      f.authRBAC,
 		Editorconfig:  f.editorconfig,
 		Lint:          f.lint,
 		Goreleaser:    f.goreleaser,
@@ -715,8 +715,8 @@ func (c initConfig) validate() error {
 		return fmt.Errorf("unknown --guard value %q (want session, basic, or file)", c.AuthGuard)
 	}
 
-	if c.AuthRoles && !c.Auth {
-		return errors.New("--roles requires --auth")
+	if c.AuthRBAC && !c.Auth {
+		return errors.New("--rbac requires --auth")
 	}
 
 	if !c.Auth && c.AuthGuard != "" && c.AuthGuard != "session" {
@@ -725,6 +725,10 @@ func (c initConfig) validate() error {
 
 	if c.Auth && c.AuthGuard != "file" && !c.HasDatabase() {
 		return fmt.Errorf("--auth with --guard %s requires a database (use --db sqlite, --db postgres, or --guard file)", c.AuthGuard)
+	}
+
+	if c.Auth && c.AuthRBAC && !c.HasDatabase() {
+		return errors.New("--auth --rbac requires a database for the authz_rules table (use --db sqlite or --db postgres)")
 	}
 
 	return nil
@@ -876,7 +880,7 @@ func scaffoldAuth(ctx context.Context, svc *generator.Service, cfg initConfig, o
 		Dialect:     cfg.Dialect,
 		HasDatabase: cfg.HasDatabase(),
 		Guard:       guard,
-		Roles:       cfg.AuthRoles,
+		RBAC:        cfg.AuthRBAC,
 		Init:        true,
 		Generator:   opts,
 	})

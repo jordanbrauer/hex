@@ -648,9 +648,13 @@ Guard selection:
 | `--guard basic` | Stateless HTTP Basic over the generated SQL user repository. Requires a database. |
 | `--guard file` | HTTP Basic backed by `config/users.htpasswd` (generated 0600 with an Argon2id entry; the generator prints the one-time password). Works without a database, using the local file session store. `user create` appends Argon2id entries to the htpasswd file. |
 
-`--roles` adds a simple JSON text `roles` column on `User` only; no
-`user_roles` normalized tables are generated. Default auth carries no roles
-column. The optional future RBAC/Casbin adapter remains separate.
+Default auth carries no roles column and generates no `user_roles` table.
+`hex init --auth --rbac` / `hex make auth --rbac` (requires a database) opts
+into managed RBAC: a neutral `authz_rules` migration from `hex/policy/sql`,
+`app/provider/rbac.go` wiring `hex/auth/rbac/provider` before `provider.Auth()`,
+`[rbac]` settings (`auth.rbac.enabled`/`dialect`) in `config/auth.toml`,
+Option A RBAC `Authorizer` helpers, and `myapp rbac
+assign/remove/grant/revoke/list` commands persisted through `authz_rules`.
 
 Run the generated app:
 

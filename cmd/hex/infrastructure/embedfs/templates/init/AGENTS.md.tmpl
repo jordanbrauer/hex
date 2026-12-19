@@ -23,7 +23,7 @@ app — the parts that are easy to get wrong. Preview any generator with
 - `hex make migration <name>` — a timestamped SQL migration pair
 - `hex make adapter <domain>` — a SQL adapter implementing a domain repository
 {{- end}}
-- `hex make auth` — generated User model, SQL auth repository, `/login`/`/logout`/`/me` behind session load → optional auth guard → CSRF → route guards, `user create`, `myapp key generate`, and (with a frontend) CSRF meta/hidden-field/JS snippets (flags: `--guard session|basic|file`, `--roles`)
+- `hex make auth` — generated User model, SQL auth repository, `/login`/`/logout`/`/me` behind session load → optional auth guard → CSRF → route guards, `user create`, `myapp key generate`, and (with a frontend) CSRF meta/hidden-field/JS snippets (flags: `--guard session|basic|file`, `--rbac` managed RBAC)
 - `hex make command <name>` — a Cobra command, wired into `app/command/root.go`
 {{- if .Web}}
 - `hex make controller <name>` — an HTTP controller, wired into `app/provider/routes.go`
