@@ -30,14 +30,9 @@ type UserAuthRepository struct {
 // NewUserAuthRepository wires a UserAuthRepository to db for the configured
 // database driver.
 func NewUserAuthRepository(db *sql.DB) *UserAuthRepository {
-	dialect := "sqlite3"
-	if config.String("database.driver") == "postgres" {
-		dialect = "postgres"
-	}
-
 	return &UserAuthRepository{
 		db: db,
-		qb: goqu.Dialect(dialect),
+		qb: goqu.Dialect(config.String("database.driver")),
 	}
 }
 

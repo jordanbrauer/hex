@@ -28,7 +28,7 @@ func TestMakeAdapter_defaultsToSQLite(t *testing.T) {
 		"type UserRepository struct",
 		`"example.com/demo/domain/user"`,
 		"var _ user.Repository = (*UserRepository)(nil)",
-		`config.String("database.driver")`,
+		`goqu.Dialect(config.String("database.driver"))`,
 	)
 }
 

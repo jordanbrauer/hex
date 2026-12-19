@@ -23,14 +23,9 @@ type {{.DomainType}}Repository struct {
 // New{{.DomainType}}Repository wires a {{.DomainType}}Repository to db for the
 // configured database driver.
 func New{{.DomainType}}Repository(db *sql.DB) *{{.DomainType}}Repository {
-	dialect := "sqlite3"
-	if config.String("database.driver") == "postgres" {
-		dialect = "postgres"
-	}
-
 	return &{{.DomainType}}Repository{
 		db: db,
-		qb: goqu.Dialect(dialect),
+		qb: goqu.Dialect(config.String("database.driver")),
 	}
 }
 

@@ -184,7 +184,7 @@ func assertWidgetAdapter(t *testing.T, dir string) {
 		"func NewWidgetRepository(db *sql.DB) *WidgetRepository",
 		`"example.com/demo/domain/widget"`,
 		"var _ widget.Repository = (*WidgetRepository)(nil)",
-		`config.String("database.driver")`,
+		`goqu.Dialect(config.String("database.driver"))`,
 		`r.qb.From("widgets").Select("id", "name", "price_cents", "bio", "created_at", "updated_at")`,
 		`r.qb.Insert("widgets")`,
 		"Prepared(true)",
@@ -323,7 +323,7 @@ func TestMakeModel_namingInflectionAndTableOverride(t *testing.T) {
 		adapterSrc := mustRead(t, dir, "infrastructure/postgres/blogpost_repository.go")
 		mustContain(t, "postgres adapter", adapterSrc,
 			"package postgres",
-			`config.String("database.driver")`,
+			`goqu.Dialect(config.String("database.driver"))`,
 			`r.qb.From("articles").Select("id", "title", "created_at", "updated_at")`,
 			`r.qb.Insert("articles")`,
 			`r.qb.Update("articles")`,
