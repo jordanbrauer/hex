@@ -2,10 +2,9 @@
 // connection supplied by hex/db or hex/db/provider.
 //
 // Sessions are stored in a "sessions" table keyed by the SHA-256 hash of the
-// session ID, so raw bearer IDs never reach the database. Queries are written
-// for SQLite and Postgres and rebound automatically for each dialect's
-// placeholder syntax. Timestamps are stored as Unix nanoseconds in BIGINT
-// columns for portability.
+// session ID, so raw bearer IDs never reach the database. Queries are built
+// with goqu using the SQLite/Postgres dialect selected by the store.
+// Timestamps are stored as Unix nanoseconds in BIGINT columns for portability.
 //
 // The package ships embedded up/down SQL migration files for both dialects.
 // Call MigrationSQL to emit them from a generated application migration, or
@@ -23,10 +22,13 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/doug-martin/goqu/v9"
+	// Register goqu's SQLite and Postgres query dialects.
+	_ "github.com/doug-martin/goqu/v9/dialect/postgres"
+	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
 	"github.com/jordanbrauer/hex/session"
 )
 
@@ -51,16 +53,15 @@ var migrationsFS embed.FS
 
 // Options configures a SQL Store.
 type Options struct {
-	// Dialect selects the SQL placeholder syntax. Empty defaults to SQLite.
-	// "sqlite3", "postgresql", and "pgx" are accepted aliases.
+	// Dialect selects the goqu SQL dialect. Empty defaults to SQLite.
 	Dialect Dialect
 }
 
 // Store is a database-backed implementation of session.Store. It is safe for
 // concurrent use and never owns or closes the supplied *sql.DB.
 type Store struct {
-	db      *sql.DB
-	dialect Dialect
+	db *sql.DB
+	qb goqu.DialectWrapper
 }
 
 // ParseDialect normalizes a configured driver or dialect name into a supported
@@ -68,9 +69,9 @@ type Store struct {
 // session.ErrInvalidConfig.
 func ParseDialect(raw string) (Dialect, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", "sqlite", "sqlite3":
+	case "", "sqlite":
 		return SQLite, nil
-	case "postgres", "postgresql", "pgx":
+	case "postgres":
 		return Postgres, nil
 	default:
 		return "", session.ErrInvalidConfig.With("field", "sql.dialect")
@@ -89,7 +90,18 @@ func New(db *sql.DB, opts Options) (*Store, error) {
 		return nil, err
 	}
 
-	return &Store{db: db, dialect: dialect}, nil
+	return &Store{
+		db: db,
+		qb: goqu.Dialect(goquDialect(dialect)),
+	}, nil
+}
+
+func goquDialect(dialect Dialect) string {
+	if dialect == Postgres {
+		return "postgres"
+	}
+
+	return "sqlite3"
 }
 
 // Create inserts a new session record. An existing ID returns
@@ -102,7 +114,16 @@ func (s *Store) Create(ctx context.Context, record session.Record) error {
 
 	var exists int
 
-	err = s.db.QueryRowContext(ctx, s.bind("SELECT 1 FROM sessions WHERE id_hash = ?"), hash).Scan(&exists)
+	checkSQL, checkArgs, err := s.qb.From("sessions").
+		Select(goqu.V(1)).
+		Where(goqu.Ex{"id_hash": hash}).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return storeErr("build check create", err)
+	}
+
+	err = s.db.QueryRowContext(ctx, checkSQL, checkArgs...).Scan(&exists)
 	switch {
 	case err == nil:
 		return session.ErrExists
@@ -110,16 +131,22 @@ func (s *Store) Create(ctx context.Context, record session.Record) error {
 		return storeErr("check create", err)
 	}
 
-	_, err = s.db.ExecContext(
-		ctx,
-		s.bind("INSERT INTO sessions (id_hash, data, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)"),
-		hash,
-		record.Data,
-		encodeTime(record.CreatedAt),
-		encodeTime(record.LastSeenAt),
-		encodeTime(record.ExpiresAt),
-	)
+	insertSQL, insertArgs, err := s.qb.Insert("sessions").
+		Cols("id_hash", "data", "created_at", "last_seen_at", "expires_at").
+		Vals([]any{
+			hash,
+			record.Data,
+			encodeTime(record.CreatedAt),
+			encodeTime(record.LastSeenAt),
+			encodeTime(record.ExpiresAt),
+		}).
+		Prepared(true).
+		ToSQL()
 	if err != nil {
+		return storeErr("build create", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, insertSQL, insertArgs...); err != nil {
 		if isUniqueViolation(err) {
 			return session.ErrExists
 		}
@@ -145,11 +172,16 @@ func (s *Store) Load(ctx context.Context, id string) (session.Record, error) {
 		expiresAt  int64
 	)
 
-	err = s.db.QueryRowContext(
-		ctx,
-		s.bind("SELECT data, created_at, last_seen_at, expires_at FROM sessions WHERE id_hash = ?"),
-		hash,
-	).Scan(&data, &createdAt, &lastSeenAt, &expiresAt)
+	loadSQL, loadArgs, err := s.qb.From("sessions").
+		Select("data", "created_at", "last_seen_at", "expires_at").
+		Where(goqu.Ex{"id_hash": hash}).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return session.Record{}, storeErr("build load", err)
+	}
+
+	err = s.db.QueryRowContext(ctx, loadSQL, loadArgs...).Scan(&data, &createdAt, &lastSeenAt, &expiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return session.Record{}, session.ErrNotFound
 	}
@@ -175,15 +207,21 @@ func (s *Store) Save(ctx context.Context, record session.Record) error {
 		return err
 	}
 
-	result, err := s.db.ExecContext(
-		ctx,
-		s.bind("UPDATE sessions SET data = ?, created_at = ?, last_seen_at = ?, expires_at = ? WHERE id_hash = ?"),
-		record.Data,
-		encodeTime(record.CreatedAt),
-		encodeTime(record.LastSeenAt),
-		encodeTime(record.ExpiresAt),
-		hash,
-	)
+	updateSQL, updateArgs, err := s.qb.Update("sessions").
+		Set(goqu.Record{
+			"data":         record.Data,
+			"created_at":   encodeTime(record.CreatedAt),
+			"last_seen_at": encodeTime(record.LastSeenAt),
+			"expires_at":   encodeTime(record.ExpiresAt),
+		}).
+		Where(goqu.Ex{"id_hash": hash}).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return storeErr("build save", err)
+	}
+
+	result, err := s.db.ExecContext(ctx, updateSQL, updateArgs...)
 	if err != nil {
 		return storeErr("save", err)
 	}
@@ -207,7 +245,15 @@ func (s *Store) Destroy(ctx context.Context, id string) error {
 		return err
 	}
 
-	if _, err := s.db.ExecContext(ctx, s.bind("DELETE FROM sessions WHERE id_hash = ?"), hash); err != nil {
+	deleteSQL, deleteArgs, err := s.qb.Delete("sessions").
+		Where(goqu.Ex{"id_hash": hash}).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return storeErr("build destroy", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, deleteSQL, deleteArgs...); err != nil {
 		return storeErr("destroy", err)
 	}
 
@@ -223,22 +269,29 @@ func (s *Store) GC(ctx context.Context, now time.Time, idleTimeout time.Duration
 		err    error
 	)
 
+	expired := goqu.And(
+		goqu.C("expires_at").Gt(0),
+		goqu.C("expires_at").Lte(nowNs),
+	)
+
+	ds := s.qb.Delete("sessions")
 	if idleTimeout > 0 {
 		idleBefore := encodeTime(now.Add(-idleTimeout))
-		result, err = s.db.ExecContext(
-			ctx,
-			s.bind("DELETE FROM sessions WHERE (expires_at > 0 AND expires_at <= ?) OR (last_seen_at > 0 AND last_seen_at <= ?)"),
-			nowNs,
-			idleBefore,
+		idle := goqu.And(
+			goqu.C("last_seen_at").Gt(0),
+			goqu.C("last_seen_at").Lte(idleBefore),
 		)
+		ds = ds.Where(goqu.Or(expired, idle))
 	} else {
-		result, err = s.db.ExecContext(
-			ctx,
-			s.bind("DELETE FROM sessions WHERE expires_at > 0 AND expires_at <= ?"),
-			nowNs,
-		)
+		ds = ds.Where(expired)
 	}
 
+	gcSQL, gcArgs, err := ds.Prepared(true).ToSQL()
+	if err != nil {
+		return 0, storeErr("build gc", err)
+	}
+
+	result, err = s.db.ExecContext(ctx, gcSQL, gcArgs...)
 	if err != nil {
 		return 0, storeErr("gc", err)
 	}
@@ -296,32 +349,6 @@ func Migrate(ctx context.Context, db *sql.DB, dialect Dialect) error {
 	}
 
 	return nil
-}
-
-func (s *Store) bind(query string) string {
-	if s.dialect != Postgres {
-		return query
-	}
-
-	var out strings.Builder
-
-	out.Grow(len(query) + 8)
-
-	index := 0
-
-	for i := 0; i < len(query); i++ {
-		if query[i] == '?' {
-			index++
-			out.WriteByte('$')
-			out.WriteString(strconv.Itoa(index))
-
-			continue
-		}
-
-		out.WriteByte(query[i])
-	}
-
-	return out.String()
 }
 
 func hashID(id string) (string, error) {

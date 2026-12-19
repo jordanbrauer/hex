@@ -175,8 +175,8 @@ manager, err := session.New(store, session.Options{})
 
 `hex/session/sql` stores sessions in a `sessions` table over a `*sql.DB`
 opened by `hex/db` or bound by `hex/db/provider`. It supports SQLite and
-Postgres with dialect-aware placeholders (`?` or `$1`) and stores timestamps
-as Unix nanoseconds in `BIGINT` columns.
+Postgres using goqu dialect queries and stores timestamps as Unix nanoseconds
+in `BIGINT` columns.
 
 ```sql
 CREATE TABLE IF NOT EXISTS sessions (
@@ -196,7 +196,7 @@ The package embeds raw up/down SQL migration files per dialect:
 | Symbol | Signature | Notes |
 |---|---|---|
 | `New` | `func New(db *sql.DB, opts Options) (*Store, error)` | `Options.Dialect` defaults to SQLite. Performs no I/O; migrate first. |
-| `ParseDialect` | `func ParseDialect(raw string) (Dialect, error)` | Accepts `sqlite`, `sqlite3`, `postgres`, `postgresql`, `pgx`; empty defaults to SQLite. |
+| `ParseDialect` | `func ParseDialect(raw string) (Dialect, error)` | Accepts `sqlite` and `postgres`; empty defaults to SQLite. |
 | `MigrationSQL` | `func MigrationSQL(dialect Dialect) (up, down string, err error)` | Returns the embedded raw migration pair for app-owned migrations. |
 | `Migrate` | `func Migrate(ctx context.Context, db *sql.DB, dialect Dialect) error` | Executes the idempotent up migration directly (tests and tooling). |
 

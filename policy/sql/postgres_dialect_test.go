@@ -214,7 +214,7 @@ func TestStore_postgresDialectBindsEveryAdapterQuery(t *testing.T) {
 
 	execs := rec.snapshotExecs()
 	assertQuery(execs[len(execs)-1],
-		[]string{"INSERT INTO authz_rules", "VALUES ($1, $2, $3, $4, $5)"},
+		[]string{"INSERT INTO", "authz_rules", "VALUES ($1, $2, $3, $4, $5)"},
 		"grant", "alice", "/data", "read", "allow")
 
 	if err := store.AddPolicy("g", "g", []string{"alice", "admin"}); err != nil {
@@ -223,7 +223,7 @@ func TestStore_postgresDialectBindsEveryAdapterQuery(t *testing.T) {
 
 	execs = rec.snapshotExecs()
 	assertQuery(execs[len(execs)-1],
-		[]string{"INSERT INTO authz_rules", "VALUES ($1, $2, $3, $4, $5)"},
+		[]string{"INSERT INTO", "authz_rules", "VALUES ($1, $2, $3, $4, $5)"},
 		"role", "alice", "admin", "", "")
 
 	if err := store.RemovePolicy("p", "p", []string{"alice", "/data", "read"}); err != nil {
@@ -232,8 +232,8 @@ func TestStore_postgresDialectBindsEveryAdapterQuery(t *testing.T) {
 
 	execs = rec.snapshotExecs()
 	assertQuery(execs[len(execs)-1],
-		[]string{"DELETE FROM authz_rules", "WHERE kind = $1 AND subject = $2 AND object = $3 AND action = $4 AND effect = $5"},
-		"grant", "alice", "/data", "read", "allow")
+		[]string{"DELETE FROM", "authz_rules", `"action" = $1`, `"effect" = $2`, `"kind" = $3`, `"object" = $4`, `"subject" = $5`},
+		"read", "allow", "grant", "/data", "alice")
 
 	if err := store.RemoveFilteredPolicy("p", "p", 1, "/data", "read"); err != nil {
 		t.Fatalf("RemoveFilteredPolicy grant: %v", err)
@@ -241,7 +241,7 @@ func TestStore_postgresDialectBindsEveryAdapterQuery(t *testing.T) {
 
 	execs = rec.snapshotExecs()
 	assertQuery(execs[len(execs)-1],
-		[]string{"DELETE FROM authz_rules", "WHERE kind = $1 AND object = $2 AND action = $3"},
+		[]string{"DELETE FROM", "authz_rules", `"kind" = $1`, `"object" = $2`, `"action" = $3`},
 		"grant", "/data", "read")
 
 	if err := store.RemoveFilteredPolicy("g", "g", 0, "alice"); err != nil {
@@ -250,7 +250,7 @@ func TestStore_postgresDialectBindsEveryAdapterQuery(t *testing.T) {
 
 	execs = rec.snapshotExecs()
 	assertQuery(execs[len(execs)-1],
-		[]string{"DELETE FROM authz_rules", "WHERE kind = $1 AND subject = $2"},
+		[]string{"DELETE FROM", "authz_rules", `"kind" = $1`, `"subject" = $2`},
 		"role", "alice")
 
 	if _, err := store.List(ctx, policysql.Filter{Kind: policysql.KindGrant, Subject: "alice"}); err != nil {
@@ -259,7 +259,7 @@ func TestStore_postgresDialectBindsEveryAdapterQuery(t *testing.T) {
 
 	queries := rec.snapshotQueries()
 	assertQuery(queries[len(queries)-1],
-		[]string{"SELECT kind, subject, object, action, effect FROM authz_rules", "WHERE kind = $1 AND subject = $2"},
+		[]string{"SELECT", "authz_rules", `"kind" = $1`, `"subject" = $2`},
 		"grant", "alice")
 
 	if _, err := store.List(ctx, policysql.Filter{Object: "/data", Action: "read", Effect: "deny"}); err != nil {
@@ -268,8 +268,8 @@ func TestStore_postgresDialectBindsEveryAdapterQuery(t *testing.T) {
 
 	queries = rec.snapshotQueries()
 	assertQuery(queries[len(queries)-1],
-		[]string{"WHERE object = $1 AND action = $2 AND effect = $3"},
-		"/data", "read", "deny")
+		[]string{"WHERE", `"action" = $1`, `"effect" = $2`, `"object" = $3`},
+		"read", "deny", "/data")
 
 	enf, err := policy.NewFromString(readModel(t, "effect_model.conf"), policy.NewMemoryAdapterWithPolicies([][]string{
 		{"p", "alice", "*", "read", "allow"},
@@ -296,7 +296,7 @@ func TestStore_postgresDialectBindsEveryAdapterQuery(t *testing.T) {
 	var deletes int
 
 	for _, call := range execs {
-		if strings.HasPrefix(call.query, "DELETE FROM authz_rules") {
+		if strings.Contains(call.query, "DELETE FROM") && strings.Contains(call.query, "authz_rules") {
 			deletes++
 		}
 
@@ -304,7 +304,7 @@ func TestStore_postgresDialectBindsEveryAdapterQuery(t *testing.T) {
 			t.Errorf("SavePolicy query retains ? placeholder: %q", call.query)
 		}
 
-		if strings.HasPrefix(call.query, "INSERT INTO authz_rules") {
+		if strings.HasPrefix(call.query, "INSERT INTO") && strings.Contains(call.query, "authz_rules") {
 			inserts = append(inserts, call)
 		}
 	}

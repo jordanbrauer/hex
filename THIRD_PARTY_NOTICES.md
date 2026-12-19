@@ -42,6 +42,7 @@ wrapping it. Notable direct dependencies include (non-exhaustive):
 - [`yuin/goldmark`](https://github.com/yuin/goldmark) — MIT
 - [`jordanbrauer/jade`](https://github.com/jordanbrauer/jade) v0.2.0 — MIT (maintained Pug/Jade compiler fork of Joker/jade)
 - [`casbin/casbin`](https://github.com/casbin/casbin) — Apache-2.0
+- [`doug-martin/goqu`](https://github.com/doug-martin/goqu) v9 — MIT
 - [`leonelquinteros/gotext`](https://github.com/leonelquinteros/gotext) — MIT
 - [`thomaspoignant/go-feature-flag`](https://github.com/thomaspoignant/go-feature-flag) — MIT
 - [`alitto/pond`](https://github.com/alitto/pond) — Apache-2.0

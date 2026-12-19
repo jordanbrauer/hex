@@ -168,9 +168,9 @@ func detectProject(root string) (dialect string, hasDB bool, err error) {
 	if data, readErr := os.ReadFile(filepath.Join(root, "config", "database.toml")); readErr == nil { //nolint:gosec // G304: path is inside the project being scaffolded
 		if driver := parseTOMLString(data, "driver"); driver != "" {
 			switch driver {
-			case "sqlite", "sqlite3":
+			case "sqlite":
 				return "sqlite", true, nil
-			case "postgres", "postgresql", "pgx":
+			case "postgres":
 				return "postgres", true, nil
 			}
 		}

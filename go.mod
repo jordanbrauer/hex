@@ -21,6 +21,7 @@ require (
 	github.com/chromedp/chromedp v0.24.8
 	github.com/cucumber/gherkin/go/v33 v33.0.0
 	github.com/cucumber/messages/go/v28 v28.0.0
+	github.com/doug-martin/goqu/v9 v9.27.1
 	github.com/go-bdd/gobdd v1.1.4
 	github.com/goforj/godump v1.9.1
 	github.com/golang-migrate/migrate/v4 v4.19.1
@@ -30,7 +31,7 @@ require (
 	github.com/jordanbrauer/jade v0.2.0
 	github.com/labstack/echo/v5 v5.5.0
 	github.com/leonelquinteros/gotext v1.7.2
-	github.com/lib/pq v1.10.9
+	github.com/lib/pq v1.12.3
 	github.com/mark3labs/mcp-go v1.7.0
 	github.com/mattn/go-isatty v0.0.22
 	github.com/mattn/go-runewidth v0.0.20
@@ -157,7 +158,7 @@ require (
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
-	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/exp v0.0.0-20240719175910-8a7402abbf56 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

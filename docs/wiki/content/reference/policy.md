@@ -167,9 +167,10 @@ you.
 
 ## SQL adapter (`hex/policy/sql`)
 
-`hex/policy/sql` implements `policy.Adapter` over a `*sql.DB` and stores rules
-in a neutral `authz_rules` table with columns `kind`, `subject`, `object`,
-`action`, and `effect`, plus a uniqueness constraint over all five. The schema
+`hex/policy/sql` implements `policy.Adapter` over a `*sql.DB` using goqu for
+query building and stores rules in a neutral `authz_rules` table with columns
+`kind`, `subject`, `object`, `action`, and `effect`, plus a uniqueness
+constraint over all five. The schema
 never uses Casbin's `casbin_rule` table, `ptype`, or `v0..v5` column names;
 Casbin's `p` rows map to `kind = 'grant'` (effect `allow` or `deny`) and
 grouping `g` rows map to `kind = 'role'` (empty action/effect). A grant without

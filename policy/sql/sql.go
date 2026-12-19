@@ -9,11 +9,11 @@
 // reshaping application migrations.
 //
 // The package ships embedded up/down SQL migration files for SQLite and
-// Postgres. Call MigrationSQL to emit them from an application migration, or
+// Postgres and builds adapter queries with goqu's sqlite3/postgres dialects.
+// Call MigrationSQL to emit migrations from an application migration, or
 // Migrate to create the table directly in tests and tooling. LoadPolicy,
-// SavePolicy, and the incremental add/remove methods all use the connection's
-// dialect placeholder syntax, and SavePolicy replaces the stored rules in a
-// single transaction. Reload rules through the Casbin Enforcer's LoadPolicy
+// SavePolicy, and the incremental add/remove methods all use the selected
+// dialect, and SavePolicy replaces the stored rules in a single transaction. Reload rules through the Casbin Enforcer's LoadPolicy
 // method; the adapter re-reads authz_rules on every load.
 package sql
 
@@ -25,9 +25,13 @@ import (
 	"io/fs"
 	"path"
 	"sort"
-	"strconv"
 	"strings"
 
+	"github.com/doug-martin/goqu/v9"
+	// Register goqu's SQLite and Postgres query dialects.
+	_ "github.com/doug-martin/goqu/v9/dialect/postgres"
+	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
+	"github.com/doug-martin/goqu/v9/exp"
 	"github.com/jordanbrauer/hex/errors"
 	"github.com/jordanbrauer/hex/policy"
 )
@@ -97,7 +101,7 @@ var (
 
 // Options configures a Store.
 type Options struct {
-	// Dialect selects the SQL placeholder syntax. Empty defaults to SQLite.
+	// Dialect selects the goqu SQL dialect. Empty defaults to SQLite.
 	Dialect Dialect
 }
 
@@ -124,8 +128,8 @@ type Filter struct {
 // Store is a database-backed policy.Adapter over authz_rules. It is safe for
 // concurrent use and never owns or closes the supplied *sql.DB.
 type Store struct {
-	db      *sql.DB
-	dialect Dialect
+	db *sql.DB
+	qb goqu.DialectWrapper
 }
 
 // ParseDialect normalizes a configured driver or dialect name into a supported
@@ -153,7 +157,18 @@ func New(db *sql.DB, opts Options) (*Store, error) {
 		return nil, err
 	}
 
-	return &Store{db: db, dialect: dialect}, nil
+	return &Store{
+		db: db,
+		qb: goqu.Dialect(goquDialect(dialect)),
+	}, nil
+}
+
+func goquDialect(dialect Dialect) string {
+	if dialect == Postgres {
+		return "postgres"
+	}
+
+	return "sqlite3"
 }
 
 // List returns stored rules matching filter in deterministic order. Malformed
@@ -163,34 +178,47 @@ func (s *Store) List(ctx context.Context, filter Filter) ([]Record, error) {
 		return nil, ErrInvalidRule.With("field", "filter.kind")
 	}
 
-	var (
-		conditions []string
-		args       []any
-	)
-
-	add := func(column, value string) {
-		if value == "" {
-			return
-		}
-
-		conditions = append(conditions, column+" = ?")
-		args = append(args, value)
+	where := goqu.Ex{}
+	if filter.Kind != "" {
+		where["kind"] = string(filter.Kind)
 	}
 
-	add("kind", string(filter.Kind))
-	add("subject", filter.Subject)
-	add("object", filter.Object)
-	add("action", filter.Action)
-	add("effect", filter.Effect)
-
-	query := "SELECT kind, subject, object, action, effect FROM authz_rules"
-	if len(conditions) > 0 {
-		query += " WHERE " + strings.Join(conditions, " AND ")
+	if filter.Subject != "" {
+		where["subject"] = filter.Subject
 	}
 
-	query += " ORDER BY kind, subject, object, action, effect"
+	if filter.Object != "" {
+		where["object"] = filter.Object
+	}
 
-	rows, err := s.db.QueryContext(ctx, s.bind(query), args...)
+	if filter.Action != "" {
+		where["action"] = filter.Action
+	}
+
+	if filter.Effect != "" {
+		where["effect"] = filter.Effect
+	}
+
+	ds := s.qb.From("authz_rules").
+		Select("kind", "subject", "object", "action", "effect").
+		Order(
+			goqu.C("kind").Asc(),
+			goqu.C("subject").Asc(),
+			goqu.C("object").Asc(),
+			goqu.C("action").Asc(),
+			goqu.C("effect").Asc(),
+		)
+
+	if len(where) > 0 {
+		ds = ds.Where(where)
+	}
+
+	query, args, err := ds.Prepared(true).ToSQL()
+	if err != nil {
+		return nil, storeErr("build list", err)
+	}
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, storeErr("list", err)
 	}
@@ -284,17 +312,28 @@ func (s *Store) SavePolicy(model policy.Model) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx, "DELETE FROM authz_rules"); err != nil {
+	clearSQL, clearArgs, err := s.qb.Delete("authz_rules").Prepared(true).ToSQL()
+	if err != nil {
+		return storeErr("build clear save", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, clearSQL, clearArgs...); err != nil {
 		return storeErr("clear save", err)
 	}
 
-	insert := s.bind("INSERT INTO authz_rules (kind, subject, object, action, effect) VALUES (?, ?, ?, ?, ?)")
-
 	for _, record := range records {
-		_, err := tx.ExecContext(ctx, insert,
-			string(record.Kind), record.Subject, record.Object, record.Action, record.Effect,
-		)
+		insertSQL, insertArgs, err := s.qb.Insert("authz_rules").
+			Cols("kind", "subject", "object", "action", "effect").
+			Vals([]any{
+				string(record.Kind), record.Subject, record.Object, record.Action, record.Effect,
+			}).
+			Prepared(true).
+			ToSQL()
 		if err != nil {
+			return storeErr("build save", err)
+		}
+
+		if _, err := tx.ExecContext(ctx, insertSQL, insertArgs...); err != nil {
 			if isUniqueViolation(err) {
 				return ErrExists
 			}
@@ -318,12 +357,18 @@ func (s *Store) AddPolicy(sec, ptype string, rule []string) error {
 		return err
 	}
 
-	_, err = s.db.ExecContext(
-		context.Background(),
-		s.bind("INSERT INTO authz_rules (kind, subject, object, action, effect) VALUES (?, ?, ?, ?, ?)"),
-		string(record.Kind), record.Subject, record.Object, record.Action, record.Effect,
-	)
+	insertSQL, insertArgs, err := s.qb.Insert("authz_rules").
+		Cols("kind", "subject", "object", "action", "effect").
+		Vals([]any{
+			string(record.Kind), record.Subject, record.Object, record.Action, record.Effect,
+		}).
+		Prepared(true).
+		ToSQL()
 	if err != nil {
+		return storeErr("build add", err)
+	}
+
+	if _, err := s.db.ExecContext(context.Background(), insertSQL, insertArgs...); err != nil {
 		if isUniqueViolation(err) {
 			return ErrExists
 		}
@@ -342,12 +387,21 @@ func (s *Store) RemovePolicy(sec, ptype string, rule []string) error {
 		return err
 	}
 
-	_, err = s.db.ExecContext(
-		context.Background(),
-		s.bind("DELETE FROM authz_rules WHERE kind = ? AND subject = ? AND object = ? AND action = ? AND effect = ?"),
-		string(record.Kind), record.Subject, record.Object, record.Action, record.Effect,
-	)
+	deleteSQL, deleteArgs, err := s.qb.Delete("authz_rules").
+		Where(goqu.Ex{
+			"kind":    string(record.Kind),
+			"subject": record.Subject,
+			"object":  record.Object,
+			"action":  record.Action,
+			"effect":  record.Effect,
+		}).
+		Prepared(true).
+		ToSQL()
 	if err != nil {
+		return storeErr("build remove", err)
+	}
+
+	if _, err := s.db.ExecContext(context.Background(), deleteSQL, deleteArgs...); err != nil {
 		return storeErr("remove", err)
 	}
 
@@ -367,8 +421,7 @@ func (s *Store) RemoveFilteredPolicy(sec, ptype string, fieldIndex int, fieldVal
 		return ErrInvalidRule.With("field", "fieldIndex")
 	}
 
-	query := "DELETE FROM authz_rules WHERE kind = ?"
-	args := []any{string(kind)}
+	wheres := []exp.Expression{goqu.C("kind").Eq(string(kind))}
 
 	for i, value := range fieldValues {
 		if value == "" {
@@ -380,11 +433,18 @@ func (s *Store) RemoveFilteredPolicy(sec, ptype string, fieldIndex int, fieldVal
 			return ErrInvalidRule.With("field", "fieldValues")
 		}
 
-		query += " AND " + columns[index] + " = ?"
-		args = append(args, value)
+		wheres = append(wheres, goqu.C(columns[index]).Eq(value))
 	}
 
-	if _, err := s.db.ExecContext(context.Background(), s.bind(query), args...); err != nil {
+	deleteSQL, deleteArgs, err := s.qb.Delete("authz_rules").
+		Where(wheres...).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return storeErr("build remove filtered", err)
+	}
+
+	if _, err := s.db.ExecContext(context.Background(), deleteSQL, deleteArgs...); err != nil {
 		return storeErr("remove filtered", err)
 	}
 
@@ -589,32 +649,6 @@ func filterColumns(sec, ptype string) (Kind, []string, error) {
 	default:
 		return "", nil, ErrUnsupportedPolicy
 	}
-}
-
-func (s *Store) bind(query string) string {
-	if s.dialect != Postgres {
-		return query
-	}
-
-	var out strings.Builder
-
-	out.Grow(len(query) + 8)
-
-	index := 0
-
-	for i := 0; i < len(query); i++ {
-		if query[i] == '?' {
-			index++
-			out.WriteByte('$')
-			out.WriteString(strconv.Itoa(index))
-
-			continue
-		}
-
-		out.WriteByte(query[i])
-	}
-
-	return out.String()
 }
 
 func isUniqueViolation(err error) bool {

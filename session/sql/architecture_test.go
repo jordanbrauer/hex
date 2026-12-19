@@ -38,7 +38,7 @@ func TestArchitecture_sessionSQLStoreStaysOnSessionBoundary(t *testing.T) {
 	}
 
 	for _, imp := range pkg.Imports {
-		if allowed[imp] {
+		if allowed[imp] || strings.HasPrefix(imp, "github.com/doug-martin/goqu/v9") {
 			continue
 		}
 
@@ -46,6 +46,6 @@ func TestArchitecture_sessionSQLStoreStaysOnSessionBoundary(t *testing.T) {
 			continue // standard library
 		}
 
-		t.Errorf("session/sql imports %q; only stdlib, hex/errors, and hex/session are allowed", imp)
+		t.Errorf("session/sql imports %q; only stdlib, goqu, hex/errors, and hex/session are allowed", imp)
 	}
 }

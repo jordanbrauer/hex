@@ -38,7 +38,7 @@ func TestArchitecture_policySQLStaysOnPolicyAndErrorsBoundary(t *testing.T) {
 	}
 
 	for _, imp := range pkg.Imports {
-		if allowed[imp] {
+		if allowed[imp] || strings.HasPrefix(imp, "github.com/doug-martin/goqu/v9") {
 			continue
 		}
 
@@ -46,6 +46,6 @@ func TestArchitecture_policySQLStaysOnPolicyAndErrorsBoundary(t *testing.T) {
 			continue // standard library
 		}
 
-		t.Errorf("policy/sql imports %q; only stdlib, hex/errors, and hex/policy are allowed", imp)
+		t.Errorf("policy/sql imports %q; only stdlib, goqu, hex/errors, and hex/policy are allowed", imp)
 	}
 }

@@ -110,12 +110,9 @@ func TestSQLStore_migrationSQLIsEmbeddedIdempotentAndDialectSpecific(t *testing.
 	}
 
 	for raw, want := range map[string]sessionsql.Dialect{
-		"":           sessionsql.SQLite,
-		"sqlite":     sessionsql.SQLite,
-		"sqlite3":    sessionsql.SQLite,
-		"postgres":   sessionsql.Postgres,
-		"postgresql": sessionsql.Postgres,
-		"pgx":        sessionsql.Postgres,
+		"":         sessionsql.SQLite,
+		"sqlite":   sessionsql.SQLite,
+		"postgres": sessionsql.Postgres,
 	} {
 		got, err := sessionsql.ParseDialect(raw)
 		if err != nil || got != want {

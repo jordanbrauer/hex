@@ -13,6 +13,7 @@ documented in an ADR:
 | `hex/queue` | (bespoke; sqlite backend via `modernc.org/sqlite`) | 0009 |
 | `hex/pool` | `alitto/pond` | 0010 |
 | `hex/policy` | `casbin/casbin` | 0011 |
+| `hex/policy/sql`, `hex/session/sql` | `doug-martin/goqu/v9` (SQL query building; sqlite3/postgres dialects) | 0037 / doc-1 Goqu decision |
 | `hex/i18n` | `leonelquinteros/gotext` | 0012 |
 | `hex/featureflag` | `thomaspoignant/go-feature-flag` | 0013 |
 | `hex/telemetry` | OpenTelemetry SDK | 0014 |
