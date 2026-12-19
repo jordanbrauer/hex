@@ -35,6 +35,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/doug-martin/goqu/v9"
+	// Register the goqu SQLite query dialect.
+	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
 	"github.com/jordanbrauer/hex/queue"
 )
 
@@ -64,6 +67,7 @@ type Options struct {
 // Queue is the sqlite-backed implementation of queue.Queue.
 type Queue struct {
 	db     *sql.DB
+	qb     goqu.DialectWrapper
 	opts   Options
 	closed atomic.Bool
 
@@ -103,6 +107,7 @@ func New(db *sql.DB, opts Options) *Queue {
 
 	return &Queue{
 		db:         db,
+		qb:         goqu.Dialect("sqlite3"),
 		opts:       opts,
 		consumerID: hex.EncodeToString(buf),
 	}
@@ -142,23 +147,31 @@ func (q *Queue) Publish(ctx context.Context, topic string, body []byte, opts ...
 		dedup = sql.NullString{String: o.DedupKey, Valid: true}
 	}
 
-	res, err := q.db.ExecContext(ctx,
-		`INSERT INTO queue_messages (topic, body, enqueued_at, deliver_at, dedup_key, metadata)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		topic, body, nowMs, deliverMs, dedup, metaJSON,
-	)
+	insertSQL, insertArgs, err := q.qb.Insert("queue_messages").
+		Cols("topic", "body", "enqueued_at", "deliver_at", "dedup_key", "metadata").
+		Vals([]any{topic, body, nowMs, deliverMs, dedup, metaJSON}).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return "", fmt.Errorf("queue/sqlite: build publish: %w", err)
+	}
+
+	res, err := q.db.ExecContext(ctx, insertSQL, insertArgs...)
 	if err != nil {
 		// Best-effort dedup: unique-constraint failures return the existing
 		// message id. Other errors bubble up.
 		if o.DedupKey != "" {
 			var id int64
-			row := q.db.QueryRowContext(ctx,
-				`SELECT id FROM queue_messages WHERE topic = ? AND dedup_key = ?`,
-				topic, o.DedupKey,
-			)
-
-			if scanErr := row.Scan(&id); scanErr == nil {
-				return strconv.FormatInt(id, 10), nil
+			lookupSQL, lookupArgs, buildErr := q.qb.From("queue_messages").
+				Select("id").
+				Where(goqu.Ex{"topic": topic, "dedup_key": o.DedupKey}).
+				Prepared(true).
+				ToSQL()
+			if buildErr == nil {
+				row := q.db.QueryRowContext(ctx, lookupSQL, lookupArgs...)
+				if scanErr := row.Scan(&id); scanErr == nil {
+					return strconv.FormatInt(id, 10), nil
+				}
 			}
 		}
 
@@ -305,13 +318,16 @@ func (s *subscription) claim() (*queue.Message, error) {
 	// Recover any messages whose visibility timeout has expired.
 	visibilityMs := nowMs - s.q.opts.VisibilityTimeout.Milliseconds()
 
-	if _, err := tx.ExecContext(s.ctx,
-		`UPDATE queue_messages
-		   SET claimed_at = NULL, claimed_by = NULL
-		 WHERE claimed_at IS NOT NULL
-		   AND claimed_at < ?`,
-		visibilityMs,
-	); err != nil {
+	recoverSQL, recoverArgs, err := s.q.qb.Update("queue_messages").
+		Set(goqu.Record{"claimed_at": nil, "claimed_by": nil}).
+		Where(goqu.C("claimed_at").IsNotNull(), goqu.C("claimed_at").Lt(visibilityMs)).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(s.ctx, recoverSQL, recoverArgs...); err != nil {
 		return nil, err
 	}
 
@@ -326,16 +342,18 @@ func (s *subscription) claim() (*queue.Message, error) {
 		metaRaw      sql.NullString
 	)
 
-	row := tx.QueryRowContext(s.ctx,
-		`SELECT id, topic, body, attempts, enqueued_at, deliver_at, metadata
-		   FROM queue_messages
-		  WHERE topic = ?
-		    AND claimed_at IS NULL
-		    AND deliver_at <= ?
-		  ORDER BY id
-		  LIMIT 1`,
-		s.topic, nowMs,
-	)
+	claimSQL, claimArgs, err := s.q.qb.From("queue_messages").
+		Select("id", "topic", "body", "attempts", "enqueued_at", "deliver_at", "metadata").
+		Where(goqu.Ex{"topic": s.topic, "claimed_at": nil}, goqu.C("deliver_at").Lte(nowMs)).
+		Order(goqu.C("id").Asc()).
+		Limit(1).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return nil, err
+	}
+
+	row := tx.QueryRowContext(s.ctx, claimSQL, claimArgs...)
 
 	if err := row.Scan(&id, &topic, &body, &attempts, &enqueuedAtMs, &deliverAtMs, &metaRaw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -348,12 +366,20 @@ func (s *subscription) claim() (*queue.Message, error) {
 	}
 
 	// Claim it.
-	if _, err := tx.ExecContext(s.ctx,
-		`UPDATE queue_messages
-		   SET claimed_at = ?, claimed_by = ?, attempts = attempts + 1
-		 WHERE id = ?`,
-		nowMs, s.q.consumerID, id,
-	); err != nil {
+	updateSQL, updateArgs, err := s.q.qb.Update("queue_messages").
+		Set(goqu.Record{
+			"claimed_at": nowMs,
+			"claimed_by": s.q.consumerID,
+			"attempts":   goqu.L("attempts + 1"),
+		}).
+		Where(goqu.Ex{"id": id}).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(s.ctx, updateSQL, updateArgs...); err != nil {
 		return nil, err
 	}
 
@@ -389,16 +415,14 @@ func (s *subscription) deliver(msg *queue.Message) {
 
 	if err == nil {
 		// Ack: delete the row.
-		_, _ = s.q.db.ExecContext(context.Background(),
-			`DELETE FROM queue_messages WHERE id = ?`, msg.ID)
+		s.q.deleteMessage(msg.ID)
 
 		return
 	}
 
 	if s.q.opts.MaxRetries > 0 && msg.Attempts >= s.q.opts.MaxRetries {
 		// Drop.
-		_, _ = s.q.db.ExecContext(context.Background(),
-			`DELETE FROM queue_messages WHERE id = ?`, msg.ID)
+		s.q.deleteMessage(msg.ID)
 
 		return
 	}
@@ -409,12 +433,32 @@ func (s *subscription) deliver(msg *queue.Message) {
 		nextMs += s.q.opts.RetryDelay.Milliseconds()
 	}
 
-	_, _ = s.q.db.ExecContext(context.Background(),
-		`UPDATE queue_messages
-		    SET claimed_at = NULL, claimed_by = NULL, deliver_at = ?
-		  WHERE id = ?`,
-		nextMs, msg.ID,
-	)
+	s.q.requeueMessage(msg.ID, nextMs)
+}
+
+func (q *Queue) deleteMessage(id string) {
+	deleteSQL, deleteArgs, err := q.qb.Delete("queue_messages").
+		Where(goqu.Ex{"id": id}).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return
+	}
+
+	_, _ = q.db.ExecContext(context.Background(), deleteSQL, deleteArgs...)
+}
+
+func (q *Queue) requeueMessage(id string, deliverAt int64) {
+	updateSQL, updateArgs, err := q.qb.Update("queue_messages").
+		Set(goqu.Record{"claimed_at": nil, "claimed_by": nil, "deliver_at": deliverAt}).
+		Where(goqu.Ex{"id": id}).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return
+	}
+
+	_, _ = q.db.ExecContext(context.Background(), updateSQL, updateArgs...)
 }
 
 func (s *subscription) safeInvoke(msg *queue.Message) (err error) {

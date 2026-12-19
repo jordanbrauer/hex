@@ -14,6 +14,9 @@ import (
 
 	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
 
+	"github.com/doug-martin/goqu/v9"
+	// Register the goqu SQLite query dialect.
+	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
 	"github.com/jordanbrauer/hex/search"
 )
 
@@ -71,7 +74,13 @@ func (o *opener) Open(ctx context.Context, schema search.Schema) (search.Index, 
 		db.SetMaxOpenConns(1)
 	}
 
-	ix := &index{db: db, cols: cols, weights: weights, strict: schema.Strict}
+	ix := &index{
+		db:      db,
+		qb:      goqu.Dialect("sqlite3"),
+		cols:    cols,
+		weights: weights,
+		strict:  schema.Strict,
+	}
 
 	if err := ix.ensureTable(ctx, schema.Stem); err != nil {
 		_ = db.Close()
@@ -84,6 +93,7 @@ func (o *opener) Open(ctx context.Context, schema search.Schema) (search.Index, 
 
 type index struct {
 	db      *sql.DB
+	qb      goqu.DialectWrapper
 	cols    []string // schema field names, in order
 	weights []float64
 	strict  bool
@@ -105,7 +115,15 @@ func (ix *index) ensureTable(ctx context.Context, stem bool) error {
 	}
 
 	// IF NOT EXISTS hides a schema mismatch on reopen; check columns.
-	rows, err := ix.db.QueryContext(ctx, "SELECT name FROM pragma_table_info('docs')")
+	inspectSQL, inspectArgs, err := ix.qb.From(goqu.L("pragma_table_info('docs')")).
+		Select("name").
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return fmt.Errorf("search/sqlite: inspect index table: %w", err)
+	}
+
+	rows, err := ix.db.QueryContext(ctx, inspectSQL, inspectArgs...)
 	if err != nil {
 		return fmt.Errorf("search/sqlite: inspect index table: %w", err)
 	}
@@ -144,6 +162,8 @@ func (ix *index) Update(ctx context.Context, docs ...search.Document) error {
 
 // write inserts (or, for replace, delete-then-inserts) documents in one
 // transaction.
+//
+//nolint:gocognit // transactional write handles validation, replace checks, and index inserts together.
 func (ix *index) write(ctx context.Context, docs []search.Document, replace bool) error {
 	tx, err := ix.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -152,19 +172,28 @@ func (ix *index) write(ctx context.Context, docs []search.Document, replace bool
 
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 
-	insert := fmt.Sprintf( //nolint:gosec // G201: %s holds schema identifiers; document values are bound
-		"INSERT INTO docs(id, %s) VALUES (?, %s)",
-		strings.Join(ix.cols, ", "),
-		placeholders(len(ix.cols)),
-	)
+	insertCols := make([]any, 0, len(ix.cols)+1)
+	insertCols = append(insertCols, "id")
+	for _, col := range ix.cols {
+		insertCols = append(insertCols, col)
+	}
 
 	for _, d := range docs {
 		if err := ix.validate(d); err != nil {
 			return err
 		}
 
+		checkSQL, checkArgs, err := ix.qb.From("docs").
+			Select(goqu.L("count(*)")).
+			Where(goqu.Ex{"id": d.ID}).
+			Prepared(true).
+			ToSQL()
+		if err != nil {
+			return fmt.Errorf("search/sqlite: build check %q: %w", d.ID, err)
+		}
+
 		var exists int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM docs WHERE id = ?", d.ID).Scan(&exists); err != nil {
+		if err := tx.QueryRowContext(ctx, checkSQL, checkArgs...).Scan(&exists); err != nil {
 			return fmt.Errorf("search/sqlite: check %q: %w", d.ID, err)
 		}
 
@@ -173,19 +202,35 @@ func (ix *index) write(ctx context.Context, docs []search.Document, replace bool
 		}
 
 		if exists > 0 {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM docs WHERE id = ?", d.ID); err != nil {
+			deleteSQL, deleteArgs, err := ix.qb.Delete("docs").
+				Where(goqu.Ex{"id": d.ID}).
+				Prepared(true).
+				ToSQL()
+			if err != nil {
+				return fmt.Errorf("search/sqlite: build replace %q: %w", d.ID, err)
+			}
+
+			if _, err := tx.ExecContext(ctx, deleteSQL, deleteArgs...); err != nil {
 				return fmt.Errorf("search/sqlite: replace %q: %w", d.ID, err)
 			}
 		}
 
-		args := make([]any, 0, len(ix.cols)+1)
-		args = append(args, d.ID)
-
+		vals := make([]any, 0, len(ix.cols)+1)
+		vals = append(vals, d.ID)
 		for _, col := range ix.cols {
-			args = append(args, d.Fields[col]) // absent fields index as empty
+			vals = append(vals, d.Fields[col]) // absent fields index as empty
 		}
 
-		if _, err := tx.ExecContext(ctx, insert, args...); err != nil {
+		insertSQL, insertArgs, err := ix.qb.Insert("docs").
+			Cols(insertCols...).
+			Vals(vals).
+			Prepared(true).
+			ToSQL()
+		if err != nil {
+			return fmt.Errorf("search/sqlite: build index %q: %w", d.ID, err)
+		}
+
+		if _, err := tx.ExecContext(ctx, insertSQL, insertArgs...); err != nil {
 			return fmt.Errorf("search/sqlite: index %q: %w", d.ID, err)
 		}
 	}
@@ -207,8 +252,15 @@ func (ix *index) Delete(ctx context.Context, ids ...string) error {
 		args[i] = id
 	}
 
-	stmt := fmt.Sprintf("DELETE FROM docs WHERE id IN (%s)", placeholders(len(ids))) //nolint:gosec // G201: %s is a generated placeholder list, ids are bound
-	if _, err := ix.db.ExecContext(ctx, stmt, args...); err != nil {
+	deleteSQL, deleteArgs, err := ix.qb.Delete("docs").
+		Where(goqu.C("id").In(args...)).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return fmt.Errorf("search/sqlite: build delete: %w", err)
+	}
+
+	if _, err := ix.db.ExecContext(ctx, deleteSQL, deleteArgs...); err != nil {
 		return fmt.Errorf("search/sqlite: delete: %w", err)
 	}
 
@@ -235,13 +287,24 @@ func (ix *index) Search(ctx context.Context, q search.Query) (*search.Results, e
 	// exposed Score is negated (higher = better, per the contract).
 	bm := append([]string{"0"}, floatStrings(ix.weights)...)
 
-	query := fmt.Sprintf( //nolint:gosec // G201: %s holds column weights; the match expression is bound
-		`SELECT id, bm25(docs, %s) AS rank, snippet(docs, -1, '<mark>', '</mark>', '…', 24) AS snip
-		 FROM docs WHERE docs MATCH ? ORDER BY rank LIMIT ? OFFSET ?`,
-		strings.Join(bm, ", "),
-	)
+	bmExpr := strings.Join(bm, ", ")
+	searchSQL, searchArgs, err := ix.qb.From("docs").
+		Select(
+			"id",
+			goqu.L("bm25(docs, "+bmExpr+")").As("rank"),
+			goqu.L("snippet(docs, -1, '<mark>', '</mark>', '…', 24)").As("snip"),
+		).
+		Where(goqu.L("docs MATCH ?", match)).
+		Order(goqu.L("rank").Asc()).
+		Limit(uint(limit)).
+		Offset(uint(q.Offset)).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return nil, fmt.Errorf("search/sqlite: build query: %w", err)
+	}
 
-	rows, err := ix.db.QueryContext(ctx, query, match, limit, q.Offset)
+	rows, err := ix.db.QueryContext(ctx, searchSQL, searchArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("search/sqlite: query: %w", err)
 	}
@@ -266,8 +329,17 @@ func (ix *index) Search(ctx context.Context, q search.Query) (*search.Results, e
 		return nil, fmt.Errorf("search/sqlite: rows: %w", err)
 	}
 
+	countSQL, countArgs, err := ix.qb.From("docs").
+		Select(goqu.L("count(*)")).
+		Where(goqu.L("docs MATCH ?", match)).
+		Prepared(true).
+		ToSQL()
+	if err != nil {
+		return nil, fmt.Errorf("search/sqlite: build count: %w", err)
+	}
+
 	var total int
-	if err := ix.db.QueryRowContext(ctx, "SELECT count(*) FROM docs WHERE docs MATCH ?", match).Scan(&total); err != nil {
+	if err := ix.db.QueryRowContext(ctx, countSQL, countArgs...).Scan(&total); err != nil {
 		return nil, fmt.Errorf("search/sqlite: count: %w", err)
 	}
 
@@ -337,14 +409,6 @@ func (ix *index) matchExpr(q search.Query) (string, error) {
 	}
 
 	return expr, nil
-}
-
-func placeholders(n int) string {
-	if n == 0 {
-		return ""
-	}
-
-	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
 }
 
 func floatStrings(ws []float64) []string {
