@@ -1,6 +1,6 @@
 ---
 name: drive-backlog-run
-description: Orchestrate a bounded unattended run of this repo's Backlog tickets. Top-level only — the owner must invoke this; never load or run it from a subagent. Hands each eligible ticket to a fresh implementer subagent (which follows ship-backlog-task), verifies every commit independently, and stops at the milestone boundary or on a stop condition.
+description: Orchestrate a bounded unattended run of this repo's Backlog tickets. Top-level only — the owner must invoke this; never load or run it from a subagent. Hands each eligible ticket to a fresh implementer subagent (which follows ship-backlog-task), has a fresh reviewer review the diff as a sibling, verifies every commit independently, and stops at the milestone boundary or on a stop condition.
 ---
 
 # Drive an unattended backlog run (hex)
@@ -21,18 +21,28 @@ If you are a subagent (spawned by the `agent_spawn` tool or by a parent agent), 
 follow, or imitate this skill, do not spawn orchestrators or implementers, and do not work any ticket
 other than the one you were handed. Implementers follow `ship-backlog-task`; reviewers only review.
 
-An implementer may spawn exactly **one** reviewer subagent (with `agent_spawn`'s `resume` for a second
-round, or `persistent: true` + `agent_send`) — never a second implementer, never this skill.
+**No subagent ever spawns another subagent.** Implementers do not spawn reviewers; reviewers do not spawn
+anything. The orchestrator spawns implementer and reviewer as depth-1 siblings (the default everyx depth
+cap of 1), and owns the review loop.
 
 ## The loop
 
 ```
 while the chosen milestone has an eligible ticket:
-  1. pick it            backlog task list --plain   (filter to the milestone)
-  2. delegate it        agent_spawn(label: "TASK-N implementer", prompt: ...)
-  3. await + verify it  end turn to await completion; see "Verification" — never skip or trust the summary
-  4. boundary?          backlog milestone list --plain → milestone complete ⇒ stop and report
+  1. pick + gate it    backlog task list --plain → consistency gate (below)
+  2. implement         agent_spawn(label: "TASK-N implementer", prompt: ...)     → wait for notification
+  3. review            agent_spawn(label: "TASK-N reviewer", prompt: ..., tools: read-only) → wait
+  4. fix loop          FAIL/blocking → agent_spawn(resume: implementer session, findings) → wait
+                                      → agent_spawn(resume: reviewer session, re-review)   → wait
+                                      (cap: two review rounds)
+  5. finalize          agent_spawn(resume: implementer session, "review clean: finalize + commit") → wait
+  6. verify            your own Verification pass (below); then boundary check
 ```
+
+Every `agent_spawn` is a **single** notification: the child's real final turn. Spawn without `persistent`
+(default); follow-ups continue the same process only by **resuming** the session path reported in the
+notification (`agent_spawn {resume: "<session_path>"}` — the agent keeps its id and context). Do not use
+`agent_send` or `agent_stop` in the normal loop, and never keep an idle agent around: a resume replaces it.
 
 Selection order inside the milestone:
 
@@ -61,25 +71,52 @@ If any of those fails — broken dependency, dead path/flag, a `Closes TASK-N` c
 ticket is To Do, or a gating decision still proposed — **do not delegate**. Stop the run and report the
 staleness with its evidence; the owner runs `groom-backlog` (never do that from here).
 
-## Delegation prompt
+## Prompts
 
-Every delegation is self-contained — the subagent has no conversation context. Include:
+Every delegation is self-contained — the subagent has no conversation context.
+
+**Implementer** (`label: "TASK-N implementer"`, no `tools` restriction):
 
 - repo path `/Users/jorb/Code/github.com/jordanbrauer/hex`, the single ticket ID + title;
-- "read `.agents/skills/ship-backlog-task/SKILL.md` and follow it end to end, including spawning your own
-  fresh reviewer subagent (whose final verdict must be sent to you via `agent_send @parent`) and making
-  exactly one commit";
-- the hex environment notes (below);
-- the ticket's scope boundaries when they matter (e.g. "theme-only, no engine change" for `m-5` tickets);
-- "do not load `.agents/skills/drive-backlog-run`; you are an implementer, not an orchestrator";
+- "read `.agents/skills/ship-backlog-task/SKILL.md` and follow it end to end. You are an implementer: do
+  not spawn subagents and do not load `.agents/skills/drive-backlog-run`. Implement and self-verify
+  (steps 1–4), then stop with the handoff report (step 5). Do **not** check ACs, mark Done, or commit
+  until the orchestrator resumes you with a clean review verdict.";
+- the hex environment notes (below), and the ticket's scope boundaries when they matter (e.g.
+  "theme-only, no engine change" for `m-5` tickets);
 - "if genuinely blocked by a decision the repo does not settle, record the blocker with
   `backlog task edit TASK-N --notes ...` and stop — do not ask for permission to proceed otherwise".
 
-Use the native `agent_spawn` tool: it returns an agent ID immediately and runs asynchronously. After
-spawning, continue only if you have independent work; when the implementer is the only thing left, end
-your turn and let the completion notification resume you — do not poll or sleep. Omit `tools` so the
-implementer has all tools, or allowlist the read/edit/write/bash tools plus `agent_spawn`/`agent_send` so
-it can spawn its own reviewer.
+**Reviewer** (`label: "TASK-N reviewer"`, `tools: ["read", "grep", "find", "ls", "bash"]`, fresh — never
+the implementer's session):
+
+- repo path, ticket ID (`backlog task view TASK-N --plain` is the source of truth), verbatim AC list, and
+  the ADR/decision paths the ticket names;
+- the base commit from the implementer's handoff report and the diff command
+  (`git diff <base>`, `git status --short`);
+- "read the code and tests, run the gates and any per-AC command, and check for behaviour gaps, edge
+  cases, test quality (would the tests fail on regression?), scope creep, convention drift (black-box
+  tests, no import aliases, `testdata/` fixtures, provider lifecycle, `CONTEXT.md` vocabulary) and drift
+  from settled decisions";
+- output format: a table `AC | PASS/FAIL/UNVERIFIED | evidence`, then blocking findings with `file:line`
+  and a one-line fix suggestion; **no file edits, no commits, no subagents**;
+- "do not load `.agents/skills/drive-backlog-run`; you are a reviewer, not an orchestrator".
+
+**Round 2** (only if round 1 had FAILs/blocking findings):
+
+- `agent_spawn {resume: <implementer session>, prompt: "<the reviewer's findings verbatim> Fix every FAIL
+  and every blocking finding, re-run the gates, and reply with an updated handoff report. Do not commit
+  or mark Done."}` → wait for the notification.
+- then `agent_spawn {resume: <reviewer session>, prompt: "Round 2 re-review against the updated tree
+  (the findings you raised were addressed; base still <START>): <what changed>. Same output format."}` →
+  wait. Cap: two review rounds; if findings remain after round 2, stop and report.
+
+**Finalize** (clean review, gates green):
+
+- `agent_spawn {resume: <implementer session>, prompt: "Review is clean (<reviewer verdict>: n/n ACs PASS,
+  0 blocking findings). Finalize TASK-N per ship-backlog-task step 6: check every AC with evidence, write
+  notes + final summary, mark Done, make exactly one commit `TASK-N ...`, leave a clean tree, and report the
+  commit SHA, AC evidence and gates."}` → wait for the notification.
 
 ## Verification (your job, not the subagent's)
 
