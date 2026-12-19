@@ -10,6 +10,7 @@ import (
 	// Register goqu's SQLite and Postgres query dialects.
 	_ "github.com/doug-martin/goqu/v9/dialect/postgres"
 	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
+	"github.com/jordanbrauer/hex/config"
 	"github.com/jordanbrauer/hex/model"
 
 	{{if .AdapterDomainAlias}}{{.AdapterDomainAlias}} {{end}}"{{.ModulePath}}/domain/{{.Package}}"
@@ -22,11 +23,17 @@ type {{.Name}}Repository struct {
 	qb goqu.DialectWrapper
 }
 
-// New{{.Name}}Repository wires a {{.Name}}Repository to db.
+// New{{.Name}}Repository wires a {{.Name}}Repository to db for the configured
+// database driver.
 func New{{.Name}}Repository(db *sql.DB) *{{.Name}}Repository {
+	dialect := "sqlite3"
+	if config.String("database.driver") == "postgres" {
+		dialect = "postgres"
+	}
+
 	return &{{.Name}}Repository{
 		db: db,
-		qb: goqu.Dialect("{{.GoquDialect}}"),
+		qb: goqu.Dialect(dialect),
 	}
 }
 

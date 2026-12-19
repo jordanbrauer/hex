@@ -13,6 +13,7 @@ import (
 	_ "github.com/doug-martin/goqu/v9/dialect/postgres"
 	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
 	"github.com/jordanbrauer/hex/auth"
+	"github.com/jordanbrauer/hex/config"
 	"github.com/jordanbrauer/hex/hash"
 	"github.com/jordanbrauer/hex/id"
 
@@ -26,11 +27,17 @@ type UserAuthRepository struct {
 	qb goqu.DialectWrapper
 }
 
-// NewUserAuthRepository wires a UserAuthRepository to db.
+// NewUserAuthRepository wires a UserAuthRepository to db for the configured
+// database driver.
 func NewUserAuthRepository(db *sql.DB) *UserAuthRepository {
+	dialect := "sqlite3"
+	if config.String("database.driver") == "postgres" {
+		dialect = "postgres"
+	}
+
 	return &UserAuthRepository{
 		db: db,
-		qb: goqu.Dialect("{{if eq .Dialect "postgres"}}postgres{{else}}sqlite3{{end}}"),
+		qb: goqu.Dialect(dialect),
 	}
 }
 

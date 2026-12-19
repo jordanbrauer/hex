@@ -902,10 +902,6 @@ func assembleSQL(data *modelData) {
 
 	data.ScanArgs = joinScanArgs(data.Persisted)
 	data.InsertArgs = joinArgExprs(data.Persisted, "input")
-	data.GoquDialect = "sqlite3"
-	if data.Dialect == "postgres" {
-		data.GoquDialect = "postgres"
-	}
 	data.ColumnList = quotedColumnList(data.Persisted)
 	data.PrimaryColumn = primaryField(data.Persisted).DBColumn
 }
