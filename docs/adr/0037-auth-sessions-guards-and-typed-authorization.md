@@ -37,9 +37,10 @@ users and strict package boundaries:
   `domain/user` as a `hex/model` with auth-safe defaults (password hash hidden
   from public projections, default CRUD actions/projections disabled), raw SQL
   migration, SQL adapter, auth provider/config, login/logout/me handlers, an app
-  `user create` CLI command, middleware wiring, and an optional `--roles` simple
-  claim; self-registration/change-password UI is deferred. Custom apps implement
-  the provider interfaces against existing DB/API/IdP infrastructure.
+  `user create` CLI command, and middleware wiring; no roles schema/`--roles`
+  flag and no self-registration/change-password UI are generated. Custom apps
+  implement the provider interfaces against existing DB/API/IdP infrastructure;
+  simple roles are app-owned claims in `Principal.Roles` (code-as-policy).
 - **Session defaults.** `hex/session` provides server-side sessions with
   DB-backed storage when a database is configured and file storage for
   local/demo apps; tests use the file store in `t.TempDir()` or a test-local
@@ -69,14 +70,18 @@ users and strict package boundaries:
 - **Default login throttle.** Login attempts use `hex/ratelimit` by default
   (per-IP + identifier, configurable limits) with canonical `rate_limited`/
   generic `unauthorized` behavior; auth core stays independent of ratelimit.
-- **Optional RBAC/Casbin is a separate later slice.** Default roles are
-  app/IdP claims in `Principal.Roles`; core auth generates no `user_roles`
-  table and has no Casbin dependency. `init --auth`/`make auth` accept an
-  optional `--roles` flag that adds a simple claim column on the generated
-  `User` model (no normalized RBAC tables). When optional `hex/auth/rbac` lands,
-  Casbin (`hex/policy`) owns dynamic role/permission rules through an adapter
-  (including SQL), exposing `AssignRole`/`Grant`/`Revoke`/`Roles`/`Can`; typed
-  Go policies retain ownership/domain checks and avoid duplicate role stores.
+- **Optional managed RBAC is a separate later slice.** Default auth generates
+  no roles schema, no `user.roles` column, no `--roles` flag and no Casbin
+  dependency; simple roles are app-owned claims mapped into `Principal.Roles`
+  (Laravel-style code-as-policy). `hex init --auth --rbac` / `hex make auth --rbac` opts into managed RBAC: `hex/auth/rbac` over `hex/policy`/Casbin,
+  neutral `authz_rules` SQL adapter/migration under `hex/policy/sql` (no
+  Casbin-named table/columns), role enrichment and `AssignRole`/`Grant`/
+  `Revoke`/`Roles`/`Permissions`/`Authorize` service + management CLI. Locked
+  enforcement (Option A): typed `auth.Authorizer` abilities remain the single
+  authorization spine and ownership/domain checks stay in Go; RBAC answers
+  role/permission checks via helpers and never bypasses/replaces it. When
+  RBAC is enabled it is the single role/permission source; no duplicate
+  `user.roles` store. Core auth stays Casbin-free.
 - **Crypto/key management.** Add `hex/crypt` (AEAD AES-256-GCM via stdlib,
   random nonce, versioned keyring, associated context, rotation) and
   `HEX_APP_KEY` config/provider plus an app-owned `myapp key generate` command
@@ -94,9 +99,13 @@ users and strict package boundaries:
   session/CSRF middleware, auth core, guards/providers + default login throttle,
   authz integration, generated User/auth scaffold (login/logout/me + CLI user
   create; no self-registration/change-password UI), CSRF template snippets, then
-  docs/security audit. Optional RBAC/Casbin, JWT/API-key/OAuth, password
-  reset/2FA/remember, crypt Lua/CLI encrypt helpers, and actor/queue propagation
-  are deferred.
+  docs/security audit. Deferred work is tracked explicitly in doc-16 §13: optional
+  managed RBAC/Casbin + neutral SQL adapter/admin UI/Lua module/hierarchy/ABAC/
+  caching, JWT/API-key/OAuth/JWKS, registration/change-password/password reset/
+  email verification/remember/2FA/logout-all, list filtering/field-level ABAC/
+  tenancy, browser auth acceptance tests, crypt Lua/CLI encrypt/env encryption/
+  re-encryption jobs, actor/queue/MCP propagation, automatic security audit
+  events, and event-bus hardening.
 
 ## Context
 

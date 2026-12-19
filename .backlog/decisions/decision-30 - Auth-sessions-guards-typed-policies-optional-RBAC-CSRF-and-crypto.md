@@ -36,15 +36,19 @@ and [doc-16](../docs/designs/auth/doc-16%20-%20Auth-sessions-guards-and-typed-au
 - Default auth is session + password; app owns users/login/registration.
   `hex init --auth` and `hex make auth` scaffold app-owned `domain/user` as a
   safe `hex/model`, SQL migration/adapter, provider/auth config, login/logout/me
-  handlers, an app `user create` CLI command, optional `--roles` simple claim,
-  and wiring; no self-registration/change-password UI in m-20. Custom apps
-  implement the provider ports against their own DB/API/IdP.
+  handlers, an app `user create` CLI command, and wiring; no roles schema/
+  `--roles` flag, no self-registration/change-password UI in m-20. Custom apps
+  implement the provider ports against their own DB/API/IdP; simple roles are
+  app-owned claims in `Principal.Roles` (code-as-policy).
 - Roles default to identity claims (`Principal.Roles`); no generated
-  `user_roles` table and no Casbin dependency in core auth. `--roles` optionally
-  adds a simple claim column on the generated User model; optional
-  `hex/auth/rbac` over `hex/policy`/Casbin (plus SQL adapter and migration) is
-  deferred to its own slice and is the single role/permission source when
-  enabled; typed Go policies retain ownership/domain checks.
+  `user_roles` table, no `user.roles` column/`--roles` flag, and no Casbin
+  dependency in core auth. Optional managed RBAC is a separate slice behind
+  `--rbac` (`hex/auth/rbac` over `hex/policy`/Casbin + neutral `authz_rules`
+  SQL adapter/migration under `hex/policy/sql`, no Casbin-named schema).
+  Locked enforcement (Option A): typed `auth.Authorizer` abilities remain the
+  single authorization spine with ownership/domain checks in Go; RBAC provides
+  role/permission enrichment/helpers and never bypasses/replaces typed
+  abilities. When enabled RBAC is the single role/permission source.
 - New `hex/session` (file/SQL drivers; DB by default when configured, file for
   local/demo; tests use temp-dir file store or test-local Store, no shipped
   memory driver; Redis later) with secure cookie defaults/rotation; `hex/web/csrf` Laravel-hybrid CSRF middleware: canonical
@@ -71,6 +75,18 @@ and [doc-16](../docs/designs/auth/doc-16%20-%20Auth-sessions-guards-and-typed-au
   RBAC/Casbin, JWT/API-key/OAuth, password reset/2FA/remember, crypt Lua/CLI
   encrypt helpers, list filtering/ABAC/tenancy and actor/queue propagation are
   deferred.
+
+## Deferred work
+
+Deferred and tracked for later slices (detail in ADR-0037 and doc-16 §13):
+optional managed RBAC (`--rbac`, neutral `authz_rules` SQL adapter/migration,
+`hex/auth/rbac` service/provider/CLI/admin UI, Lua/REPL module, role hierarchy/
+ABAC/tenant roles, list/field policy, caching); JWT/API-key/OAuth/OIDC guards
+and JWKS; self-registration/change-password UI, password reset/email
+verification/remember-me/2FA/logout-all; browser auth acceptance tests;
+list-filtering/field-level ABAC/multi-tenancy; crypt Lua/CLI encrypt-decrypt/
+env encryption/key re-encryption; actor/queue/MCP principal propagation;
+automatic `security.denied` audit events; event-bus hardening.
 
 ## Consequences
 
