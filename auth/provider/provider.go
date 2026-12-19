@@ -70,6 +70,12 @@ const (
 	// *sessionprovider.Config carrying cookie defaults.
 	DefaultSessionConfigBinding = "session.config"
 
+	// DefaultEnricherBinding is the container key for the optional
+	// PrincipalEnricher applied to provider results. hex/auth/rbac/provider
+	// binds its *rbac.Enricher here when managed RBAC is enabled; without a
+	// binding, provider/IdP role claims stay unchanged.
+	DefaultEnricherBinding = "rbac.enricher"
+
 	// DefaultFilePath is the default htpasswd path for file-backed providers.
 	DefaultFilePath = "config/users.htpasswd"
 
@@ -227,6 +233,21 @@ type Guard[T any] interface {
 // perform I/O; it is never called from Register.
 type Factory[T any] func(ctx context.Context, cfg Config) (auth.UserProvider[T], auth.PasswordProvider[T], error)
 
+// PrincipalEnricher augments or replaces claims on a Principal returned by a
+// UserProvider or PasswordProvider before a guard binds it into request
+// context. hex/auth/rbac.Enricher implements it to make RBAC the authoritative
+// role source when managed RBAC is enabled.
+type PrincipalEnricher interface {
+	Enrich(ctx context.Context, principal auth.Principal) (auth.Principal, error)
+}
+
+// contextEnricher is optionally implemented by a PrincipalEnricher that also
+// installs request-scoped services (for example the RBAC Service) after a
+// guard authenticates the request.
+type contextEnricher interface {
+	Context(ctx context.Context) context.Context
+}
+
 // FileMapper maps an htpasswd username into the application's typed user and
 // Principal when a file-backed provider is selected for a custom user type.
 type FileMapper[T any] func(ctx context.Context, username string) (*T, auth.Principal, error)
@@ -263,26 +284,56 @@ type Services[T any] struct {
 
 	// Throttle is the configured login throttle for session Attempt.
 	Throttle *authhttp.Throttle
+
+	requestContext func(context.Context) context.Context
 }
 
 // Require returns the selected guard's authentication middleware in Require
-// mode (canonical 401 when unauthenticated).
+// mode (canonical 401 when unauthenticated). When a PrincipalEnricher that
+// installs request context (such as RBAC) is active, the Service is installed
+// after the guard authenticates and before the route handler runs.
 func (s *Services[T]) Require() echo.MiddlewareFunc {
 	if s == nil || s.Guard == nil {
 		return errorMiddleware(ErrNotInitialized)
 	}
 
-	return s.Guard.Require()
+	return s.withRequestContext(s.Guard.Require())
 }
 
 // Optional returns the selected guard's authentication middleware in Optional
-// mode (anonymous when unauthenticated).
+// mode (anonymous when unauthenticated), installing enricher request context
+// when present.
 func (s *Services[T]) Optional() echo.MiddlewareFunc {
 	if s == nil || s.Guard == nil {
 		return errorMiddleware(ErrNotInitialized)
 	}
 
-	return s.Guard.Optional()
+	return s.withRequestContext(s.Guard.Optional())
+}
+
+func (s *Services[T]) withRequestContext(middleware echo.MiddlewareFunc) echo.MiddlewareFunc {
+	if s.requestContext == nil {
+		return middleware
+	}
+
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		wrapped := func(c *echo.Context) error {
+			s.installRequestContext(c)
+
+			return next(c)
+		}
+
+		return middleware(wrapped)
+	}
+}
+
+func (s *Services[T]) installRequestContext(c *echo.Context) {
+	if s == nil || s.requestContext == nil || c == nil || c.Request() == nil {
+		return
+	}
+
+	req := c.Request()
+	c.SetRequest(req.WithContext(s.requestContext(req.Context())))
 }
 
 // Attempt verifies credentials, throttles login attempts, rotates the session,
@@ -293,7 +344,12 @@ func (s *Services[T]) Attempt(c *echo.Context, credentials auth.Credentials) (*T
 		return nil, auth.Principal{}, ErrSessionGuardRequired
 	}
 
-	return s.Session.Attempt(c, credentials)
+	user, principal, err := s.Session.Attempt(c, credentials)
+	if err == nil {
+		s.installRequestContext(c)
+	}
+
+	return user, principal, err
 }
 
 // Login rotates/creates the session for an already-verified identity. It
@@ -303,7 +359,13 @@ func (s *Services[T]) Login(c *echo.Context, user *T, principal auth.Principal) 
 		return ErrSessionGuardRequired
 	}
 
-	return s.Session.Login(c, user, principal)
+	if err := s.Session.Login(c, user, principal); err != nil {
+		return err
+	}
+
+	s.installRequestContext(c)
+
+	return nil
 }
 
 // Logout destroys the active session and clears derived CSRF state through the
@@ -365,6 +427,16 @@ type Provider[T any] struct {
 
 	// IPFunc overrides client IP extraction for session login throttling.
 	IPFunc func(*echo.Context) string
+
+	// Enricher, when non-nil, augments provider results explicitly and takes
+	// precedence over EnricherBinding. Usually hex/auth/rbac/provider supplies
+	// the enricher through the default container binding instead.
+	Enricher PrincipalEnricher
+
+	// EnricherBinding is the container key searched for an optional
+	// PrincipalEnricher during Boot and Reload. Defaults to
+	// DefaultEnricherBinding. A disabled RBAC provider is treated as absent.
+	EnricherBinding string
 
 	mu       sync.RWMutex
 	services *Services[T]
@@ -750,6 +822,19 @@ func (p *Provider[T]) buildServices(ctx context.Context, app provider.Applicatio
 		return nil, err
 	}
 
+	enricher, err := p.resolveEnricher(app)
+	if err != nil {
+		return nil, fmt.Errorf("auth/provider: resolve enricher: %w", err)
+	}
+
+	if enricher != nil {
+		if users != nil {
+			users = &enrichedUserProvider[T]{inner: users, enricher: enricher}
+		}
+
+		passwords = &enrichedPasswordProvider[T]{inner: passwords, enricher: enricher}
+	}
+
 	throttle, err := authhttp.NewThrottle(authhttp.ThrottleOptions{
 		Disabled:      !cfg.Throttle.Enabled,
 		Limit:         cfg.Throttle.Limit,
@@ -767,6 +852,12 @@ func (p *Provider[T]) buildServices(ctx context.Context, app provider.Applicatio
 		Users:     users,
 		Passwords: passwords,
 		Throttle:  throttle,
+	}
+
+	if enricher != nil {
+		if contextAware, ok := enricher.(contextEnricher); ok {
+			services.requestContext = contextAware.Context
+		}
 	}
 
 	if cfg.Guard == GuardSession {
@@ -818,6 +909,44 @@ func (p *Provider[T]) buildServices(ctx context.Context, app provider.Applicatio
 	services.Basic = guard
 
 	return services, nil
+}
+
+func (p *Provider[T]) resolveEnricher(app provider.Application) (PrincipalEnricher, error) {
+	if p.Enricher != nil {
+		return p.Enricher, nil
+	}
+
+	binding := p.EnricherBinding
+	if binding == "" {
+		binding = DefaultEnricherBinding
+	}
+
+	aware, ok := app.(interface{ Container() *container.Container })
+	if !ok || !aware.Container().Has(binding) {
+		return nil, nil
+	}
+
+	raw, err := app.Make(binding)
+	if err != nil {
+		// A registered but disabled RBAC provider is the same as no RBAC:
+		// provider/IdP role claims stay untouched.
+		if errors.CodeOf(err) == "auth.rbac.disabled" {
+			return nil, nil
+		}
+
+		return nil, err
+	}
+
+	if raw == nil {
+		return nil, nil
+	}
+
+	enricher, ok := raw.(PrincipalEnricher)
+	if !ok {
+		return nil, ErrInvalidConfig.With("field", "enricher")
+	}
+
+	return enricher, nil
 }
 
 func (p *Provider[T]) resolveProvider(ctx context.Context, cfg Config) (auth.UserProvider[T], auth.PasswordProvider[T], *file.Provider, error) {
@@ -929,6 +1058,52 @@ func (p *mappedFileProvider[T]) mapUser(ctx context.Context, username string) (*
 	}
 
 	return user, principal, nil
+}
+
+type enrichedUserProvider[T any] struct {
+	inner    auth.UserProvider[T]
+	enricher PrincipalEnricher
+}
+
+var _ auth.UserProvider[any] = (*enrichedUserProvider[any])(nil)
+
+func (p *enrichedUserProvider[T]) FindByID(ctx context.Context, id string) (*T, auth.Principal, error) {
+	user, principal, err := p.inner.FindByID(ctx, id)
+	if err != nil {
+		return nil, auth.Principal{}, err
+	}
+
+	enriched, err := p.enricher.Enrich(ctx, principal)
+	if err != nil {
+		return nil, auth.Principal{}, err
+	}
+
+	return user, enriched, nil
+}
+
+type enrichedPasswordProvider[T any] struct {
+	inner    auth.PasswordProvider[T]
+	enricher PrincipalEnricher
+}
+
+var _ auth.PasswordProvider[any] = (*enrichedPasswordProvider[any])(nil)
+
+func (p *enrichedPasswordProvider[T]) Authenticate(ctx context.Context, identifier, password string) (*T, auth.Principal, error) {
+	user, principal, err := p.inner.Authenticate(ctx, identifier, password)
+	if err != nil {
+		return nil, auth.Principal{}, err
+	}
+
+	enriched, err := p.enricher.Enrich(ctx, principal)
+	if err != nil {
+		return nil, auth.Principal{}, err
+	}
+
+	return user, enriched, nil
+}
+
+func (p *enrichedPasswordProvider[T]) SetPasswordHash(ctx context.Context, userID, hash string) error {
+	return p.inner.SetPasswordHash(ctx, userID, hash)
 }
 
 // Compile-time confirmation the provider participates in shutdown.

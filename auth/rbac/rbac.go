@@ -473,6 +473,18 @@ func (e *Enricher) Enrich(ctx context.Context, principal auth.Principal) (auth.P
 	return e.service.Enrich(ctx, principal)
 }
 
+// Context installs the Enricher's RBAC Service in ctx so rbac ability helpers
+// such as Authorize, Require, and the Allow/Collection/Resource/Named policy
+// helpers work inside authenticated request flows. Guards wrap their
+// handler chain with this when the enricher is enabled.
+func (e *Enricher) Context(ctx context.Context) context.Context {
+	if e == nil || e.service == nil {
+		return ctx
+	}
+
+	return WithService(ctx, e.service)
+}
+
 func (s *Service) ready() error {
 	if s == nil || s.enforcer == nil {
 		return ErrInvalid.With("field", "service")

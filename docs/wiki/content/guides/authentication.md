@@ -556,6 +556,42 @@ username so session lookups resolve the same account (otherwise Boot/requests
 return `auth.provider.file_identity_mismatch`). When no mapper is supplied, `T`
 must be `file.User`.
 
+## Enable managed RBAC with hex/auth/rbac/provider
+
+For the optional `--rbac` managed path, add `hex/auth/rbac/provider` after the
+config/database/session providers and before `hex/auth/provider`:
+
+```go
+kernel.Register(
+	&configprovider.Provider{Sources: []fs.FS{
+		authprovider.Configs(),
+		sessionprovider.Configs(),
+		rbacprovider.Configs(),
+		dbprovider.Configs(),
+		config.Files,
+	}},
+	&dbprovider.Provider{},
+	&sessionprovider.Provider{},
+	&rbacprovider.Provider{},
+	&authprovider.Provider[domain.User]{ /* ... */ },
+)
+```
+
+`rbac.toml` defaults `enabled = true`; `rbac.enabled`/`HEX_RBAC_ENABLED` and
+`rbac.dialect`/`HEX_RBAC_DIALECT` override them. The provider builds the
+neutral `hex/policy/sql` adapter over the bound `*sql.DB` and `authz_rules`
+(applications own the migration), loads rules into the RBAC Enforcer/Service/
+Enricher, and binds `rbac`, `rbac.config`, `rbac.service`, `rbac.enricher`,
+and `rbac.enforcer`. `hex/auth/provider` picks up `rbac.enricher`, so custom,
+session, basic, and file providers get RBAC-authoritative `Principal.Roles`
+and authenticated requests receive the RBAC Service in context for the
+`rbac.*` ability helpers. Disable RBAC with `enabled = false` (or the env
+variable) to skip database/enforcer resolution and keep provider/IdP role
+claims unchanged. `Reload` refreshes `authz_rules` in place on the existing
+enforcer, preserving auth guard wiring; `Shutdown` clears bindings without
+closing the shared database. See [[Auth]] for the full binding and lifecycle
+contract.
+
 ## Scaffold password auth with the generators
 
 `hex init --auth` and `hex make auth` generate app-owned password auth on top

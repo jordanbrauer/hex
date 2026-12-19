@@ -34,7 +34,11 @@ pipeline seam.
 
 For managed RBAC roles, permissions, wildcard/effect rules, and role
 enrichment over this wrapper, use `hex/auth/rbac` (see [[Auth]]). It wraps
-`policy.Enforcer` rather than adding a second engine.
+`policy.Enforcer` rather than adding a second engine. For a ready-wired
+application slice, `hex/auth/rbac/provider` contributes `rbac.toml`/`rbac.cue`
+defaults, constructs the `hex/policy/sql` adapter over the bound `hex/db`
+connection, loads `authz_rules`, binds the RBAC Service/Enricher, and reloads
+rules in place on `Reload` without creating duplicate enforcers.
 
 ## When to use it
 

@@ -92,7 +92,7 @@ Point a browser at <http://localhost:8080>.
 | Multi-backend filesystem | [`disk`](./disk), [`disk/local`](./disk/local) |
 | Worker pool | [`pool`](./pool) |
 | Authorisation policy | [`policy`](./policy) |
-| Auth core + guards/providers (session/basic HTTP middleware, htpasswd file provider, config/provider wiring, login throttle, optional RBAC service) | [`auth`](./auth), [`auth/http`](./auth/http), [`auth/basic`](./auth/basic), [`auth/file`](./auth/file), [`auth/provider`](./auth/provider), [`auth/rbac`](./auth/rbac) |
+| Auth core + guards/providers (session/basic HTTP middleware, htpasswd file provider, config/provider wiring, login throttle, optional RBAC service/provider) | [`auth`](./auth), [`auth/http`](./auth/http), [`auth/basic`](./auth/basic), [`auth/file`](./auth/file), [`auth/provider`](./auth/provider), [`auth/rbac`](./auth/rbac), [`auth/rbac/provider`](./auth/rbac/provider) |
 | Internationalisation | [`i18n`](./i18n) |
 | Feature flags | [`featureflag`](./featureflag) |
 | Authenticated encryption (AES-256-GCM keyring, rotation, key command) | [`crypt`](./crypt), [`crypt/provider`](./crypt/provider) |

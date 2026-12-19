@@ -1,12 +1,12 @@
 ---
 title: Auth
 summary: "Authentication and authorization for hex: the transport-free core (Principal, typed users, provider ports, typed abilities) plus session/basic guards, htpasswd file provider, default login throttle, HTTP middleware, and auth config/provider wiring."
-aliases: [auth, hex/auth, hex/auth/http, hex/auth/basic, hex/auth/file, hex/auth/provider, hex/auth/rbac, rbac, principal, principal kind, user provider, password provider, collection abilities, resource abilities, named abilities, authorizer, authorization, authz, deny, forbidden, unauthorized, session guard, basic auth, htpasswd, login throttle]
+aliases: [auth, hex/auth, hex/auth/http, hex/auth/basic, hex/auth/file, hex/auth/provider, hex/auth/rbac, hex/auth/rbac/provider, rbac, principal, principal kind, user provider, password provider, collection abilities, resource abilities, named abilities, authorizer, authorization, authz, deny, forbidden, unauthorized, session guard, basic auth, htpasswd, login throttle]
 tags: [reference, security]
 verified_until: 2027-06-18
 infobox:
   package: "`hex/auth`"
-  subpackages: "`hex/auth/http`, `hex/auth/basic`, `hex/auth/file`, `hex/auth/provider`, `hex/auth/rbac`"
+  subpackages: "`hex/auth/http`, `hex/auth/basic`, `hex/auth/file`, `hex/auth/provider`, `hex/auth/rbac`, `hex/auth/rbac/provider`"
   config: "`auth.*`, `HEX_AUTH_*` ([[Configuration]])"
   related: "[[Session]], [[CSRF]], [[Errors]], [[HTTP server]], [[Authorize requests with auth]]"
 ---
@@ -20,8 +20,9 @@ authorization policies. Guards and adapters wrap this core in separate
 packages: `hex/auth/http` (session guard, Attempt/Login/Logout, `Require`/
 `Optional` middleware, route `Can`/`CanNamed`/`Require` authorization helpers,
 login throttle), `hex/auth/basic` (HTTP Basic), `hex/auth/file` (htpasswd
-provider), `hex/auth/provider` (config/lifecycle wiring), and `hex/auth/rbac`
-(optional managed RBAC over `hex/policy`). The package-only
+provider), `hex/auth/provider` (config/lifecycle wiring), `hex/auth/rbac`
+(optional managed RBAC over `hex/policy`), and `hex/auth/rbac/provider`
+(lifecycle/config/auth integration for managed RBAC). The package-only
 `hex/model/authz` adapter wires typed abilities into model actions and the
 dispatcher policy seam; see [[Model authorization]].
 
@@ -125,6 +126,7 @@ type PasswordProvider[T any] interface {
 | `hex/auth/basic` | Stateless HTTP Basic guard with TLS requirement and `WWW-Authenticate` | `hex/auth`, Echo v5, `hex/log` |
 | `hex/auth/file` | htpasswd-compatible `UserProvider[User]` + `PasswordProvider[User]` | `hex/auth`, `hex/hash`, `x/crypto/bcrypt` |
 | `hex/auth/provider` | `auth.toml`/`auth.cue` defaults, guard/provider selection, lifecycle and container bindings | adapters, `hex/config`, `hex/session/provider`, `hex/container` |
+| `hex/auth/rbac/provider` | `rbac.toml`/`rbac.cue` defaults, neutral `authz_rules` SQL adapter/enforcer lifecycle, RBAC auth enrichment bindings | `hex/auth/rbac`, `hex/policy/sql`, `hex/db`, `hex/config`, `hex/container` |
 
 ### Session guard (`hex/auth/http`)
 
@@ -254,8 +256,21 @@ Provider fields: `UserProvider`/`PasswordProvider` (custom ports), `Factory`
 application `T`; required unless `T` is `file.User`; the returned Principal ID
 must equal the htpasswd username so session lookups resolve the same account,
 otherwise callers get `auth.provider.file_identity_mismatch`), `FileFS` (load
-htpasswd from an `fs.FS`), `IPFunc`, and binding overrides (`Binding`,
-`Namespace`, `SessionBinding`, `SessionConfigBinding`).
+htpasswd from an `fs.FS`), `IPFunc`, `Enricher`/`EnricherBinding` (optional
+`PrincipalEnricher`; explicit `Enricher` wins, otherwise Boot/Reload resolves
+the default `rbac.enricher` container binding and treats a disabled RBAC
+provider as absent), and binding overrides (`Binding`, `Namespace`,
+`SessionBinding`, `SessionConfigBinding`).
+
+When an enricher is active, `Services.Users`/`Passwords` are wrapped so every
+`FindByID`/`Authenticate` result has `Principal.Roles` enriched before guards
+bind it into context; this applies uniformly to custom, session, basic, and
+file providers. If the enricher also implements context installation (RBAC
+does), `Services.Require`/`Optional` and successful `Attempt`/`Login` install
+its Service into request context so `rbac.Authorize`/`Require` and the
+`Allow`/`Collection`/`Named`/`Resource` ability helpers work without manual
+midware. Register `hex/auth/rbac/provider` before `hex/auth/provider` so the
+enricher binding is Booted when auth resolves it.
 
 Bindings after Boot:
 
@@ -487,6 +502,56 @@ RBAC validation and policy failures use canonical errors with generic safe
 messages; denial errors include only `action` and `resource` attributes and
 never roles, subjects, effects, or policy rows.
 
+### RBAC provider (`hex/auth/rbac/provider`)
+
+`Provider` contributes embedded `rbac.toml`/`rbac.cue` via `Configs()`:
+
+```toml
+enabled = true
+dialect = "" # empty derives from database.driver; SQLite default
+```
+
+`rbac.enabled` and `rbac.dialect` are overridden by direct environment
+variables `HEX_RBAC_ENABLED` and `HEX_RBAC_DIALECT`; invalid booleans or
+unknown dialects fail Boot with `auth.rbac.invalid_config` (`field` =
+`enabled`/`dialect`). Disabled (`enabled = false`) skips database/enforcer
+resolution, leaves custom `Principal.Roles` claims untouched, and makes the
+component bindings return `auth.rbac.disabled`.
+
+Register `hex/config` (including `rbacprovider.Configs()` and the database
+provider's defaults), `hex/db` or a `*sql.DB` binding, this provider, then
+`hex/auth/provider` (and `hex/session/provider` for session guards). The
+provider resolves the `*sql.DB` from `"db"` (or `DBBinding`), constructs the
+neutral `hex/policy/sql` adapter over `authz_rules`, builds the RBAC
+Enforcer/Service/Enricher with `hex/auth/rbac`, loads stored rules, and binds
+them. It never owns the database and never runs migrations; applications own
+the `authz_rules` migration generated from `hex/policy/sql`.
+
+Provider fields: `Binding` (default `"rbac"`), `Namespace` (`"rbac"`),
+`DBBinding` (`"db"`), `DBNamespace` (`"database"`).
+
+Bindings after Boot:
+
+| Key | Type |
+|---|---|
+| `rbac` (`<Binding>`) | `*rbacprovider.Services` (`Config`, `Enforcer`, `Service`, `Enricher`) |
+| `rbac.config` | `*rbacprovider.Config` |
+| `rbac.service` | `*rbac.Service` |
+| `rbac.enricher` | `*rbac.Enricher` (consumed by `hex/auth/provider`) |
+| `rbac.enforcer` | `*policy.Enforcer` |
+
+Lifecycle: **Register** only installs lazy singleton closures (no I/O, no
+`container.Make`, no goroutine); **Boot** resolves config/database, loads
+`authz_rules`, and activates bindings; **Reload** reloads rules in place on
+the existing enforcer when database and dialect are unchanged, preserving the
+Enforcer/Service/Enricher objects consumed by auth guards (otherwise it builds
+a replacement transactionally and keeps previous services on failure);
+**Shutdown** clears state and cached bindings without closing the database.
+Resolving bindings before Boot or after Shutdown returns
+`auth.rbac.not_initialized`. Role/permission mutations through `Service`
+persist through `authz_rules` via the neutral adapter, and external DB changes
+become visible after `Reload`/`LoadPolicy`.
+
 ## Errors
 
 | Error | Code | Kind | When |
@@ -498,6 +563,9 @@ never roles, subjects, effects, or policy rows.
 | `ErrNilResource` | `auth.nil_resource` | `invalid_argument` | Resource ability evaluated with a nil `*T`; no callback runs. |
 | `rbac.ErrInvalid` | `auth.rbac.invalid_request` | `invalid_argument` | Invalid RBAC argument/effect/model/enforcer or nil service. |
 | `rbac.ErrPolicy` | `auth.rbac.policy_failed` | `internal` | Underlying policy enforcer failed; public message/attrs stay generic. |
+| `rbacprovider.ErrInvalidConfig` | `auth.rbac.invalid_config` | `invalid_argument` | Invalid RBAC provider setting or dialect selection. |
+| `rbacprovider.ErrNotInitialized` | `auth.rbac.not_initialized` | `unavailable` | RBAC binding resolved before Boot or after Shutdown. |
+| `rbacprovider.ErrDisabled` | `auth.rbac.disabled` | `unavailable` | RBAC service/enricher/enforcer binding resolved while disabled. |
 | `authhttp.ErrRateLimited` | `rate_limited` | `rate_limited` | Login throttle budget exhausted (429), before credential verification. |
 | `authhttp.ErrInvalidConfig` | `auth.http.invalid_config` | `invalid_argument` | Invalid session guard options or throttle configuration. |
 | `authhttp.ErrInvalidLogin` | `auth.http.invalid_login` | `invalid_argument` | `Login` without a typed user or authenticated Principal ID. |
