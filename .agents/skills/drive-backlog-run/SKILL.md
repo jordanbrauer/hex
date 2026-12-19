@@ -67,8 +67,8 @@ Every delegation is self-contained — the subagent has no conversation context.
 
 - repo path `/Users/jorb/Code/github.com/jordanbrauer/hex`, the single ticket ID + title;
 - "read `.agents/skills/ship-backlog-task/SKILL.md` and follow it end to end, including spawning your own
-  fresh reviewer subagent (whose final verdict must be sent to you via `agent_send @parent`) and making
-  exactly one commit";
+  fresh reviewer subagent (whose final verdict must be sent to you via `agent_send @parent`), sending
+  your final report to `@parent` via `agent_send` when done, and making exactly one commit";
 - the hex environment notes (below);
 - the ticket's scope boundaries when they matter (e.g. "theme-only, no engine change" for `m-5` tickets);
 - "do not load `.agents/skills/drive-backlog-run`; you are an implementer, not an orchestrator";

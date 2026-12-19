@@ -14,7 +14,10 @@ commits, because the project owner asked for one commit per reviewed ticket.
 You may be running as a **subagent** (spawned by a driver via `agent_spawn`). If so: never load or follow
 `.agents/skills/drive-backlog-run` — you are an implementer, not an orchestrator, and you must not spawn
 further implementers. You may spawn exactly one reviewer (step 5), reusing it via `agent_spawn`'s `resume`
-(or `persistent: true` + `agent_send`) for the second round.
+(or `persistent: true` + `agent_send`) for the second round. When you finish — clean commit, blocker, or
+failure — send a concise final report (commit SHA, AC evidence, gates, reviewer verdict) to `@parent` via
+`agent_send` before ending your turn; a persistent subagent's follow-up turn does not otherwise wake the
+driver.
 
 Read before doing anything else:
 
