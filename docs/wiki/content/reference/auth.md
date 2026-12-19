@@ -1,12 +1,12 @@
 ---
 title: Auth
 summary: "Authentication and authorization for hex: the transport-free core (Principal, typed users, provider ports, typed abilities) plus session/basic guards, htpasswd file provider, default login throttle, HTTP middleware, and auth config/provider wiring."
-aliases: [auth, hex/auth, hex/auth/http, hex/auth/basic, hex/auth/file, hex/auth/provider, principal, principal kind, user provider, password provider, collection abilities, resource abilities, named abilities, authorizer, authorization, authz, deny, forbidden, unauthorized, session guard, basic auth, htpasswd, login throttle]
+aliases: [auth, hex/auth, hex/auth/http, hex/auth/basic, hex/auth/file, hex/auth/provider, hex/auth/rbac, rbac, principal, principal kind, user provider, password provider, collection abilities, resource abilities, named abilities, authorizer, authorization, authz, deny, forbidden, unauthorized, session guard, basic auth, htpasswd, login throttle]
 tags: [reference, security]
 verified_until: 2027-06-18
 infobox:
   package: "`hex/auth`"
-  subpackages: "`hex/auth/http`, `hex/auth/basic`, `hex/auth/file`, `hex/auth/provider`"
+  subpackages: "`hex/auth/http`, `hex/auth/basic`, `hex/auth/file`, `hex/auth/provider`, `hex/auth/rbac`"
   config: "`auth.*`, `HEX_AUTH_*` ([[Configuration]])"
   related: "[[Session]], [[CSRF]], [[Errors]], [[HTTP server]], [[Authorize requests with auth]]"
 ---
@@ -20,7 +20,8 @@ authorization policies. Guards and adapters wrap this core in separate
 packages: `hex/auth/http` (session guard, Attempt/Login/Logout, `Require`/
 `Optional` middleware, route `Can`/`CanNamed`/`Require` authorization helpers,
 login throttle), `hex/auth/basic` (HTTP Basic), `hex/auth/file` (htpasswd
-provider), and `hex/auth/provider` (config/lifecycle wiring). The package-only
+provider), `hex/auth/provider` (config/lifecycle wiring), and `hex/auth/rbac`
+(optional managed RBAC over `hex/policy`). The package-only
 `hex/model/authz` adapter wires typed abilities into model actions and the
 dispatcher policy seam; see [[Model authorization]].
 
@@ -44,7 +45,8 @@ application users do not implement a framework `AuthRoles()` method.
 
 Do not use `hex/auth` to render responses or read cookies (that is an HTTP
 adapter), to store users or roles (apps own their users; roles are claims), or
-as a Casbin replacement (`hex/policy` remains the optional dynamic RBAC layer).
+as a Casbin replacement (`hex/policy` remains the Casbin wrapper and
+`hex/auth/rbac` the optional managed RBAC service over it).
 
 ## Two identity layers
 
@@ -408,6 +410,83 @@ Evaluator checks canonicalize arbitrary policy failures the same way: an
 non-nil policy error becomes canonical forbidden with safe metadata. Local
 policy errors are not attached to the public error.
 
+## Optional RBAC (`hex/auth/rbac`)
+
+`hex/auth/rbac` is the optional managed RBAC service over `hex/policy` and
+Casbin. It imports only the standard library, `hex/auth`, `hex/errors`, and
+`hex/policy` — never HTTP, sessions, models, providers, generators, database
+glue, or Casbin directly. There is no second policy wrapper, DSL, or HRN
+registry.
+
+Build the default RBAC model (role hierarchy, resource/action `*` wildcards,
+and explicit allow/deny effects with deny precedence) with `NewEnforcer` over
+any `policy.Adapter` (such as `hex/policy/sql`), or pass an existing
+four-token model `policy.Enforcer` to `New`. Install the service in request
+context with `WithService` when using the ability helpers.
+
+| Symbol | Signature | Notes |
+|---|---|---|
+| `NewEnforcer` | `func NewEnforcer(adapter policy.Adapter) (*policy.Enforcer, error)` | Builds the default hex RBAC model over the existing `hex/policy` wrapper. |
+| `New` | `func New(enforcer *policy.Enforcer) (*Service, error)` | Wraps a compatible enforcer; validates the four-token `p` and two-token `g` assertions. |
+| `AssignRole` | `func (s *Service) AssignRole(ctx, subject, role string) error` | Idempotent `g` assignment; supports role hierarchy; rejects self-assignment and cycles. |
+| `RemoveRole` | `func (s *Service) RemoveRole(ctx, subject, role string) error` | Removes the direct role assignment; idempotent. |
+| `Grant` | `func (s *Service) Grant(ctx, subject, resource, action string, effect Effect) error` | Adds a permission `p` rule with explicit `EffectAllow` or `EffectDeny`; resource/action may be `*`. |
+| `Revoke` | `func (s *Service) Revoke(ctx, subject, resource, action string, effects ...Effect) error` | Removes exact-effect or all-effect grants for the triple; idempotent. |
+| `Roles` | `func (s *Service) Roles(ctx, subject string) ([]string, error)` | Effective direct+inherited roles in deterministic sorted order. |
+| `Permissions` | `func (s *Service) Permissions(ctx, subject string) ([]Permission, error)` | Effective direct+inherited resource/action/effect permissions, sorted. |
+| `Allows` | `func (s *Service) Allows(ctx, principal auth.Principal, resource, action string) (bool, error)` | Boolean permission decision; unauthenticated principals yield false. |
+| `Authorize` | `func (s *Service) Authorize(ctx, principal auth.Principal, resource, action string) error` | nil, canonical unauthorized, or canonical forbidden with action/resource attrs (403). |
+| `WithService` / `ServiceFrom` | context install/read | Makes the service available to RBAC ability helpers. |
+| `Enricher` / `Enrich` | `func (e *Enricher) Enrich(ctx, principal auth.Principal) (auth.Principal, error)` | Replaces `Principal.Roles` with RBAC effective roles (single role source when enabled). |
+
+### Option A enforcement and ability helpers
+
+Typed `auth.Authorizer` / `CollectionAbilities[T]` / `ResourceAbilities[T]` /
+`Define` abilities remain the single authorization spine. RBAC answers
+permission-grant questions *inside* ability callbacks and never replaces or
+bypasses `auth.Authorizer`; ownership/domain checks stay typed Go. Missing
+abilities or a missing `Authorizer` still deny even when RBAC would allow.
+
+| Helper | Signature | Use |
+|---|---|---|
+| `Allow` | `func Allow(resource, action string) auth.PolicyFunc` | Collection or named ability policy checking the RBAC permission. |
+| `Collection` | `func Collection(resource, action string) auth.PolicyFunc` | Collection-intent alias of `Allow`. |
+| `Named` | `func Named(resource, action string) auth.PolicyFunc` | Named-ability-intent alias of `Allow`. |
+| `Resource` | `func Resource[T any](resource, action string) auth.ResourceFunc[T]` | Resource ability policy for `*T`; ignores resource value for RBAC so ownership checks stay Go. |
+| `Authorize` | `func Authorize(ctx, principal auth.Principal, resource, action string) error` | Imperative helper inside a custom ability callback; maps to canonical unauthorized/forbidden. |
+| `Require` | `func Require(ctx, principal auth.Principal, resource, action string) error` | Strict alias of `Authorize`. |
+
+```go
+authorizer, err := auth.NewAuthorizer(
+    auth.Collection[Widget](auth.CollectionAbilities[Widget]{
+        "viewAny": rbac.Collection("widget", "list"),
+    }),
+    auth.Resource[Widget](auth.ResourceAbilities[Widget]{
+        auth.AbilityUpdate: func(ctx context.Context, p auth.Principal, w *Widget) error {
+            if w.OwnerID != p.ID {
+                return auth.Deny(auth.AbilityUpdate, w)
+            }
+            return rbac.Authorize(ctx, p, "widget", "update")
+        },
+    }),
+    auth.Define("reports.export", rbac.Named("reports", "export")),
+)
+ctx = rbac.WithService(auth.WithAuthorizer(auth.WithPrincipal(ctx, p), authorizer), service)
+```
+
+### Single role source and enrichment
+
+When RBAC is enabled it is the authoritative role source: `Enricher.Enrich`
+replaces `Principal.Roles` with RBAC roles (direct + inherited, sorted) and
+clears stale custom claims; anonymous principals receive no roles. Generated
+users need no `roles` column or `user_roles` table. Applications that do not
+enable RBAC keep provider/IdP custom claims in `Principal.Roles` (the non-RBAC
+path) and do not use the enricher. Do not maintain both role sources at once.
+
+RBAC validation and policy failures use canonical errors with generic safe
+messages; denial errors include only `action` and `resource` attributes and
+never roles, subjects, effects, or policy rows.
+
 ## Errors
 
 | Error | Code | Kind | When |
@@ -417,6 +496,8 @@ policy errors are not attached to the public error.
 | `ErrForbidden` / `Deny` | `forbidden` | `forbidden` | Authenticated denial, missing ability/type, or explicit `Deny` (403). |
 | `ErrInvalidPolicy` | `auth.invalid_policy` | `invalid_argument` | Empty action, nil callback, or duplicate ability in `NewAuthorizer`. |
 | `ErrNilResource` | `auth.nil_resource` | `invalid_argument` | Resource ability evaluated with a nil `*T`; no callback runs. |
+| `rbac.ErrInvalid` | `auth.rbac.invalid_request` | `invalid_argument` | Invalid RBAC argument/effect/model/enforcer or nil service. |
+| `rbac.ErrPolicy` | `auth.rbac.policy_failed` | `internal` | Underlying policy enforcer failed; public message/attrs stay generic. |
 | `authhttp.ErrRateLimited` | `rate_limited` | `rate_limited` | Login throttle budget exhausted (429), before credential verification. |
 | `authhttp.ErrInvalidConfig` | `auth.http.invalid_config` | `invalid_argument` | Invalid session guard options or throttle configuration. |
 | `authhttp.ErrInvalidLogin` | `auth.http.invalid_login` | `invalid_argument` | `Login` without a typed user or authenticated Principal ID. |

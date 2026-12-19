@@ -32,6 +32,10 @@ which runs after action validation and before hooks/transactions with no
 principal attached. An app can use either or both; see [[Model]] for the action
 pipeline seam.
 
+For managed RBAC roles, permissions, wildcard/effect rules, and role
+enrichment over this wrapper, use `hex/auth/rbac` (see [[Auth]]). It wraps
+`policy.Enforcer` rather than adding a second engine.
+
 ## When to use it
 
 - To answer “may subject *X* perform action *Y* on object *Z*?” in an HTTP
