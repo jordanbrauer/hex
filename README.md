@@ -102,9 +102,7 @@ go run . serve
 ## Packages
 
 The module is a single Go module. Each concern lives in a top-level package,
-with optional `provider`, `lua`, and driver subpackages beside it. Guides and
-per-package reference pages live under [`docs/wiki/content/`](./docs/wiki/content);
-the framework plan is [`.backlog/docs/doc-1 - Hex-Framework-Plan.md`](./.backlog/docs/doc-1%20-%20Hex-Framework-Plan.md).
+with optional `provider`, `lua`, and driver subpackages beside it.
 
 | Area | Top-level packages |
 |---|---|
@@ -121,17 +119,11 @@ the framework plan is [`.backlog/docs/doc-1 - Hex-Framework-Plan.md`](./.backlog
 
 ## Documentation
 
-Start with [What hex is](./docs/wiki/content/start/overview.md) and
-[Install and scaffold your first project](./docs/wiki/content/guides/install-and-init.md).
-The guides under [`docs/wiki/content/guides/`](./docs/wiki/content/guides)
-cover web apps, the model-first app, authentication and RBAC, sessions,
-secrets and app keys, databases, events and queues, Lua scripting and the REPL,
-error handling, acceptance testing, and docs sites. The
-[threat model](./docs/wiki/content/operations/threat-model.md) records the
-security boundaries and controls.
-
-Architecture decisions live in [`docs/adr/`](./docs/adr), written in past
-tense. Vocabulary is defined in [`CONTEXT.md`](./CONTEXT.md).
+Documentation lives in `docs/wiki/` and covers installation, application
+structure, the model-first workflow, authentication and RBAC, sessions,
+secrets and app keys, databases, events and queues, Lua scripting and the
+REPL, error handling, acceptance testing, docs sites, and security
+boundaries.
 
 ## Examples
 
@@ -167,9 +159,8 @@ example modules under `examples/`. Other recipes include `just test`,
 ## Contributing
 
 Pull requests are welcome. Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) for
-setup and conventions, [`CONTEXT.md`](./CONTEXT.md) for vocabulary,
-[`AGENTS.md`](./AGENTS.md) for the agent-facing reference, [`SECURITY.md`](./SECURITY.md)
-for reporting vulnerabilities, and [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
+setup and conventions, [`SECURITY.md`](./SECURITY.md) for reporting
+vulnerabilities, and [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
 
 ## License
 

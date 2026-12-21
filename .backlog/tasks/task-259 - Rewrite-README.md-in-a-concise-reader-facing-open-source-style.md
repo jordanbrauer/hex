@@ -4,7 +4,7 @@ title: Rewrite README.md in a concise, reader-facing open-source style
 status: Done
 assignee: []
 created_date: '2026-12-21T20:02:00Z'
-updated_date: '2026-12-21T20:11:00Z'
+updated_date: '2026-12-21T20:12:00Z'
 labels:
   - docs
 milestone: m-1
@@ -49,6 +49,18 @@ The README has accumulated iterations in place (repair notes, caveats, scaffoldi
 <!-- SECTION:NOTES:BEGIN -->
 Rewrote README.md from the approved writer's draft with a compact top-level-only package table; final README is 178 lines vs 377 before (-53%). Verified all relative links resolve, all table packages exist in the tree, hex init/make flags and commands match cmd/hex and templates, just recipes match justfile, and release tag v0.0.8-alpha matches git tag and hex.rb. Changed 'lists component flags' to 'including' after review note. 'just check' passed: fmt-check, lua-check, man-check, golangci-lint (0 issues), go vet, go test -race, just examples. Independent fresh-agent review: 6/6 ACs PASS, 0 blocking findings.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-21T20:12:00Z
+
+---
+
+Follow-up: removed internal-only references (.backlog plan, docs/adr, docs/wiki deep links, CONTEXT.md, AGENTS.md) from README per owner; README now 169 lines, links only to public repo docs (CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, LICENSE, examples).
+
+---
+<!-- COMMENTS:END -->
 
 ## Final Summary
 
