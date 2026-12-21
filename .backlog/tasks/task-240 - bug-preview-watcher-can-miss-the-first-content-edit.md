@@ -4,10 +4,12 @@ title: 'bug: preview watcher can miss the first content edit'
 status: To Do
 assignee: []
 created_date: '2026-12-19T04:22:00Z'
+updated_date: '2026-12-21T16:05:00Z'
 labels:
   - bug
   - site
   - test
+milestone: m-23
 dependencies: []
 ordinal: 240000
 ---
