@@ -159,6 +159,15 @@ func Serve(ctx context.Context, opts Options) error {
 	}
 
 	builder := newProfileBuilder(profileOpts, initial)
+
+	var watcherBaseline map[string]fileState
+	if opts.Watch {
+		watcherBaseline, err = scanSources(builder.Roots())
+		if err != nil {
+			hexlog.Warn("site: watch scan", "dirs", builder.Roots(), "error", err)
+		}
+	}
+
 	siteProvider := &siteprovider.Provider{Profile: builder.Resolve}
 
 	kernel, err := boot(ctx, opts, initial, siteProvider)
@@ -180,7 +189,7 @@ func Serve(ctx context.Context, opts Options) error {
 	}
 
 	if opts.Watch {
-		defer startWatcher(sig, builder.Roots, siteProvider)()
+		defer startWatcher(sig, builder.Roots, siteProvider, watcherBaseline)()
 	}
 
 	<-sig.Done()
@@ -380,7 +389,7 @@ func logMCP(kernel *hex.App, opts Options) error {
 
 // startWatcher runs the profile-source watcher until sig is cancelled. The
 // returned function waits for the watcher goroutine to exit.
-func startWatcher(sig context.Context, roots func() []string, siteProvider *siteprovider.Provider) func() {
+func startWatcher(sig context.Context, roots func() []string, siteProvider *siteprovider.Provider, baseline map[string]fileState) func() {
 	var wg sync.WaitGroup
 
 	hexlog.Info("site: watching for content changes",
@@ -391,13 +400,13 @@ func startWatcher(sig context.Context, roots func() []string, siteProvider *site
 	go func() {
 		defer wg.Done()
 
-		watch(sig, roots, func(ctx context.Context) (int, error) {
+		watchFrom(sig, roots, func(ctx context.Context) (int, error) {
 			if err := siteProvider.Reload(ctx); err != nil {
 				return 0, err
 			}
 
 			return len(siteProvider.Site().Entries()), nil
-		})
+		}, baseline)
 	}()
 
 	return wg.Wait

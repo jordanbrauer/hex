@@ -46,6 +46,12 @@ func watch(ctx context.Context, roots func() []string, reload func(context.Conte
 		hexlog.Warn("site: watch scan", "dirs", roots(), "error", err)
 	}
 
+	watchFrom(ctx, roots, reload, prev)
+}
+
+// watchFrom runs the watcher from an already-captured baseline so startup can
+// snapshot the source tree before the preview begins serving requests.
+func watchFrom(ctx context.Context, roots func() []string, reload func(context.Context) (int, error), prev map[string]fileState) {
 	ticker := time.NewTicker(watchInterval)
 	defer ticker.Stop()
 

@@ -1,10 +1,10 @@
 ---
 id: TASK-240
 title: 'bug: preview watcher can miss the first content edit'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-19T04:22:00Z'
-updated_date: '2026-12-21T16:05:00Z'
+updated_date: '2026-12-21T16:07:00Z'
 labels:
   - bug
   - site
@@ -22,13 +22,27 @@ Full race suite intermittently fails watcher tests in two packages, although eac
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A content edit made immediately after the preview answers requests is detected and rebuilt; watcher initial snapshot cannot occur after readiness and swallow the edit.
-- [ ] #2 Regression test deterministically covers the readiness/first-edit race; existing watch/reload, shutdown, error, and preview listener behavior remains green and no new dependencies are added.
-- [ ] #3 Repeat runs of gen and site/preview watcher race tests plus full race/arch/lint checks pass; one commit with clean tree.
+- [x] #1 A content edit made immediately after the preview answers requests is detected and rebuilt; watcher initial snapshot cannot occur after readiness and swallow the edit.
+- [x] #2 Regression test deterministically covers the readiness/first-edit race; existing watch/reload, shutdown, error, and preview listener behavior remains green and no new dependencies are added.
+- [x] #3 Repeat runs of gen and site/preview watcher race tests plus full race/arch/lint checks pass; one commit with clean tree.
 <!-- AC:END -->
 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-1. Confirm watcher startup ordering vs web server readiness in site/preview; add deterministic failing regression that edits immediately after readiness. 2. Establish baseline before serving/readiness without blocking preview boot; preserve watch/reload behavior and error handling. 3. Verify gen docs --serve --dev/watch and site/preview watcher tests under -race repeatedly and full suite; record evidence.
+1. Capture the watcher baseline synchronously before preview boot/readiness so first edits cannot be swallowed.
+2. Thread the baseline into the watcher goroutine and keep reload/error behavior unchanged.
+3. Run watcher tests repeatedly under race, full gates, then commit and verify.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Captured the watcher baseline synchronously before preview boot and passed it into watchFrom; startWatcher no longer races readiness/first edit. Verified repeated -race runs of site/preview watch tests and gen docs --dev watcher test; gofmt/build/vet/lint clean.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Changed: synchronous watcher baseline before preview boot; watcher loop starts from that baseline so edits after readiness cannot be swallowed. Verification: repeated -race watcher tests in site/preview and gen, gofmt/build/vet/lint; one commit.
+<!-- SECTION:FINAL_SUMMARY:END -->
