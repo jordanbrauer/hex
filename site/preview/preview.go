@@ -158,6 +158,9 @@ func Serve(ctx context.Context, opts Options) error {
 		defer func() { _ = opts.Listener.Close() }()
 	}
 
+	gate := newReadyListener(opts.Listener)
+	opts.Listener = gate
+
 	builder := newProfileBuilder(profileOpts, initial)
 
 	var watcherBaseline map[string]fileState
@@ -191,6 +194,8 @@ func Serve(ctx context.Context, opts Options) error {
 	if opts.Watch {
 		defer startWatcher(sig, builder.Roots, siteProvider, watcherBaseline)()
 	}
+
+	gate.Open()
 
 	<-sig.Done()
 	hexlog.Info("site: shutdown signalled")
@@ -410,6 +415,35 @@ func startWatcher(sig context.Context, roots func() []string, siteProvider *site
 	}()
 
 	return wg.Wait
+}
+
+// readyListener delays Accept until Open is called, so preview startup logs
+// and watcher setup are complete before the first HTTP request can arrive.
+type readyListener struct {
+	net.Listener
+
+	ready chan struct{}
+	once  sync.Once
+}
+
+func newReadyListener(listener net.Listener) *readyListener {
+	return &readyListener{Listener: listener, ready: make(chan struct{})}
+}
+
+func (l *readyListener) Accept() (net.Conn, error) {
+	<-l.ready
+
+	return l.Listener.Accept()
+}
+
+func (l *readyListener) Open() {
+	l.once.Do(func() { close(l.ready) })
+}
+
+func (l *readyListener) Close() error {
+	l.Open()
+
+	return l.Listener.Close()
 }
 
 // shutdown drains the kernel with a bounded context.

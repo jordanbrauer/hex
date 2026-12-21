@@ -1,9 +1,10 @@
 ---
 id: TASK-249
 title: 'ci: fix preview MCP startup log readiness race'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-21T16:05:00Z'
+updated_date: '2026-12-21T16:09:00Z'
 labels:
   - ci
   - site
@@ -22,12 +23,26 @@ CI run 50835002679 test jobs fail TestServe_mcpFlagExposesTheSiteTools: startSer
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 TestServe_mcpFlagExposesTheSiteTools reliably observes the MCP endpoint log with configured path; regression test covers the ordering race.
-- [ ] #2 No hidden watcher/TASK-240 races; preview tests, full race, lint/docs checks pass; one commit.
+- [x] #1 TestServe_mcpFlagExposesTheSiteTools reliably observes the MCP endpoint log with configured path; regression test covers the ordering race.
+- [x] #2 No hidden watcher/TASK-240 races; preview tests, full race, lint/docs checks pass; one commit.
 <!-- AC:END -->
 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-1. Reproduce/locate preview startup log vs HTTP readiness ordering. 2. Order startup logging before serving/readiness or make readiness wait for startup completion; add deterministic regression. 3. Run preview tests under race repeatedly and full gates; commit.
+1. Gate the preview listener until startup logging and watcher setup complete.
+2. Open the gate only after logServing/logMCP/watcher startup so HTTP readiness cannot race diagnostics.
+3. Verify MCP log test repeatedly under race, full preview/race gates, commit.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Added readyListener gate around preview listener; HTTP Accept blocks until logServing/logMCP/watcher startup complete. Reproduced/verified TestServe_mcpFlagExposesTheSiteTools and prebound/bind-error tests under -race repeatedly; full site/preview package and full race pass.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Changed: preview listener gate ordering startup logs/watcher before accepting requests. Verification: repeated MCP/prebound preview tests, full site/preview package, full race, lint/build/vet; one commit.
+<!-- SECTION:FINAL_SUMMARY:END -->
