@@ -4,14 +4,16 @@ title: 'lua: derive Teal record types from Go structs (decision + implementation
 status: To Do
 assignee: []
 created_date: '2026-12-07T18:39:00Z'
-updated_date: '2026-12-07T18:39:00Z'
+updated_date: '2026-12-21T19:54:00Z'
 labels:
   - lua
   - icebox
   - needs-decision
-milestone: m-8
+milestone: m-24
 dependencies:
   - TASK-115
+references:
+  - decision-32
 ordinal: 121000
 ---
 

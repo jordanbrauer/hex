@@ -4,7 +4,7 @@ title: 'frontend CSRF templates: gotmpl/Pug snippets and JS/HTMX/fetch helpers'
 status: Done
 assignee: []
 created_date: '2026-12-18T21:38:00Z'
-updated_date: '2026-12-19T01:18:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - scaffolder
   - web
@@ -15,6 +15,8 @@ milestone: m-20
 dependencies:
   - TASK-226
   - TASK-230
+references:
+  - decision-30
 ordinal: 231000
 ---
 

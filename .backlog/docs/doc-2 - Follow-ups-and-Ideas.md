@@ -3,42 +3,37 @@ id: doc-2
 title: Follow-ups and Ideas
 type: other
 created_date: '2026-12-04T20:48:00Z'
+updated_date: '2026-12-21T19:54:00Z'
 ---
-
 # Follow-ups
 
 Subsystems not built yet, sorted by category. Decisions and ADRs land as each is picked up.
+
+**Groomed 2026-12-21:** shipped rows removed (hex/session → TASK-225/226, hex/search → TASK-18, CSRF → TASK-226, static/SPA → TASK-37); the Auth section now reflects the accepted decision-30 / ADR-0037 auth stack.
 
 ## Deferred medium subsystems
 
 | Package | What | Notes |
 |---|---|---|
-| `hex/session` | Server-side sessions (cookie-encrypted + store-backed) | Distinct from cache; adds crypto + expiry semantics. Store adapters: memory, sqlite, redis. |
 | `hex/mail` | Templated email with pluggable transports | Wraps `wneessen/go-mail`. SMTP, SES, sendgrid drivers as opt-in subpackages. |
 | `hex/notify` | Multi-channel notification dispatcher (email/Slack/Discord/webhook) | Laravel Notifications equivalent. Composes hex/mail + hex/queue. |
 | `hex/webhook` | Outbound HMAC-signed webhook delivery + inbound signature verification | Composes hex/queue (retry) + hex/hash (HMAC). |
-| `hex/search` | Fulltext search abstraction | v1: sqlite FTS. Later: meilisearch, elasticsearch driver subpackages. |
 
 ## Web-adjacent (probably folds into hex/web)
 
-- CSRF middleware
-- Rate-limit middleware (composes hex/ratelimit)
-- JWT verify middleware
-- Static file serving with SPA fallback
-- Templating layout helpers (html/template extends/blocks)
-- Assets bundling (vite embed)
+- Rate-limit middleware (composes hex/ratelimit; auth/http login throttle exists, generic Echo middleware does not)
+- JWT verify middleware (overlaps TASK-242 JWT/JWKS guard)
+- Templating layout helpers (TASK-41)
 
-## Auth (deferred)
+## Auth (accepted stack, remaining adapters)
 
-Authentication counterpart to hex/policy. Land only if consumer apps prove they need shared primitives here rather than owning it.
+Auth/session landed under decision-30 / ADR-0037 (`hex/auth`, `hex/session`, `hex/crypt`, `hex/policy`, RBAC). Remaining deferred adapters are tracked in TASK-242 (API-key, JWT/JWKS, OAuth/OIDC) and TASK-243 (account lifecycle, 2FA, distributed throttle).
 
-- `hex/token` — JWT sign/verify, opaque bearer tokens, refresh flows
-- `hex/oauth` — thin wrapper around `golang.org/x/oauth2` with provider registry
-- `hex/password` — argon2id hashing (may fold into hex/hash — already in essentials)
+- `hex/password` — argon2id hashing already lives in `hex/hash`.
 
 ## Config — Laravel-style source prefix routing
 
-Allow reads like `config.String("hex:database.dsn")` to return the value contributed by a *specific* source layer rather than the merged/effective value. Modelled after Laravel's vendor vs. published-config distinction.
+Allow reads like `config.String("hex:database.dsn")` to return the value contributed by a *specific* source layer rather than the merged/effective value. Modelled after Laravel's vendor vs. published-config distinction. Tracked as TASK-21.
 
 **Sketch:**
 
@@ -90,5 +85,4 @@ Reserved names are convention-only — not enforced.
 - Full CMS/admin scaffolding
 - WebSockets abstraction
 - gRPC
-- Testcontainers helpers
 - Secrets management (Vault/AWS Secrets Manager)

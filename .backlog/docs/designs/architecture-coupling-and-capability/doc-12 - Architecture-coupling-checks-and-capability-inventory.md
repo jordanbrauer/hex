@@ -181,6 +181,10 @@ review, not hard-coded prematurely.
 
 ## 3. Capability inventory
 
+*2026-12-21 grooming note: this inventory was refreshed against the shipped
+auth/session/crypt, model, REPL, error-model, and browser/Lua acceptance
+work — see the updated rows below.*
+
 Status legend: **strong** = an explicit framework convention exists;
 **partial** = mechanism exists but conventions are missing/inconsistent;
 **missing** = no shared opinion yet; **userland** = intentionally left to the
@@ -188,21 +192,21 @@ application for now.
 
 | Capability | Existing opinion | Status / missing opinion |
 |---|---|---|
-| App assembly / lifecycle | Provider Register→Boot→Shutdown, container bindings, explicit provider order | Strong. Missing: provider dependency/capability declarations beyond documentation and explicit order; health/resource lifecycle ownership (decision-15 proposed). |
+| App assembly / lifecycle | Provider Register→Boot→Shutdown, container bindings, explicit provider order | Strong. Missing: provider dependency/capability declarations beyond documentation and explicit order; health/resource lifecycle ownership (decision-15 parked). |
 | Configuration | Embedded TOML+CUE via `Configs()`, layered store, env map, `hex publish` | Strong. Keep provider-owned config; avoid implicit global reads in new core opinions. |
 | Assets / frontend | `asset` source/prefix/manifest contract, Vite/pnpm scaffolding, `asset()` in views | Strong. Remaining: manifest logical keys/hashing and component asset conventions are future work. |
 | Lua runtime / REPL | Shared environment, module/function/record descriptors, `(value, err)`, generated Teal stubs/LuaDoc, REPL/run commands, template scripts | Strong for framework modules. Missing: app resource/operation exposure, broader package binding coverage, app capability inspection in REPL/LSP. |
 | Views / components | Pug/Go templates, directory Lua scopes, mixins, HTMX/Alpine-friendly rendering, view bundles | Strong engine mechanics; component composition/data contract intentionally userland. Mixins inline; routable components are templates (or userland wrappers). |
 | CLI / codegen | Cobra command tree, `hex init`, `hex make` generators (Laravel/Rails/Phoenix style), Lua command plugins | Strong scaffolding. Missing: resource/operation-aware generators, custom user blueprint workflow (TASK-13), CLI projection from shared capabilities. |
-| HTTP / API | Echo v5 `web` wrapper, middleware stack, raw controller generator | Partial. Planned model-action HTTP adapter on Echo + programmatic OpenAPI 3.1 (`/openapi.json`; no external API/DTO framework); raw Echo remains escape hatch; no auth/error contract yet. |
-| MCP | Thin `mcp-go` wrapper (`hex/mcp`), provider mounting `/mcp`, custom tools/resources | Partial. Planned model-action catalog → `hex/mcp` tool adapter (direct dispatcher); custom tools coexist; auth deferred. |
+| HTTP / API | Echo v5 `web` wrapper, middleware stack, raw controller generator, `model/http` with programmatic OpenAPI 3.1, `errors` HTTP boundary | Strong. `model/http` + `/openapi.json` shipped (ADR-0029/0030/0036); raw Echo remains escape hatch. |
+| MCP | Thin `mcp-go` wrapper (`hex/mcp`), provider mounting `/mcp`, custom tools/resources, `model/mcp` action adapter | Strong. Model-action catalog → `hex/mcp` tool adapter shipped (ADR-0031); custom tools coexist. |
 | TUI | Bubble Tea component library (`spinner`, `progress`, REPL UI pieces) | Partial/userland. No provider shell, capability projection, or app-level state convention. |
-| Domain / data model | `db` driver abstraction, raw SQL migrations, `make domain` entity/repository/service/errors stubs | **Missing shared opinion.** No resource model (fields, identity, relations, validation, persistence, policy, lifecycle hooks, actions). **Migrations stay raw SQL.** Resource-first is the likely direction for the next discussion, not decided here. |
-| Validation / errors | `validate` package, `errors` helpers, Lua tuples, Echo errors, planned RFC 9457 | Partial. No shared resource/operation error/validation contract or transport error mapping. |
-| AuthN / AuthZ | Casbin policy wrapper (`policy`); no auth package yet; decision-24 proposed principal/resource core | Missing/partial. Principal, resource policy enforcement, and operation authorization are future work. |
+| Domain / data model | `db` driver abstraction, raw SQL migrations, `make domain` entity/repository/service/errors stubs, `model` runtime + projections (ADR-0029–0033) | Strong model runtime (schema, catalog, dispatcher, hooks, transactions, policy seam); migrations stay raw SQL; `model/http|openapi|lua|cli|mcp` shipped. |
+| Validation / errors | `validate` package, `errors` typed model + `errors/lua` + `web` error boundary (ADR-0036), Lua tuples, Echo errors | Strong. Canonical error contract and transport mapping shipped (TASK-218–223). |
+| AuthN / AuthZ | `auth` (Principal/context, guards/providers, abilities, Authorizer, session/basic guards, `auth/http` middleware + login throttle), `session`, `crypt`, optional `auth/rbac` over `policy/sql` (ADR-0037/decision-30) | Strong. Principal, resource policy enforcement, and operation authorization shipped; deferred capabilities tracked as TASK-242–247. |
 | Events / queue / cron | Event bus, provider-backed queue/pool/cron; Lua event bindings | Partial. No resource/model lifecycle hooks or operation-to-job contracts; wrappers exist independently. |
 | Observability | Structured log, telemetry provider, log→OTel correlation bridge, build info | Strong utilities. Missing: automatic operation/resource correlation conventions (traces/logs/errors by capability). |
-| Testing | `hextest`, `webtest`, `bdd`, examples; `just examples` gate | Partial. No generated contract tests for resources/operations across transports; browser/Lua acceptance decisions are proposed (decisions 16, 25, 26). |
+| Testing | `hextest`, `webtest`, `bdd`, `webtest/browser` (chromedp, ADR-0035), `bdd/lua` + `webtest/lua`, examples; `just examples` gate | Strong. Browser and Lua-authored acceptance tiers shipped (decisions 16, 26 accepted; TASK-97, 212–216 Done); hurl E2E parked (decision-25). |
 | Plugins / hackability | Providers + config/assets publishing + Lua descriptors + CLI plugins + hooks/scripts | Strong mechanism set; missing a unified capability/plugin manifest tying resources/operations to config, Lua, CLI, MCP, assets, and tests. |
 
 ## 4. Directional principles for the next design

@@ -6,8 +6,7 @@ created_date: '2026-12-17T21:30:00Z'
 ---
 # Auth, sessions, guards, and typed authorization
 
-**Status:** agreed direction — planning/design. No implementation is included
-by this document.
+**Status:** implemented (ADR-0037; TASK-224–237, milestones m-20/m-21 complete). `hex/auth`, `hex/session`, `hex/crypt`, `hex/auth/rbac`, `hex/policy/sql` ship. This document is the historical design record.
 
 **Date:** 2026-12-17
 

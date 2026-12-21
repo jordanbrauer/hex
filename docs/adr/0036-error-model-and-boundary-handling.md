@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Packages:** `hex/errors`, `hex/errors/lua`, `hex/web`, `hex/model/http`, `hex/model/mcp`, `hex/lua`, `hex/bdd/lua`, `hex/repl/lua`, `hex/view/lua`, `hex/site/lua`, `hex/webtest/lua`
 - **Design:** [`doc-15`](../../.backlog/docs/designs/error-model/doc-15%20-%20Error-model-and-boundary-handling.md)
-- **Relates to:** decision-6 (trusted Lua), decision-16 (browser driver), decision-20 (actors, proposed), decision-24 (authorization core, proposed)
+- **Relates to:** decision-6 (trusted Lua), decision-16 (browser driver), decision-20 (actors, parked), decision-30 / ADR-0037 (authorization core; supersedes decision-24)
 
 ## Decision
 

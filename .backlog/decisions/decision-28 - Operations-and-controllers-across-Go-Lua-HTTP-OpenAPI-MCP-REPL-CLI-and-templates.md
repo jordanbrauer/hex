@@ -6,6 +6,10 @@ title: >-
 date: '2026-12-15T22:17:00Z'
 status: superseded
 ---
+> **Superseded by ADR-0029 (model and operation architecture) and doc-13.**
+> Its open operation/controller framing is historical; no HRN or operation
+> manifest is implemented as proposed here.
+
 ## Context
 
 TASK-98 upgraded `hex/web` to Echo v5 and decision-17 accepted Huma on Echo v5
@@ -42,7 +46,7 @@ User direction already agreed during the TASK-99 discussion:
 
 ## Decision
 
-Proposed (pending owner discussion and acceptance): make the **operation** the
+Historical proposal (superseded by ADR-0029/doc-13): make the **operation** the
 transport-neutral primitive, not the HTTP controller.
 
 - An operation is a callable application capability with stable identity,

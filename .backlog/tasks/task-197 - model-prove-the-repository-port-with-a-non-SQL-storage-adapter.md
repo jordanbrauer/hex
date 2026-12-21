@@ -4,11 +4,12 @@ title: 'model: prove the repository port with a non-SQL storage adapter'
 status: To Do
 assignee: []
 created_date: '2026-12-16T21:58:00Z'
-updated_date: '2026-12-17T00:29:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - model
   - experiment
   - icebox
+milestone: m-24
 dependencies:
   - TASK-195
 ordinal: 197000

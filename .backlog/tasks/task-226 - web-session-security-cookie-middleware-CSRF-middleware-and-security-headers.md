@@ -4,7 +4,7 @@ title: 'web/session security: cookie middleware, CSRF middleware, and security h
 status: Done
 assignee: []
 created_date: '2026-12-18T21:38:00Z'
-updated_date: '2026-12-18T23:45:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - web
   - session
@@ -14,6 +14,8 @@ labels:
 milestone: m-20
 dependencies:
   - TASK-225
+references:
+  - decision-30
 ordinal: 226000
 ---
 

@@ -101,6 +101,11 @@ generic "native widgets for all platforms" abstraction.
 - **Lua/Tinker:** embed a console window for decision-19's workbench/REPL, or
   keep the REPL terminal-only initially?
 
+## Groom note (2026-12-21)
+
+Parked/deferred by owner call during backlog grooming: no task or doc
+references this proposal; it stays as a future option only.
+
 ## Consequences
 
 - No desktop code or DarwinKit dependency lands until this is accepted and an

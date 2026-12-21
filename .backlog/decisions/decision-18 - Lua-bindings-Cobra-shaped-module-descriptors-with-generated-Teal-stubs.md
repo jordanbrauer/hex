@@ -63,15 +63,17 @@ Teal stubs are generated from it.**
 
 ## Open items
 
-- **Exact metadata layout:** `module.md` + `docs/<func>.md` per package, or
-  a single `docs.md` with sections. Must stay embedded and diff-friendly.
+- ~~**Exact metadata layout:** `module.md` + `docs/<func>.md` per package, or
+  a single `docs.md` with sections.~~ **Resolved:** `module.md` +
+  `docs/<func>.md` per package, embedded and diff-friendly (TASK-103/116).
 - ~~**Module naming:** keep `agent` for `ai` (documented) or rename it.~~
   **Resolved (2026-12-06): rename to `require("ai")`** to match the package,
   no compatibility alias (pre-1.0), with a migration note. Recorded on
   TASK-104.
-- **Generator catalog:** an explicit slice of constructors in
+- ~~**Generator catalog:** an explicit slice of constructors in
   `cmd/hex/app/command/genlua` vs a registration hook; keep it explicit and
-  reviewable.
+  reviewable.~~ **Resolved:** the explicit catalogue lives in
+  `gen/framework/catalog.go` (TASK-119); keep it explicit and reviewable.
 - ~~**`site` shape:** it is an installer ... rather than special-casing it.~~
   **Resolved:** `site/lua` is not empty today (it exposes `site.block` and
   loads scripts); it migrates to the module shape in TASK-104 and gains its

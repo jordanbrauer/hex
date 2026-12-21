@@ -4,16 +4,31 @@ title: 'hex/view: layout helpers + extensible goldmark (deferred per zine plan)'
 status: To Do
 assignee: []
 created_date: '2026-12-04T22:43:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - icebox
   - view
 milestone: m-1
 dependencies: []
+references:
+  - .backlog/docs/zine/doc-6 - Zine-Engine-Decisions.md
 ordinal: 41000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Wiki plan 'smaller deltas', deferred in DECISIONS.md (not P0 — the zine engine ships its own Theme on stdlib html/template and does not use hex/view). Two small items when revived: (1) block/slot-style layout composition helpers so page templates don't hand-roll layout wiring; (2) surface ~~goldmark extension registration on view/md~~ (shipped: view/md.New(goldmark.Markdown) is exported).
+Wiki-era 'smaller deltas' deferred in .backlog/docs/zine/doc-6 (zine engine retired per decision-11; hex/site supersedes). One item remains: block/slot-style layout composition helpers so page templates don't hand-roll layout wiring. Item 2 (goldmark extension registration) shipped: view/md.New(goldmark.Markdown) is exported.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Block/slot layout composition helpers in hex/view so page templates avoid hand-rolled layout wiring, with tests and a docs example.
+- [ ] #2 reference/view docs updated; item 2 (view/md.New) left as shipped, no code change.
+<!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Groom 2026-12-21: replaced missing DECISIONS.md ref with doc-6; struck shipped item 2; added ACs.
+<!-- SECTION:NOTES:END -->

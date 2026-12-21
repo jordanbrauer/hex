@@ -5,6 +5,10 @@ date: '2026-12-07T00:12:00Z'
 status: superseded
 ---
 
+> **Superseded by ADR-0029 and ADR-0030** (model and operation architecture,
+> model HTTP OpenAPI adapter); decision-29 owns the site API tab. Huma is not
+> used: OpenAPI 3.1 is generated programmatically by `model/http`.
+
 ## Context
 
 `hex/web` wraps Echo (ADR-0006) and exposes `Server.Echo()`, but hex has no

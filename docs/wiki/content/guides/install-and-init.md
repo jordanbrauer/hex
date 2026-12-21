@@ -295,7 +295,7 @@ outside a project. `cd` into the scaffold and run it again.
 - [[hex publish]] — publish framework configs, and the retired `hex site`
   commands.
 - [Reference](/reference/) — the package pages and the generated manpages.
-- [Concepts](/concepts/) — the App, Container, Binding, Provider, and
+- [App](/reference/app) — the App, Container, Binding, Provider, and
   Bootstrap vocabulary in depth.
 - [[What hex is]] — the mental model behind the files you just generated.
 - [[REPL]] — console into the booted container and query the database by hand.

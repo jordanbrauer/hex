@@ -4,10 +4,11 @@ title: 'docs: add moved-page redirects for published URLs'
 status: To Do
 assignee: []
 created_date: '2026-12-12T00:05:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - docs
   - icebox
-milestone: m-9
+milestone: m-24
 dependencies:
   - TASK-154
 type: feature

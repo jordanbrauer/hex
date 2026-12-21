@@ -4,12 +4,13 @@ title: 'Icebox: revisit scripted run command ownership after the REPL split'
 status: To Do
 assignee: []
 created_date: '2026-12-17T01:11:00Z'
-updated_date: '2026-12-17T01:11:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - icebox
   - repl
   - lua
   - architecture
+milestone: m-24
 dependencies: []
 ordinal: 199000
 ---

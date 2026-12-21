@@ -17,7 +17,8 @@ presentation and tooling.
 
 Current state (audited):
 
-- `tui/components/repl` (680 LOC) is inline-only: a `textinput` plus
+- The REPL component now lives in `hex/repl` (moved from `tui/components/repl`
+  by ADR-0034/TASK-205). As audited it was inline-only: a `textinput` plus
   `tea.Println` scrollback. No alt-screen, viewport, resize handling,
   selection, completion popup, or syntax styling. `Candidate.Display` and
   `Candidate.Kind` exist but are inert.
@@ -114,3 +115,10 @@ v2 upgrade if its textarea solves selection/decorations.
   completion/hover behaviour cannot diverge between the console and editors.
 - New dependency choices (glamour, LSP lib, teatest, Bubble Tea v2) stay
   gated on the open decisions above.
+
+## Groom note (2026-12-21)
+
+ADR-0034/doc-14 accepted and shipped the first slice (embeddable `hex/repl`
+component, `repl/lua`, provider, completion popup; TASK-201–206). The open
+decisions above (invocation, eval model, LSP scope, dependencies) remain
+unanswered; analysis/LSP stays future under doc-14 slice 3.

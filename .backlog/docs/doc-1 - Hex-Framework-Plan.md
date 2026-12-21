@@ -78,6 +78,9 @@ hex follows the same playbook as Laravel (`artisan`), Phoenix (`mix phx.gen`), H
 | `hex/mcp` | MCP transport (wraps mcp-go) + provider mounting streamable HTTP on hex/web (ADR-0021) |
 | `hex/site` | Documentation/site engine (renamed from `hex/wiki`, decision-13): Site build on hex/content, indexing on hex/search, themes + rendering, Lua `:::block` handlers, provider, MCP tools; CLI ships `hex site serve`/`build` (ADR-0022). Ported from zine, which is archived |
 | `hex/asset` | Thin frontend asset serving + `asset()` resolution over an app-supplied fs.FS; standard bundler manifests only (ADR-0023) |
+| `hex/model` | Transport-neutral model runtime (tags/reflection, schema, catalog, action dispatcher, hooks, transactions, policy seam) with package-only projections `model/http` (Echo + programmatic OpenAPI 3.1), `model/lua`, `model/cli`, `model/mcp` (ADR-0029–0033) |
+| `hex/repl` | Embeddable Bubble Tea REPL/TUI component + runner, registries, markup layout; Lua evaluator adapter and require("repl") hooks in `repl/lua`; lifecycle/command in `repl/provider` (ADR-0034) |
+| `hex/str` | Flat Laravel-style string helpers with inflection (decision-27) |
 | **`cmd/hex`** | **Scaffolding CLI (`hex init`, `hex make`)** |
 
 ### Out of scope
@@ -878,21 +881,27 @@ hex/
 │   └── provider/               # Shared runtime provider
 ├── <pkg>/provider/             # Optional service provider per package
 ├── <pkg>/lua/                  # Optional Lua bindings per package
+├── auth/  session/  policy/    # Auth stack + sessions + policy (ADR-0037)
+├── model/                      # Model runtime + surfaces: http, openapi, lua, cli, mcp (ADR-0029–0033)
+├── repl/                       # Embeddable REPL/TUI component (ADR-0034)
+├── site/  content/  search/    # Docs/site engine + markdown + search (ADR-0019/0020/0022)
+├── mcp/  asset/  gen/  str/    # MCP transport, asset serving, generators, string helpers
 ├── cmd/hex/                    # The scaffolding CLI — itself a hex app
 │   ├── main.go
 │   ├── app/boot.go             # Provider registration (// hex:providers marker)
-│   ├── app/command/            # Cobra tree: init, make:*, publish, repl, run
-│   ├── app/provider/           # lua + generator providers
+│   ├── app/command/            # Cobra tree: init, make, gen, publish, repl, run
+│   ├── app/provider/           # lua + generator + repl providers
 │   ├── domain/generator/       # Blueprint/WireSpec generator engine
 │   └── infrastructure/embedfs/ # Embedded templates + blueprints
-├── examples/                   # Runnable example apps (swapi, bare-hex-app, ai-lua)
-├── docs/                       # PLAN, ADRs, designs, reference docs
-└── man/                        # Rendered manpages (generated via hex gen-man)
+├── examples/                   # Runnable example apps (swapi, bare-hex-app, ai-lua, widgets, wiki, jade-lua, pug)
+├── docs/                       # adr/, man/ (rendered via hex gen man), wiki/ (hex's docs site)
+├── .backlog/                   # Tasks, decisions, planning docs (designs/)
+└── (rendered manpages live in docs/man/)
 ```
 
 ## Implementation Phases
 
-> **Status (v0.0.8-alpha):** Phases 1–19 are complete. Phases 20–21 happen in the consumer repos, not here. Packages that landed outside the original phase plan: `hex/env` (ADR-0016), `hex/view`, `hex/webtest`, `hex/hextest`, `hex/ai` (ADR-0025).
+> **Status (v0.0.8-alpha):** Phases 1–19 are complete. Phases 20–21 happen in the consumer repos, not here. Packages that landed outside the original phase plan: `hex/env` (ADR-0016), `hex/view`, `hex/webtest`, `hex/hextest`, `hex/ai` (ADR-0025), `hex/model` (+ surfaces, ADR-0029–0033), `hex/repl` (ADR-0034), `hex/auth`, `hex/session`, `hex/crypt` (ADR-0037), `hex/site`, `hex/content`, `hex/search`, `hex/mcp`, `hex/asset`, `hex/gen`, `hex/str` (decision-27).
 
 ### Phase 1 — Core (container + provider + app kernel)
 
@@ -1023,7 +1032,7 @@ The scaffolding CLI itself. This is the user-facing `hex` binary that generates 
 
 **Package:** `cmd/hex` (compiles to `hex` binary)
 **Templates:** Embedded via `embed.FS` in `cmd/hex/templates/`
-**Commands:**
+**Commands:** *(historical sketch of Phase 19; current CLI adds `make auth|controller|docs|frontend|lua|model` plus the `gen`, `repl`, `run`, and `publish` command groups)*
 
 | Command | Priority | Complexity |
 |---------|----------|------------|

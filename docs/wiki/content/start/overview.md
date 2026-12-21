@@ -131,7 +131,7 @@ deliberately not part of this content tree.
   catalog, and project its actions onto HTTP/OpenAPI, Lua/REPL, CLI, and MCP.
 - [Guides](/guides/) — task walkthroughs, starting with a small web app built
   on the scaffold: controllers, views, assets, and a test.
-- [Concepts](/concepts/) — the App, the Container, providers, and the rest of
+- [App](/reference/app) — the App, the Container, providers, and the rest of
   the vocabulary in depth.
 - [Reference](/reference/) — package-by-package and CLI reference, including
   every `hex init` and `hex make` flag. Start with [[Model]], [[CLI]],

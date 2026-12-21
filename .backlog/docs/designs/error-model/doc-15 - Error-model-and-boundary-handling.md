@@ -6,8 +6,7 @@ created_date: '2026-12-17T20:32:00Z'
 ---
 # Error model and boundary handling
 
-**Status:** agreed direction — planning/design. No implementation is included
-by this document.
+**Status:** implemented (ADR-0036; TASK-218–223, milestone m-19 complete). `hex/errors`, `errors/lua`, `web` error boundary ship. This document is the historical design record.
 
 **Date:** 2026-12-17
 
@@ -16,7 +15,7 @@ by this document.
 [doc-14](../repl-and-tui/doc-14%20-%20REPL-and-TUI-architecture.md),
 [doc-13](../model-and-operation-architecture/doc-13%20-%20Model-and-operation-architecture.md),
 decision-6 (trusted Lua), decision-16 (browser driver), decision-20 (actors,
-proposed), decision-24 (authorization core, proposed).
+proposed), decision-24 (authorization core — superseded by decision-30/ADR-0037).
 
 ---
 

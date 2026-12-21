@@ -19,8 +19,9 @@ The framework increasingly exposes its own surface as data:
 - **Site:** `site.Site` carries entries, sections, tags, lexicon, graph,
   stats and the search index; wikilinks, aliases, backlinks and dead-link
   detection already work.
-- **HTTP API:** OpenAPI 3.1 via the model HTTP adapter (programmatic schema generation) is planned
-  (decision-17, milestone m-7, TASK-98/99) but not built yet.
+- **HTTP API:** OpenAPI 3.1 via the model HTTP adapter (programmatic schema
+  generation) shipped in `model/http` (TASK-99, ADR-0029/0030); decision-17
+  (Huma) is superseded.
 
 Today these are separate generators and there is no unified app manifest.
 The site can render content pages but cannot invent entries: `site.entries`
@@ -63,9 +64,9 @@ directions.
 > documentation reflections of data the manifest would own, so the
 > introspector should eventually render manpages directly from the Lua
 > descriptors and the CLI manifest, keeping the generated stubs only as the
-> editor/Teal artifact. Until every Lua module is descriptor-backed
-> (`db`/`ai`/`site` remain), `gen-man` will need a legacy-stub fallback or a
-> dual source. The manpage still carries the hand-authored intro and stays
+> editor/Teal artifact. Every Lua module is now descriptor-backed (`db`, `ai`,
+> `site` included; TASK-124/125 and the site descriptor), so the legacy-stub
+> fallback is no longer needed. The manpage still carries the hand-authored intro and stays
 > signatures-first; full prose remains the wiki's job.
 
 

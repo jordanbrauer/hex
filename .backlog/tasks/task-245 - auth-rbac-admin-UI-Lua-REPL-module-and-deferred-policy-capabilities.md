@@ -4,14 +4,17 @@ title: 'auth/rbac: admin UI, Lua/REPL module, and deferred policy capabilities'
 status: To Do
 assignee: []
 created_date: '2026-12-19T17:33:00Z'
-updated_date: '2026-12-19T17:33:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - future
   - icebox
   - auth
   - rbac
   - lua
+milestone: m-24
 dependencies: []
+references:
+  - decision-30
 ordinal: 245000
 ---
 
@@ -23,5 +26,13 @@ Future RBAC capabilities from doc-16 §13: RBAC admin HTTP UI and Lua/REPL modul
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each capability has an explicit scoped design and tests respecting Option A/typed ownership, single role source, neutral schema, and boundary/architecture checks; admin UI/Lua surfaces use the existing RBAC Service/Provider rather than bypassing it.
+- [ ] #1 RBAC admin HTTP UI and Lua/REPL module.
+- [ ] #2 ABAC/tenant-scoped roles, list/query and field-level policy, role-hierarchy edge policy.
+- [ ] #3 Policy caching and distributed invalidation preserving the Option A typed Authorizer spine, neutral authz_rules schema, and no duplicate engine.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Groom 2026-12-21: split mega-AC into per-capability ACs.
+<!-- SECTION:NOTES:END -->

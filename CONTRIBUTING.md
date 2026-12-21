@@ -212,7 +212,9 @@ Full detail lives in [`AGENTS.md`](./AGENTS.md). The most-cited ones:
 
 ## Known flaky tests
 
-None at the moment. If you introduce or discover a flake, document it
+None known at the moment. The CI `browser` job retries a failing browser
+command once per explicit flake policy; that is infrastructure tolerance, not
+a catalogued flaky test. If you introduce or discover a flake, document it
 here and in `AGENTS.md` with the reproducer command so future
 contributors don't spin their wheels on it.
 

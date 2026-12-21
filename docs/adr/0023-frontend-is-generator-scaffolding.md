@@ -17,7 +17,7 @@ website:
 - hex's own documentation site lives in `docs/wiki/` — content, theme,
   and a hand-owned frontend project — and is produced with the freshly
   built `hex` binary. It is a release artifact, like the rendered
-  manpages in `man/`: CI builds it on every push to `main` and every
+  manpages in `docs/man/`: CI builds it on every push to `main` and every
   pull request to verify it still works, and the release workflow builds
   it again to attach a versioned `hex-docs-site-<tag>.tar.gz` archive to
   the GitHub Release. Nothing is deployed to GitHub Pages or committed

@@ -4,7 +4,7 @@ title: 'model: add hooks, transactions, and policy seam'
 status: Done
 assignee: []
 created_date: '2026-12-16T21:58:00Z'
-updated_date: '2026-12-16T22:38:00Z'
+updated_date: '2026-12-21T19:55:00Z'
 labels:
   - model
   - feature
@@ -43,6 +43,18 @@ Add the model lifecycle pipeline: validation before transaction, write-action tr
 <!-- SECTION:NOTES:BEGIN -->
 Implemented model lifecycle pipeline in model/transactions.go, model/hooks.go, model/policy.go, model/lifecycle.go with schema/definition wiring and dispatcher integration. Write actions (store/update/destroy and transactional custom actions) run through the Transaction/Transactor seam (Begin/Commit/Rollback), reads remain non-transactional, ActionSpec.Transactional(false) opts out, and RunInTransaction provides explicit/nested multi-step composition (one tx per context). Pipeline order: validation -> policy -> begin tx -> kind-specific before hook (or before_action) -> persistence -> kind-specific after hook (or after_action) -> commit -> after_commit/after_rollback; hook errors roll back and run after_rollback, commit errors roll back, after_commit failures do not roll back, and dispatch inside an active transaction is explicitly rejected so lifecycle hooks cannot fire out of order. HookCall documents short/local/no-I/O in-transaction hooks, nil Transaction outside tx, and AfterCommit as the adapter seam for events/queue; after_commit/after_rollback mask the model tx key from context. Policy seam exposes Policy/PolicyFunc/PolicyRequest with model/action/kind/context metadata and nil default allow; no principal/auth implementation added per decision-24. Docs include per-write transaction performance rationale and opt-out guidance. Black-box tests/fixture model/lifecycle_test.go + testdata/lifecycle.json cover hook order for store/update/destroy/custom/index/show, validation-before-tx, write/read tx counts and tx-seen repo calls, commit/after_commit, rollback/after_rollback, hook/commit/after_commit errors, opt-out, explicit/nested RunInTransaction, active-tx rejection, policy allow/deny/metadata/validation-skip, input/output replacement, non-transactor behavior. Evidence: gofmt clean, go build ./..., go vet ./..., go test -race -count=1 ./model/... pass, go test -race ./... pass, just lint (incl. golangci-lint ./... 0 issues), go test -run '^TestArchitecture_' ./... pass. Independent review round 2: 5/5 ACs PASS, 0 blocking findings.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-21T19:55:00Z
+
+---
+
+Groom 2026-12-21: decision-24 cited in the AC/notes is superseded by decision-30/ADR-0037; auth/principal work shipped in hex/auth + hex/session.
+
+---
+<!-- COMMENTS:END -->
 
 ## Final Summary
 

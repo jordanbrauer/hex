@@ -198,3 +198,10 @@ If the recommendation is accepted:
   so a `smoke/` suite complements rather than replaces a future browser tier.
 - Scratch reports and run-scoped databases land under the already-ignored
   `tmp/`, so no ignore rules and no committed artefacts change.
+
+## Groom note (2026-12-21)
+
+Parked/deferred by owner call during backlog grooming: no task references
+this proposal and no hurl suites exist in the tree; decision-26 (accepted,
+Lua-authored acceptance steps) owns the acceptance-testing story for now.
+The 'next free number 0027' note above is historical (ADR-0027 shipped).

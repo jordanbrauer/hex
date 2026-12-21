@@ -42,3 +42,10 @@ tokens become framework-level `--hex-*` rather than site-prefixed.
 
 - Executed as TASK-77, ordered before TASK-57/71/73 so manpages and help
   text regenerate once.
+
+## Groom note (2026-12-21)
+
+The CLI half of this decision was retired by TASK-164/doc-10: `hex gen docs`
+is the single app-facing docs command and `cmd/hex/app/command/site` is
+deleted. The package (`hex/site`), config (`site.toml`), container bindings,
+and `--hex-*` design tokens remain in force.

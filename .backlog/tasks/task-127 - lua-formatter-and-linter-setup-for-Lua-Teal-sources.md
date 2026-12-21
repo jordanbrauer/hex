@@ -4,13 +4,16 @@ title: 'lua: formatter and linter setup for Lua/Teal sources'
 status: To Do
 assignee: []
 created_date: '2026-12-07T19:46:00Z'
+updated_date: '2026-12-21T19:54:00Z'
 labels:
   - lua
   - tooling
   - icebox
   - needs-decision
-milestone: m-8
+milestone: m-24
 dependencies: []
+references:
+  - decision-34
 ordinal: 127000
 ---
 

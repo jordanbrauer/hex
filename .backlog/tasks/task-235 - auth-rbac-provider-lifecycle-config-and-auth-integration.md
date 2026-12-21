@@ -4,7 +4,7 @@ title: 'auth/rbac/provider: lifecycle, config, and auth integration'
 status: Done
 assignee: []
 created_date: '2026-12-19T03:00:00Z'
-updated_date: '2026-12-19T15:49:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - auth
   - policy
@@ -15,6 +15,8 @@ milestone: m-21
 dependencies:
   - TASK-233
   - TASK-234
+references:
+  - decision-30
 ordinal: 235000
 ---
 

@@ -11,7 +11,7 @@ verified_until: 2027-06-08
 This site is part of the repository (`docs/wiki/content/`) and every page is
 reviewed like code. The rules below keep the docs predictable to read, cheap to
 maintain, and safe to change. They apply to every section — start, guides,
-concepts, reference, operations — and to every page added to one later.
+reference, operations — and to every page added to one later.
 
 ## Where a page lives
 
@@ -21,7 +21,6 @@ Pick the section by intent, not by topic:
 |---------|---------|---------|
 | `start/` | "Get me running." | install, `hex init`, project layout |
 | `guides/` | "How do I do X?" | build a web app, add a migration |
-| `concepts/` | "What is X and why does it work this way?" | app kernel, providers, bindings |
 | `reference/` | "What is the exact API?" | one page per package |
 | `operations/` | "How do I run this for real?" | releases, telemetry, security |
 

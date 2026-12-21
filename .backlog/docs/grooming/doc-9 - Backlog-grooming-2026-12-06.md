@@ -5,6 +5,11 @@ type: other
 created_date: '2026-12-06T19:22:00Z'
 ---
 
+> **Historical snapshot (2026-12-06):** the counts and decision statuses below
+> (78 tasks, 6 milestones, 14 decisions, 23 ADRs; decisions 1–6 proposed) are
+> from this run only. Current board: 249 tasks, 24 milestones, 30+ decisions,
+> 37 ADRs.
+
 
 ## Scope
 

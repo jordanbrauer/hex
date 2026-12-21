@@ -120,3 +120,9 @@ documented rather than half-solved. Provider-owned resources remain the
 only lifecycle, and lazily-bound consumer resources can leak on shutdown.
 Whichever option is chosen needs an ADR if it adds a second lifecycle or
 changes `provider.Application`.
+
+## Groom note (2026-12-21)
+
+Parked/deferred by owner call during backlog grooming: the open questions
+above remain unanswered and no resource-management work is scheduled.
+doc-12 should not read this as an active design gate.

@@ -6,8 +6,7 @@ created_date: '2026-12-17T01:25:00Z'
 ---
 # REPL and TUI architecture
 
-**Status:** agreed direction — planning/design. No REPL/TUI refactor is
-implemented by this document.
+**Status:** implemented for the vertical slice (ADR-0034; TASK-200–206, milestone m-15 complete; `hex/repl`, `repl/lua`, `repl/provider`). Slice 3 (analysis/LSP, decision-19) remains future. This document is the historical design record.
 
 **Date:** 2026-12-17
 

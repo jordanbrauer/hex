@@ -99,6 +99,12 @@ unchanged; actors do **not** become the App's core abstraction.
   it behind `hex/actors` preserves a future swap (same pattern as other
   wrapped libraries). ADR when accepted.
 
+## Groom note (2026-12-21)
+
+Parked/deferred by owner call during backlog grooming: no actor runtime work
+is scheduled and no task cites this decision. ADR-0036/doc-15/doc-16 and the
+error-model wiki pages should read it as parked, not in-flight.
+
 ## Consequences
 
 - No actor code or dependencies land until this is accepted and an ADR is

@@ -4,7 +4,7 @@ title: 'auth/rbac: RBAC service, role enrichment, and typed ability helpers'
 status: Done
 assignee: []
 created_date: '2026-12-19T03:00:00Z'
-updated_date: '2026-12-19T04:47:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - auth
   - policy
@@ -13,6 +13,8 @@ labels:
 milestone: m-21
 dependencies:
   - TASK-233
+references:
+  - decision-30
 ordinal: 234000
 ---
 

@@ -4,12 +4,13 @@ title: 'docs: VHS terminal GIFs for interactive/generator flows'
 status: To Do
 assignee: []
 created_date: '2026-12-08T00:43:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - docs
   - site
   - tooling
   - icebox
-milestone: m-9
+milestone: m-24
 dependencies: []
 ordinal: 153000
 ---

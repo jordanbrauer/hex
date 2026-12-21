@@ -7,8 +7,7 @@ created_date: '2026-12-08T22:33:00Z'
 
 # Frontend and docs artifact pipeline
 
-**Status:** Draft — planning only. Not an ADR. No implementation is authorized
-by this document.
+**Status:** implemented — ADR-0023 and ADR-0028 are binding, and the pipeline landed via TASK-158–181 (`hex gen docs` is the single app-facing docs command; `just docs-site`/`example-site` build both sites). This document is the design record.
 
 **Date:** 2026-12-08
 
@@ -296,7 +295,7 @@ consumer-generated manifests demand it.
 ### 6.3 Special pages
 
 Stats is the precedent: a provider-owned route rendered by a theme template,
-with no Markdown entry. The API tab (decision-17) and later code pages need a
+with no Markdown entry. The API tab (decision-29, ADR-0029/0030) and later code pages need a
 general special-page contract:
 
 - stable page name (`stats`, `api`, `code`);

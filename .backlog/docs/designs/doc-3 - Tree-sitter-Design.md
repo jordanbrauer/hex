@@ -360,4 +360,4 @@ then, LSP servers often use tree-sitter internally.
 - tree-sitter-teal — https://github.com/euclidianAce/tree-sitter-teal
 - Highlight query syntax — https://tree-sitter.github.io/tree-sitter/syntax-highlighting
 - chroma (alternative) — https://github.com/alecthomas/chroma
-- Related: [docs/repl.md](../repl.md), [docs/adr/0007-lua-runtime-only.md](../adr/0007-lua-runtime-only.md)
+- Related: [docs/wiki/content/reference/repl.md](../../../docs/wiki/content/reference/repl.md), [docs/adr/0007-lua-runtime-only.md](../../../docs/adr/0007-lua-runtime-only.md)

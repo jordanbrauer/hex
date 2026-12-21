@@ -34,8 +34,8 @@ code:
 brew tap jordanbrauer/hex https://github.com/jordanbrauer/hex
 brew install jordanbrauer/hex/hex
 
-# Or via the Go toolchain:
-go install github.com/jordanbrauer/hex/cmd/hex@latest
+# Or via the Go toolchain (pin the current release tag; @latest resolves to an old version):
+go install github.com/jordanbrauer/hex/cmd/hex@v0.0.8-alpha
 ```
 
 **The framework packages** — imported by your app's `go.mod`:

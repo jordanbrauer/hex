@@ -4,13 +4,16 @@ title: 'auth: account lifecycle flows and session hardening'
 status: To Do
 assignee: []
 created_date: '2026-12-19T17:33:00Z'
-updated_date: '2026-12-19T17:33:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - future
   - icebox
   - auth
   - security
+milestone: m-24
 dependencies: []
+references:
+  - decision-30
 ordinal: 243000
 ---
 
@@ -22,5 +25,13 @@ Future account lifecycle from doc-16 §13: self-registration/change-password, pa
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Registration/password change/reset/verification/2FA/remember-me/logout-all flows have explicit provider seams, secure defaults, CSRF/session/throttle tests, and generated-scaffold or recipe docs; no plaintext secrets or enumeration leaks.
+- [ ] #1 Self-registration, change-password, password reset, and email verification flows (apps own user ORM and email delivery providers).
+- [ ] #2 Remember-me, logout-all/session revocation, and 2FA.
+- [ ] #3 Distributed login throttle; generated auth scaffold stays CSRF/session-rotation/generic-credentials safe.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Groom 2026-12-21: split mega-AC into per-capability ACs.
+<!-- SECTION:NOTES:END -->

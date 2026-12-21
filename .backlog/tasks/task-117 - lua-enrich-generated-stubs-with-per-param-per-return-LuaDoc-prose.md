@@ -4,12 +4,12 @@ title: 'lua: enrich generated stubs with per-param/per-return LuaDoc prose'
 status: To Do
 assignee: []
 created_date: '2026-12-07T18:39:00Z'
-updated_date: '2026-12-07T18:39:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - lua
   - docs
   - icebox
-milestone: m-8
+milestone: m-24
 dependencies:
   - TASK-116
 ordinal: 117000

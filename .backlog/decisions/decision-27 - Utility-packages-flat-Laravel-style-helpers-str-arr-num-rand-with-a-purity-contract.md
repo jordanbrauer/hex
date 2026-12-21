@@ -4,7 +4,7 @@ title: >-
   Utility packages: flat Laravel-style helpers (str, arr, num, rand) under a
   purity contract
 date: '2026-12-08T19:25:05Z'
-status: proposed
+status: accepted
 ---
 
 ## Context
@@ -123,3 +123,9 @@ utilities without moving any code.**
   task's PR description or the ADR.
 - **`clock.SetDefault`:** keep as the documented exception, or revisit
   (out of scope here; noted so the contract's one hole is explicit).
+
+## Groom note (2026-12-21)
+
+Accepted 2026-12-21: `hex/str` shipped (TASK-187, f22c152) in the purity
+contract shape. The naming open items above (`rand`/`random`, `num`/`number`,
+wrap-or-vendor) remain open and are settled by the implementing task/PR.

@@ -4,12 +4,15 @@ title: 'icebox: evaluate Lua bindings for web/view/content/mcp/telemetry'
 status: To Do
 assignee: []
 created_date: '2026-12-07T01:14:00Z'
+updated_date: '2026-12-21T19:54:00Z'
 labels:
   - lua
   - icebox
   - needs-decision
-milestone: m-8
+milestone: m-24
 dependencies: []
+references:
+  - decision-31
 ordinal: 110000
 ---
 

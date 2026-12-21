@@ -117,13 +117,13 @@ Read-only by convention except where a filter returns a replacement.
 1. **Catalogue stays as recorded.** No `site.config` or `link.rewrite`
    hooks, and no bespoke boost field on `search.document` (weighted fields
    already bias ranking). Feeds and sitemaps are *build outputs*, not
-   hooks — tracked as TASK-87 (engine-owned `sitemap.xml` / `feed.xml`).
+   hooks — tracked as TASK-89 (engine-owned `sitemap.xml` / `feed.xml`).
 2. **No hooks-specific file-writing API.** Hook scripts write files with
    whatever bindings the environment already exposes — `os`/`io` and the
    existing `hex/disk` Lua bindings are the disk/fs surface, not a new
    `ctx.emit`. Sandbox scoping is a `hex/lua` concern (TASK-86), not
    something hooks invent in parallel.
-3. **Request-time hooks are out of v1**, tracked as TASK-88: hooks run at
+3. **Request-time hooks are out of v1**, tracked as TASK-90: hooks run at
    build/reload time only; serve builds once and on watcher reloads. The
    per-request seam is a post-1.0 design (caching and render-cost
    implications need their own thought).
@@ -142,5 +142,6 @@ Read-only by convention except where a filter returns a replacement.
   fixture; Lua script per hook in `site/lua/testdata`), determinism
   tests for priorities/tie-break, failure-policy tests, and a golden
   docs-site build exercising one filter and one action.
-- Implementation is tracked as follow-up tasks once the open items are
-  answered; no engine work starts before that.
+- Implementation landed as TASK-111 (Go registry) and TASK-112 (Lua bridge),
+  both Done; feeds/sitemap (TASK-89) and request-time hooks (TASK-90) remain
+  open follow-ups.

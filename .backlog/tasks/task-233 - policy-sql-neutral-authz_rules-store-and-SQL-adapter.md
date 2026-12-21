@@ -4,7 +4,7 @@ title: 'policy/sql: neutral authz_rules store and SQL adapter'
 status: Done
 assignee: []
 created_date: '2026-12-19T03:00:00Z'
-updated_date: '2026-12-19T04:37:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - policy
   - db
@@ -12,6 +12,8 @@ labels:
   - infra
 milestone: m-21
 dependencies: []
+references:
+  - decision-30
 ordinal: 233000
 ---
 

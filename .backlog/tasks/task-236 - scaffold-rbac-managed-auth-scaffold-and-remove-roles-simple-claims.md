@@ -4,7 +4,7 @@ title: 'scaffold: --rbac managed auth scaffold and remove --roles simple claims'
 status: Done
 assignee: []
 created_date: '2026-12-19T03:00:00Z'
-updated_date: '2026-12-19T16:10:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - scaffolder
   - auth
@@ -16,6 +16,8 @@ dependencies:
   - TASK-233
   - TASK-234
   - TASK-235
+references:
+  - decision-30
 ordinal: 236000
 ---
 

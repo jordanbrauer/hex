@@ -13,7 +13,7 @@ nothing is published to GitHub Pages or a `gh-pages` branch.
 ```
 docs/wiki/
 ├── content/        # markdown + frontmatter by section (start, guides,
-│                   # concepts, reference, operations), site.toml
+│                   # reference, operations), site.toml
 ├── theme/          # Go templates, tokens (theme.toml), static CSS, favicons + web manifest
 ├── resources/      # frontend sources: js (palette, random, widgets, api), tailwind css
 ├── package.json    # tailwind + alpine + htmx + flexsearch + Scalar; pins pnpm
@@ -61,7 +61,7 @@ go run ./cmd/hex gen docs --out dist/wiki
 The content's `site.toml` declares the project layout — `theme = "../theme"`
 and `assets = "../../../dist/wiki/assets"`, relative to `content/` — so no
 `--theme`/`--assets` flags are needed. `hex gen docs --serve` resolves the same
-way, which is what `just docs` runs.
+way, which is what `just docs-serve` (preview) / `just docs-site` (artifact) run.
 
 The frontend scaffold was generated once with `hex make frontend` and has
 been owned by hand since — the same relationship any hex app has with its
@@ -70,7 +70,7 @@ generated scaffolding.
 ## Writing docs
 
 Content lives under `content/<section>/`; `content/site.toml` declares the
-sections and their order (start, guides, concepts, reference, operations).
+sections and their order (start, guides, reference, operations).
 The authoring rules — frontmatter fields, voice, code blocks, cross-links,
 snippet verification, and what a docs review checks — live in the style
 guide page, [`content/reference/style-guide.md`](content/reference/style-guide.md)

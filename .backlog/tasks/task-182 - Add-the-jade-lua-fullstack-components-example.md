@@ -4,7 +4,7 @@ title: Add the jade-lua fullstack components example
 status: Done
 assignee: []
 created_date: '2026-12-15T22:55:00Z'
-updated_date: '2026-12-15T23:43:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - examples
   - jade
@@ -22,9 +22,9 @@ Add an examples/ module demonstrating the intended Jade/Pug + Lua template-scrip
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 examples/jade-lua is its own Go module with a replace to ../.. and passes go build/vet/test through just examples.
-- [ ] #2 The example renders a Pug layout/page using root and page-scoped Lua scripts plus three component directories (notification, stat-card, status-pill) with colocated Lua funcs/data defaults and handler map overrides.
-- [ ] #3 Embedded CSS/JS are served, the page fetches server-rendered component routes, webtest covers page/components/assets, and README/docs link the example as the intended Jade+Lua component workflow.
+- [x] #1 examples/jade-lua is its own Go module with a replace to ../.. and passes go build/vet/test through just examples.
+- [x] #2 The example renders a Pug layout/page using root and page-scoped Lua scripts plus three component directories (notification, stat-card, status-pill) with colocated Lua funcs/data defaults and handler map overrides.
+- [x] #3 Embedded CSS/JS are served, the page fetches server-rendered component routes, webtest covers page/components/assets, and README/docs link the example as the intended Jade+Lua component workflow.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -49,6 +49,8 @@ Grouped the greeting component files under web/views/components/greeting/: compo
 Made the greeting synchronous server-rendered via mixin; removed /greeting and response.pug. HTMX now refreshes current server time via /time; Alpine counter/toggle remains.
 
 Made the time component a normal Pug template (not mixin-only): included by home.pug and rendered directly by /time; HTMX swaps #time-component outerHTML. Greeting remains a parameterized mixin.
+
+Groom 2026-12-21: ACs verified against examples/jade-lua (module + main_test.go + web/ + README/docs links) and ticked.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

@@ -62,6 +62,12 @@ Defaults and policy:
 
 ## Open questions
 
+> **Resolved (2026-12-21):** TASK-97 shipped `webtest/browser` with the
+> chromedp adapter (ADR-0035, TASK-214); the `browser` CI job wires it with a
+> one-bounded-retry flake policy and clean skip when Chrome is unavailable,
+> and chromedp is recorded in the wrapped-libraries table. The questions
+> below are kept as the historical audit.
+
 - **Scope:** TASK-97 covers both consumer-facing `webtest/browser` and a
   docs/wiki smoke scenario (theme toggle, search palette, one htmx interaction);
   exact CI job wiring and flake policy land with that ticket.

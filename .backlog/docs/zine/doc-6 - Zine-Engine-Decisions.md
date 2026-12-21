@@ -61,7 +61,7 @@ created_date: '2026-12-04T22:46:00Z'
 | OPEN-6 | `SectionView.Grid` hint | **Dropped.** Engine passes the full section `Entries`; the theme decides layout. theme.md (wiki repo) |
 | OPEN-7 | Theme partial ownership | **Default theme provides all** templates + partials; overlays replace a subset via `Overlay`; the engine ships no partials. theme.md (wiki repo) |
 | OPEN-8 | Dev "no-hash" asset mode | ~~**Yes** — `theme.Options{Dev:true}` / `ZINE_DEV=1` disables hashing and serves `no-cache`; never on in prod.~~ **SUPERSEDED by decision-11:** no engine hashing exists; served assets are unhashed and revalidate (no-cache). |
-| OPEN-9 | `/search-index.json` body budget | ~~**4000 bytes**, truncation; configurable later.~~ **SUPERSEDED by decision-10:** index v2 with a per-doc body cap and a configurable budget (default 256 KiB; `[search] index_budget`). |
+| OPEN-9 | `/search-index.json` body budget | ~~**4000 bytes**, truncation; configurable later.~~ **SUPERSEDED by decision-10 (itself superseded by decision-11):** index v2 with a per-doc body cap and a configurable budget (default 256 KiB; `[search] index_budget`); the surviving index-v2 payload behavior is owned by decision-11/ADR-0023. |
 
 ---
 

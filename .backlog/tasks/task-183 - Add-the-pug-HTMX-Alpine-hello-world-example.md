@@ -4,7 +4,7 @@ title: Add the pug HTMX + Alpine hello-world example
 status: Done
 assignee: []
 created_date: '2026-12-16T00:04:00Z'
-updated_date: '2026-12-16T00:13:00Z'
+updated_date: '2026-12-21T19:53:00Z'
 labels:
   - examples
   - pug
@@ -23,10 +23,10 @@ Add a simple fullstack Pug example without Lua: Pug layout/page and feature mixi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 examples/pug is a self-contained Go module that builds/vets/tests through just examples.
-- [ ] #2 The page uses server-rendered Pug with a parameterized feature mixin, an Alpine counter/toggle, and an included time component template.
-- [ ] #3 /time renders the time component Pug template directly and HTMX swaps it via hx-target="#time-component" + outerHTML; no wrapper template or Lua scripts.
-- [ ] #4 Vite bundles htmx.org + alpinejs into dist/web served under /assets with asset(); tests cover the page, HTMX/Alpine attributes, and /time; README/docs link the example.
+- [x] #1 examples/pug is a self-contained Go module that builds/vets/tests through just examples.
+- [x] #2 The page uses server-rendered Pug with a parameterized feature mixin, an Alpine counter/toggle, and an included time component template.
+- [x] #3 /time renders the time component Pug template directly and HTMX swaps it via hx-target="#time-component" + outerHTML; no wrapper template or Lua scripts.
+- [x] #4 Vite bundles htmx.org + alpinejs into dist/web served under /assets with asset(); tests cover the page, HTMX/Alpine attributes, and /time; README/docs link the example.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -47,6 +47,8 @@ Switched the Alpine demo from an object literal to a HelloDemo class instance re
 Converted the pug example frontend to TypeScript: resources/js/app.ts, tsconfig.json, typescript + @types/alpinejs dev deps, typed HelloDemo class; Vite input updated; pnpm typecheck/build and frozen lockfile pass.
 
 Split HelloDemo class into web/resources/js/hello-demo.ts; app.ts imports and registers it with Alpine.data.
+
+Groom 2026-12-21: ACs verified against examples/pug (module + main_test.go + web/ + README/docs links) and ticked.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

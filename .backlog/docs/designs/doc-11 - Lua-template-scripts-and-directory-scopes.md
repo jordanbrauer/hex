@@ -7,7 +7,7 @@ updated_date: '2026-12-15T18:00:00Z'
 ---
 # Lua template scripts and directory scopes
 
-**Status:** agreed design — planning only. Not an ADR and no implementation yet.
+**Status:** implemented (TASK-171–175, milestone m-12 complete); `view/lua` ships and ADR-0028/0029 record the design. This document is the historical design record.
 
 **Date:** 2026-12-12
 

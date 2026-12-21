@@ -6,8 +6,7 @@ created_date: '2026-12-16T20:42:00Z'
 ---
 # Model and operation architecture
 
-**Status:** agreed direction — planning/design. No model runtime or service
-adapters are implemented by this document.
+**Status:** implemented (ADR-0029–0033; TASK-189–196, milestone m-14 complete). `hex/model` ships with `model/http`, `model/openapi`, `model/lua`, `model/cli`, and `model/mcp`. This document is the historical design record.
 
 **Date:** 2026-12-16
 

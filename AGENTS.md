@@ -327,11 +327,13 @@ which would break `check`'s hermetic guarantee. It runs as its own `vuln`
 job in CI instead, over the root module only.
 
 Every PR must pass `just check` before merging. CI runs that gate plus
-the tagged vet, across eight jobs: `qa` (gofmt + vet + golangci-lint, and
+the tagged vet, across nine jobs: `qa` (gofmt + vet + golangci-lint, and
 `go vet -tags=integration` for the tagged tree) and `docs` (generated
 Teal stubs must match their module descriptors, and manpage markdown must
 match the command tree — see `just lua-check` and `just man-check`) run in
 parallel with `build`;
+`browser` runs the chromedp/browser-tier tests with one bounded retry for
+known browser flakes;
 `docs-site` builds both wiki frontends and both sites with `just
 docs-site` and `just example-site`, failing if any promised artifact
 is missing (it publishes nothing — the release workflow attaches the
@@ -351,9 +353,11 @@ scanning. It is informational: no other job depends on it.
 
 ## Known flaky tests
 
-None at the moment. If you introduce or discover a flake, document it
-here along with the reproducer command so future contributors don't
-spin their wheels on it.
+None known at the moment. The CI `browser` job retries a failing browser
+command once per explicit flake policy (chromedp/Chromium startup flakes);
+that retry is infrastructure tolerance, not a catalogued flaky test. If you
+introduce or discover a flake, document it here along with the reproducer
+command so future contributors don't spin their wheels on it.
 
 ## Dependency policy
 
@@ -369,7 +373,8 @@ Every meaningful package has a top-of-file package comment that answers
 docstring that reads as full sentences with punctuation. Every ADR:
 
 - Numbered sequentially, filename `NNNN-kebab-case-title.md`
-- Sections: **Decision**, **Context**, **Consequences**
+- Sections: **Decision**, **Context**, **Consequences** (applies to ADRs from
+  0018 onward; ADRs 0001–0017 are grandfathered in their original prose form)
 - Written in past tense — an ADR records a decision that's been made,
   not a proposal
 
