@@ -1103,6 +1103,59 @@ real cache and records every operation while state assertions inspect it without
 adding operations; `NewDisk` embeds a `hex/disk/local` disk rooted in
 `t.TempDir()`. See [[App in tests]] for the full API and failure messages.
 
+## Test a driver with its contract suite
+
+Every framework driver seam ships a shared conformance suite as an ordinary
+package of test helpers. External driver authors import the suite and call
+`Run` from a black-box test; the contract package imports only the interface
+parent and `testing`, never a concrete driver.
+
+| Seam | Contract package | Factory |
+|---|---|---|
+| `hex/cache` | `hex/cache/cachetest` | `func(t *testing.T) cache.Cache` |
+| `hex/disk` | `hex/disk/disktest` | `func(t *testing.T) disk.Disk` |
+| `hex/queue` | `hex/queue/queuetest` | `func(t *testing.T, maxRetries int) queue.Queue` |
+| `hex/session` | `hex/session/sessiontest` | `func(t *testing.T) session.Store` |
+| `hex/policy` | `hex/policy/policytest` | `func(t *testing.T, rows [][]string) policy.Adapter` |
+
+The factory must return a fresh, isolated driver per call and register any
+cleanup on the provided `t` — a temporary directory, a closed database, a
+closed queue. The suite does not reach into driver internals, so a driver
+validates the same contract the framework expects:
+
+```go
+package mydrv_test
+
+import (
+	"testing"
+
+	"github.com/jordanbrauer/hex/cache"
+	"github.com/jordanbrauer/hex/cache/cachetest"
+)
+
+func TestMyCache_satisfiesSharedContract(t *testing.T) {
+	cachetest.Run(t, func(t *testing.T) cache.Cache {
+		c := mycache.New()
+
+		t.Cleanup(c.Close)
+
+		return c
+	})
+}
+```
+
+Run it like any other test: `go test ./path/to/mydriver`. Queue factories get
+the requested `maxRetries` and should use short poll/retry delays so the retry
+contract completes quickly. Policy factories seed the supplied rule rows and
+pass `policytest.Options{ReadOnly: true}` for adapters that refuse writes.
+Session factories return a `session.Store`; SQLite-backed drivers should open an
+isolated temp database and clean it up via `t.Cleanup`. The framework's own
+drivers run these suites — `hex/cache/memory`, `hex/disk/local`,
+`hex/queue/memory`, `hex/queue/sqlite`, `hex/session/file`, `hex/session/sql`,
+and the `hex/policy` memory, file, embedded read-only, and SQL adapters — so
+contract coverage cannot silently drift. See each seam's reference page for the
+semantics the suite asserts.
+
 ## Run the gates
 
 Run the same commands locally and in CI. From the module root:

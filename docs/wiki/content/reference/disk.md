@@ -620,6 +620,36 @@ registered before `hex/disk/provider`; an app without Lua boots unchanged.
   driver does not consult it, so a cancelled context does not interrupt a local
   copy.
 
+## Driver contract suite
+
+`hex/disk/disktest` is the shared contract suite every disk driver must pass.
+Call `disktest.Run` from a black-box test with a factory that returns a fresh,
+empty `disk.Disk` per call and registers any cleanup:
+
+```go
+package mydisk_test
+
+import (
+	"testing"
+
+	"github.com/jordanbrauer/hex/disk"
+	"github.com/jordanbrauer/hex/disk/disktest"
+)
+
+func TestMyDisk_satisfiesSharedContract(t *testing.T) {
+	disktest.Run(t, func(t *testing.T) disk.Disk {
+		return mydisk.New(t.TempDir())
+	})
+}
+```
+
+The suite covers put/get/overwrite, streaming `Reader` and truncating
+`Writer`, metadata and existence, `disk.ErrNotFound`, delete/copy/move,
+directories and immediate `List` children, invalid path rejection
+(`disk.ErrInvalidPath`), and the optional `URL` (allowing
+`disk.ErrNotSupported`) and `disk.Visibilizer` interfaces. `hex/disk/local`
+runs it in `disk/local/local_test.go`.
+
 ## References
 
 - GoDoc: [`hex/disk`](https://pkg.go.dev/github.com/jordanbrauer/hex/disk),
@@ -629,7 +659,8 @@ registered before `hex/disk/provider`; an app without Lua boots unchanged.
   opt-in subpackages behind the same interface.
 - ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) — the `disk` module
   descriptor, including the mount handle.
-- Tests: `disk/mounts_test.go`, `disk/path_test.go`, `disk/local/local_test.go`,
+- Tests: `disk/disktest/disktest.go`, `disk/mounts_test.go`,
+  `disk/path_test.go`, `disk/local/local_test.go`,
   `disk/provider/provider_test.go`, `hextest/disk_test.go`
 - Related: [[Configuration]], [[Providers]], [[Lua bindings]], [[Assets]],
   [[HTTP server]], [[Cache and disk]]

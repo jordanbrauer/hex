@@ -53,7 +53,7 @@ Status values: **Done** (existing surface complete enough to exercise in the fix
 | Testing: `hextest`, `webtest`, BDD, browser tier | Done | Fakes and DB evolve/seed harness unfinished |
 | Test fakes/assertions for queue/events/cache/disk | **Unfinished** | TASK-267.2 |
 | Generator coverage for existing seams | **Unfinished** | TASK-268.1 and TASK-268.2; TASK-13 is custom blueprints only |
-| Driver conformance suite | **Unfinished** | TASK-269.1 |
+| Driver conformance suite | Done | Shared contract suites in `cache/cachetest`, `disk/disktest`, `queue/queuetest`, `session/sessiontest`, `policy/policytest`, exercised by the embedded drivers (TASK-269.1) |
 | Docs completeness | **Unfinished** | TASK-250 and TASK-271.1 cover missing reference pages and parity docs/manpages |
 | Manual-controller OpenAPI coverage | Open question | Model routes generate OpenAPI 3.1; manually registered Echo routes do not. Track only if an app-level acceptance case requires it |
 

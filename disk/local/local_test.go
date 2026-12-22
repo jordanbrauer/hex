@@ -12,8 +12,24 @@ import (
 	"time"
 
 	"github.com/jordanbrauer/hex/disk"
+	"github.com/jordanbrauer/hex/disk/disktest"
 	"github.com/jordanbrauer/hex/disk/local"
 )
+
+func TestLocalDisk_satisfiesSharedContract(t *testing.T) {
+	disktest.Run(t, func(t *testing.T) disk.Disk {
+		d, err := local.New(local.Options{
+			Root:           t.TempDir(),
+			FileMode:       0o600,
+			PublicFileMode: 0o644,
+		})
+		if err != nil {
+			t.Fatalf("local.New: %v", err)
+		}
+
+		return d
+	})
+}
 
 func newDisk(t *testing.T) (*local.Local, string) {
 	t.Helper()

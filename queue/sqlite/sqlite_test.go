@@ -13,8 +13,28 @@ import (
 
 	hexdb "github.com/jordanbrauer/hex/db"
 	"github.com/jordanbrauer/hex/queue"
+	"github.com/jordanbrauer/hex/queue/queuetest"
 	hexsqlite "github.com/jordanbrauer/hex/queue/sqlite"
 )
+
+func TestSQLiteQueue_satisfiesSharedContract(t *testing.T) {
+	queuetest.Run(t, func(t *testing.T, maxRetries int) queue.Queue {
+		q := hexsqlite.New(openDB(t), hexsqlite.Options{
+			PollInterval: 5 * time.Millisecond,
+			RetryDelay:   5 * time.Millisecond,
+			MaxRetries:   maxRetries,
+		})
+
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+
+			_ = q.Close(ctx)
+		})
+
+		return q
+	})
+}
 
 func openDB(t *testing.T) *sql.DB {
 	t.Helper()

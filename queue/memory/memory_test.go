@@ -10,7 +10,27 @@ import (
 
 	"github.com/jordanbrauer/hex/queue"
 	"github.com/jordanbrauer/hex/queue/memory"
+	"github.com/jordanbrauer/hex/queue/queuetest"
 )
+
+func TestMemoryQueue_satisfiesSharedContract(t *testing.T) {
+	queuetest.Run(t, func(t *testing.T, maxRetries int) queue.Queue {
+		q := memory.New(memory.Options{
+			PollInterval: 5 * time.Millisecond,
+			RetryDelay:   5 * time.Millisecond,
+			MaxRetries:   maxRetries,
+		})
+
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+
+			_ = q.Close(ctx)
+		})
+
+		return q
+	})
+}
 
 func TestPublishSubscribe_delivers(t *testing.T) {
 	q := memory.New(memory.Options{})

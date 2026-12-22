@@ -9,8 +9,15 @@ import (
 	"time"
 
 	"github.com/jordanbrauer/hex/cache"
+	"github.com/jordanbrauer/hex/cache/cachetest"
 	"github.com/jordanbrauer/hex/cache/memory"
 )
+
+func TestMemoryCache_satisfiesSharedContract(t *testing.T) {
+	cachetest.Run(t, func(t *testing.T) cache.Cache {
+		return memory.New()
+	})
+}
 
 func TestGet_missReturnsFalseNoError(t *testing.T) {
 	c := memory.New()

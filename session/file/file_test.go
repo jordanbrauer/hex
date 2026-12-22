@@ -14,7 +14,19 @@ import (
 
 	"github.com/jordanbrauer/hex/session"
 	"github.com/jordanbrauer/hex/session/file"
+	"github.com/jordanbrauer/hex/session/sessiontest"
 )
+
+func TestFileStore_satisfiesSharedContract(t *testing.T) {
+	sessiontest.Run(t, func(t *testing.T) session.Store {
+		store, err := file.New(file.Options{Dir: filepath.Join(t.TempDir(), "sessions")})
+		if err != nil {
+			t.Fatalf("file.New: %v", err)
+		}
+
+		return store
+	})
+}
 
 func openStore(t *testing.T, opts file.Options) (*file.Store, string) {
 	t.Helper()

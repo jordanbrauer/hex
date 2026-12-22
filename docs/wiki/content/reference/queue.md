@@ -461,6 +461,40 @@ long-running Go consumer to a Lua callback needs `LState` serialisation, and
 - `Queue.Close` owns the subscriptions it created; the SQLite backend does not
   own the `*sql.DB` you hand it.
 
+## Driver contract suite
+
+`hex/queue/queuetest` is the shared contract suite every queue driver must
+pass. Call `queuetest.Run` from a black-box test with a factory that returns a
+fresh queue configured with short poll/retry delays and the requested
+`maxRetries`:
+
+```go
+package myqueue_test
+
+import (
+	"testing"
+
+	"github.com/jordanbrauer/hex/queue"
+	"github.com/jordanbrauer/hex/queue/queuetest"
+)
+
+func TestMyQueue_satisfiesSharedContract(t *testing.T) {
+	queuetest.Run(t, func(t *testing.T, maxRetries int) queue.Queue {
+		q := myqueue.New(myqueue.Options{MaxRetries: maxRetries})
+
+		t.Cleanup(func() { _ = q.Close(context.Background()) })
+
+		return q
+	})
+}
+```
+
+The suite covers publish/subscribe round trips and message fields, per-topic
+FIFO, competing consumers, delayed delivery, redelivery until max retries and
+drop afterwards, handler panic recovery, `queue.ErrClosed` after `Close`,
+`Subscription.Close` stopping delivery, and nil-handler errors.
+`hex/queue/memory` and `hex/queue/sqlite` run it in their own tests.
+
 ## References
 
 - GoDoc: [`hex/queue`](https://pkg.go.dev/github.com/jordanbrauer/hex/queue),
@@ -473,7 +507,8 @@ long-running Go consumer to a Lua callback needs `LState` serialisation, and
   concurrency knob.
 - ADR-0004 (`docs/adr/0004-db-package-is-driver-agnostic.md`) — the "no driver
   imports in the core" pattern the provider follows.
-- Tests: `queue/memory/memory_test.go`, `queue/sqlite/sqlite_test.go`,
-  `queue/provider/provider_test.go`, `hextest/queue_test.go`
+- Tests: `queue/queuetest/queuetest.go`, `queue/memory/memory_test.go`,
+  `queue/sqlite/sqlite_test.go`, `queue/provider/provider_test.go`,
+  `hextest/queue_test.go`
 - Related: [[Queue jobs]], [[Pool]], [[Database]], [[Lua bindings]],
   [[Events and queues]]

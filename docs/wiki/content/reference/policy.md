@@ -427,13 +427,45 @@ Alice inherits `read` through `admin`; Bob is a `viewer`, so `write` is denied;
 Eve has no role. The embedded adapter refuses the write, while the memory
 adapter accepts it and immediately enforces the new row.
 
+## Driver contract suite
+
+`hex/policy/policytest` is the shared contract suite every policy adapter must
+pass. Call `policytest.Run` from a black-box test with a factory that returns a
+fresh adapter seeded with the supplied Casbin rule rows (for example `{"p",
+"alice", "/data", "read"}` or `{"g", "alice", "admin"}`). Read-only adapters
+pass `policytest.Options{ReadOnly: true}`:
+
+```go
+package myadapter_test
+
+import (
+	"testing"
+
+	"github.com/jordanbrauer/hex/policy"
+	"github.com/jordanbrauer/hex/policy/policytest"
+)
+
+func TestMyAdapter_satisfiesSharedContract(t *testing.T) {
+	policytest.Run(t, func(t *testing.T, rows [][]string) policy.Adapter {
+		return myadapter.NewWithRows(rows)
+	}, policytest.Options{})
+}
+```
+
+The suite exercises default deny without rules, RBAC allow/deny decisions,
+deny-effect precedence, enforcement arity errors, `AddPolicy`/`RemovePolicy`,
+`SavePolicy` reload, filtered removal, and read-only rejection of mutations.
+`hex/policy` (memory, file, embedded read-only) and `hex/policy/sql` run it in
+their own tests.
+
 ## References
 
 - GoDoc: [`hex/policy`](https://pkg.go.dev/github.com/jordanbrauer/hex/policy)
 - ADR-0011 (`docs/adr/0011-policy-wraps-casbin.md`) — the Casbin wrapper,
   adapter roadmap, and the fixture rule.
-- Tests: `policy/policy_test.go`, `policy/provider/provider_test.go`,
-  `policy/sql/*_test.go`, `policy/lua/lua_test.go`,
+- Tests: `policy/policytest/policytest.go`, `policy/policy_test.go`,
+  `policy/provider/provider_test.go`, `policy/sql/*_test.go`,
+  `policy/lua/lua_test.go`,
   `auth/rbac/rbac_test.go`, `auth/rbac/provider/*_test.go`
 - Guide: [[Deploy, observe and secure a hex app]] — the authorization
   boundary, authenticated-subject rule, and production security posture.

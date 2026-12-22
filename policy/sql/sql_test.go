@@ -15,8 +15,23 @@ import (
 
 	"github.com/jordanbrauer/hex/db"
 	"github.com/jordanbrauer/hex/policy"
+	"github.com/jordanbrauer/hex/policy/policytest"
 	policysql "github.com/jordanbrauer/hex/policy/sql"
 )
+
+func TestSQLStore_satisfiesSharedContract(t *testing.T) {
+	policytest.Run(t, func(t *testing.T, rows [][]string) policy.Adapter {
+		store, _ := openStore(t)
+
+		for _, row := range rows {
+			if err := store.AddPolicy(row[0], row[0], row[1:]); err != nil {
+				t.Fatalf("seed AddPolicy(%v): %v", row, err)
+			}
+		}
+
+		return store
+	}, policytest.Options{})
+}
 
 //go:embed testdata/*
 var fixtures embed.FS

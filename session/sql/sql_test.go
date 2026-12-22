@@ -17,8 +17,15 @@ import (
 
 	"github.com/jordanbrauer/hex/db"
 	"github.com/jordanbrauer/hex/session"
+	"github.com/jordanbrauer/hex/session/sessiontest"
 	sessionsql "github.com/jordanbrauer/hex/session/sql"
 )
+
+func TestSQLStore_satisfiesSharedContract(t *testing.T) {
+	sessiontest.Run(t, func(t *testing.T) session.Store {
+		return openSQLite(t)
+	})
+}
 
 func openSQLite(t *testing.T) *sessionsql.Store {
 	t.Helper()

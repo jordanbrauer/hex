@@ -4,13 +4,66 @@ import (
 	"embed"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/jordanbrauer/hex/policy"
+	"github.com/jordanbrauer/hex/policy/policytest"
 )
 
 //go:embed testdata/*
 var fixtures embed.FS
+
+func TestMemoryAdapter_satisfiesSharedContract(t *testing.T) {
+	policytest.Run(t, func(t *testing.T, rows [][]string) policy.Adapter {
+		return seedAdapter(t, policy.NewMemoryAdapter(), rows)
+	}, policytest.Options{})
+}
+
+func TestFileAdapter_satisfiesSharedContract(t *testing.T) {
+	policytest.Run(t, func(t *testing.T, rows [][]string) policy.Adapter {
+		path := filepath.Join(t.TempDir(), "policy.csv")
+		if err := os.WriteFile(path, []byte(renderCSV(rows)), 0o600); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+
+		return policy.NewFileAdapter(path)
+	}, policytest.Options{})
+}
+
+func TestFileAdapterFS_satisfiesSharedContractReadOnly(t *testing.T) {
+	policytest.Run(t, func(t *testing.T, rows [][]string) policy.Adapter {
+		fsys := fstest.MapFS{
+			"policy.csv": &fstest.MapFile{Data: []byte(renderCSV(rows))},
+		}
+
+		return policy.NewFileAdapterFS(fsys, "policy.csv")
+	}, policytest.Options{ReadOnly: true})
+}
+
+func seedAdapter(t *testing.T, adapter policy.Adapter, rows [][]string) policy.Adapter {
+	t.Helper()
+
+	for _, row := range rows {
+		if err := adapter.AddPolicy(row[0], row[0], row[1:]); err != nil {
+			t.Fatalf("seed AddPolicy(%v): %v", row, err)
+		}
+	}
+
+	return adapter
+}
+
+func renderCSV(rows [][]string) string {
+	var b strings.Builder
+
+	for _, row := range rows {
+		b.WriteString(strings.Join(row, ", "))
+		b.WriteByte('\n')
+	}
+
+	return b.String()
+}
 
 // -- construction ---------------------------------------------------------
 

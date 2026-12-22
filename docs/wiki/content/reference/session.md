@@ -406,6 +406,37 @@ ID, stored value, or backend credential.
 | `sessionhttp.ErrNoSession` | `session.http.no_session` | `invalid_argument` | Session helper required an active session but found none. |
 | `sessionhttp.ErrMiddlewareMissing` | `session.http.middleware_missing` | `unavailable` | A session helper ran without the session middleware installed. |
 
+## Driver contract suite
+
+`hex/session/sessiontest` is the shared contract suite every `session.Store`
+driver must pass. Call `sessiontest.Run` from a black-box test with a factory
+that returns a fresh, empty store per call and registers any cleanup:
+
+```go
+package myStore_test
+
+import (
+	"testing"
+
+	"github.com/jordanbrauer/hex/session"
+	"github.com/jordanbrauer/hex/session/sessiontest"
+)
+
+func TestMyStore_satisfiesSharedContract(t *testing.T) {
+	sessiontest.Run(t, func(t *testing.T) session.Store {
+		return mystore.New(t.TempDir())
+	})
+}
+```
+
+The suite covers record create/load/save/destroy, duplicate `ErrExists`,
+missing `ErrNotFound`, invalid IDs, GC of expired and idle records, manager
+create/save/load/destroy, `Regenerate` rotation, absolute and idle expiry,
+value bounds, cookie config validation, `Record.Expired` boundary semantics,
+and concurrent store access. Driver-specific checks such as corrupt payloads
+and at-rest ID hashing stay in the driver's own tests; `hex/session/file` and
+`hex/session/sql` run the shared suite in their own tests.
+
 ## Security notes
 
 - IDs carry 256 bits of randomness and are validated before any store access;
@@ -419,6 +450,9 @@ ID, stored value, or backend credential.
   `HEX_SESSION_COOKIE_SECURE=false` only for plain-HTTP local development.
 - Never log session IDs or values. Error messages and provider logs include
   only binding/driver/store selection, not session data.
+
+- Tests: `session/sessiontest/sessiontest.go`, `session/file/file_test.go`,
+  `session/sql/sql_test.go`, `session/session_test.go`
 
 See [[Store server-side sessions]] for a walkthrough, [[Threat model and security checklist]]
 for session/CSRF/auth threats and residual risks, [[Database]] for the `hex/db`

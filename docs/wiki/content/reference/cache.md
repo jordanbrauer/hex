@@ -328,6 +328,38 @@ generated Teal stub follow the conventions in [[Lua bindings]].
 - `context.Context` is accepted everywhere and carried through to a backend that
   talks to the network. The memory driver ignores it.
 
+## Driver contract suite
+
+`hex/cache/cachetest` is the shared contract suite every cache driver must
+pass. Call `cachetest.Run` from a black-box test with a factory that returns a
+fresh, empty `cache.Cache` per call and registers any cleanup:
+
+```go
+package mycache_test
+
+import (
+	"testing"
+
+	"github.com/jordanbrauer/hex/cache"
+	"github.com/jordanbrauer/hex/cache/cachetest"
+)
+
+func TestMyCache_satisfiesSharedContract(t *testing.T) {
+	cachetest.Run(t, func(t *testing.T) cache.Cache {
+		c := mycache.New()
+
+		t.Cleanup(c.Close)
+
+		return c
+	})
+}
+```
+
+The suite covers set/get/has round trips, misses reported as `(nil, false,
+nil)`, idempotent delete, `Clear` when the driver supports it, TTL expiry
+(including `cache.ErrNegativeTTL`), `Increment` arithmetic and error cases, and
+concurrent use. `hex/cache/memory` runs it in `cache/memory/memory_test.go`.
+
 ## References
 
 - GoDoc: [`hex/cache`](https://pkg.go.dev/github.com/jordanbrauer/hex/cache),
@@ -337,7 +369,7 @@ generated Teal stub follow the conventions in [[Lua bindings]].
   layering the provider's `Configs()` participates in.
 - ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) — the module descriptor
   behind the `cache` Lua module.
-- Tests: `cache/memory/memory_test.go`, `cache/lua/lua_test.go`,
-  `hextest/cache_test.go`
+- Tests: `cache/cachetest/cachetest.go`, `cache/memory/memory_test.go`,
+  `cache/lua/lua_test.go`, `hextest/cache_test.go`
 - Related: [[Configuration]], [[Providers]], [[Container]], [[Lua bindings]],
   [[Cache and disk]]
