@@ -30,6 +30,10 @@ func makeGroupCommand(ctx context.Context, svc *generator.Service, root string, 
 	// registrations the user has added.
 	groupRoot := filepath.Join(groupDir, "root.go")
 
+	// Under --dry-run the group root is only projected, not written, so keep
+	// its rendered content in memory to validate the subcommand wiring below.
+	var projectedGroupRoot []byte
+
 	if _, err := os.Stat(groupRoot); errors.Is(err, os.ErrNotExist) {
 		act, err := svc.RenderFile(ctx, "templates/command_group.go.tmpl", groupRoot, data, opts)
 		if err != nil {
@@ -37,6 +41,13 @@ func makeGroupCommand(ctx context.Context, svc *generator.Service, root string, 
 		}
 
 		actions = append(actions, act)
+
+		if opts.DryRun {
+			projectedGroupRoot, err = svc.RenderTemplate(ctx, "templates/command_group.go.tmpl", groupRoot, data)
+			if err != nil {
+				return actions, err
+			}
+		}
 
 		// New group: register the group's root in the top-level root.go.
 		topRoot := filepath.Join(root, "app", "command", "root.go")
@@ -75,7 +86,14 @@ func makeGroupCommand(ctx context.Context, svc *generator.Service, root string, 
 	// Register the subcommand in the group's root.go.
 	registration := fmt.Sprintf("%s(app),", data.FuncName)
 
-	wireAct, err := svc.WireMarker(groupRoot, "// hex:commands:"+data.Group, registration, "added "+data.FuncName, opts)
+	var wireAct *generator.Action
+
+	if projectedGroupRoot != nil {
+		wireAct, err = svc.WireMarkerSource(groupRoot, projectedGroupRoot, "// hex:commands:"+data.Group, registration, "added "+data.FuncName, opts)
+	} else {
+		wireAct, err = svc.WireMarker(groupRoot, "// hex:commands:"+data.Group, registration, "added "+data.FuncName, opts)
+	}
+
 	if err != nil {
 		return actions, fmt.Errorf("wire into %s: %w", groupRoot, err)
 	}

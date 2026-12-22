@@ -147,22 +147,55 @@ func (s *Service) RenderFileMode(
 	mode fs.FileMode,
 	opts Options,
 ) (Action, error) {
+	content, err := s.renderTemplate(ctx, templatePath, data)
+	if err != nil {
+		return Action{}, err
+	}
+
+	return writeFileMode(target, content, mode, opts)
+}
+
+// RenderTemplate executes templatePath with data and returns the rendered
+// bytes without touching disk. Go targets are gofmt-formatted, matching
+// RenderFile. Pair it with WireMarkerSource to validate wiring against content
+// a dry run projected but did not write.
+func (s *Service) RenderTemplate(ctx context.Context, templatePath, target string, data any) ([]byte, error) {
+	content, err := s.renderTemplate(ctx, templatePath, data)
+	if err != nil {
+		return nil, err
+	}
+
+	if strings.HasSuffix(target, ".go") {
+		formatted, ferr := format.Source(content)
+		if ferr != nil {
+			return nil, fmt.Errorf("format %s: %w", target, ferr)
+		}
+
+		content = formatted
+	}
+
+	return content, nil
+}
+
+// renderTemplate loads templatePath, executes it with data, and returns the
+// raw rendered bytes.
+func (s *Service) renderTemplate(ctx context.Context, templatePath string, data any) ([]byte, error) {
 	source, err := s.repo.Read(ctx, templatePath)
 	if err != nil {
-		return Action{}, fmt.Errorf("read template %s: %w", templatePath, err)
+		return nil, fmt.Errorf("read template %s: %w", templatePath, err)
 	}
 
 	tpl, err := template.New(filepath.Base(templatePath)).Funcs(funcMap).Parse(string(source))
 	if err != nil {
-		return Action{}, fmt.Errorf("parse template %s: %w", templatePath, err)
+		return nil, fmt.Errorf("parse template %s: %w", templatePath, err)
 	}
 
 	var buf bytes.Buffer
 	if err := tpl.Execute(&buf, data); err != nil {
-		return Action{}, fmt.Errorf("execute template %s: %w", templatePath, err)
+		return nil, fmt.Errorf("execute template %s: %w", templatePath, err)
 	}
 
-	return writeFileMode(target, buf.Bytes(), mode, opts)
+	return buf.Bytes(), nil
 }
 
 // WriteRaw persists content to target verbatim (no template rendering).
@@ -330,6 +363,16 @@ func (s *Service) WireBefore(path, anchor, insertion, detail string, opts Option
 	return s.wireAbove(path, anchor, insertion, detail, "anchor", opts)
 }
 
+// WireMarkerSource inserts insertion above marker in source the same way
+// WireMarker does for a file on disk, recording detail against the resulting
+// action. Use it for projected content rendered in memory — a dry run's
+// not-yet-written file — so wiring validates the marker against that content
+// instead of failing to read a missing path. Under opts.DryRun it writes
+// nothing; otherwise the wired source is written to path.
+func (s *Service) WireMarkerSource(path string, source []byte, marker, insertion, detail string, opts Options) (*Action, error) {
+	return s.wireSourceAbove(path, source, marker, insertion, detail, "marker", opts)
+}
+
 // wireAbove is the shared implementation of WireMarker and WireBefore; kind
 // names the bare line the insertion goes above in error messages.
 func (s *Service) wireAbove(path, marker, insertion, detail, kind string, opts Options) (*Action, error) {
@@ -338,6 +381,12 @@ func (s *Service) wireAbove(path, marker, insertion, detail, kind string, opts O
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 
+	return s.wireSourceAbove(path, source, marker, insertion, detail, kind, opts)
+}
+
+// wireSourceAbove applies marker/anchor insertion to source and records the
+// action, writing the result to path unless opts.DryRun is set.
+func (s *Service) wireSourceAbove(path string, source []byte, marker, insertion, detail, kind string, opts Options) (*Action, error) {
 	wired, changed, err := insertAboveLine(source, marker, insertion, kind)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

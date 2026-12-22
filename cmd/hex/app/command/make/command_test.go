@@ -2,6 +2,7 @@ package make_test
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -120,6 +121,55 @@ func TestMakeCommand_existingGroupIsNotRegenerated(t *testing.T) {
 	if got := mustRead(t, dir, "app/command/root.go"); got != topRoot {
 		t.Errorf("existing group rewrote the top-level root.go:\n%s", got)
 	}
+}
+
+// TestMakeCommand_groupDryRunProjectsGroupRootAndWiring proves the first
+// command in a new group can be previewed: the projected group root is wired
+// in memory, every action is reported, and no files or directories are written.
+func TestMakeCommand_groupDryRunProjectsGroupRootAndWiring(t *testing.T) {
+	dir := seedProject(t)
+	before := tree(t, dir)
+
+	out, err := runCmd(t, command.New(newApp(t)), "create", "--group", "user", "--dry-run")
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	groupDir := filepath.Join(dir, "app", "command", "user")
+	groupRoot := filepath.Join(groupDir, "root.go")
+	topRoot := filepath.Join(dir, "app", "command", "root.go")
+
+	mustContain(t, "dry-run output", out,
+		"would mkdir "+groupDir+string(os.PathSeparator),
+		"would create "+groupRoot,
+		"would wire "+topRoot+" (added user.Root)",
+		"would wire "+topRoot+" (import example.com/demo/app/command/user)",
+		"would create "+filepath.Join(groupDir, "create.go"),
+		"would wire "+groupRoot+" (added Create)",
+	)
+
+	assertTreeUnchanged(t, dir, before)
+
+	if _, err := os.Stat(groupDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dry-run created %s (stat err = %v)", groupDir, err)
+	}
+}
+
+// TestMakeCommand_existingGroupWithoutMarkerStillErrors proves projected
+// dry-run wiring does not weaken validation of an existing group root.
+func TestMakeCommand_existingGroupWithoutMarkerStillErrors(t *testing.T) {
+	dir := seedProject(t)
+	writeFiles(t, dir, map[string]string{
+		"app/command/auth/root.go": "package auth\n\nfunc Root() {}\n",
+	})
+	before := tree(t, dir)
+
+	_, err := runCmd(t, command.New(newApp(t)), "logout", "--group", "auth", "--dry-run")
+	if err == nil || !strings.Contains(err.Error(), "// hex:commands:auth") {
+		t.Fatalf("execute = %v, want missing-marker error", err)
+	}
+
+	assertTreeUnchanged(t, dir, before)
 }
 
 // TestMakeCommand_refusesToOverwriteWithoutForce proves an existing command is

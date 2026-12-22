@@ -502,16 +502,6 @@ hex make command delete --group user
 → /path/to/app/command/user/root.go (added Delete)
 ```
 
-> [!WARNING]
-> The first command in a new group cannot be previewed with `--dry-run`: the run
-> does not write the group's `root.go`, then tries to wire into it.
->
-> ```text
-> error: wire into /path/to/app/command/user/root.go: read /path/to/app/command/user/root.go: open /path/to/app/command/user/root.go: no such file or directory
-> ```
->
-> Run it without `--dry-run` first, then preview later subcommands.
-
 ## Adding authentication
 
 ```text

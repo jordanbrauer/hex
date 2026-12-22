@@ -292,6 +292,57 @@ func TestWireBefore_missingAnchorErrors(t *testing.T) {
 	}
 }
 
+// TestWireMarkerSource_wiresProjectedContentWithoutWriting proves content
+// rendered in memory can be wired under dry-run before its file exists, with
+// the same marker validation and go formatting as a disk-backed wire.
+func TestWireMarkerSource_wiresProjectedContentWithoutWriting(t *testing.T) {
+	svc := generator.NewService(templateRepo{
+		"group.go.tmpl": `package user
+
+func Root() {
+	commands := []string{
+		// hex:commands:user
+	}
+	_ = commands
+}
+`,
+	})
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "root.go")
+
+	source, err := svc.RenderTemplate(context.Background(), "group.go.tmpl", path, nil)
+	if err != nil {
+		t.Fatalf("RenderTemplate: %v", err)
+	}
+
+	act, err := svc.WireMarkerSource(path, source, "// hex:commands:user", "\t\tCreate(app),", "added Create", generator.Options{DryRun: true})
+	if err != nil {
+		t.Fatalf("WireMarkerSource: %v", err)
+	}
+
+	if act == nil || act.Kind != "wire" || act.Path != path {
+		t.Fatalf("action = %+v, want wire for %s", act, path)
+	}
+
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("dry-run wrote %s (stat err = %v)", path, err)
+	}
+}
+
+// TestWireMarkerSource_missingMarkerErrors proves projected wiring keeps the
+// same marker validation as WireMarker.
+func TestWireMarkerSource_missingMarkerErrors(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "root.go")
+
+	act, err := newService().WireMarkerSource(path, []byte("package user\n"), "// hex:commands:user",
+		"Create(app),", "added Create", generator.Options{DryRun: true})
+	if err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("WireMarkerSource = %+v, %v, want a marker-not-found error", act, err)
+	}
+}
+
 // -- WriteRaw: file writing ----------------------------------------------
 
 func TestWriteRaw_refusesOverwriteWithoutForce(t *testing.T) {
