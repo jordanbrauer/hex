@@ -3,6 +3,7 @@ module github.com/jordanbrauer/hex/examples/widgets
 go 1.26.12
 
 require (
+	github.com/brianvoe/gofakeit/v7 v7.19.2
 	github.com/jordanbrauer/hex v0.0.0
 	github.com/spf13/cobra v1.10.2
 	modernc.org/sqlite v1.53.0

@@ -31,12 +31,17 @@ cd examples/widgets
 go run . serve      # HTTP API + /openapi.json on http://127.0.0.1:8080
 go run . repl       # Teal REPL with the generated `widgets` module (:help, Ctrl+O, Ctrl+B)
 go run . run script.tl
+go run . seed       # run DatabaseSeeder in this process (in-memory DB is not shared)
 go test ./...
 ```
 
 The example boots with an in-memory SQLite database and one pooled connection
 (`config/database.toml`), so every run starts from the migrated schema and the
-tests stay hermetic with no files or network.
+tests stay hermetic with no files or network. Because `:memory:` is
+process-local, `go run . seed` writes rows only for that process; they do not
+persist into a separate `go run . serve`. Point `database.dsn` at a file (for
+example `./data/widgets.db`) when you want seeded data to survive between
+processes.
 
 Try the action flow:
 
@@ -67,6 +72,8 @@ infrastructure/sqlite/
 database/
   migrations.go     //go:embed of migrations/*.sql
   migrations/       generated raw SQL up/down migration
+  factories/        typed widget factory (gofakeit defaults, states, Count/Make/Create)
+  seeders/          WidgetSeeder + DatabaseSeeder composing child seeders
 app/provider/
   models.go         model.Define[widget.Widget](...) catalog + modelsql repository binding
   dispatcher.go     shared *model.Dispatcher binding used by every surface
@@ -78,7 +85,8 @@ app/provider/
   web.go            Echo server provider
   log.go            log config provider
 app/command/
-  root.go           serve, repl, run, version commands
+  root.go           serve, repl, run, seed, version commands
+  seed.go           resolves widget_repository and runs DatabaseSeeder after boot migrations
 ```
 
 Rules that keep the hexagon intact:
@@ -171,6 +179,47 @@ assert(err == nil, tostring(err))
   so side effects subscribe to the app event bus instead of holding the
   transaction open.
 
+## Factories, seeders, and deterministic test data
+
+Seed data is ordinary app-owned Go code, not framework runtime magic.
+`database/factories` holds the typed `WidgetFactory`; `database/seeders` holds
+concrete seeders with a `Run(ctx, deps)` entry point, composed explicitly by
+`DatabaseSeeder`.
+
+```go
+factory := factories.NewWidgetFactory(repo, factories.WithWidgetSeed(42))
+
+made := factory.Count(2).Draft().Make()               // unpersisted values
+created, err := factory.Published().Create(ctx)       // persisted via widget.Repository
+```
+
+- `Definition()` generates defaults with a seeded `*gofakeit.Faker`
+  (`github.com/brianvoe/gofakeit/v7`); the default seed is fixed, and
+  `WithWidgetSeed(seed)` or `WithWidgetFaker(faker)` overrides it.
+- `State(mutators...)` and named states (`Draft()`, `Published()`) override
+  generated fields; explicit IDs and timestamps are preserved, while empty IDs
+  get a unique sequence value (`widget-<seed>-<n>`) and zero timestamps are
+  stamped on `Make()`.
+- `Count(n)` controls how many values `Make()` builds and `Create(ctx)`
+  persists through the domain repository (`WithWidgetCreate(create)` injects a
+  custom create func). The ID sequence is per factory instance, so repeated
+  factory runs with the same seed against a persistent database reuse IDs;
+  pass a distinct `WithWidgetSeed` or explicit IDs for persistent data.
+- `WidgetSeeder` uses the factory to create two drafts and one published
+  widget; `DatabaseSeeder.Run(ctx, deps)` calls it explicitly. The `seed`
+  command is wired above `// hex:commands` in `app/command/root.go`; the app is
+  bootstrapped (and migrated) before commands run, then `seed` resolves the
+  `widget_repository` binding and runs `DatabaseSeeder`. Booting never seeds
+  automatically, and `:memory:` SQLite does not carry seeded rows across
+  separate `seed` and `serve` processes.
+
+Tests and fixtures use the same factory/seeder code directly rather than a
+test-only copy: `seed_test.go` executes the `seed` command and asserts seeded
+rows, `lua_test.go` seeds its REPL fixture through `WidgetFactory`, and the
+factory/seeder packages have black-box tests for Definition determinism,
+state overrides, Count/Make, unique IDs, repository Create, and injected
+create funcs.
+
 ## Tests
 
 `go test ./...` boots the consumer app against real in-memory SQLite and
@@ -185,6 +234,10 @@ exercises:
 - `model_test.go` — catalog/action metadata, programmatic dispatcher CRUD and
   rollback, and an architecture check that the framework module declares no
   application model types and imports no example domain code.
+- `seed_test.go` — the wired `seed` command runs `DatabaseSeeder` after boot
+  migrations and persists deterministic widget rows.
+- `database/factories` and `database/seeders` — black-box tests for the
+  factory API and seeder composition against real SQLite.
 
 Fixtures (JSON request bodies and Lua/Teal scripts) live under `testdata/` and
 are embedded with `//go:embed`.

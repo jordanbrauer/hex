@@ -14,10 +14,15 @@ import (
 	"github.com/jordanbrauer/hex/examples/widgets/infrastructure/sqlite"
 )
 
+// WidgetRepositoryBinding is the container key holding the app's
+// widget.Repository. Seeders and commands resolve it rather than constructing
+// their own adapter.
+const WidgetRepositoryBinding = "widget_repository"
+
 // ModelsProvider registers the application's model catalog and constructs the
 // modelsql-backed SQLite repository after the database provider opens its
-// connection. HTTP, OpenAPI, Lua, and Go callers all resolve the same catalog
-// and repository.
+// connection. HTTP, OpenAPI, Lua, seeders, and Go callers all resolve the same
+// catalog and repository.
 type ModelsProvider struct {
 	*modelprovider.Provider
 	app provider.Application
@@ -35,18 +40,21 @@ func Models() *ModelsProvider {
 func (p *ModelsProvider) Register(app provider.Application) error {
 	p.app = app
 
+	app.Singleton(WidgetRepositoryBinding, func(c *container.Container) (any, error) {
+		db, err := container.Make[*sql.DB](c, "db")
+		if err != nil {
+			return nil, err
+		}
+
+		return sqlite.NewWidgetRepository(db)
+	})
+
 	return p.Provider.Register(app)
 }
 
-// Boot resolves the *sql.DB opened by the database provider, wires the
-// modelsql repository, and registers the model definitions.
+// Boot resolves the repository binding and registers the model definitions.
 func (p *ModelsProvider) Boot(_ context.Context, app provider.Application) error {
-	db, err := container.Make[*sql.DB](app, "db")
-	if err != nil {
-		return err
-	}
-
-	repo, err := sqlite.NewWidgetRepository(db)
+	repo, err := container.Make[widget.Repository](app, WidgetRepositoryBinding)
 	if err != nil {
 		return err
 	}

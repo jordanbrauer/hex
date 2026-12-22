@@ -886,6 +886,80 @@ go test ./...
 ok  	example.com/ledger/infrastructure/sqlite	0.164s
 ```
 
+## Seed with factories and seeders
+
+Seed data follows the same app-owned rule as the model and its adapter: it is
+ordinary Go in `database/factories` and `database/seeders`, not a framework
+runtime package. `examples/widgets/database` is the runnable reference.
+
+A **factory** is a concrete typed builder for one model:
+
+```go
+factory := factories.NewWidgetFactory(repo, factories.WithWidgetSeed(42))
+
+made := factory.Count(2).Draft().Make()          // unpersisted widget values
+created, err := factory.Published().Create(ctx)  // persisted via widget.Repository
+```
+
+- `Definition()` returns generated field defaults using a seeded
+  `*gofakeit.Faker` (`github.com/brianvoe/gofakeit/v7`). The factory owns the
+  faker and a default seed so output is deterministic; `WithWidgetSeed(seed)`
+  picks another seed and `WithWidgetFaker(faker)` supplies a prebuilt faker.
+- `State(mutators...)` and named states (`Draft()`, `Published()`) run after
+  `Definition()` and override any generated field. Explicit values (including an
+  explicit `ID` or timestamp) win; `Make()` only fills an empty `ID` from the
+  factory's unique sequence (`widget-<seed>-<n>`) and zero timestamps with the
+  current UTC time. The sequence is per factory instance: repeated runs or
+  separate factories with the same seed against a persistent database reuse
+  IDs, so pass a distinct `WithWidgetSeed` or explicit IDs for persistent data.
+- `Count(n)` configures how many values `Make()` builds. `Create(ctx)` persists
+  the same values through the model's domain repository port (or an injected
+  create func via `WithWidgetCreate`).
+
+A **seeder** is a concrete app-owned type with a `Run(ctx, deps)` entry point
+that writes through repositories and factories, never raw ad-hoc SQL:
+
+```go
+// database/seeders/widget_seeder.go
+func (WidgetSeeder) Run(ctx context.Context, deps Deps) error {
+	factory := factories.NewWidgetFactory(deps.Widgets)
+
+	if _, err := factory.Count(2).Draft().Create(ctx); err != nil {
+		return fmt.Errorf("widget seeder: %w", err)
+	}
+
+	if _, err := factory.Count(1).Published().Create(ctx); err != nil {
+		return fmt.Errorf("widget seeder: published widget: %w", err)
+	}
+
+	return nil
+}
+```
+
+`DatabaseSeeder.Run(ctx, deps)` composes child seeders explicitly, mirroring
+Laravel's `DatabaseSeeder`. The app's `seed` command is wired above the
+`// hex:commands` marker in `app/command/root.go`; Bootstrap has already opened
+the database and run migrations before commands execute, then `seed` resolves
+the repository binding from the container and runs `DatabaseSeeder`:
+
+```bash
+cd examples/widgets
+go run . seed
+```
+
+`examples/widgets` uses `:memory:` SQLite, which is process-local: `go run . seed`
+exercises `DatabaseSeeder` and exits with its rows, and a separate
+`go run . serve` starts from an empty migrated database. Use a persistent file
+DSN (for example `database.dsn = "./data/widgets.db"`) when seeded rows must
+survive between processes.
+
+Booting never seeds automatically — seeding is an explicit command, never a
+provider Boot side effect. Tests and fixtures invoke the same factories and
+seeders directly against their throwaway migrated database, so there is no
+separate test-only fixture copy and seeded data stays deterministic through the
+factory seed. The reference tests in `examples/widgets` cover the factory
+operations, seeder composition, and the wired `seed` command.
+
 ## Test against Postgres
 
 Postgres needs a server, so the convention is to keep those tests out of the

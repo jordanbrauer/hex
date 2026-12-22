@@ -22,6 +22,7 @@ import (
 
 	"github.com/jordanbrauer/hex/examples/widgets/app"
 	"github.com/jordanbrauer/hex/examples/widgets/app/provider"
+	"github.com/jordanbrauer/hex/examples/widgets/domain/widget"
 )
 
 //go:embed testdata
@@ -92,6 +93,17 @@ func dispatcherOf(t *testing.T, kernel *hex.App) *model.Dispatcher {
 	}
 
 	return dispatcher
+}
+
+func widgetRepositoryOf(t *testing.T, kernel *hex.App) widget.Repository {
+	t.Helper()
+
+	repo, err := container.Make[widget.Repository](kernel, provider.WidgetRepositoryBinding)
+	if err != nil {
+		t.Fatalf("resolve widget repository: %v", err)
+	}
+
+	return repo
 }
 
 func decodeJSON(t testing.TB, data []byte, dest any) {

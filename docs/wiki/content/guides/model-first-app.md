@@ -28,6 +28,9 @@ reference pages hold the exact APIs: [[Model]], [[Model HTTP and OpenAPI]],
 domain/widget/          Widget struct + tags, hooks, custom actions, Repository port
 infrastructure/sqlite/  WidgetRepository implementing the port (+ model.Transactor)
 database/migrations/    raw SQL up/down files, generated once and hand-editable
+database/factories/     typed WidgetFactory (gofakeit defaults, states, Count/Make/Create)
+database/seeders/       WidgetSeeder + DatabaseSeeder composing child seeders
+app/command/seed.go     seed command resolving the repository and running DatabaseSeeder
 app/provider/models.go  model.Define[widget.Widget](...) + repository/hooks wiring
 app/provider/*.go       shared dispatcher + surface adapters (HTTP, Lua, …)
 ```
@@ -381,6 +384,32 @@ after-commit events outside the transaction. See [[Model]] for hook, transaction
 and policy details, and [[Validation]] and [[Policy]] for the underlying
 packages.
 
+## Seed with factories and seeders
+
+Deterministic fixture data is app-owned Go under `database/factories` and
+`database/seeders`; hex ships no factory/seeder runtime package. A typed
+`WidgetFactory` uses a seeded `*gofakeit.Faker` for defaults, exposes
+`Definition()`, `State`/named states, `Count(n)`, `Make()`, and `Create(ctx)`
+through the domain repository port (`WithWidgetCreate` injects a custom create
+func). States override generated fields, and `Make()` fills a unique sequence ID
+only when it is still empty:
+
+```go
+factory := factories.NewWidgetFactory(repo, factories.WithWidgetSeed(42))
+made := factory.Count(2).Draft().Make()
+created, err := factory.Published().Create(ctx)
+```
+
+Seeders expose `Run(ctx, deps)` and compose through `DatabaseSeeder`, which
+calls child seeders explicitly. The app's `seed` command is wired above the
+`// hex:commands` marker in `app/command/root.go`; after Bootstrap has migrated,
+it resolves the repository from the container and runs `DatabaseSeeder`. No
+provider seeds on boot. Tests invoke the same factories and seeders directly
+against their migrated test database for deterministic fixtures. See
+"Seed with factories and seeders" in [[Database and migrations]] and
+`examples/widgets/database`. `hex make factory` / `hex make seeder` generators
+will scaffold this app-owned pattern.
+
 ## Models versus scripts, mixins, and views
 
 Keep the layers distinct:
@@ -426,6 +455,13 @@ curl -s -X POST http://127.0.0.1:8080/widgets/publish \
   -H 'content-type: application/json' \
   -d '{"widget_ids":["w1"],"channel":"email"}'
 ```
+
+`examples/widgets` uses `:memory:` SQLite (`config/database.toml`), so the
+database is process-local: `go run . seed` runs the same app-owned seeder as
+tests but its rows disappear when that process exits and do not appear in a
+separate `go run . serve`. Point `database.dsn` at a persistent file (for
+example `./data/widgets.db`) when you want seeded rows to survive between
+processes; tests seed in-process through the same factory/seeder code.
 
 The widgets example owns no framework code: the `Widget` model lives in
 `examples/widgets/domain/widget`, not in `github.com/jordanbrauer/hex`. See

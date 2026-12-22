@@ -38,6 +38,7 @@ func Root(app *hex.App) *cobra.Command {
 	root.AddCommand(webprovider.ServeCommand())
 
 	commands := []*cobra.Command{
+		Seed(app),
 		// hex:commands
 	}
 

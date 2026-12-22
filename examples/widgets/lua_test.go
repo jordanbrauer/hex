@@ -2,16 +2,15 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	luaprovider "github.com/jordanbrauer/hex/lua/provider"
-	"github.com/jordanbrauer/hex/model"
 	replprovider "github.com/jordanbrauer/hex/repl/provider"
 
+	"github.com/jordanbrauer/hex/examples/widgets/database/factories"
 	"github.com/jordanbrauer/hex/examples/widgets/domain/widget"
 )
 
@@ -45,20 +44,17 @@ func TestLua_validationErrorsAndRollback(t *testing.T) {
 func TestLua_REPLAndRunCommandUseSharedDispatcher(t *testing.T) {
 	kernel := bootApp(t)
 	luaEnv := luaEnvOf(t, kernel)
-	dispatcher := dispatcherOf(t, kernel)
 
-	_, err := dispatcher.Invoke(context.Background(), model.Invocation{
-		Model:  "Widget",
-		Action: model.ActionStore,
-		Input: widget.Widget{
-			ID:         "w1",
-			Name:       "Sprocket",
-			PriceCents: 1200,
-			Status:     "draft",
-		},
-	})
+	_, err := factories.NewWidgetFactory(widgetRepositoryOf(t, kernel)).
+		State(func(w *widget.Widget) {
+			w.ID = "w1"
+			w.Name = "Sprocket"
+			w.PriceCents = 1200
+			w.Status = "draft"
+		}).
+		Create(t.Context())
 	if err != nil {
-		t.Fatalf("seed widget through dispatcher: %v", err)
+		t.Fatalf("seed widget through factory: %v", err)
 	}
 
 	var out, errOut bytes.Buffer
