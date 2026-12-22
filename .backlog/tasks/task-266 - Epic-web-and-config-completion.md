@@ -1,10 +1,10 @@
 ---
 id: TASK-266
 title: 'Epic: web and config completion'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-22T02:50:00Z'
-updated_date: '2026-12-22T20:33:00Z'
+updated_date: '2026-12-22T21:45:00Z'
 labels: []
 milestone: m-25
 dependencies: []
@@ -23,8 +23,14 @@ Outcome epic for completing existing web/config surfaces needed by typical hex a
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 All web/config child tasks are Done and the parity fixture app uses rate limiting and layered config.
+- [x] #1 All web/config child tasks are Done and the parity fixture app uses rate limiting and layered config.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Parity fixture uses rate-limit middleware and layered defaults<project<user<env config in examples/parity/http_test.go and app_test.go.
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 
@@ -37,3 +43,9 @@ Child work landed: TASK-266.1 rate-limit middleware, TASK-21 config source-prefi
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Web/config epic complete: rate-limit middleware, config source-prefix routing, scaffold fixes, parity fixture evidence; AC1 checked.
+<!-- SECTION:FINAL_SUMMARY:END -->
