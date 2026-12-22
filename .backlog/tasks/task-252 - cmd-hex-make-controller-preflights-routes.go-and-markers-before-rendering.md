@@ -4,10 +4,11 @@ title: 'cmd/hex: make controller preflights routes.go and markers before renderi
 status: To Do
 assignee: []
 created_date: '2026-12-21T19:55:00Z'
+updated_date: '2026-12-22T02:51:00Z'
 labels:
   - cli
   - generators
-milestone: m-1
+milestone: m-25
 dependencies: []
 type: bug
 ordinal: 252000

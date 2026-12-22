@@ -4,10 +4,11 @@ title: 'lua: drift gate fails on tracked *.d.tl stubs with no catalogue Target'
 status: To Do
 assignee: []
 created_date: '2026-12-21T19:55:00Z'
+updated_date: '2026-12-22T02:51:00Z'
 labels:
   - lua
   - ci
-milestone: m-1
+milestone: m-25
 dependencies: []
 type: chore
 ordinal: 255000

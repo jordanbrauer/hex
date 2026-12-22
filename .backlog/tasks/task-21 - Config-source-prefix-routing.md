@@ -4,11 +4,11 @@ title: Config source-prefix routing
 status: To Do
 assignee: []
 created_date: '2026-12-04T20:41:00Z'
-updated_date: '2026-12-21T19:53:00Z'
+updated_date: '2026-12-22T02:51:00Z'
 labels:
   - feature
   - config
-milestone: m-1
+milestone: m-25
 dependencies: []
 references:
   - .backlog/docs/doc-2 - Follow-ups-and-Ideas.md

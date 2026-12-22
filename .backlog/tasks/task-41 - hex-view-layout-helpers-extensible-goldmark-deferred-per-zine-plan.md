@@ -4,11 +4,11 @@ title: 'hex/view: layout helpers + extensible goldmark (deferred per zine plan)'
 status: To Do
 assignee: []
 created_date: '2026-12-04T22:43:00Z'
-updated_date: '2026-12-21T19:53:00Z'
+updated_date: '2026-12-22T02:59:00Z'
 labels:
   - icebox
   - view
-milestone: m-1
+milestone: m-24
 dependencies: []
 references:
   - .backlog/docs/zine/doc-6 - Zine-Engine-Decisions.md
@@ -31,4 +31,6 @@ Wiki-era 'smaller deltas' deferred in .backlog/docs/zine/doc-6 (zine engine reti
 
 <!-- SECTION:NOTES:BEGIN -->
 Groom 2026-12-21: replaced missing DECISIONS.md ref with doc-6; struck shipped item 2; added ACs.
+
+Scope default locked with doc-18 parity setup: out of parity, moved to icebox.
 <!-- SECTION:NOTES:END -->

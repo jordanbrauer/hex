@@ -1,10 +1,10 @@
 ---
 id: TASK-19
-title: 'Web middleware: generic Echo rate-limit + JWT wiring'
+title: 'Auth: JWT verification middleware wiring'
 status: To Do
 assignee: []
 created_date: '2026-12-04T20:41:00Z'
-updated_date: '2026-12-21T19:53:00Z'
+updated_date: '2026-12-22T02:51:00Z'
 labels:
   - feature
   - web
@@ -18,11 +18,13 @@ ordinal: 19000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Remaining generic web middleware: rate-limit middleware (hex/ratelimit → Echo route middleware; auth/http login throttle is separate) and JWT verification middleware (overlaps TASK-242 JWT/JWKS guard). NOT here: CSRF (shipped TASK-226, web/csrf), static files + SPA fallback (TASK-37), vite asset bundling (decision-11: frontend is generator scaffolding), templating layout helpers (TASK-41).
+JWT verification middleware wiring for Echo routes, overlapping TASK-242 JWT/JWKS guard. Excludes generic rate-limit middleware, now tracked separately as TASK-266.1 under the parity milestone.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Groom 2026-12-21: narrowed scope — CSRF shipped in TASK-226 (de36525), vite bundling obsoleted by decision-11, JWT wiring overlaps TASK-242.
+
+Split 2026-12-22: generic rate-limit middleware moved to TASK-266.1 (m-25); this ticket is JWT wiring only and stays in m-1 with the excluded auth-adapter track.
 <!-- SECTION:NOTES:END -->

@@ -4,10 +4,11 @@ title: 'docs: add reference pages for str, clock, id, hash, gen and a concepts i
 status: To Do
 assignee: []
 created_date: '2026-12-21T19:55:00Z'
+updated_date: '2026-12-22T02:51:00Z'
 labels:
   - docs
   - wiki
-milestone: m-1
+milestone: m-25
 dependencies: []
 type: docs
 ordinal: 250000
