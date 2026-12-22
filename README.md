@@ -123,7 +123,13 @@ Documentation lives in `docs/wiki/` and covers installation, application
 structure, the model-first workflow, authentication and RBAC, sessions,
 secrets and app keys, databases, events and queues, Lua scripting and the
 REPL, error handling, acceptance testing, docs sites, and security
-boundaries.
+boundaries. The wiki is organised into five sections in `docs/wiki/content/`:
+start, guides, concepts, reference, and operations. `concepts/index.md` is the
+core vocabulary — App, Container, Binding, Provider, Bootstrap — and
+`reference/` has one page per package (for example `reference/hash.md` for
+`hex/hash`, `reference/gen.md` for `hex/gen`, and `reference/cli/gen.md` for
+the `hex gen` command group). The authoring rules and section table live in the
+docs style guide, `docs/wiki/content/reference/style-guide.md`.
 
 ## Examples
 

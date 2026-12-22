@@ -13,7 +13,7 @@ nothing is published to GitHub Pages or a `gh-pages` branch.
 ```
 docs/wiki/
 ├── content/        # markdown + frontmatter by section (start, guides,
-│                   # reference, operations), site.toml
+│                   # concepts, reference, operations), site.toml
 ├── theme/          # Go templates, tokens (theme.toml), static CSS, favicons + web manifest
 ├── resources/      # frontend sources: js (palette, random, widgets, api), tailwind css
 ├── package.json    # tailwind + alpine + htmx + flexsearch + Scalar; pins pnpm
@@ -70,10 +70,13 @@ generated scaffolding.
 ## Writing docs
 
 Content lives under `content/<section>/`; `content/site.toml` declares the
-sections and their order (start, guides, reference, operations).
-The authoring rules — frontmatter fields, voice, code blocks, cross-links,
-snippet verification, and what a docs review checks — live in the style
-guide page, [`content/reference/style-guide.md`](content/reference/style-guide.md)
+sections and their order (start, guides, concepts, reference, operations).
+`content/concepts/index.md` is the core-vocabulary index (App, Container,
+Binding, Provider, Bootstrap); `reference/` follows one-page-per-package (one
+page per Go package or subpackage surface, with CLI command groups grouped under
+`reference/cli/`). The authoring rules — frontmatter fields, voice, code blocks,
+cross-links, snippet verification, and what a docs review checks — live in the
+style guide page, [`content/reference/style-guide.md`](content/reference/style-guide.md)
 (served at `/reference/style-guide`).
 
 Pages that no section prefix claims still build at their root URL but are

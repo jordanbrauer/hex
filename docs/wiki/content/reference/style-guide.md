@@ -11,7 +11,7 @@ verified_until: 2027-06-08
 This site is part of the repository (`docs/wiki/content/`) and every page is
 reviewed like code. The rules below keep the docs predictable to read, cheap to
 maintain, and safe to change. They apply to every section — start, guides,
-reference, operations — and to every page added to one later.
+concepts, reference, operations — and to every page added to one later.
 
 ## Where a page lives
 
@@ -21,6 +21,7 @@ Pick the section by intent, not by topic:
 |---------|---------|---------|
 | `start/` | "Get me running." | install, `hex init`, project layout |
 | `guides/` | "How do I do X?" | build a web app, add a migration |
+| `concepts/` | "What is this idea?" | App, Container, Binding, Provider, Bootstrap |
 | `reference/` | "What is the exact API?" | one page per package |
 | `operations/` | "How do I run this for real?" | releases, telemetry, security |
 
@@ -30,6 +31,25 @@ in `content/site.toml`, so a file under the section's directory is in that
 section automatically. A page whose slug no prefix claims still builds at its
 root URL with a breadcrumb that has no section link, but it appears in no
 section index — place new pages in a section.
+
+### One page per package
+
+`reference/` documents one package per page. A top-level package gets
+`reference/<pkg>.md` (for example `reference/hash.md` for `hex/hash`); a
+subpackage with its own public surface gets a page named for its import path
+under a group directory (`reference/model/http.md` for `hex/model/http`,
+`reference/lua/repl-hooks.md` for the `require("repl")` hooks), not a second
+page for the parent package. A package's entire exported API — constructor,
+options, methods, failure modes — belongs on its one page, not split across a
+"quick" page and an "advanced" page. A CLI command group is not a Go package,
+so those pages live under `reference/cli/` (`reference/cli/gen.md` for
+`hex gen`), while the library package behind it keeps its own page
+(`reference/gen.md` for `hex/gen`). Every reference page names its package in
+`infobox.package` and its import path in `aliases` where useful.
+
+Concepts pages cover a vocabulary term or idea (`concepts/index.md` covers the
+five core terms), not a package surface; link to the reference page for the
+API instead of repeating it.
 
 The five original pages have moved into their sections: welcome became
 [[What hex is]] in `start/`, and the REPL, Lua bindings, site hooks, and release

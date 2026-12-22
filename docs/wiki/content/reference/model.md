@@ -165,7 +165,7 @@ from generic serialization tags: **hex never reads or writes `json`, `yaml`, or
 | `validate` | Comma-separated validation rules parsed into `hex/validate` (zog) schemas. |
 
 Missing or empty surface tags default to the snake_case of the Go field name via
-`hex/str`. A surface tag overrides the name for that surface only; `model:"-"`
+[[String helpers|hex/str]]. A surface tag overrides the name for that surface only; `model:"-"`
 hides the field from every surface. Duplicate visible names on one surface fail
 registration. Embedded structs are flattened in declaration order; a flattened
 embedded struct cannot carry its own field surface/validate tags.
@@ -174,9 +174,11 @@ embedded struct cannot carry its own field surface/validate tags.
 
 IDs are declarative: mark exactly one field with `model:"primary"`. There is no
 implicit ID field and no ID-generation sugar. A primary field must be a string
-or integer type; it cannot be transient or a relation.
+or integer type; it cannot be transient or a relation. Generate string keys in
+your application with [[Identifiers|hex/id]] (UUID v7, ULID, KSUID, or UUID v4)
+or any string source — the framework adds no generator of its own.
 
-Naming follows Laravel conventions through `hex/str` and
+Naming follows Laravel conventions through [[String helpers|hex/str]] and
 `github.com/jinzhu/inflection`:
 
 | Thing | Convention | Example |

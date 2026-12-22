@@ -19,6 +19,7 @@ assets = "../../../dist/wiki/assets"
 #
 # start      — install, scaffold, mental model (first contact)
 # guides     — task-oriented walkthroughs ("how do I …?")
+# concepts   — the framework's core vocabulary and building blocks
 # reference  — breadth-first pages for every package
 # operations — running hex in production
 [[sections]]
@@ -30,6 +31,11 @@ title = "Start here"
 name = "guides"
 prefix = "/guides/"
 title = "Guides"
+
+[[sections]]
+name = "concepts"
+prefix = "/concepts/"
+title = "Concepts"
 
 [[sections]]
 name = "reference"

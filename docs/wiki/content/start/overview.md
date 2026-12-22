@@ -29,7 +29,7 @@ Five ideas explain most of hex.
 
 - **App** — one per process. It owns the Container, the provider Registry,
   and the event bus. `hex.New()` builds one, `Bootstrap` starts it, and
-  `Shutdown` stops it.
+  `Shutdown` stops it. See [[App]] and the [[Core concepts]] index.
 - **Container** — named bindings, resolved by name with type-safe generics:
   `container.Make[*web.Server](app, "http")`. A Binding is either transient or
   a singleton cached after its first resolution.
@@ -107,10 +107,12 @@ The framework is a set of small packages that compose. Grouped by concern:
 - **Content and sites** — `content` (a compatibility facade over `view`'s
   page loader), `search`, and `site`, the docs profile that builds this
   documentation, plus `mcp` transports and `ai` for LLM-backed agents.
-- **Tooling** — the `hex` CLI in `cmd/hex`, `gen` for the manpages and Teal
-  stubs generated from it, and the `tui` terminal primitives/markup layout DSL.
-- **Small utilities** — `clock`, `id`, `errors`, `hash`, and the rest of the
-  helper packages.
+- **Tooling** — the `hex` CLI in `cmd/hex`, [[Artifact generation|gen]] for
+  the manpages and Teal stubs generated from it, and the `tui` terminal
+  primitives/markup layout DSL.
+- **Small utilities** — [[Clock|clock]], [[Identifiers|id]], `errors`,
+  [[Hashing|hash]], [[String helpers|str]], and the rest of the helper
+  packages.
 
 ## This site
 
@@ -131,6 +133,8 @@ deliberately not part of this content tree.
   catalog, and project its actions onto HTTP/OpenAPI, Lua/REPL, CLI, and MCP.
 - [Guides](/guides/) — task walkthroughs, starting with a small web app built
   on the scaffold: controllers, views, assets, and a test.
+- [[Core concepts]] — App, Container, Binding, Provider, and Bootstrap in one
+  place, with links into the reference.
 - [App](/reference/app) — the App, the Container, providers, and the rest of
   the vocabulary in depth.
 - [Reference](/reference/) — package-by-package and CLI reference, including

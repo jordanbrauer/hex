@@ -107,8 +107,8 @@ type PasswordProvider[T any] interface {
 ```
 
 - Password-capable providers implement both `UserProvider[T]` and
-  `PasswordProvider[T]`. `SetPasswordHash` receives a hash from `hex/hash`, never
-  a plaintext password.
+  `PasswordProvider[T]`. `SetPasswordHash` receives a hash from
+  [[Hashing|hex/hash]], never a plaintext password.
 - JWT/API-key/OAuth providers need only `UserProvider[T]`; there are no dummy
   password methods to implement.
 - Providers map app records/claims into `(*T, Principal)` and should return a

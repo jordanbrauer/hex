@@ -1261,7 +1261,7 @@ Fixture hygiene is part of the gate:
   `HEX_REQUIRE_BROWSER=1`.
 - **Do not wait with `time.Sleep`.** `webtest` has no polling or retry helpers,
   and a sleep is a flake with a delay. Make the handler synchronous where you
-  can; for asynchronous work, inject a clock or expose completion through a
+  can; for asynchronous work, inject a [[Clock|clock]] or expose completion through a
   channel the test can wait on with a context deadline.
 - **No test-only seams.** An exported method or mutable global added for a test
   is a permanent public API with no user. If the public surface cannot reach a

@@ -22,7 +22,10 @@ is regenerated freely.
 The group is **hidden** on the `hex` CLI: it is maintainer tooling, and it is
 excluded from `hex --help` and from the manpage it generates. It still runs
 when named. A scaffolded application mounts the part it needs *visibly*, as
-`<app> gen lua` — see [In a scaffolded app](#in-a-scaffolded-app).
+`<app> gen lua` — see [In a scaffolded app](#in-a-scaffolded-app). The Go
+library behind these commands — `gen.New`, `RenderManpage`, `RenderStub`,
+`RenderLuaManpage`, and the `gen/framework` catalogue — is documented in
+[[Artifact generation]].
 
 ## When to use it
 
@@ -304,6 +307,7 @@ remember.
 
 ## Where to go next
 
+- [[Artifact generation]] — the `hex/gen` package API and framework catalogue.
 - [[CLI]] — the tree these pages are generated from.
 - [[hex publish]] — config publishing, repl/run, and the retired `hex site`
   commands.

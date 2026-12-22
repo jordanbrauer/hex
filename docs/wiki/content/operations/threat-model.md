@@ -28,7 +28,7 @@ deployment path is in [[Deploy, observe and secure a hex app]].
 
 | Asset | Why it matters | Primary controls |
 |---|---|---|
-| User passwords | Reuse across sites; offline cracking if a hash leaks | Argon2id hashing via `hex/hash`; bcrypt verification compatibility; generic credential errors; passwords never logged or returned |
+| User passwords | Reuse across sites; offline cracking if a hash leaks | Argon2id hashing via [[Hashing|hex/hash]]; bcrypt verification compatibility; generic credential errors; passwords never logged or returned |
 | Password hashes and role claims | Offline cracking or claim harvesting | Hidden from every public model projection and serializer; user model CRUD disabled by default |
 | Session identifiers and cookies | Bearer credentials for browser sessions | 256-bit random IDs, hash-at-rest stores, `Secure`/`HttpOnly`/`SameSite` defaults, rotation on login, destruction on logout, cookie limits |
 | CSRF tokens | Prevent cross-site state changes with ambient cookies | Session-bound canonical token, constant-time comparison, rotation on login, clear on logout, hybrid form/header/XSRF support |

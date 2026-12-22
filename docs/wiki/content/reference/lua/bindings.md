@@ -7,7 +7,7 @@ verified_until: 2027-06-08
 infobox:
   package: "`hex/lua`"
   generators: "`hex make lua`, `hex gen lua`"
-  related: "[[Lua runtime]], [[Lua plugins]], [[REPL]], [[Model Lua projection]]"
+  related: "[[Lua runtime]], [[Lua plugins]], [[REPL]], [[Model Lua projection]], [[Artifact generation]]"
 ---
 
 # Lua bindings
@@ -796,5 +796,5 @@ a binding module: it is the UI-only hook surface installed by `hex/repl/lua`
 - Tests: `<pkg>/lua/lua_test.go` in each binding package,
   `gen/lua_test.go`, `gen/framework/catalog_test.go`,
   `gen/framework/completeness_test.go`
-- Related: [[Lua runtime]], [[Lua plugins]], [[REPL]], [[Providers]],
-  [[Model Lua projection]], [[Lua scripting and REPL]]
+- Related: [[Artifact generation]], [[Lua runtime]], [[Lua plugins]], [[REPL]],
+  [[Providers]], [[Model Lua projection]], [[Lua scripting and REPL]]
