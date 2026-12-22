@@ -71,6 +71,9 @@ The generated project is runnable immediately: it wires an app kernel, a
 provider registry, config, logging, and an embedded Lua REPL, and drops the
 `// hex:*` marker comments that `hex make` uses to auto-wire new code.
 
+Pass `--repl=false` to omit the REPL/`run` commands, the repl provider and
+Lua bindings, and `config/repl.toml` from the scaffold.
+
 Developer tooling — `.editorconfig`, a `.golangci.yml` lint config, and a
 `.goreleaser.yaml` release config — is scaffolded by default. Opt out with
 `--editorconfig=false`, `--lint=false`, or `--goreleaser=false`. Pass `--github`
@@ -173,6 +176,9 @@ Options:
 `--rbac`
 :   add managed RBAC to the auth scaffold (authz_rules migration, rbac provider, rbac CLI; used with --auth)
 
+`--repl`
+:   scaffold the REPL and run commands with their provider and Lua bindings (default "true")
+
 `--styling` *string*
 :   frontend styling: tailwind (default "tailwind")
 
@@ -202,6 +208,9 @@ hex init myapp --db sqlite --web --yes
 
 # Set the compiled binary name independently of the project directory
 hex init myapp --bin mycli --yes
+
+# Omit the REPL/run commands and their provider/bindings/config
+hex init myapp --repl=false --yes
 
 # Scaffold into the current directory
 hex init . --yes

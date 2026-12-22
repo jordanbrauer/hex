@@ -11,7 +11,7 @@ Scaffolded by [hex](https://github.com/jordanbrauer/hex).
 │   ├── boot.go                   # provider registration order
 │   ├── build/                    # build metadata
 │   ├── command/                  # cobra command tree (root + subcommands)
-│   └── provider/                 # service providers (incl. repl.go, repl_bindings.go)
+│   └── provider/                 # service providers{{ if .Repl }} (incl. repl.go, repl_bindings.go){{ end }}
 ├── domain/                       # models + repository ports (business logic)
 ├── infrastructure/               # persistence/driver adapters (SQL repos, …)
 ├── lib/                          # local utility packages
@@ -146,6 +146,7 @@ If you also want to *wire* a new component into `app/boot.go`, edit
 `app/provider/config.go` to add the provider's `Configs()` to the
 Sources list, then register the provider in `app/boot.go`. See
 `app/provider/log.go` for the pattern.
+{{- if .Repl }}
 
 ## REPL and Lua hooks
 
@@ -166,6 +167,7 @@ only extensions you use), and pass `repl.Files` through
 `app/provider/repl.go`. The `// hex:repl` marker in
 `app/provider/repl_bindings.go` is for Lua module bindings
 (`require("yourmodule")`), not UI hooks.
+{{- end }}
 
 ## Generators
 
@@ -184,9 +186,11 @@ hex make command hello            # app/command/hello.go, wired into root cobra 
 hex make adapter cache/redis      # infrastructure/cache/redis/redis.go stub
 ```
 
+{{- if .Repl }}
 Lua hooks are hand-authored `app/repl/*.{lua,tl,fnl}` scripts embedded from a
 small package at `app/repl` and passed through `app/provider/repl.go`; there is
 no generator for them.
+{{- end }}
 
 Models are ordinary Go structs with declarative tags (`model`, `httpx`, `lua`,
 `cli`, `db`, `validate`) in `domain/<name>/` — there is no descriptor file.

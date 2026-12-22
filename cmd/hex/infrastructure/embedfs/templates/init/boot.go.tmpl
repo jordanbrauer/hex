@@ -66,12 +66,16 @@ func Boot(kernel *hex.App) error {
 {{- end }}
 		&provider.Routes{},
 {{- end }}
+{{- if .Repl }}
 		provider.ReplBindings(),
+{{- end }}
 		// hex:providers
+{{- if .Repl }}
 
 		// Repl boots last so it sees every provider's bindings, model catalog
 		// metadata, Lua modules, and contributed hooks.
 		provider.Repl(),
+{{- end }}
 	)
 }
 

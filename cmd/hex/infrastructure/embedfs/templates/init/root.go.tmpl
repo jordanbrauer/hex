@@ -6,8 +6,10 @@ import (
 
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/cli"
+{{- if .Repl }}
 	luaprovider "github.com/jordanbrauer/hex/lua/provider"
 	replprovider "github.com/jordanbrauer/hex/repl/provider"
+{{- end }}
 {{- if .Web }}
 	webprovider "github.com/jordanbrauer/hex/web/provider"
 {{- end }}
@@ -35,10 +37,14 @@ func Root(app *hex.App) *cobra.Command {
 		App: build.Info().Name,
 	}))
 
+{{- if or .Repl .Web }}
 	// Framework-provided commands. Each framework provider that
 	// exposes a subcommand does so through its provider package.
+{{- end }}
+{{- if .Repl }}
 	root.AddCommand(replprovider.Command(app))
 	root.AddCommand(luaprovider.RunCommand(app))
+{{- end }}
 {{- if .Web }}
 	root.AddCommand(webprovider.ServeCommand())
 {{- end }}

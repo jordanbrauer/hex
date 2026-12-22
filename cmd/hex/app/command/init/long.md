@@ -13,6 +13,9 @@ The generated project is runnable immediately: it wires an app kernel, a
 provider registry, config, logging, and an embedded Lua REPL, and drops the
 `// hex:*` marker comments that `hex make` uses to auto-wire new code.
 
+Pass `--repl=false` to omit the REPL/`run` commands, the repl provider and
+Lua bindings, and `config/repl.toml` from the scaffold.
+
 Developer tooling — `.editorconfig`, a `.golangci.yml` lint config, and a
 `.goreleaser.yaml` release config — is scaffolded by default. Opt out with
 `--editorconfig=false`, `--lint=false`, or `--goreleaser=false`. Pass `--github`

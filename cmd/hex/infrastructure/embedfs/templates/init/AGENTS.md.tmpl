@@ -33,13 +33,15 @@ Run `hex make:<cmd> --help` for the full flag set, or `man hex` for all of them.
 
 ## Layout
 
-- `app/` — wiring: `boot.go` (provider order), `provider/` (including `repl.go`
-  and `repl_bindings.go`), `command/`{{if .Web}}, `controller/`{{end}}
+- `app/` — wiring: `boot.go` (provider order), `provider/`{{if .Repl}} (including `repl.go`
+  and `repl_bindings.go`){{end}}, `command/`{{if .Web}}, `controller/`{{end}}
+{{- if .Repl }}
 - `app/repl/` — optional app-owned embedded Lua/Teal/Fennel UI hook scripts
   (`require("repl")`); not generated — create it, add `embed.go` with
   `//go:embed *.lua *.tl *.fnl` (`var Files embed.FS`, dropping unused extensions),
   and pass `repl.Files` via
   `provider.WithHooks` in `app/provider/repl.go`
+{{- end }}
 - `domain/` — models and repository ports; depends on nothing outside itself
   (a model is an ordinary struct with `model`/`httpx`/`lua`/`cli`/`db`/`validate`
   tags — no descriptor file; generic `json`/`yaml`/`toml` tags are ignored by
@@ -81,10 +83,13 @@ on its own line:
 - `// hex:web-provider` in `app/provider/web.go` — where `hex make frontend`
   wires the built-frontend asset set and the `web/public` static mount
 {{- end}}
+{{- if .Repl }}
 - `// hex:repl` in `app/provider/repl_bindings.go` — a reserved insertion point,
   not generator-wired: add Lua module bindings (`require("yourmodule")`) above
   it by hand. REPL UI hooks are separate: `require("repl")` scripts under
   embedded `app/repl/` (`keymap`/`command`/`hud`/`on`), also hand-authored.
+{{- end }}
+{{- if .Repl }}
 
 ## REPL and TUI
 
@@ -101,6 +106,7 @@ on its own line:
   output/prompt API. Scripted `run` stays in `hex/lua/provider`.
 - Hook scripts run in the trusted shared Lua environment but must register UI
   affordances only and stay fast/non-blocking; errors surface in the transcript.
+{{- end }}
 
 ## Verify your changes
 

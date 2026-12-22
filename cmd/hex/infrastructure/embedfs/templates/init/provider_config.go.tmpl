@@ -21,7 +21,9 @@ func Config() *provider.Provider {
 	return &provider.Provider{
 		Sources: []fs.FS{
 			logprovider.Configs(),
+{{- if .Repl }}
 			luaprovider.Configs(),
+{{- end }}
 {{- if .HasDatabase }}
 			dbprovider.Configs(),
 {{- end }}

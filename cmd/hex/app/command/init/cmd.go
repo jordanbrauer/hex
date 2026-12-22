@@ -85,6 +85,11 @@ type initConfig struct {
 	AuthGuard string // "session" | "basic" | "file"
 	AuthRBAC  bool   // optional managed RBAC scaffold
 
+	// Repl scaffolds the REPL (`<app> repl`) and Lua runner (`<app> run`)
+	// commands, the repl provider and Lua bindings, and config/repl.toml.
+	// On by default; pass --repl=false to opt out.
+	Repl bool
+
 	// Developer tooling. On by default; pass the matching --no-x style
 	// flag (e.g. --editorconfig=false) to opt out.
 	Editorconfig  bool
@@ -157,7 +162,7 @@ func (c initConfig) ProviderConfigImports() []string {
 		{true, "", "github.com/jordanbrauer/hex/config/provider"},
 		{c.HasDatabase(), "dbprovider", "github.com/jordanbrauer/hex/db/provider"},
 		{true, "logprovider", "github.com/jordanbrauer/hex/log/provider"},
-		{true, "luaprovider", "github.com/jordanbrauer/hex/lua/provider"},
+		{c.Repl, "luaprovider", "github.com/jordanbrauer/hex/lua/provider"},
 		{c.HasTelemetry(), "telemetryprovider", "github.com/jordanbrauer/hex/telemetry/provider"},
 		{c.Web, "webprovider", "github.com/jordanbrauer/hex/web/provider"},
 	}
@@ -301,6 +306,7 @@ func bindInitFlags(cmd *cobra.Command, f *resolveFlags, flags *generator.Flags) 
 	cmd.Flags().BoolVar(&f.auth, "auth", false, "scaffold authentication (auth-safe User model, session login/logout/me, user create CLI)")
 	cmd.Flags().StringVar(&f.authGuard, "guard", "session", "auth guard: session, basic, or file (used with --auth)")
 	cmd.Flags().BoolVar(&f.authRBAC, "rbac", false, "add managed RBAC to the auth scaffold (authz_rules migration, rbac provider, rbac CLI; used with --auth)")
+	cmd.Flags().BoolVar(&f.repl, "repl", true, "scaffold the REPL and run commands with their provider and Lua bindings")
 	cmd.Flags().BoolVar(&f.editorconfig, "editorconfig", true, "scaffold an .editorconfig")
 	cmd.Flags().BoolVar(&f.lint, "lint", true, "scaffold a .golangci.yml lint config")
 	cmd.Flags().BoolVar(&f.goreleaser, "goreleaser", true, "scaffold a .goreleaser.yaml release config")
@@ -332,6 +338,7 @@ type resolveFlags struct {
 	auth          bool
 	authGuard     string
 	authRBAC      bool
+	repl          bool
 	editorconfig  bool
 	lint          bool
 	goreleaser    bool
@@ -363,6 +370,7 @@ func resolveInitConfig(args []string, f resolveFlags, promptIn io.Reader, prompt
 		Auth:          f.auth,
 		AuthGuard:     f.authGuard,
 		AuthRBAC:      f.authRBAC,
+		Repl:          f.repl,
 		Editorconfig:  f.editorconfig,
 		Lint:          f.lint,
 		Goreleaser:    f.goreleaser,
@@ -951,7 +959,7 @@ type fileSpec struct {
 // it's published verbatim from hex/log/provider.Configs() by
 // publishFrameworkConfigs.
 func coreFiles(cfg initConfig) []fileSpec {
-	return []fileSpec{
+	files := []fileSpec{
 		{"templates/init/main.go.tmpl", filepath.Join(cfg.Directory, "main.go")},
 		{"templates/init/boot.go.tmpl", filepath.Join(cfg.Directory, "app", "boot.go")},
 		{"templates/init/root.go.tmpl", filepath.Join(cfg.Directory, "app", "command", "root.go")},
@@ -962,8 +970,16 @@ func coreFiles(cfg initConfig) []fileSpec {
 		{"templates/init/provider_config.go.tmpl", filepath.Join(cfg.Directory, "app", "provider", "config.go")},
 		{"templates/init/provider_log.go.tmpl", filepath.Join(cfg.Directory, "app", "provider", "log.go")},
 		{"templates/init/provider_lua.go.tmpl", filepath.Join(cfg.Directory, "app", "provider", "lua.go")},
-		{"templates/init/provider_repl.go.tmpl", filepath.Join(cfg.Directory, "app", "provider", "repl.go")},
-		{"templates/init/provider_repl_bindings.go.tmpl", filepath.Join(cfg.Directory, "app", "provider", "repl_bindings.go")},
+	}
+
+	if cfg.Repl {
+		files = append(files,
+			fileSpec{"templates/init/provider_repl.go.tmpl", filepath.Join(cfg.Directory, "app", "provider", "repl.go")},
+			fileSpec{"templates/init/provider_repl_bindings.go.tmpl", filepath.Join(cfg.Directory, "app", "provider", "repl_bindings.go")},
+		)
+	}
+
+	return append(files, []fileSpec{
 		{"templates/init/justfile.tmpl", filepath.Join(cfg.Directory, "justfile")},
 		{"templates/init/gitignore.tmpl", filepath.Join(cfg.Directory, ".gitignore")},
 		{"templates/init/env.dist.tmpl", filepath.Join(cfg.Directory, ".env.dist")},
@@ -971,7 +987,7 @@ func coreFiles(cfg initConfig) []fileSpec {
 		{"templates/init/AGENTS.md.tmpl", filepath.Join(cfg.Directory, "AGENTS.md")},
 		{"templates/init/go.mod.tmpl", filepath.Join(cfg.Directory, "go.mod")},
 		{"templates/init/air.toml.tmpl", filepath.Join(cfg.Directory, ".air.toml")},
-	}
+	}...)
 }
 
 // publishFrameworkConfigs copies the config files that each enabled
@@ -993,13 +1009,14 @@ func publishFrameworkConfigs(svc *generator.Service, cfg initConfig, opts genera
 		return actions, err
 	}
 
-	// Lua always publishes (Lua provider is always registered so
-	// `<app> repl` works out of the box).
-	acts, err = svc.PublishAll(luaprovider.Configs(), ".toml", confDir, opts)
-	actions = append(actions, acts...)
+	// Lua publishes the REPL config when the REPL surface is enabled.
+	if cfg.Repl {
+		acts, err = svc.PublishAll(luaprovider.Configs(), ".toml", confDir, opts)
+		actions = append(actions, acts...)
 
-	if err != nil {
-		return actions, err
+		if err != nil {
+			return actions, err
+		}
 	}
 
 	// Cache: universal defaults, no per-app content.

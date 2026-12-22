@@ -79,6 +79,7 @@ success banner is suppressed by `--format json` and by `--dry-run`.
 | `--auth` | `false` | Scaffold password authentication (implies `--web`): auth-safe User model, auth repository, session login/logout/me, `user create` CLI, key command mount, and migrations. |
 | `--guard` | `session` | Auth guard used with `--auth`: `session`, `basic`, or `file`. `session`/`basic` require a database; `file` runs without one using `config/users.htpasswd`. |
 | `--rbac` | `false` | Add managed RBAC to the auth scaffold (used with `--auth`; requires a database): neutral `authz_rules` migration, `app/provider/rbac.go`, `[rbac]` config, Option A Authorizer helpers, and `rbac` CLI commands. |
+| `--repl` | `true` | Scaffold the `repl` and `run` commands, the repl provider and Lua bindings, and `config/repl.toml`; opt out with `--repl=false`. |
 | `--editorconfig` | `true` | Write `.editorconfig`; opt out with `--editorconfig=false`. |
 | `--lint` | `true` | Write `.golangci.yml`; opt out with `--lint=false`. |
 | `--goreleaser` | `true` | Write `.goreleaser.yaml`; opt out with `--goreleaser=false`. |
@@ -125,25 +126,38 @@ Two behaviours the prompts impose:
 - choosing a frontend turns `web` on, whether or not you also selected it;
 - choosing `github` turns `goreleaser` on, because the workflow runs goreleaser.
 
+The prompts have no REPL toggle, so `--repl=false` applies as given in
+interactive runs too.
+
 `--yes` skips all of it and uses the flags as given. CI, scripts, and agent
 runs should always pass `--yes`.
 
 ## What it writes
 
-The always-written core:
+The core files (the REPL-only entries are marked; see `--repl=false` below):
 
 | Path | Contents |
 |---|---|
 | `main.go` | Boots the App, runs the command tree, shuts providers down, and exits with the command's status. |
-| `app/boot.go` | Provider list in boot order, with the `// hex:providers` marker; ends with `provider.Repl()` so the REPL boots after every other provider. |
-| `app/command/root.go` | Cobra root wired to the App, with the `// hex:commands` marker; mounts `replprovider.Command(app)` and `luaprovider.RunCommand(app)`. |
+| `app/boot.go` | Provider list in boot order, with the `// hex:providers` marker; when `--repl` is enabled, ends with `provider.ReplBindings()` and `provider.Repl()` so the REPL boots after every other provider. |
+| `app/command/root.go` | Cobra root wired to the App, with the `// hex:commands` marker; when `--repl` is enabled, mounts `replprovider.Command(app)` and `luaprovider.RunCommand(app)`. |
 | `app/build/build.go` | Build metadata for the generated `version` command. |
-| `app/provider/config.go`, `log.go`, `lua.go`, `repl_bindings.go` | Config, logging, Lua runtime, and Lua module-bindings providers; `repl_bindings.go` carries the reserved `// hex:repl` marker. |
-| `app/provider/repl.go` | `Repl()` factory returning `repl/provider.Repl()`, the first-class REPL surface + hook-scope provider. |
+| `app/provider/config.go`, `log.go`, `lua.go` | Config, logging, and Lua runtime providers; `config.go` sources `luaprovider.Configs()` only when `--repl` is enabled. |
+| `app/provider/repl_bindings.go` | Lua module-bindings provider carrying the reserved `// hex:repl` marker. Omitted with `--repl=false`. |
+| `app/provider/repl.go` | `Repl()` factory returning `repl/provider.Repl()`, the first-class REPL surface + hook-scope provider. Omitted with `--repl=false`. |
 | `config/app.toml`, `config/schema.cue`, `config/config.go` | App config namespace, CUE constraints, embedded config tree. |
-| `config/log.toml`, `config/repl.toml` | Published verbatim from the framework providers' embedded defaults. |
+| `config/log.toml` | Published verbatim from the framework provider's embedded defaults. |
+| `config/repl.toml` | Published verbatim from the Lua provider's embedded defaults. Omitted with `--repl=false`. |
 | `justfile`, `.air.toml`, `.gitignore`, `.env.dist`, `README.md`, `AGENTS.md`, `go.mod` | Developer tooling and module definition. |
 | `domain/`, `infrastructure/`, `lib/` | Empty homes with `.gitkeep`, for domain logic, adapters, and local utilities. |
+
+`--repl=false` omits the REPL/`run` surface from the core: no
+`replprovider.Command(app)` or `luaprovider.RunCommand(app)` in
+`app/command/root.go`, no `provider.Repl()` or `provider.ReplBindings()` in
+`app/boot.go`, no `app/provider/repl.go` or `repl_bindings.go`, no
+`config/repl.toml`, and no `luaprovider.Configs()` source in
+`app/provider/config.go`. `provider.Lua()` and `app/provider/lua.go` stay
+registered.
 
 `--db sqlite|postgres` adds `app/provider/database.go`,
 `config/database.toml`, `database/migrations.go`, and an initial
@@ -234,7 +248,7 @@ generator contract, not documentation, and never get deleted:
 | `// hex:commands` | `app/command/root.go` | `hex make command`, `hex make lua` |
 | `// hex:routes` | `app/provider/routes.go` | `hex make controller` |
 | `// hex:web-provider` | `app/provider/web.go` | `hex make frontend` |
-| `// hex:repl` | `app/provider/repl_bindings.go` | nothing — bind Lua modules for the REPL by hand; UI hooks live in embedded `app/repl` scripts, which no generator creates |
+| `// hex:repl` | `app/provider/repl_bindings.go` | nothing — bind Lua modules for the REPL by hand; UI hooks live in embedded `app/repl` scripts, which no generator creates. Omitted with `--repl=false`. |
 
 A marker counts only as the first non-whitespace token on its own line. A
 mention inside a doc comment is prose, and a generator that cannot find its

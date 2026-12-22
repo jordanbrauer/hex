@@ -7,6 +7,9 @@ hex init myapp --db sqlite --web --yes
 # Set the compiled binary name independently of the project directory
 hex init myapp --bin mycli --yes
 
+# Omit the REPL/run commands and their provider/bindings/config
+hex init myapp --repl=false --yes
+
 # Scaffold into the current directory
 hex init . --yes
 

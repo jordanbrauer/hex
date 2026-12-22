@@ -1,10 +1,10 @@
 ---
 id: TASK-261
 title: 'cmd/hex: make generated REPL/run command wiring opt-out'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T01:51:00Z'
-updated_date: '2026-12-22T02:51:00Z'
+updated_date: '2026-12-22T20:09:00Z'
 labels:
   - cli
   - scaffolder
@@ -24,6 +24,18 @@ Feedback from the jobhunt build: every scaffolded app unconditionally mounts `re
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Add an init opt-out for generated REPL/run wiring (e.g. --repl=false or --no-repl) so scaffolded root/boot templates omit replprovider.Command, luaprovider.RunCommand, provider.Repl and REPL bindings when disabled.
-- [ ] #2 Default scaffold behavior stays unchanged; tests cover both enabled and disabled scaffolds, and CLI/init docs + manpages document the flag.
+- [x] #1 Add an init opt-out for generated REPL/run wiring (e.g. --repl=false or --no-repl) so scaffolded root/boot templates omit replprovider.Command, luaprovider.RunCommand, provider.Repl and REPL bindings when disabled.
+- [x] #2 Default scaffold behavior stays unchanged; tests cover both enabled and disabled scaffolds, and CLI/init docs + manpages document the flag.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Added --repl flag (default true) to hex init; --repl=false omits replprovider/luaprovider run commands and imports, provider.Repl/bindings files, repl config source while preserving markers and Lua provider; tests cover default, disabled (with/without web) compile/help, docs/manpage updated.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Changed: init --repl opt-out with template/config/file gating and tests; wiki/manpage updates. Why: TASK-261 scaffold opt-out. Verification: gofmt clean, go build, go vet, go test -race, just check post-commit, git diff --check. Risks/follow-ups: --repl flag-only no prompt checkbox; disabled-scaffold boot test uses --help bootstrap.
+<!-- SECTION:FINAL_SUMMARY:END -->

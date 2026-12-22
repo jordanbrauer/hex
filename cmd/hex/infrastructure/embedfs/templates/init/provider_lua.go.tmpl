@@ -6,6 +6,7 @@ import (
 )
 
 // Lua wires a shared *hex/lua.Environment into the container as "lua".
+{{- if .Repl }}
 // Every provider that wants to expose itself to the REPL (or to scripts)
 // resolves this in its own Register and calls env.PreloadModule /
 // env.SetGlobal on it.
@@ -14,6 +15,10 @@ import (
 // environment, so anything you register here shows up interactively.
 // See app/provider/repl_bindings.go for Lua module bindings and
 // app/provider/repl.go for the REPL provider wiring.
+{{- else }}
+// Every provider that wants to expose itself to Lua resolves this in its
+// own Register and calls env.PreloadModule / env.SetGlobal on it.
+{{- end }}
 func Lua() *provider.Provider {
 	return &provider.Provider{}
 }
