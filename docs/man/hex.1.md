@@ -63,6 +63,10 @@ is created. Interactive prompts fill in the Go module path, the binary name, the
 database dialect, and which framework components to enable. Pass `--yes` to skip
 the prompts and take the flag defaults instead.
 
+The compiled binary name defaults to the project directory name; pass `--bin`
+to set it independently, for example when scaffolding into a directory whose
+name should not name the binary.
+
 The generated project is runnable immediately: it wires an app kernel, a
 provider registry, config, logging, and an embedded Lua REPL, and drops the
 `// hex:*` marker comments that `hex make` uses to auto-wire new code.
@@ -108,6 +112,9 @@ Options:
 
 `--auth`
 :   scaffold authentication (auth-safe User model, session login/logout/me, user create CLI)
+
+`--bin` *string*
+:   compiled binary name (default: project name)
 
 `--cache`
 :   scaffold a cache provider (memory backend)
@@ -192,6 +199,9 @@ hex init myapp
 
 # Non-interactive with an embedded SQLite database and web server
 hex init myapp --db sqlite --web --yes
+
+# Set the compiled binary name independently of the project directory
+hex init myapp --bin mycli --yes
 
 # Scaffold into the current directory
 hex init . --yes

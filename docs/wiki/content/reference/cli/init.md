@@ -29,7 +29,8 @@ hex init [name] [flags]
 
 The argument is the project directory *and* the default binary name. Omit it,
 or pass `.`, to scaffold into the current directory, which then supplies the
-name from its own base name. The name may not contain path separators.
+name from its own base name. The name may not contain path separators. Pass
+`--bin` to name the compiled binary independently of the directory.
 
 ```bash
 hex init quickstart
@@ -59,6 +60,7 @@ success banner is suppressed by `--format json` and by `--dry-run`.
 | Flag | Default | Meaning |
 |---|---|---|
 | `--module` | `github.com/<user>/<name>`, or `example.com/<name>` when no OS user is resolvable | Go module path written to `go.mod` and every import. |
+| `--bin` | project directory name | Compiled binary name written into the CLI root, justfile, goreleaser config, database DSN, and README. |
 | `--db` | `sqlite` | Database dialect: `sqlite`, `postgres`, or `none`. |
 | `--cache` | `false` | Cache provider with the memory backend. |
 | `--cron` | `false` | Cron scheduler provider. |
@@ -108,7 +110,7 @@ toggled on, and what you leave selected in a multi-select wins over the flag.
 | Prompt | Kind | Options |
 |---|---|---|
 | Go module path | input | the flag default |
-| Binary name | input | the project name |
+| Binary name | input | the `--bin` value, else the project name |
 | Database dialect | select | SQLite, Postgres, None |
 | Framework components | multi-select | cache, cron, web, queue, telemetry, policy, i18n, featureflag, ai, auth, frontend-js, frontend-ts |
 | Auth guard | select | session, basic, file (applied when auth is selected) |

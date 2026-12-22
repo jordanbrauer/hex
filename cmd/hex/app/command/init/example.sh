@@ -4,6 +4,9 @@ hex init myapp
 # Non-interactive with an embedded SQLite database and web server
 hex init myapp --db sqlite --web --yes
 
+# Set the compiled binary name independently of the project directory
+hex init myapp --bin mycli --yes
+
 # Scaffold into the current directory
 hex init . --yes
 

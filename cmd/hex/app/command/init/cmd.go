@@ -8,6 +8,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -243,7 +244,7 @@ func New(app *hex.App) *cobra.Command {
 // runInit resolves the flag values and interactive prompts into an initConfig,
 // scaffolds the tree, and reports the actions taken.
 func runInit(cmd *cobra.Command, args []string, app *hex.App, f resolveFlags, flags *generator.Flags) error {
-	cfg, err := resolveInitConfig(args, f)
+	cfg, err := resolveInitConfig(args, f, cmd.InOrStdin(), cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
@@ -281,6 +282,7 @@ func runInit(cmd *cobra.Command, args []string, app *hex.App, f resolveFlags, fl
 // bindInitFlags registers the init command's flags against f.
 func bindInitFlags(cmd *cobra.Command, f *resolveFlags, flags *generator.Flags) {
 	cmd.Flags().StringVar(&f.module, "module", "", "Go module path (default: github.com/<user>/<name>)")
+	cmd.Flags().StringVar(&f.bin, "bin", "", "compiled binary name (default: project name)")
 	cmd.Flags().StringVar(&f.dialect, "db", "sqlite", "database dialect: sqlite, postgres, none")
 	cmd.Flags().BoolVar(&f.cache, "cache", false, "scaffold a cache provider (memory backend)")
 	cmd.Flags().BoolVar(&f.cron, "cron", false, "scaffold a cron scheduler provider")
@@ -311,6 +313,7 @@ func bindInitFlags(cmd *cobra.Command, f *resolveFlags, flags *generator.Flags) 
 // without expanding the argument list.
 type resolveFlags struct {
 	module        string
+	bin           string
 	dialect       string
 	cache         bool
 	cron          bool
@@ -338,8 +341,9 @@ type resolveFlags struct {
 
 // resolveInitConfig combines CLI args, flags, and interactive prompts
 // into a fully-populated initConfig.
-func resolveInitConfig(args []string, f resolveFlags) (initConfig, error) {
+func resolveInitConfig(args []string, f resolveFlags, promptIn io.Reader, promptOut io.Writer) (initConfig, error) {
 	cfg := initConfig{
+		BinaryName:    f.bin,
 		Dialect:       f.dialect,
 		ModulePath:    f.module,
 		Cache:         f.cache,
@@ -413,7 +417,7 @@ func resolveInitConfig(args []string, f resolveFlags) (initConfig, error) {
 		return cfg, cfg.validate()
 	}
 
-	if err := runInitPrompts(&cfg); err != nil {
+	if err := runInitPrompts(&cfg, promptIn, promptOut); err != nil {
 		return cfg, err
 	}
 
@@ -422,7 +426,7 @@ func resolveInitConfig(args []string, f resolveFlags) (initConfig, error) {
 
 // runInitPrompts asks the user to confirm the module path, binary name,
 // and which components to enable via huh.
-func runInitPrompts(cfg *initConfig) error {
+func runInitPrompts(cfg *initConfig, in io.Reader, out io.Writer) error {
 	// Multi-selects start with whatever the flags already enabled
 	// pre-selected.
 	extras := cfg.preselectedExtras()
@@ -504,7 +508,7 @@ func runInitPrompts(cfg *initConfig) error {
 				).
 				Value(&tooling),
 		),
-	)
+	).WithInput(in).WithOutput(out)
 
 	if err := form.Run(); err != nil {
 		return err
