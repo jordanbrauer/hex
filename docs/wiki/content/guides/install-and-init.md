@@ -222,8 +222,11 @@ quickstart/
 - `config/` holds per-namespace TOML (`app`, `database`, `log`, `repl`,
   `server`) and `schema.cue`, where your own config constraints go.
   `config/repl.toml` carries the interactive REPL's default `mode` (omitted
-  with `--repl=false`). The layering rules and Store API are in
-  [[Configuration]].
+  with `--repl=false`). Per-user overrides live under the OS user config dir
+  (`$XDG_CONFIG_HOME/<binary>` or `~/.config/<binary>` on Linux,
+  `~/Library/Application Support/<binary>` on macOS, `%AppData%\<binary>` on
+  Windows) and layer above project config but below environment bindings. The
+  layering rules and Store API are in [[Configuration]].
 - `database/` embeds the migrations (`migrations.go` plus SQL files under
   `migrations/`).
 - `domain/`, `infrastructure/`, and `lib/` are empty homes for business logic,

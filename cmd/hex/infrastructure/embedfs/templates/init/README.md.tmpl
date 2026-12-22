@@ -102,7 +102,7 @@ just build-all        # both binary + frontend
 
 ## Configuration
 
-Config is layered from three kinds of sources, in order:
+Config is layered from four kinds of sources, in order:
 
 1. **Framework defaults** — each enabled hex provider ships its own TOML
    + CUE schema (see `app/provider/config.go` for the Sources list).
@@ -112,7 +112,13 @@ Config is layered from three kinds of sources, in order:
    framework defaults per-field. `hex init` publishes a starter copy
    for every component you enabled, so you can inspect and edit them
    right away.
-3. **Environment variables** — bind config keys to env vars via
+3. **Your user config directory** — per-namespace overrides resolved at
+   runtime through `os.UserConfigDir()`: `$XDG_CONFIG_HOME/{{.BinaryName}}`
+   (or `~/.config/{{.BinaryName}}`) on Linux,
+   `~/Library/Application Support/{{.BinaryName}}` on macOS, and
+   `%AppData%\{{.BinaryName}}` on Windows. For example
+   `~/.config/{{.BinaryName}}/server.toml` overrides `server.*`.
+4. **Environment variables** — bind config keys to env vars via
    `config/env.yaml` (not scaffolded by default). `.env` loading is
    opt-in in `app/provider/config.go`.
 {{- if eq .Dialect "sqlite" }}

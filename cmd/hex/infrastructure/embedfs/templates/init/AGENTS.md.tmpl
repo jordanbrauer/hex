@@ -48,7 +48,9 @@ Run `hex make:<cmd> --help` for the full flag set, or `man hex` for all of them.
   model surfaces)
 - `infrastructure/` — persistence/driver adapters implementing domain ports
   (`infrastructure/<dialect>/`), including optional `model.Transactor` support
-- `config/` — TOML config, `schema.cue`, env map (see `man 5 hex`)
+- `config/` — TOML config, `schema.cue`, env map (see `man 5 hex`);
+  per-user overrides live under `os.UserConfigDir()`/`{{.BinaryName}}` and
+  layer above project config but below env bindings
 {{- if .HasFrontend }}
 - `web/` — frontend source: `views/` ({{ if eq .Templating "jade" }}Pug/Jade{{ else }}Go templates{{ end }}), `resources/` (CSS/JS/TS),
   `public/` (hand-authored static files served at `/`), `package.json` + build

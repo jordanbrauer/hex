@@ -11,7 +11,7 @@ import (
 	"github.com/jordanbrauer/hex/config"
 )
 
-//go:embed testdata/defaults/*.toml testdata/env.yaml
+//go:embed testdata/defaults/*.toml testdata/project/*.toml testdata/env.yaml
 var testFS embed.FS
 
 func load(t *testing.T, cfg config.Config) *config.Store {
@@ -352,45 +352,69 @@ func TestStore_namespaces(t *testing.T) {
 }
 
 func TestPriorityOrder(t *testing.T) {
+	defaults, err := fs.Sub(testFS, "testdata/defaults")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	project, err := fs.Sub(testFS, "testdata/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	userDir := t.TempDir()
 
 	if err := os.WriteFile(
 		filepath.Join(userDir, "example.toml"),
-		[]byte("[log]\nlevel = \"warn\"\n"),
+		[]byte("[log]\nlevel = \"error\"\n"),
 		0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
 
-	// Defaults only → "info".
-	s1, _ := config.Load(config.Config{
-		Sources:    []fs.FS{testFS},
-		SourcesDir: "testdata/defaults",
-	})
+	// Defaults only → "info" (testdata/defaults/example.toml).
+	s1, err := config.Load(config.Config{Sources: []fs.FS{defaults}})
+	if err != nil {
+		t.Fatalf("Load defaults: %v", err)
+	}
+
 	if got := s1.String("example.log.level"); got != "info" {
 		t.Errorf("defaults only: example.log.level = %q, want info", got)
 	}
 
-	// + user → "warn".
-	s2, _ := config.Load(config.Config{
-		Sources:    []fs.FS{testFS},
-		SourcesDir: "testdata/defaults",
-		UserDir:    userDir,
-	})
-	if got := s2.String("example.log.level"); got != "warn" {
-		t.Errorf("with user file: example.log.level = %q, want warn", got)
+	// + project config → "warn" (testdata/project/example.toml).
+	s2, err := config.Load(config.Config{Sources: []fs.FS{defaults, project}})
+	if err != nil {
+		t.Fatalf("Load defaults+project: %v", err)
 	}
 
-	// + env → "error".
-	t.Setenv("TEST_LOG_LEVEL", "error")
-	s3, _ := config.Load(config.Config{
-		Sources:    []fs.FS{testFS},
-		SourcesDir: "testdata/defaults",
+	if got := s2.String("example.log.level"); got != "warn" {
+		t.Errorf("defaults + project: example.log.level = %q, want warn", got)
+	}
+
+	// + user → "error".
+	s3, err := config.Load(config.Config{Sources: []fs.FS{defaults, project}, UserDir: userDir})
+	if err != nil {
+		t.Fatalf("Load defaults+project+user: %v", err)
+	}
+
+	if got := s3.String("example.log.level"); got != "error" {
+		t.Errorf("defaults + project + user: example.log.level = %q, want error", got)
+	}
+
+	// + env → "debug".
+	t.Setenv("TEST_LOG_LEVEL", "debug")
+	s4, err := config.Load(config.Config{
+		Sources:    []fs.FS{defaults, project},
 		UserDir:    userDir,
 		EnvMap:     testFS,
 		EnvMapFile: "testdata/env.yaml",
 	})
-	if got := s3.String("example.log.level"); got != "error" {
-		t.Errorf("with env: example.log.level = %q, want error", got)
+	if err != nil {
+		t.Fatalf("Load defaults+project+user+env: %v", err)
+	}
+
+	if got := s4.String("example.log.level"); got != "debug" {
+		t.Errorf("defaults + project + user + env: example.log.level = %q, want debug", got)
 	}
 }

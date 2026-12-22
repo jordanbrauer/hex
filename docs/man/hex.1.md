@@ -82,6 +82,14 @@ environment variable) to override the default; `--db postgres` keeps its
 `postgres://localhost:5432/<binary>?sslmode=disable` DSN and `--db none` omits
 the database provider.
 
+The generated config provider enables a per-user override layer by default,
+resolved at runtime through `os.UserConfigDir()`: `$XDG_CONFIG_HOME/<binary>`
+(or `~/.config/<binary>`) on Linux, `~/Library/Application Support/<binary>` on
+macOS, and `%AppData%\<binary>` on Windows. Per-namespace files such as
+`server.toml` merge over project config and framework defaults but below
+environment bindings; a missing directory or file is ignored, while a
+malformed or unreadable override fails boot with the file path.
+
 Pass `--repl=false` to omit the REPL/`run` commands, the repl provider and
 Lua bindings, and `config/repl.toml` from the scaffold.
 

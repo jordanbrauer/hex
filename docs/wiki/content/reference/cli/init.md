@@ -60,7 +60,7 @@ success banner is suppressed by `--format json` and by `--dry-run`.
 | Flag | Default | Meaning |
 |---|---|---|
 | `--module` | `github.com/<user>/<name>`, or `example.com/<name>` when no OS user is resolvable | Go module path written to `go.mod` and every import. |
-| `--bin` | project directory name | Compiled binary name written into the CLI root, justfile, goreleaser config, SQLite per-user state path, and README. |
+| `--bin` | project directory name | Compiled binary name written into the CLI root, justfile, goreleaser config, per-user SQLite state path, per-user config directory, and README. |
 | `--db` | `sqlite` | Database dialect: `sqlite`, `postgres`, or `none`. |
 | `--cache` | `false` | Cache provider with the memory backend. |
 | `--cron` | `false` | Cron scheduler provider. |
@@ -142,7 +142,7 @@ The core files (the REPL-only entries are marked; see `--repl=false` below):
 | `app/boot.go` | Provider list in boot order, with the `// hex:providers` marker; when `--repl` is enabled, ends with `provider.ReplBindings()` and `provider.Repl()` so the REPL boots after every other provider. |
 | `app/command/root.go` | Cobra root wired to the App, with the `// hex:commands` marker; when `--repl` is enabled, mounts `replprovider.Command(app)` and `luaprovider.RunCommand(app)`. |
 | `app/build/build.go` | Build metadata for the generated `version` command. |
-| `app/provider/config.go`, `log.go`, `lua.go` | Config, logging, and Lua runtime providers; `config.go` sources `luaprovider.Configs()` only when `--repl` is enabled. |
+| `app/provider/config.go`, `log.go`, `lua.go` | Config, logging, and Lua runtime providers; `config.go` sources `luaprovider.Configs()` only when `--repl` is enabled, and enables the user override layer at `os.UserConfigDir()/<binary>` (`$XDG_CONFIG_HOME/<binary>` or `~/.config/<binary>` on Linux, `~/Library/Application Support/<binary>` on macOS, `%AppData%\<binary>` on Windows). |
 | `app/provider/repl_bindings.go` | Lua module-bindings provider carrying the reserved `// hex:repl` marker. Omitted with `--repl=false`. |
 | `app/provider/repl.go` | `Repl()` factory returning `repl/provider.Repl()`, the first-class REPL surface + hook-scope provider. Omitted with `--repl=false`. |
 | `config/app.toml`, `config/schema.cue`, `config/config.go` | App config namespace, CUE constraints, embedded config tree. |

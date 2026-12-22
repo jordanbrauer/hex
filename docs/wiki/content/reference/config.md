@@ -182,7 +182,20 @@ first-seen file is `server.toml`, the override is `UserDir/server.toml`.
 
 - A leading `~/` in `UserDir` expands to the user's home directory.
 - A missing `UserDir` or a missing per-namespace file is ignored.
-- A malformed user file fails `Load`.
+- A malformed or unreadable user file fails `Load` with the file path.
+
+Scaffolded apps enable this layer by default without hand-editing: the
+generated `app/provider/config.go` resolves `UserDir` at runtime through
+`os.UserConfigDir()` joined with the binary name:
+
+| OS | User config directory |
+|---|---|
+| Linux | `$XDG_CONFIG_HOME/<binary>` (falling back to `~/.config/<binary>`) |
+| macOS | `~/Library/Application Support/<binary>` |
+| Windows | `%AppData%\<binary>` |
+
+A file such as `<dir>/server.toml` therefore overrides project `config/server.toml`
+for that user while environment bindings still win.
 
 ### Environment variables and `env.yaml`
 
@@ -424,7 +437,7 @@ default. It also binds the `*config.Store` into the [[Container]] under the name
 |---|---|
 | `Sources` | Ordered `[]fs.FS` layer stack; framework `Configs()` first, app files last. Wrap layers in `config.Source{Name, FS}` for source-prefix reads. |
 | `SourcesDir` | Subdirectory scanned in every source; empty means the source root. |
-| `UserDir` | Optional on-disk override directory; `~` expands. |
+| `UserDir` | Optional on-disk override directory; `~` expands. Scaffolded apps pass `os.UserConfigDir()/<binary>`. |
 | `EnvMap` | `fs.FS` containing the env-var binding YAML. |
 | `EnvMapFile` | Path within `EnvMap`; empty disables env bindings. |
 | `EnvFile` | Optional `.env` path. |

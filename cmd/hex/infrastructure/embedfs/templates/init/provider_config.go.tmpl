@@ -2,6 +2,8 @@ package provider
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 
 {{ range .ProviderConfigImports }}	{{ . }}
 {{ end }}
@@ -12,7 +14,9 @@ import (
 //
 // Sources layer earliest-to-latest: framework defaults (from each
 // enabled hex/<pkg>/provider's Configs()) first, then the app's own
-// config/ directory last so the app can override anything.
+// config/ directory last so the app can override anything. A per-user
+// override file under userConfigDir() layers above both, and env
+// bindings from the env map layer above that.
 //
 // Customise by editing this factory: change the env.yaml path, the
 // user override directory, or add third-party package Configs() to
@@ -44,8 +48,25 @@ func Config() *provider.Provider {
 
 		EnvMap:     config.Files,
 		EnvMapFile: config.EnvMapFile,
+		UserDir:    userConfigDir(),
 
-		// UserDir: "~/.config/{{.BinaryName}}", // uncomment to layer user overrides
-		// EnvFile: ".env",                       // uncomment to load a .env file
+		// EnvFile: ".env", // uncomment to load a .env file
 	}
+}
+
+// userConfigDir returns this app's per-user config directory under
+// os.UserConfigDir(): $XDG_CONFIG_HOME/{{.BinaryName}} (or
+// ~/.config/{{.BinaryName}}) on Linux,
+// ~/Library/Application Support/{{.BinaryName}} on macOS, and
+// %AppData%\{{.BinaryName}} on Windows.
+//
+// A missing directory or file is ignored by config.Load; a malformed
+// or unreadable override file fails bootstrap with that file's path.
+func userConfigDir() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+
+	return filepath.Join(dir, "{{.BinaryName}}")
 }

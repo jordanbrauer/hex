@@ -72,7 +72,7 @@ The config files in a scaffold:
 - `config/config.go` — the `embed.FS` holding `config/`; it also exposes the
   `EnvMapFile` constant.
 - `app/provider/config.go` — the config provider factory: the layer stack, the
-  env map, and the optional `.env` file.
+  OS-resolved user config directory, the env map, and the optional `.env` file.
 - `.env.dist` — a committed template that names the variables an app expects.
 
 ## Read the effective configuration
@@ -142,9 +142,15 @@ Two details make that order work:
   maps a dotted config key to an environment variable name. The value comes from
   the OS environment or an `.env` file, and it outranks every TOML layer.
 
-`UserDir` is commented out in the scaffold; when you enable it, per-namespace
-files there sit above the layered sources and below environment variables.
-Namespaces and `UserDir` expansion are covered in [[Configuration]].
+The scaffold enables `UserDir` by default at the OS user config directory
+resolved at runtime through `os.UserConfigDir()`: `$XDG_CONFIG_HOME/configenv`
+(or `~/.config/configenv`) on Linux,
+`~/Library/Application Support/configenv` on macOS, and `%AppData%\configenv`
+on Windows. A file there such as `server.toml` overrides project config and
+framework defaults while environment variables still win; no template edit is
+required. Missing directories or files are ignored, while malformed or
+unreadable user files fail boot with that file's path. Namespaces and `UserDir`
+expansion are covered in [[Configuration]].
 
 Wrap a layer in `config.Source{Name: "hex", FS: ...}` (or `"app"`) if you want
 to inspect that layer directly: `config.String("hex:database.dsn")` (or

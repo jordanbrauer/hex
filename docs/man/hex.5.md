@@ -11,19 +11,27 @@ hex - configuration file formats for hex applications
 
 # DESCRIPTION
 
-A hex application is configured from its `config/` directory. Configuration is
-layered from three sources, and each concern uses exactly one file format: TOML
-for values, YAML for the env map, and CUE for the schema. This split, and the
-layering, are fixed by the framework (see ADR-0005).
+A hex application is configured from its `config/` directory plus an optional
+per-user override directory. Configuration is layered from four sources, and
+each concern uses exactly one file format: TOML for values, YAML for the env
+map, and CUE for the schema. This split, and the layering, are fixed by the
+framework (see ADR-0005).
 
 # LAYERING
 
-Values are resolved from three layers. Later layers override earlier ones:
+Values are resolved from four layers. Later layers override earlier ones:
 
 1. **Framework defaults** — each provider ships its own defaults (embedded
    TOML), lowest priority.
 2. **Application config** — the project's own `config/*.toml` files.
-3. **Environment variables** — bound through the env map, highest priority.
+3. **User config** — same-named per-namespace files in the user override
+   directory. Scaffolded apps resolve it at runtime via
+   `os.UserConfigDir()`/`<binary>`: `$XDG_CONFIG_HOME/<binary>` (or
+   `~/.config/<binary>`) on Linux,
+   `~/Library/Application Support/<binary>` on macOS, and
+   `%AppData%\<binary>` on Windows. Missing directories/files are ignored;
+   malformed or unreadable files fail `Load` with the file path.
+4. **Environment variables** — bound through the env map, highest priority.
 
 Publish a provider's defaults into `config/` to inspect or override them with
 `hex publish <component>` (see **hex**(1)).

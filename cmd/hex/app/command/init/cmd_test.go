@@ -311,6 +311,7 @@ func TestInit_ldflagsTargetHexBuildMetadata(t *testing.T) {
 func TestInit_justBuildReportsStampedMetadata(t *testing.T) {
 	project := runInit(t, "example", "--yes", "--module", "example.com/demo")
 	env := buildGeneratedApp(t, project)
+	env, _, _ = isolateGeneratedRuntimeEnv(t, env, "example")
 
 	if err := os.Remove(filepath.Join(project, "example")); err != nil {
 		t.Fatalf("remove test binary: %v", err)
@@ -1184,7 +1185,7 @@ func assertScaffoldRootReplWiring(t *testing.T, project string) {
 func TestInit_generatedAppCompilesAndBoots(t *testing.T) {
 	project := runInit(t, "example", "--yes", "--module", "example.com/demo")
 	env := buildGeneratedApp(t, project)
-	env, dbPath := isolateGeneratedStateEnv(t, env, "example")
+	env, dbPath, _ := isolateGeneratedRuntimeEnv(t, env, "example")
 
 	helpOutput := mustOutput(t, project, env, "./example", "--help")
 	for _, want := range []string{"repl", "run"} {
@@ -1226,7 +1227,7 @@ func TestInit_replDisabledGeneratedAppCompiles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			project := runInit(t, append([]string{"example", "--yes", "--module", "example.com/demo"}, flags...)...)
 			env := buildGeneratedApp(t, project)
-			env, _ = isolateGeneratedStateEnv(t, env, "example")
+			env, _, _ = isolateGeneratedRuntimeEnv(t, env, "example")
 
 			helpOutput := mustOutput(t, project, env, "./example", "--help")
 			for _, absent := range []string{"\n  repl ", "\n  run "} {
@@ -1290,21 +1291,166 @@ func buildGeneratedApp(t *testing.T, project string) []string {
 	return env
 }
 
-// isolateGeneratedStateEnv points the generated app's per-user state directory
-// at a temporary directory and returns the expected database path for binary.
-func isolateGeneratedStateEnv(t *testing.T, env []string, binary string) ([]string, string) {
+// isolateGeneratedRuntimeEnv points the generated app's per-user state and
+// config directories at temporary directories so tests never read developer
+// files or write outside their scratch tree. It returns the env, the expected
+// default SQLite path, and the app's resolved user config directory.
+func isolateGeneratedRuntimeEnv(t *testing.T, env []string, binary string) ([]string, string, string) {
 	t.Helper()
 
 	base := t.TempDir()
 
 	switch runtime.GOOS {
 	case "darwin":
-		return setEnvValue(env, "HOME", base), filepath.Join(base, "Library", "Application Support", binary, binary+".db")
+		support := filepath.Join(base, "Library", "Application Support")
+		env = setEnvValue(env, "HOME", base)
+
+		return env, filepath.Join(support, binary, binary+".db"), filepath.Join(support, binary)
 	case "windows":
-		return setEnvValue(env, "LOCALAPPDATA", base), filepath.Join(base, binary, binary+".db")
+		env = setEnvValue(env, "LOCALAPPDATA", base)
+		env = setEnvValue(env, "AppData", base)
+		env = setEnvValue(env, "APPDATA", base)
+
+		return env, filepath.Join(base, binary, binary+".db"), filepath.Join(base, binary)
 	default:
-		return setEnvValue(env, "XDG_STATE_HOME", base), filepath.Join(base, binary, binary+".db")
+		configBase := filepath.Join(base, "config")
+		env = setEnvValue(env, "XDG_STATE_HOME", base)
+		env = setEnvValue(env, "XDG_CONFIG_HOME", configBase)
+
+		return env, filepath.Join(base, binary, binary+".db"), filepath.Join(configBase, binary)
 	}
+}
+
+// TestInit_generatedConfigProviderEnablesUserConfig proves the generated config
+// provider enables the per-user override layer at os.UserConfigDir()/<binary>
+// without a commented placeholder or scaffold-host absolute path.
+func TestInit_generatedConfigProviderEnablesUserConfig(t *testing.T) {
+	for name, args := range map[string]struct {
+		flags  []string
+		binary string
+	}{
+		"default binary": {binary: "example"},
+		"bin flag":       {flags: []string{"--bin", "mycli"}, binary: "mycli"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := runInit(t, append([]string{"example", "--yes", "--module", "example.com/demo"}, args.flags...)...)
+			providerGo := mustRead(t, filepath.Join(project, "app", "provider", "config.go"))
+
+			for _, want := range []string{
+				"UserDir:    userConfigDir(),",
+				"func userConfigDir() string",
+				"os.UserConfigDir()",
+				`filepath.Join(dir, "` + args.binary + `")`,
+			} {
+				if !strings.Contains(providerGo, want) {
+					t.Errorf("app/provider/config.go missing %q:\n%s", want, providerGo)
+				}
+			}
+
+			for _, unwanted := range []string{"// UserDir:", "/Users/", "/home/"} {
+				if strings.Contains(providerGo, unwanted) {
+					t.Errorf("app/provider/config.go contains %q:\n%s", unwanted, providerGo)
+				}
+			}
+		})
+	}
+}
+
+// TestInit_generatedAppLoadsUserConfigOverride proves a generated app resolves
+// its user config directory at boot and layers it over project config without
+// template hand-editing: defaults < project config < user file, and malformed
+// or unreadable user files fail boot with the offending path.
+func TestInit_generatedAppLoadsUserConfigOverride(t *testing.T) {
+	project := runInit(t, "example", "--yes", "--module", "example.com/demo")
+	env := buildGeneratedApp(t, project)
+	env, _, userConfigDir := isolateGeneratedRuntimeEnv(t, env, "example")
+
+	probe := `local c = require("config"); local v = c.string("log.level"); print("level=" .. v)`
+	readLevel := func() string {
+		t.Helper()
+
+		output := string(mustOutput(t, project, env, "./example", "run", "-c", probe))
+		for _, line := range strings.Split(output, "\n") {
+			if strings.HasPrefix(line, "level=") {
+				return strings.TrimPrefix(strings.TrimSpace(line), "level=")
+			}
+		}
+
+		t.Fatalf("generated app output missing level= line:\n%s", output)
+
+		return ""
+	}
+
+	if got := readLevel(); got != "info" {
+		t.Errorf("default log.level = %q, want info", got)
+	}
+
+	projectLog := filepath.Join(project, "config", "log.toml")
+	if err := os.WriteFile(projectLog, []byte("level = \"warn\"\n"), 0o600); err != nil {
+		t.Fatalf("write project config: %v", err)
+	}
+
+	mustOutput(t, project, env, "go", "build", "-o", "example", ".")
+
+	if got := readLevel(); got != "warn" {
+		t.Errorf("project config log.level = %q, want warn", got)
+	}
+
+	if err := os.MkdirAll(userConfigDir, 0o700); err != nil {
+		t.Fatalf("mkdir user config: %v", err)
+	}
+
+	userLog := filepath.Join(userConfigDir, "log.toml")
+	if err := os.WriteFile(userLog, []byte("level = \"error\"\n"), 0o600); err != nil {
+		t.Fatalf("write user config: %v", err)
+	}
+
+	if got := readLevel(); got != "error" {
+		t.Errorf("user config log.level = %q, want error", got)
+	}
+
+	if err := os.WriteFile(userLog, []byte("level = [broken"), 0o600); err != nil {
+		t.Fatalf("write malformed user config: %v", err)
+	}
+
+	output, err := runGenerated(project, env, "run", "-c", probe)
+	if err == nil {
+		t.Fatalf("generated app accepted malformed user config:\n%s", output)
+	}
+
+	for _, want := range []string{"merge user file", userLog} {
+		if !strings.Contains(string(output), want) {
+			t.Errorf("malformed user config error missing %q:\n%s", want, output)
+		}
+	}
+
+	if err := os.Remove(userLog); err != nil {
+		t.Fatalf("remove malformed user config: %v", err)
+	}
+
+	if err := os.Mkdir(userLog, 0o700); err != nil {
+		t.Fatalf("replace user config with directory: %v", err)
+	}
+
+	output, err = runGenerated(project, env, "run", "-c", probe)
+	if err == nil {
+		t.Fatalf("generated app accepted unreadable user config:\n%s", output)
+	}
+
+	for _, want := range []string{"read user file", userLog} {
+		if !strings.Contains(string(output), want) {
+			t.Errorf("unreadable user config error missing %q:\n%s", want, output)
+		}
+	}
+}
+
+// runGenerated execs the scaffolded binary and returns its combined output.
+func runGenerated(dir string, env []string, args ...string) ([]byte, error) {
+	cmd := exec.Command("./example", args...) //nolint:gosec // G204: test helper runs the generated binary with fixed test-controlled args
+	cmd.Dir = dir
+	cmd.Env = env
+
+	return cmd.CombinedOutput()
 }
 
 func setEnvValue(env []string, key, value string) []string {
