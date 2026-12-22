@@ -1,9 +1,10 @@
 ---
 id: TASK-269
 title: 'Epic: driver contract checks'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T02:50:00Z'
+updated_date: '2026-12-22T21:20:00Z'
 labels: []
 milestone: m-25
 dependencies: []
@@ -22,5 +23,17 @@ Outcome epic for shared driver conformance suites across existing cache, disk, q
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 All contract child tasks are Done and every embedded driver runs the shared conformance suite.
+- [x] #1 All contract child tasks are Done and every embedded driver runs the shared conformance suite.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Child suite landed and all embedded drivers run shared suites.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Epic complete via TASK-269.1; AC checked.
+<!-- SECTION:FINAL_SUMMARY:END -->
