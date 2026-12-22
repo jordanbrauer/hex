@@ -83,7 +83,7 @@ func openSQLite(t *testing.T) *sql.DB {
 	conn.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = conn.Close() })
 
-	for _, name := range []string{"records.sql", "custom_records.sql"} {
+	for _, name := range []string{"records.sql", "custom_records.sql", "relations.sql"} {
 		if _, err := conn.Exec(fixture(t, name)); err != nil {
 			t.Fatalf("apply fixture %s: %v", name, err)
 		}
@@ -613,9 +613,12 @@ func TestQuery_validationErrorsFailAtTerminals(t *testing.T) {
 		{"mixed include", func(q model.Query[Record]) model.Query[Record] {
 			return q.With("owner", "missing")
 		}, errors.CodeInvalidArgument, "is not declared"},
-		{"unsupported relation loading", func(q model.Query[Record]) model.Query[Record] {
-			return q.With("owner")
-		}, errors.CodeUnavailable, "relation loading is not implemented"},
+		{"non-relation include", func(q model.Query[Record]) model.Query[Record] {
+			return q.With("owner.name")
+		}, errors.CodeInvalidArgument, "is not a relation"},
+		{"transient include", func(q model.Query[Record]) model.Query[Record] {
+			return q.With("computed")
+		}, errors.CodeInvalidArgument, "is not a relation"},
 		{"negative limit", func(q model.Query[Record]) model.Query[Record] {
 			return q.Limit(-1)
 		}, errors.CodeInvalidArgument, "must not be negative"},

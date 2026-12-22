@@ -76,6 +76,7 @@ type Builder[T any] struct {
 	db       *sql.DB
 	qb       goqu.DialectWrapper
 	schema   *model.ModelSchema
+	schemas  *model.SchemaCache
 	table    string
 	columns  []columnMapping
 	byName   map[string]columnMapping
@@ -118,6 +119,7 @@ func New[T any](db *sql.DB, opts Options) (*Builder[T], error) {
 		db:      db,
 		qb:      goqu.Dialect(goquDialect(dialect)),
 		schema:  schema,
+		schemas: model.NewSchemaCache(),
 		table:   table,
 		columns: columns,
 		byName:  byName,

@@ -133,9 +133,15 @@ func (s *ModelSchema) ValidateQueryRelation(path string) error {
 		}
 
 		field, ok := current.Field(part)
-		if !ok || field.Relation == nil {
+		if !ok {
 			return errors.Newf(errors.CodeInvalidArgument,
 				"model %s: relation %q in include path %q is not declared",
+				s.Name(), part, path)
+		}
+
+		if field.Relation == nil {
+			return errors.Newf(errors.CodeInvalidArgument,
+				"model %s: field %q in include path %q is not a relation",
 				s.Name(), part, path)
 		}
 

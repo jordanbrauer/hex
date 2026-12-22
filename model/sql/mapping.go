@@ -46,6 +46,10 @@ func mapColumns(schema *model.ModelSchema) ([]columnMapping, map[string]columnMa
 // database/sql can represent NULL, and nil embedded struct pointers along a
 // flattened field path are allocated before taking their address.
 func scanTargets[T any](columns []columnMapping, typ reflect.Type) (reflect.Value, []any) {
+	return scanTargetsOf(columns, typ)
+}
+
+func scanTargetsOf(columns []columnMapping, typ reflect.Type) (reflect.Value, []any) {
 	root := reflect.New(typ).Elem()
 	targets := make([]any, len(columns))
 

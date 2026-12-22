@@ -259,6 +259,16 @@ instead of panicking. `Paginate(limit, offset)` returns
 `model.Page[T]{Items, Total, Limit, Offset}` with default limit 20, max 100,
 and offset 0 (`model.NormalizePage` shares the clamping rule).
 
+`With` eager-loads declared `belongs_to`, `has_many`, and `many_to_many`
+relations in batched queries (no per-row N+1 loads), populating ordinary
+relation fields including pointer fields, slices, and flattened embedded
+struct fields. Dotted paths such as `With("comments.author")` load nested
+targets recursively. `hex/model/sql` runs relation queries over the same
+connection as the root read, so loading joins an active transaction bound to
+the context; `many_to_many` joins resolve through the pivot table with
+`<singular-owner>_id` and `<singular-target>_id` columns. Unknown, malformed,
+and non-relation include paths fail at the terminal with `invalid_argument`.
+
 `Query[T]` is repository/adapter/custom-handler DX only and never appears in
 `Action.InputType`, custom action input types (including nested fields), or a
 surface signature. `WithRepository` requires `Define[T]`; the non-generic

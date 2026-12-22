@@ -178,6 +178,7 @@ func (q *query[T]) Offset(offset int) model.Query[T] {
 type compiledQuery struct {
 	filters   []exp.Expression
 	orders    []exp.OrderedExpression
+	includes  map[string]*includeNode
 	limit     int
 	hasLimit  bool
 	offset    int
@@ -235,9 +236,12 @@ func (q *query[T]) compile() (*compiledQuery, error) {
 	}
 
 	if len(q.includes) > 0 {
-		return nil, errors.Newf(errors.CodeUnavailable,
-			"modelsql: model %s: relation loading is not implemented (includes %v)",
-			q.builder.schema.Name(), q.includes)
+		includes, err := q.builder.includeTree(q.includes)
+		if err != nil {
+			return nil, err
+		}
+
+		compiled.includes = includes
 	}
 
 	if compiled.hasLimit && compiled.limit < 0 {
@@ -399,6 +403,12 @@ func (b *Builder[T]) fetch(ctx context.Context, conn queryer, c *compiledQuery, 
 		return nil, fmt.Errorf("modelsql: read %s: %w", b.schema.Name(), err)
 	}
 
+	if len(c.includes) > 0 && len(items) > 0 {
+		if err := loadQueryIncludes(ctx, conn, b.qb, b.schema, c.includes, items); err != nil {
+			return nil, err
+		}
+	}
+
 	return items, nil
 }
 
@@ -473,7 +483,17 @@ func (q *query[T]) First() (T, error) {
 		return zero, fmt.Errorf("modelsql: select %s: %w", q.builder.schema.Name(), err)
 	}
 
-	return root.Interface().(T), nil
+	item := root.Interface().(T)
+	if len(compiled.includes) > 0 {
+		items := []T{item}
+		if err := loadQueryIncludes(ctx, conn, q.builder.qb, q.builder.schema, compiled.includes, items); err != nil {
+			return zero, err
+		}
+
+		item = items[0]
+	}
+
+	return item, nil
 }
 
 func (q *query[T]) Paginate(limit, offset int) (model.Page[T], error) {
