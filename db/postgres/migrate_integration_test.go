@@ -205,6 +205,73 @@ func TestMigrate_brokenMigrationSurfacesDirtyVersion(t *testing.T) {
 	}
 }
 
+func TestMigrate_releasesLeasedConnectionAfterEachCall(t *testing.T) {
+	t.Parallel()
+
+	conn := testDatabase(t)
+	conn.SetMaxOpenConns(1)
+
+	assertReleased := func(call string) {
+		t.Helper()
+
+		if stats := conn.Stats(); stats.InUse != 0 {
+			t.Fatalf("%s: Stats().InUse = %d, want 0", call, stats.InUse)
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		if err := conn.PingContext(ctx); err != nil {
+			t.Fatalf("%s: caller pool unusable after migration: %v", call, err)
+		}
+	}
+
+	if err := postgres.Migrate(conn, fixtures, "testdata/does-not-exist"); err == nil {
+		t.Fatal("Migrate with a missing directory = nil, want an error")
+	}
+	assertReleased("missing dir")
+
+	if err := postgres.MigrateSteps(conn, fixtures, migrationsDir, 0); err != nil {
+		t.Fatalf("Steps(0): %v", err)
+	}
+	assertReleased("Steps(0)")
+
+	if err := postgres.Migrate(conn, fixtures, migrationsDir); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	assertReleased("Migrate")
+
+	if err := postgres.Migrate(conn, fixtures, migrationsDir); err != nil {
+		t.Fatalf("idempotent Migrate: %v", err)
+	}
+	assertReleased("idempotent Migrate")
+
+	if err := postgres.MigrateSteps(conn, fixtures, migrationsDir, -1); err != nil {
+		t.Fatalf("Steps(-1): %v", err)
+	}
+	assertReleased("Steps(-1)")
+
+	if err := postgres.MigrateSteps(conn, fixtures, migrationsDir, 1); err != nil {
+		t.Fatalf("Steps(1): %v", err)
+	}
+	assertReleased("Steps(1)")
+
+	if err := postgres.MigrateDown(conn, fixtures, migrationsDir); err != nil {
+		t.Fatalf("MigrateDown: %v", err)
+	}
+	assertReleased("MigrateDown")
+
+	if err := postgres.Migrate(conn, fixtures, brokenDir); err == nil {
+		t.Fatal("Migrate with a broken migration = nil, want an error")
+	}
+	assertReleased("dirty migration")
+
+	if err := postgres.Migrate(conn, fixtures, brokenDir); err == nil {
+		t.Fatal("Migrate on a dirty database = nil, want an error")
+	}
+	assertReleased("dirty database retry")
+}
+
 // testDatabase creates a uniquely named database through the maintenance
 // connection and returns a pool connected to it. The pool closes and the
 // database drops in t.Cleanup, so tests are safe to run in parallel.
@@ -282,9 +349,9 @@ func randomSuffix(t *testing.T) string {
 	return hex.EncodeToString(b[:])
 }
 
-// dropDatabase closes out a per-test database. golang-migrate leases one
-// connection from the pool and never returns it, so a session can outlive
-// pool.Close(); terminate leftovers and retry the drop briefly.
+// dropDatabase closes out a per-test database. Terminate any remaining
+// sessions and retry DROP DATABASE briefly so a connection still shutting down
+// cannot fail the cleanup.
 func dropDatabase(t *testing.T, maintenance *sql.DB, name string) {
 	t.Helper()
 

@@ -1089,12 +1089,13 @@ drops its per-test databases.
   their driver transitively through golang-migrate's dialect packages (ADR-0004),
   which is why a scaffold boots even if the blank import is deleted — but the
   dependency should be explicit, not borrowed from a migration package.
-- **Postgres migrations cost a connection.** golang-migrate's Postgres driver
-  leases a connection from the pool in `WithInstance` and only releases it via a
-  `Close` that would also close your `*sql.DB`; hex leaves the migrator
-  unclosed, so each `postgres.Migrate` call keeps one connection checked out for
-  the life of the pool. Migrate once at startup and size `max_open_conns` with
-  that in mind.
+- **Postgres migrations lease one connection per call.** golang-migrate's
+  Postgres driver normally leases a connection in `WithInstance` and closes your
+  `*sql.DB` along with it. hex instead leases one connection with `sqldb.Conn`,
+  initializes the driver with `WithConnection`, and closes the migrator before
+  returning, so the connection goes back to the pool and your `*sql.DB` stays
+  open. A `max_open_conns = 1` pool can run repeated migration calls without
+  deadlocking.
 - **SQLite is one writer.** Keep `max_open_conns = 1` as scaffolded, or put
   `_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)` in the DSN so
   contention waits instead of failing with `SQLITE_BUSY`.

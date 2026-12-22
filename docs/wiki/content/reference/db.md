@@ -67,8 +67,10 @@ Two ownership rules follow from that picture:
 
 - **The opener closes.** `db.Open` never hands back a connection it will close,
   and the migrators never close the `*sql.DB` they are given (even though
-  golang-migrate's own `Migrate.Close` would). The provider closes its
-  connection in `Shutdown`.
+  golang-migrate's own `Migrate.Close` would). The Postgres migrator leases one
+  connection for the call and closes its driver before returning, releasing
+  that connection back to the pool. The provider closes its connection in
+  `Shutdown`.
 - **The driver is the application's import.** If `sql.Open` reports an unknown
   driver, the blank import is missing, not the config.
 
@@ -191,14 +193,14 @@ golang-migrate errors through its own wrapper. `Migrate` and `MigrateDown` are
 the idempotent pair: they return `nil` when there is nothing to do.
 
 Each call builds a fresh migrator over an `iofs` source and never closes the
-caller's `*sql.DB`. The `iofs` source holds no external resources, so there is no
-cleanup function to call. One dialect caveat: golang-migrate's Postgres driver
-leases a connection from the pool in `WithInstance` and releases it only through
-the driver's `Close` — and that `Close` also closes the caller's `*sql.DB`, so
-hex leaves the migrator unclosed and accepts the lease. Each Postgres migration
-call (`Migrate`, `MigrateDown`, `MigrateSteps`) thus leaves one connection checked
-out for the life of the pool; run migrations once at startup, and size
-`MaxOpenConns` with those connections in mind. The SQLite driver holds no lease.
+caller's `*sql.DB`. The `iofs` source holds no external resources to release.
+The Postgres migrator leases one connection with `sqldb.Conn` and initializes
+the driver with `WithConnection`, which does not own the caller's `*sql.DB`;
+it closes the migrator before returning (on errors too), releasing that
+connection back to the pool. Repeated Postgres migration calls therefore keep
+no connections checked out, and `MaxOpenConns: 1` does not deadlock. The SQLite
+driver holds no lease and its `Close` would close the caller's handle, so hex
+leaves that migrator unclosed.
 
 ## Provider
 
@@ -600,9 +602,10 @@ If your app's integration test needs a Postgres-specific identifier quoter,
 - `*sql.DB` is a pool and is safe for concurrent use; the container binding is
   a singleton, so every consumer shares one pool.
 - `db.Open` returns a handle the caller closes. The provider closes its own.
-- The migrators never close the handle; they also never share a migrator, so two
-  concurrent migration calls against the same database can race. Run migrations
-  once, at startup, before serving traffic.
+- The migrators never close the handle; the Postgres migrator releases its
+  per-call leased connection before returning. They also never share a migrator,
+  so two concurrent migration calls against the same database can race. Run
+  migrations once, at startup, before serving traffic.
 - SQLite allows one writer at a time. WAL plus a `busy_timeout` in the DSN turns
   most contention into a short wait instead of `SQLITE_BUSY`; a single
   `MaxOpenConns: 1` is the blunt alternative and is what `:memory:` requires
