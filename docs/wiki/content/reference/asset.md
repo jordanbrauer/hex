@@ -149,8 +149,9 @@ serves the remainder:
 | Any method other than `HEAD` | Served like `GET`; there is no method filter beyond the body skip. |
 
 Content types are mapped explicitly for `.js`, `.mjs`, `.css`, `.svg`, `.woff2`,
-and `.json`; anything else falls back to the platform MIME table, and an unknown
-extension is left for Go's content sniffing.
+`.json`, and `.webmanifest` (`application/manifest+json`); anything else falls
+back to the platform MIME table, and an unknown extension is left for Go's
+content sniffing.
 
 The handler is deliberately simple: it writes the file with `io.Copy`, so it
 does **not** implement `Range`, `If-Modified-Since`, or `ETag`. If a frontend

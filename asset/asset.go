@@ -414,6 +414,8 @@ func contentType(ext string) string {
 		return "font/woff2"
 	case ".json":
 		return "application/json"
+	case ".webmanifest":
+		return "application/manifest+json"
 	default:
 		if ct := mime.TypeByExtension(ext); ct != "" {
 			return ct

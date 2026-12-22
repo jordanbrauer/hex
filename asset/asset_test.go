@@ -404,6 +404,26 @@ func TestHandler_servesFilesWithCacheBehavior(t *testing.T) {
 	}
 }
 
+func TestHandler_servesWebManifestWithManifestJSONContentType(t *testing.T) {
+	tree := fstest.MapFS{
+		"manifest.webmanifest": {Data: []byte(`{"name":"hex"}`)},
+	}
+
+	a, err := asset.New(asset.Options{Source: asset.FromFS(tree)})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	rec := get(t, a, "/assets/manifest.webmanifest")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET manifest.webmanifest = %d, want 200", rec.Code)
+	}
+
+	if ct := rec.Header().Get("Content-Type"); ct != "application/manifest+json" {
+		t.Errorf("Content-Type = %q, want application/manifest+json", ct)
+	}
+}
+
 func TestHandler_headAndUnknownAndTraversal(t *testing.T) {
 	a, _ := asset.New(asset.Options{Source: distSource(t)})
 
