@@ -77,21 +77,20 @@ cd ledger
 go mod tidy
 ```
 
-The scaffold already created `data/` (with a tracked `.gitkeep`) for the
-`./data/ledger.db` DSN; the database file itself is gitignored. Deleting the
-directory makes boot fail during Bootstrap, not on the first query:
+The scaffold leaves `database.dsn` empty. Boot resolves it through
+`sqlite.DefaultPath("ledger")` to the OS per-user state directory (Linux
+`$XDG_STATE_HOME/ledger/ledger.db` or
+`~/.local/state/ledger/ledger.db`, macOS
+`~/Library/Application Support/ledger/ledger.db`, Windows
+`%LOCALAPPDATA%\ledger\ledger.db`) and creates the directory, so there is no
+repo-local `data/` directory to pre-create:
 
 ```bash
 go run .
 ```
 
-```text
-2026/12/08 12:03:40 FATA boot error="bootstrap: provider: boot *provider.Provider: db/provider: open: db: ping: unable to open database file (14)"
-exit status 1
-```
-
-With `data/` in place the app boots and prints the command tree. Only one line
-is the database talking:
+The app boots and prints the command tree. Only one line is the database
+talking:
 
 ```text
 2026/12/08 12:04:14 INFO db/provider: ready driver=sqlite
@@ -104,13 +103,18 @@ real migration.
 ## Read the database provider
 
 `app/provider/database.go` is the whole wiring. It holds the SQL driver's blank
-import, the migrator closure, and two commented hooks:
+import, the runtime default-DSN resolver, the migrator closure, and two
+commented hooks:
 
 ```go
 func Database() *provider.Provider {
 	return &provider.Provider{
 		Namespace: "database",
 		Binding:   "db",
+		// An empty database.dsn resolves at Boot to the per-user state path.
+		DefaultDSN: func() (string, error) {
+			return sqlite.DefaultPath("ledger")
+		},
 		Migrator: func(db *sql.DB) error {
 			return sqlite.Migrate(db, database.Migrations, database.MigrationsDir)
 		},
@@ -136,17 +140,21 @@ for this project:
 
 ```toml
 driver = "sqlite"
-dsn    = "./data/ledger.db"
+# Empty dsn resolves at runtime to the OS per-user state directory.
+dsn    = ""
 
 [pool]
 max_open_conns = 1
 ```
 
+Set `database.dsn` to an explicit path to override the per-user default; its
+parent directory must exist, because SQLite does not create parent directories.
 `max_open_conns = 1` is the scaffold's SQLite default: one writer, no lock
 contention. `database.cue` (contributed by the provider) narrows `driver` to
-`"sqlite" | "postgres"` and requires a non-empty DSN, and validation runs
-before Boot — a typo'd driver fails as a CUE conflict, not as a `sql.Open`
-error.
+`"sqlite" | "postgres"` and accepts an empty DSN string (resolved by
+`DefaultDSN` at Boot; without a resolver Boot reports `db: Config.DSN is
+required`), and validation runs before Boot — a typo'd driver fails as a CUE
+conflict, not as a `sql.Open` error.
 
 > [!NOTE]
 > `hex/db` imports no SQL driver on purpose (ADR-0004): a program that imports
@@ -1046,11 +1054,12 @@ drops its per-test databases.
 
 ## Know the pitfalls
 
-- **The data directory must exist.** A SQLite scaffold ships `data/` with a
-  tracked `.gitkeep` — `data/*` is gitignored, so the database file never lands
-  in version control but the directory survives a clone. Delete it and Bootstrap
-  fails until you `mkdir -p data`. Postgres shifts the same problem to the
-  server: the database in the DSN must exist.
+- **An explicit DSN's directory must exist.** A SQLite scaffold's empty
+  `database.dsn` resolves to the OS per-user state directory, which Boot creates
+  on first run. If you set an explicit path instead, create its parent
+  directory: SQLite does not, so Bootstrap fails with `unable to open database
+  file (14)`. Postgres shifts the same problem to the server: the database in
+  the DSN must exist.
 - **One process should own migrations.** Bootstrap migrates on every boot.
   Against Postgres a second replica blocks: the driver takes a
   `pg_advisory_lock` and waits for the first to finish, then sees no changes. A
@@ -1076,8 +1085,9 @@ drops its per-test databases.
   ```
 
   Recover by repairing the schema by hand and forcing the version with
-  golang-migrate's `migrate force <version>`, or, in development, delete
-  `data/ledger.db` and let Boot rebuild it. hex ships no repair command.
+  golang-migrate's `migrate force <version>`, or, in development, delete the
+  database file (for example the per-user default) and let Boot rebuild it.
+  hex ships no repair command.
 - **Down files and step signs are the rollback path.** `MigrateDown` runs every
   Down file from newest to oldest; `MigrateSteps(n)` moves exactly `n`. Both are
   only as correct as the Down SQL you wrote, and neither can undo data loss.

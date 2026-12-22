@@ -52,9 +52,14 @@ Next steps:
   go run .
 ```
 
-The scaffold's SQLite DSN is `./data/configenv.db`; `data/` ships with a
-tracked `.gitkeep` and `data/*` is gitignored, so the database file stays out of
-version control. Deleting the directory makes boot fail.
+The scaffold leaves `database.dsn` empty; boot resolves it through
+`sqlite.DefaultPath("configenv")` to the OS per-user state directory (Linux
+`$XDG_STATE_HOME/configenv/configenv.db` or
+`~/.local/state/configenv/configenv.db`, macOS
+`~/Library/Application Support/configenv/configenv.db`, Windows
+`%LOCALAPPDATA%\configenv\configenv.db`), creates the directory, and writes the
+effective path back into the config Store. No repo-local `data/` directory is
+scaffolded; set `database.dsn` in `config/database.toml` to override it.
 
 The config files in a scaffold:
 
@@ -97,15 +102,17 @@ go run . run probe.lua
 ```text
 2026/12/08 11:46:31 INFO db/provider: ready driver=sqlite
 address: :8080
-dsn: ./data/configenv.db
+dsn: /home/you/.local/state/configenv/configenv.db
 driver: sqlite
-greeting: 
+greeting:
 namespaces: app,database,log,repl,server
 ```
 
-The timestamp on the database line varies. Everything else is stable for this
-scaffold: `server.address` comes from `config/server.toml`, `database.*` from
-`config/database.toml`, and the five namespaces are one per TOML file.
+The timestamp on the database line varies, and the `dsn` path reflects your OS
+and home directory (the transcript shows Linux's default). Everything else is
+stable for this scaffold: `server.address` comes from `config/server.toml`,
+`database.*` from `config/database.toml`, and the five namespaces are one per
+TOML file.
 
 `greeting` is blank because `config/app.toml` declares no keys yet. A missing
 key is not an error — typed accessors return the type's zero value (see
@@ -204,7 +211,7 @@ go run . run probe.lua
 ```text
 2026/12/08 11:46:34 INFO db/provider: ready driver=sqlite
 address: :8080
-dsn: ./data/configenv.db
+dsn: /home/you/.local/state/configenv/configenv.db
 driver: sqlite
 greeting: hello from app.toml
 namespaces: app,database,log,repl,server
@@ -265,7 +272,7 @@ SERVER_ADDRESS=:9090 go run . run probe.lua
 ```text
 2026/12/08 11:46:34 INFO db/provider: ready driver=sqlite
 address: :9090
-dsn: ./data/configenv.db
+dsn: /home/you/.local/state/configenv/configenv.db
 driver: sqlite
 greeting: hello from app.toml
 namespaces: app,database,log,repl,server
@@ -293,7 +300,13 @@ EnvFile: ".env",
 ```
 
 The scaffold leaves that line commented out. `.env` is gitignored; the
-per-environment files are committed and carry only non-secret overrides:
+per-environment files are committed and carry only non-secret overrides. These
+examples point at explicit repo-local DSNs under `./data/`, whose parent
+directory SQLite does not create, so make it once:
+
+```bash
+mkdir -p data
+```
 
 ```bash
 # .env — local defaults, gitignored

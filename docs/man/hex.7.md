@@ -46,10 +46,6 @@ A hex project has a fixed shape. Each directory has one responsibility.
 `config/`
 :   TOML configuration, a CUE schema, and the env map. See **hex**(5).
 
-`data/`
-:   Local runtime state, primarily SQLite database files. Ignored by git; the
-    scaffold keeps the directory itself with a tracked `.gitkeep`.
-
 `database/`
 :   `migrations.go` plus timestamped `migrations/*.sql` files. Migrations are
     standalone raw SQL, generated or hand-edited; running them never reflects a

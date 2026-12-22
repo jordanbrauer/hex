@@ -71,6 +71,17 @@ The generated project is runnable immediately: it wires an app kernel, a
 provider registry, config, logging, and an embedded Lua REPL, and drops the
 `// hex:*` marker comments that `hex make` uses to auto-wire new code.
 
+The generated SQLite provider leaves `database.dsn` empty and resolves it at
+boot through `sqlite.DefaultPath`, which follows the OS per-user state
+directory: `$XDG_STATE_HOME/<binary>/<binary>.db` or
+`~/.local/state/<binary>/<binary>.db` on Linux,
+`~/Library/Application Support/<binary>/<binary>.db` on macOS, and
+`%LOCALAPPDATA%\<binary>\<binary>.db` on Windows. The directory is created on
+first boot. Set `database.dsn` in `config/database.toml` (or bind it to an
+environment variable) to override the default; `--db postgres` keeps its
+`postgres://localhost:5432/<binary>?sslmode=disable` DSN and `--db none` omits
+the database provider.
+
 Pass `--repl=false` to omit the REPL/`run` commands, the repl provider and
 Lua bindings, and `config/repl.toml` from the scaffold.
 

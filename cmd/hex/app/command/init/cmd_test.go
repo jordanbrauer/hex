@@ -150,10 +150,10 @@ func TestInit_binFlagSetsBinaryNameIndependentlyOfDirectory(t *testing.T) {
 	}
 
 	for rel, want := range map[string]string{
-		"justfile":             "bin/mycli",
-		".goreleaser.yaml":     "binary: mycli",
-		"config/database.toml": "./data/mycli.db",
-		"README.md":            "bin/mycli",
+		"justfile":                 "bin/mycli",
+		".goreleaser.yaml":         "binary: mycli",
+		"app/provider/database.go": `sqlite.DefaultPath("mycli")`,
+		"README.md":                "bin/mycli",
 	} {
 		if got := mustRead(t, filepath.Join(project, rel)); !strings.Contains(got, want) {
 			t.Errorf("%s missing %q:\n%s", rel, want, got)
@@ -436,27 +436,44 @@ func TestInit_frontendReadmeDocumentsPNPM(t *testing.T) {
 	})
 }
 
-// TestInit_sqliteShipsTheDataDirectory proves a default (sqlite) scaffold
-// creates data/, the directory its ./data/<binary>.db DSN needs, and that the
-// .gitignore keeps the .gitkeep tracked while ignoring the database files
-// themselves.
-func TestInit_sqliteShipsTheDataDirectory(t *testing.T) {
-	project := runInit(t, "example", "--yes")
+// TestInit_sqliteDefaultsToPerUserStatePath proves a default scaffold no longer
+// creates repo-local data/ or points database.dsn at it: the generated provider
+// leaves dsn empty and resolves it through sqlite.DefaultPath at Boot.
+func TestInit_sqliteDefaultsToPerUserStatePath(t *testing.T) {
+	project := runInit(t, "example", "--yes", "--module", "example.com/demo")
 
-	if _, err := os.Stat(filepath.Join(project, "data", ".gitkeep")); err != nil {
-		t.Errorf("sqlite scaffold missing data/.gitkeep: %v", err)
+	if _, err := os.Stat(filepath.Join(project, "data")); err == nil {
+		t.Error("sqlite scaffold should not create a repo-local data/ directory")
 	}
 
 	gitignore := mustRead(t, filepath.Join(project, ".gitignore"))
-	for _, want := range []string{"/data/*", "!/data/.gitkeep"} {
-		if !strings.Contains(gitignore, want) {
-			t.Errorf(".gitignore missing %q:\n%s", want, gitignore)
+	for _, unwanted := range []string{"/data/*", "!/data/.gitkeep"} {
+		if strings.Contains(gitignore, unwanted) {
+			t.Errorf(".gitignore still contains %q:\n%s", unwanted, gitignore)
+		}
+	}
+
+	databaseToml := mustRead(t, filepath.Join(project, "config", "database.toml"))
+	for _, want := range []string{"driver = \"sqlite\"", `dsn    = ""`} {
+		if !strings.Contains(databaseToml, want) {
+			t.Errorf("config/database.toml missing %q:\n%s", want, databaseToml)
+		}
+	}
+
+	if strings.Contains(databaseToml, "./data/") {
+		t.Errorf("config/database.toml still defaulting to ./data/:\n%s", databaseToml)
+	}
+
+	providerGo := mustRead(t, filepath.Join(project, "app", "provider", "database.go"))
+	for _, want := range []string{"DefaultDSN:", `sqlite.DefaultPath("example")`} {
+		if !strings.Contains(providerGo, want) {
+			t.Errorf("app/provider/database.go missing %q:\n%s", want, providerGo)
 		}
 	}
 }
 
-// TestInit_nonSqliteScaffoldHasNoDataDirectory proves only the sqlite dialect
-// needs the data directory.
+// TestInit_nonSqliteScaffoldHasNoDataDirectory proves the postgres and none
+// scaffolds also create no repo-local data directory.
 func TestInit_nonSqliteScaffoldHasNoDataDirectory(t *testing.T) {
 	for _, dialect := range []string{"postgres", "none"} {
 		t.Run(dialect, func(t *testing.T) {
@@ -466,6 +483,31 @@ func TestInit_nonSqliteScaffoldHasNoDataDirectory(t *testing.T) {
 				t.Errorf("--db %s scaffold should not create data/", dialect)
 			}
 		})
+	}
+}
+
+// TestInit_nonSqliteDatabaseDialectsKeepTheirPaths proves --db postgres keeps
+// its server DSN without a runtime resolver and --db none omits the database
+// provider entirely.
+func TestInit_nonSqliteDatabaseDialectsKeepTheirPaths(t *testing.T) {
+	postgres := runInit(t, "example", "--yes", "--db", "postgres")
+
+	postgresToml := mustRead(t, filepath.Join(postgres, "config", "database.toml"))
+	if !strings.Contains(postgresToml, "postgres://localhost:5432/example?sslmode=disable") {
+		t.Errorf("postgres config/database.toml lost its DSN:\n%s", postgresToml)
+	}
+
+	postgresProvider := mustRead(t, filepath.Join(postgres, "app", "provider", "database.go"))
+	if strings.Contains(postgresProvider, "DefaultDSN") {
+		t.Errorf("postgres provider should not resolve a per-user DSN:\n%s", postgresProvider)
+	}
+
+	none := runInit(t, "example", "--yes", "--db", "none")
+
+	for _, rel := range []string{"app/provider/database.go", "config/database.toml"} {
+		if _, err := os.Stat(filepath.Join(none, rel)); !os.IsNotExist(err) {
+			t.Errorf("--db none scaffold should omit %s, stat err = %v", rel, err)
+		}
 	}
 }
 
@@ -1021,12 +1063,21 @@ func assertScaffoldRootReplWiring(t *testing.T, project string) {
 func TestInit_generatedAppCompilesAndBoots(t *testing.T) {
 	project := runInit(t, "example", "--yes", "--module", "example.com/demo")
 	env := buildGeneratedApp(t, project)
+	env, dbPath := isolateGeneratedStateEnv(t, env, "example")
 
 	helpOutput := mustOutput(t, project, env, "./example", "--help")
 	for _, want := range []string{"repl", "run"} {
 		if !strings.Contains(string(helpOutput), want) {
 			t.Errorf("generated app help missing %q", want)
 		}
+	}
+
+	if _, err := os.Stat(dbPath); err != nil {
+		t.Errorf("generated app did not create its default SQLite database at %s: %v", dbPath, err)
+	}
+
+	if _, err := os.Stat(filepath.Join(project, "data")); err == nil {
+		t.Error("generated app created a repo-local data/ directory")
 	}
 
 	replCmd := exec.Command("./example", "repl", "--mode", "lua")
@@ -1054,6 +1105,7 @@ func TestInit_replDisabledGeneratedAppCompiles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			project := runInit(t, append([]string{"example", "--yes", "--module", "example.com/demo"}, flags...)...)
 			env := buildGeneratedApp(t, project)
+			env, _ = isolateGeneratedStateEnv(t, env, "example")
 
 			helpOutput := mustOutput(t, project, env, "./example", "--help")
 			for _, absent := range []string{"\n  repl ", "\n  run "} {
@@ -1115,6 +1167,36 @@ func buildGeneratedApp(t *testing.T, project string) []string {
 	}
 
 	return env
+}
+
+// isolateGeneratedStateEnv points the generated app's per-user state directory
+// at a temporary directory and returns the expected database path for binary.
+func isolateGeneratedStateEnv(t *testing.T, env []string, binary string) ([]string, string) {
+	t.Helper()
+
+	base := t.TempDir()
+
+	switch runtime.GOOS {
+	case "darwin":
+		return setEnvValue(env, "HOME", base), filepath.Join(base, "Library", "Application Support", binary, binary+".db")
+	case "windows":
+		return setEnvValue(env, "LOCALAPPDATA", base), filepath.Join(base, binary, binary+".db")
+	default:
+		return setEnvValue(env, "XDG_STATE_HOME", base), filepath.Join(base, binary, binary+".db")
+	}
+}
+
+func setEnvValue(env []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, prefix) {
+			out = append(out, entry)
+		}
+	}
+
+	return append(out, prefix+value)
 }
 
 func mustOutput(t *testing.T, dir string, env []string, name string, args ...string) []byte {

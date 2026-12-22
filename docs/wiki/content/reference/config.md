@@ -114,6 +114,14 @@ Sources: []fs.FS{
 `config/` directory when you want to inspect or edit them. See
 [[Install and scaffold your first project]] for the scaffolded wiring.
 
+Scaffolded SQLite apps leave `database.dsn` empty in `config/database.toml`.
+At Boot, `hex/db/provider` resolves it through `sqlite.DefaultPath(<binary>)`
+to the OS per-user state directory (Linux `$XDG_STATE_HOME/<binary>/` or
+`~/.local/state/<binary>/`, macOS `~/Library/Application Support/<binary>/`,
+Windows `%LOCALAPPDATA%\<binary>\`) and writes the effective path back to the
+config Store. Override it by setting `database.dsn` in `config/database.toml`
+or by binding the key to an environment variable in `config/env.yaml`.
+
 ### Named sources and source-prefix reads
 
 `config.Source{Name, FS}` names a layer for source-prefixed reads. `Source`

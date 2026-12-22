@@ -61,7 +61,10 @@ Run `hex make:<cmd> --help` for the full flag set, or `man hex` for all of them.
   `hex make auth` can wire the login/logout forms.
 {{- end }}
 {{- if eq .Dialect "sqlite" }}
-- `data/` — SQLite database files (gitignored; the `.gitkeep` is tracked)
+- SQLite database — `config/database.toml` leaves `dsn` empty; boot resolves it
+  to the OS per-user state directory (Linux `$XDG_STATE_HOME/<binary>/` or
+  `~/.local/state/<binary>/`, macOS `~/Library/Application Support/<binary>/`,
+  Windows `%LOCALAPPDATA%\<binary>\`). Set `database.dsn` to override.
 {{- end }}
 {{- if .HasDatabase}}
 - `database/` — migrations

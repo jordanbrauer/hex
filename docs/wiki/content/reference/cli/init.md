@@ -60,7 +60,7 @@ success banner is suppressed by `--format json` and by `--dry-run`.
 | Flag | Default | Meaning |
 |---|---|---|
 | `--module` | `github.com/<user>/<name>`, or `example.com/<name>` when no OS user is resolvable | Go module path written to `go.mod` and every import. |
-| `--bin` | project directory name | Compiled binary name written into the CLI root, justfile, goreleaser config, database DSN, and README. |
+| `--bin` | project directory name | Compiled binary name written into the CLI root, justfile, goreleaser config, SQLite per-user state path, and README. |
 | `--db` | `sqlite` | Database dialect: `sqlite`, `postgres`, or `none`. |
 | `--cache` | `false` | Cache provider with the memory backend. |
 | `--cron` | `false` | Cron scheduler provider. |
@@ -161,9 +161,19 @@ registered.
 
 `--db sqlite|postgres` adds `app/provider/database.go`,
 `config/database.toml`, `database/migrations.go`, and an initial
-`database/migrations/00000000000000_init.{up,down}.sql` pair. `--db sqlite`
-also creates `data/.gitkeep`, so the `./data/<binary>.db` DSN has a directory
-to write into; `.gitignore` ignores `data/*` but keeps `data/.gitkeep` tracked.
+`database/migrations/00000000000000_init.{up,down}.sql` pair. `--db none`
+omits them all.
+
+For SQLite, `config/database.toml` leaves `database.dsn` empty and
+`app/provider/database.go` sets `DefaultDSN` to `sqlite.DefaultPath(<binary>)`.
+Boot resolves that to the OS per-user state directory — Linux
+`$XDG_STATE_HOME/<binary>/<binary>.db` (or
+`~/.local/state/<binary>/<binary>.db` when `XDG_STATE_HOME` is unset), macOS
+`~/Library/Application Support/<binary>/<binary>.db`, Windows
+`%LOCALAPPDATA%\<binary>\<binary>.db` — and creates the directory. No
+repo-local `data/` directory is scaffolded. Set `database.dsn` in
+`config/database.toml` to override the default. Postgres ships
+`postgres://localhost:5432/<binary>?sslmode=disable`.
 
 Each component adds its provider and, where the namespace needs per-app values,
 its config:
@@ -264,9 +274,9 @@ go mod tidy
 ```
 
 `go mod tidy` resolves the module graph; `go.mod` already pins the exact hex
-version and the drivers the chosen dialect needs. A SQLite scaffold already has
-`data/` (with a tracked `.gitkeep`), so the `./data/<binary>.db` DSN writes
-straight in; the database file itself is gitignored.
+version and the drivers the chosen dialect needs. A SQLite scaffold resolves
+its empty `database.dsn` at boot to the OS per-user state directory and creates
+that directory on first run; no repo-local `data/` directory is needed.
 
 ```bash
 go run . serve
@@ -323,10 +333,17 @@ project you have already edited.
 
 ### Database directory and DSN
 
-SQLite's DSN is `./data/<binary>.db`; Postgres's is
-`postgres://localhost:5432/<binary>?sslmode=disable`. A SQLite scaffold ships
-`data/` with a tracked `.gitkeep`, so the directory survives a clone; deleting
-it makes boot fail with `unable to open database file (14)`. Edit
+SQLite's scaffold leaves `database.dsn` empty; boot resolves it through
+`sqlite.DefaultPath(<binary>)` to the platform per-user state directory (Linux
+`$XDG_STATE_HOME/<binary>/<binary>.db` or
+`~/.local/state/<binary>/<binary>.db`, macOS
+`~/Library/Application Support/<binary>/<binary>.db`, Windows
+`%LOCALAPPDATA%\<binary>\<binary>.db`) and creates the directory. Set
+`database.dsn` in `config/database.toml` to use an explicit path instead; its
+parent directory must already exist, or SQLite fails with
+`unable to open database file (14)`.
+
+Postgres's DSN is `postgres://localhost:5432/<binary>?sslmode=disable`. Edit
 `config/database.toml` to change either.
 
 ### Flags that need a partner

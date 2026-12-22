@@ -68,9 +68,14 @@ Next steps:
 The file list above the last line is one `→` line per written file; the `...`
 elides the rest.
 
-`go mod tidy` records the module graph. The scaffold already created `data/`
-(with a tracked `.gitkeep`) for the `./data/demo.db` DSN; the database file
-itself is gitignored. Then build the app binary the rest of this guide drives:
+`go mod tidy` records the module graph. The SQLite scaffold leaves
+`database.dsn` empty; boot resolves it through `sqlite.DefaultPath("demo")` to
+the OS per-user state directory (Linux `$XDG_STATE_HOME/demo/demo.db` or
+`~/.local/state/demo/demo.db`, macOS
+`~/Library/Application Support/demo/demo.db`, Windows
+`%LOCALAPPDATA%\demo\demo.db`) and creates the directory. There is no
+repo-local `data/` directory; set `database.dsn` in `config/database.toml` to
+override it. Then build the app binary the rest of this guide drives:
 
 ```bash
 cd demo

@@ -21,9 +21,6 @@ Scaffolded by [hex](https://github.com/jordanbrauer/hex).
 │                                 #   package.json + build config
 ├── dist/web/                     # frontend build output (gitignored)
 {{- end }}
-{{- if eq .Dialect "sqlite" }}
-├── data/                         # SQLite database files (gitignored; .gitkeep tracked)
-{{- end }}
 {{- if ne .Dialect "none" }}
 ├── database/                     # migrations.go + migrations/*.sql
 {{- end }}
@@ -118,6 +115,15 @@ Config is layered from three kinds of sources, in order:
 3. **Environment variables** — bind config keys to env vars via
    `config/env.yaml` (not scaffolded by default). `.env` loading is
    opt-in in `app/provider/config.go`.
+{{- if eq .Dialect "sqlite" }}
+
+SQLite's `database.dsn` is empty by default, so boot resolves it to the
+OS per-user state directory: `$XDG_STATE_HOME/{{.BinaryName}}/{{.BinaryName}}.db`
+(or `~/.local/state/...`) on Linux, `~/Library/Application Support/{{.BinaryName}}/{{.BinaryName}}.db`
+on macOS, and `%LOCALAPPDATA%\{{.BinaryName}}\{{.BinaryName}}.db` on Windows.
+The directory is created on boot. Set `database.dsn` in
+`config/database.toml` to override it.
+{{- end }}
 
 ### Validation with CUE
 

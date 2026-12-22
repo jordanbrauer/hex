@@ -1,5 +1,5 @@
 driver = "sqlite"
-dsn = "./data/app.db"
+dsn = ""
 
 [pool]
 max_open_conns = 25

@@ -82,6 +82,7 @@ Two ownership rules follow from that picture:
 | `sqlite.Migrate` | `func Migrate(sqldb *sql.DB, migrations embed.FS, dir string) error` | Applies every pending Up. Treats `migrate.ErrNoChange` as success (`nil`). |
 | `sqlite.MigrateDown` | `func MigrateDown(sqldb *sql.DB, migrations embed.FS, dir string) error` | Rolls back every applied migration. |
 | `sqlite.MigrateSteps` | `func MigrateSteps(sqldb *sql.DB, migrations embed.FS, dir string, n int) error` | `n > 0` up, `n < 0` down. |
+| `sqlite.DefaultPath` | `func DefaultPath(appName string) (string, error)` | Per-user state path `<state>/<app>/<app>.db`; creates the parent directory (0700). Linux uses `$XDG_STATE_HOME` or `~/.local/state`, macOS Application Support, Windows `%LOCALAPPDATA%`. |
 | `postgres.Migrate`, `MigrateDown`, `MigrateSteps` | same signatures | The Postgres migration driver. |
 
 `Config` fields:
@@ -207,6 +208,7 @@ lazy singleton — `Boot` does the I/O.
 | `Binding` | `"db"` | Container name for the `*sql.DB`. |
 | `Namespace` | `"database"` | Config namespace read for driver, DSN, pool and pragmas. |
 | `Migrator` | `nil` | `func(*sql.DB) error` run after the connection is open and pinged. |
+| `DefaultDSN` | `nil` | `func() (string, error)` resolves an empty `database.dsn` at Boot and writes the value back to the config Store. |
 | `BeforeOpen` | `nil` | Rewrites the `db.Config` before it is used. |
 | `AfterOpen` | `nil` | Runs after a successful open; an error closes the connection and aborts Boot. |
 | `BeforeMigrate` | `nil` | Runs after `AfterOpen`, before `Migrator` — and only when a `Migrator` is set. |
@@ -218,7 +220,7 @@ directory (see [[Configuration]]):
 ```toml
 # database.toml contributed by hex/db/provider
 driver = "sqlite"
-dsn = "./data/app.db"
+dsn = ""
 
 [pool]
 max_open_conns = 25
@@ -244,7 +246,8 @@ The schema contribution is:
 ```cue
 // database.cue contributed by hex/db/provider
 driver!: "sqlite" | "postgres"
-dsn!:    string & !=""
+// An empty dsn is resolved by db/provider.DefaultDSN at Boot.
+dsn!:    string
 
 pool?: {
 	max_open_conns?:     int & >=0
@@ -255,6 +258,17 @@ pool?: {
 
 pragmas?: [...string]
 ```
+
+The embedded `database.dsn` is empty. A provider with no `DefaultDSN` fails at
+Boot with `db: Config.DSN is required`; a scaffold sets `DefaultDSN` to
+`sqlite.DefaultPath(<binary>)`, which resolves to the OS per-user state
+directory (Linux `$XDG_STATE_HOME/<binary>/<binary>.db` or
+`~/.local/state/<binary>/<binary>.db`, macOS
+`~/Library/Application Support/<binary>/<binary>.db`, Windows
+`%LOCALAPPDATA%\<binary>\<binary>.db`) and creates the directory. Set
+`database.dsn` in `config/database.toml` or via an environment binding to
+override the default; a configured DSN bypasses `DefaultDSN`. Postgres apps
+always configure an explicit DSN.
 
 Lifecycle notes that matter in practice:
 
@@ -306,6 +320,9 @@ func main() {
 	if err := app.Register(
 		&configprovider.Provider{Sources: []fs.FS{configfs()}},
 		&dbprovider.Provider{
+			DefaultDSN: func() (string, error) {
+				return sqlite.DefaultPath("demo")
+			},
 			Migrator: func(conn *sql.DB) error {
 				return sqlite.Migrate(conn, migrations, "migrations")
 			},
@@ -565,7 +582,8 @@ If your app's integration test needs a Postgres-specific identifier quoter,
 | Situation | Error |
 |---|---|
 | `Config.Driver` empty | `db: Config.Driver is required` |
-| `Config.DSN` empty | `db: Config.DSN is required` |
+| `Config.DSN` empty | `db: Config.DSN is required` (or `db/provider: default dsn is empty` when `DefaultDSN` returns `""`) |
+| `DefaultDSN` fails | `db/provider: resolve default dsn: …` |
 | Driver not blank-imported | `db: open <driver>: sql: unknown driver "<driver>" (forgotten import?)` |
 | DSN the driver cannot parse | `db: ping: …` — the immediate ping surfaces it, because `sql.Open` itself is lazy for most drivers (a driver that validates in `sql.Open` reports `db: open <driver>: …`) |
 | Server unreachable, bad credentials | `db: ping: …` — `Open` pings, so the failure surfaces at startup |

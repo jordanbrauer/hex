@@ -3,13 +3,17 @@ package provider_test
 import (
 	"context"
 	"embed"
+	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
 
 	"github.com/jordanbrauer/hex"
+	"github.com/jordanbrauer/hex/config"
 	configprovider "github.com/jordanbrauer/hex/config/provider"
 	"github.com/jordanbrauer/hex/container"
 	dbprovider "github.com/jordanbrauer/hex/db/provider"
@@ -27,9 +31,23 @@ var testdataFS embed.FS
 func testConfigs(t *testing.T) fs.FS {
 	t.Helper()
 
-	sub, err := fs.Sub(testdataFS, "testdata")
+	return configsFrom(t, "testdata")
+}
+
+// defaultDSNConfigs returns the application-layer config override with an empty
+// database.dsn, triggering the provider's DefaultDSN resolution.
+func defaultDSNConfigs(t *testing.T) fs.FS {
+	t.Helper()
+
+	return configsFrom(t, "testdata/default_dsn")
+}
+
+func configsFrom(t *testing.T, dir string) fs.FS {
+	t.Helper()
+
+	sub, err := fs.Sub(testdataFS, dir)
 	if err != nil {
-		t.Fatalf("fs.Sub(testdata): %v", err)
+		t.Fatalf("fs.Sub(%s): %v", dir, err)
 	}
 
 	return sub
@@ -106,6 +124,121 @@ func TestProvider_resolvesTheConnectionOnFirstRequire(t *testing.T) {
 
 	if !strings.Contains(probe.err.Error(), `resolve "db"`) {
 		t.Errorf("require error does not report the deferred resolution: %v", probe.err)
+	}
+}
+
+func TestProvider_defaultDSNResolvesEmptyDSN(t *testing.T) {
+	dsn := filepath.Join(t.TempDir(), "app.db")
+	calls := 0
+
+	kernel := hex.New()
+
+	if err := kernel.Register(
+		&configprovider.Provider{Sources: []fs.FS{dbprovider.Configs(), defaultDSNConfigs(t)}},
+		&dbprovider.Provider{
+			DefaultDSN: func() (string, error) {
+				calls++
+
+				return dsn, nil
+			},
+		},
+	); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	if err := kernel.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+
+	t.Cleanup(func() { _ = kernel.Shutdown(context.Background()) })
+
+	if calls != 1 {
+		t.Fatalf("DefaultDSN called %d times, want 1", calls)
+	}
+
+	store, err := container.Make[*config.Store](kernel, "config")
+	if err != nil {
+		t.Fatalf("Make(config): %v", err)
+	}
+
+	if got := store.String("database.dsn"); got != dsn {
+		t.Errorf("database.dsn = %q, want resolved %q", got, dsn)
+	}
+
+	if _, err := os.Stat(dsn); err != nil {
+		t.Errorf("DefaultDSN path was not opened: %v", err)
+	}
+}
+
+func TestProvider_configuredDSNWinsOverDefaultDSN(t *testing.T) {
+	called := false
+
+	kernel := hex.New()
+
+	if err := kernel.Register(
+		&configprovider.Provider{Sources: []fs.FS{dbprovider.Configs(), testConfigs(t)}},
+		&dbprovider.Provider{
+			DefaultDSN: func() (string, error) {
+				called = true
+
+				return "/should/not/be/used.db", nil
+			},
+		},
+	); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	if err := kernel.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+
+	t.Cleanup(func() { _ = kernel.Shutdown(context.Background()) })
+
+	if called {
+		t.Error("DefaultDSN ran even though database.dsn was configured")
+	}
+
+	store, err := container.Make[*config.Store](kernel, "config")
+	if err != nil {
+		t.Fatalf("Make(config): %v", err)
+	}
+
+	if got := store.String("database.dsn"); got != ":memory:" {
+		t.Errorf("database.dsn = %q, want :memory:", got)
+	}
+}
+
+func TestProvider_defaultDSNErrorsSurface(t *testing.T) {
+	tests := map[string]struct {
+		resolve func() (string, error)
+		want    string
+	}{
+		"error": {
+			resolve: func() (string, error) { return "", errors.New("boom") },
+			want:    "db/provider: resolve default dsn: boom",
+		},
+		"empty": {
+			resolve: func() (string, error) { return "", nil },
+			want:    "db/provider: default dsn is empty",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			kernel := hex.New()
+
+			if err := kernel.Register(
+				&configprovider.Provider{Sources: []fs.FS{dbprovider.Configs(), defaultDSNConfigs(t)}},
+				&dbprovider.Provider{DefaultDSN: tc.resolve},
+			); err != nil {
+				t.Fatalf("Register: %v", err)
+			}
+
+			err := kernel.Bootstrap(context.Background())
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Bootstrap error = %v, want containing %q", err, tc.want)
+			}
+		})
 	}
 }
 

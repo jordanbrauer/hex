@@ -1,6 +1,10 @@
 {{ if eq .Dialect "sqlite" -}}
 driver = "sqlite"
-dsn    = "./data/{{.BinaryName}}.db"
+# Empty dsn resolves at runtime to the OS per-user state directory:
+# Linux $XDG_STATE_HOME/<binary>/ (or ~/.local/state/<binary>/),
+# macOS ~/Library/Application Support/<binary>/,
+# Windows %LOCALAPPDATA%\<binary>\. Set an explicit path to override.
+dsn    = ""
 
 [pool]
 max_open_conns = 1

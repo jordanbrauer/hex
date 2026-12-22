@@ -1,7 +1,8 @@
 // Schema for hex/db configuration.
 
 driver!: "sqlite" | "postgres"
-dsn!:    string & !=""
+// An empty dsn is resolved by db/provider.DefaultDSN at Boot.
+dsn!:    string
 
 pool?: {
 	max_open_conns?:     int & >=0

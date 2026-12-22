@@ -4,6 +4,7 @@ import (
 	"bytes"
 	_ "embed"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -863,6 +864,15 @@ func prepareGeneratedAuthProject(t *testing.T, project string) {
 	serverToml := mustRead(t, project, "config/server.toml")
 	serverToml = strings.Replace(serverToml, `address = ":8080"`, `address = "127.0.0.1:0"`, 1)
 	writeFiles(t, project, map[string]string{"config/server.toml": serverToml})
+
+	// Give each generated project its own SQLite file instead of the shared
+	// per-user default, so variants cannot observe each other's rows or schema.
+	if _, err := os.Stat(filepath.Join(project, "config", "database.toml")); err == nil {
+		dbToml := mustRead(t, project, "config/database.toml")
+		dbPath := filepath.Join(t.TempDir(), "auth.db")
+		dbToml = strings.Replace(dbToml, `dsn    = ""`, fmt.Sprintf("dsn    = %q", dbPath), 1)
+		writeFiles(t, project, map[string]string{"config/database.toml": dbToml})
+	}
 }
 
 func runGeneratedBinary(t *testing.T, project, stdin string, args ...string) (stdout, stderr string, err error) {

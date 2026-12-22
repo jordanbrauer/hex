@@ -805,7 +805,7 @@ func scaffold(ctx context.Context, svc *generator.Service, cfg initConfig, opts 
 		return actions, nil, err
 	}
 
-	dirActions, err := ensureEmptyDirs(svc, cfg.Directory, scaffoldDirs(cfg), opts)
+	dirActions, err := ensureEmptyDirs(svc, cfg.Directory, scaffoldDirs(), opts)
 	actions = append(actions, dirActions...)
 
 	if err != nil {
@@ -904,17 +904,10 @@ func scaffoldAuth(ctx context.Context, svc *generator.Service, cfg initConfig, o
 }
 
 // scaffoldDirs lists the empty directories worth committing, each created with
-// a .gitkeep. The sqlite dialect needs data/ for its ./data/<binary>.db DSN:
-// SQLite will not create the directory, so a fresh scaffold ships it and the
-// .gitignore keeps the file itself out of version control.
-func scaffoldDirs(cfg initConfig) []string {
-	dirs := []string{"domain", "infrastructure", "lib"}
-
-	if cfg.Dialect == "sqlite" {
-		dirs = append(dirs, "data")
-	}
-
-	return dirs
+// a .gitkeep. SQLite's database lives in the per-user state directory, so no
+// repo-local data/ directory is scaffolded.
+func scaffoldDirs() []string {
+	return []string{"domain", "infrastructure", "lib"}
 }
 
 // ensureEmptyDirs creates the empty scaffold directories worth committing,

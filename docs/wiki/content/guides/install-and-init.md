@@ -131,9 +131,14 @@ cd quickstart
 go mod tidy
 ```
 
-`go mod tidy` resolves the rest of the module graph. The scaffold already
-created `data/` (with a tracked `.gitkeep`) for the SQLite DSN
-`./data/quickstart.db`; the database file itself is gitignored.
+`go mod tidy` resolves the rest of the module graph. The SQLite scaffold leaves
+`database.dsn` empty; boot resolves it to the OS per-user state directory
+(Linux `$XDG_STATE_HOME/quickstart/quickstart.db` or
+`~/.local/state/quickstart/quickstart.db`, macOS
+`~/Library/Application Support/quickstart/quickstart.db`, Windows
+`%LOCALAPPDATA%\quickstart\quickstart.db`) and creates that directory. There
+is no repo-local `data/` directory; set `database.dsn` in
+`config/database.toml` to override it.
 
 ## Run the server
 
@@ -190,7 +195,6 @@ quickstart/
 │   ├── controller/
 │   └── provider/
 ├── config/
-├── data/
 ├── database/
 ├── domain/
 ├── infrastructure/
@@ -263,13 +267,11 @@ same authentication scaffold to an existing web app; see
 
 ## Troubleshooting
 
-**`unable to open database file (14)` while booting.** The SQLite file's
-directory does not exist — a scaffold ships `data/`, so this means it was
-deleted. Recreate it and boot again:
-
-```sh
-mkdir -p data
-```
+**`unable to open database file (14)` while booting.** An explicit SQLite
+`database.dsn` points into a directory that does not exist; SQLite does not
+create parent directories. Create that directory and boot again (for the
+scaffold's explicit examples, `mkdir -p data`), or clear `database.dsn` to use
+the per-user default that boot creates.
 
 **`bind: address already in use`.** Another process owns `:8080`. Stop it, or
 change `address` in `config/server.toml` and restart.

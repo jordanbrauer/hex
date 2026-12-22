@@ -113,8 +113,6 @@ webapp/
 │   ├── repl.toml
 │   ├── schema.cue
 │   └── server.toml
-├── data/
-│   └── .gitkeep
 ├── database/
 │   ├── migrations.go
 │   └── migrations/
@@ -170,13 +168,14 @@ cd webapp
 go mod tidy
 ```
 
-`go mod tidy` resolves the module graph. The scaffold already created `data/`
-(with a tracked `.gitkeep`) for the SQLite DSN `./data/webapp.db`; the database
-file itself is gitignored. If you delete the directory, boot fails:
-
-```text
-2026/12/08 11:19:21 FATA boot error="bootstrap: provider: boot *provider.Provider: db/provider: open: db: ping: unable to open database file (14)"
-```
+`go mod tidy` resolves the module graph. The SQLite scaffold leaves
+`database.dsn` empty; boot resolves it through `sqlite.DefaultPath("webapp")`
+to the OS per-user state directory (Linux `$XDG_STATE_HOME/webapp/webapp.db`
+or `~/.local/state/webapp/webapp.db`, macOS
+`~/Library/Application Support/webapp/webapp.db`, Windows
+`%LOCALAPPDATA%\webapp\webapp.db`) and creates the directory. There is no
+repo-local `data/` directory. Override the location with `database.dsn` in
+`config/database.toml`; an explicit path's parent directory must already exist.
 
 > [!NOTE]
 > A CLI built from a checkout writes a Go pseudo-version that is not published

@@ -64,6 +64,12 @@ type Provider struct {
 	// pinged. Zero means "no migrations."
 	Migrator Migrator
 
+	// DefaultDSN, when non-nil, resolves the data source name at Boot
+	// when the configured DSN is empty. The value is written back to
+	// the config Store so later readers see the effective DSN. Use it
+	// for per-user paths that are only known at runtime.
+	DefaultDSN func() (string, error)
+
 	// Hooks.
 	BeforeOpen    func(ctx context.Context, cfg hexdb.Config) hexdb.Config
 	AfterOpen     func(ctx context.Context, db *sql.DB) error
@@ -141,6 +147,10 @@ func (p *Provider) Boot(ctx context.Context, app provider.Application) error {
 
 	cfg := p.buildConfig(store)
 
+	if err := p.resolveDefaultDSN(store, &cfg); err != nil {
+		return err
+	}
+
 	if p.BeforeOpen != nil {
 		cfg = p.BeforeOpen(ctx, cfg)
 	}
@@ -193,6 +203,36 @@ func (p *Provider) Shutdown(ctx context.Context, app provider.Application) error
 	p.db = nil
 
 	return err
+}
+
+// resolveDefaultDSN fills an empty DSN from DefaultDSN and records the value
+// back in the config Store so later readers observe the effective path.
+func (p *Provider) resolveDefaultDSN(store *config.Store, cfg *hexdb.Config) error {
+	if cfg.DSN != "" || p.DefaultDSN == nil {
+		return nil
+	}
+
+	dsn, err := p.DefaultDSN()
+	if err != nil {
+		return fmt.Errorf("db/provider: resolve default dsn: %w", err)
+	}
+
+	if dsn == "" {
+		return errors.New("db/provider: default dsn is empty")
+	}
+
+	ns := p.Namespace
+	if ns == "" {
+		ns = "database"
+	}
+
+	if err := store.Set(ns+".dsn", dsn); err != nil {
+		return fmt.Errorf("db/provider: record default dsn: %w", err)
+	}
+
+	cfg.DSN = dsn
+
+	return nil
 }
 
 // buildConfig reads the Namespace-scoped values from the resolved
