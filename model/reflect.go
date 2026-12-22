@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -10,8 +11,27 @@ import (
 
 // reflectSchema walks t once with standard reflect into an immutable
 // ModelSchema. It validates tags, field kinds, relations, naming, and the
-// declarative primary ID so bad models fail at registration.
+// declarative primary ID so bad models fail at registration. The non-generic
+// path is used by ReflectType and SchemaCache; Define[T] uses
+// reflectSchemaGeneric so read handlers retain the model's concrete type.
 func reflectSchema(t reflect.Type, opts definitionOptions) (*ModelSchema, error) {
+	if opts.repositorySet {
+		return nil, errors.New("model: WithRepository requires model.Define[T]; ReflectType cannot type-check Query[T]")
+	}
+
+	return reflectSchemaWith(t, opts, buildDefaultActionsReflect, nil)
+}
+
+func reflectSchemaGeneric[T any](opts definitionOptions) (*ModelSchema, error) {
+	return reflectSchemaWith(reflect.TypeFor[T](), opts, buildDefaultActionsGeneric[T], reflect.TypeFor[Query[T]]())
+}
+
+func reflectSchemaWith(
+	t reflect.Type,
+	opts definitionOptions,
+	buildDefaults func(*ModelSchema, any) []Action,
+	queryType reflect.Type,
+) (*ModelSchema, error) {
 	if err := validateModelType(t); err != nil {
 		return nil, err
 	}
@@ -63,7 +83,7 @@ func reflectSchema(t reflect.Type, opts definitionOptions) (*ModelSchema, error)
 		policy:     opts.policy,
 	}
 
-	actions, err := buildActions(schema, opts)
+	actions, err := buildActions(schema, opts, buildDefaults, queryType)
 	if err != nil {
 		return nil, err
 	}
@@ -189,6 +209,7 @@ func validateSurfaceNames(modelName string, fields []Field) error {
 		{"lua", func(field Field) Surface { return field.Lua }},
 		{"cli", func(field Field) Surface { return field.CLI }},
 		{"db", func(field Field) Surface { return field.DB }},
+		{"query", func(field Field) Surface { return field.Query }},
 	}
 
 	for _, surface := range surfaces {
@@ -343,7 +364,7 @@ func parseStructField(
 			"cannot derive a snake_case field name from %q; use an explicit surface name", structField.Name)
 	}
 
-	httpX, lua, cli, db, err := parseFieldSurfaces(structField.Tag, defaultName)
+	httpX, lua, cli, db, query, err := parseFieldSurfaces(structField.Tag, defaultName)
 	if err != nil {
 		return Field{}, false, fieldError(modelName, label, "%v", err)
 	}
@@ -366,10 +387,16 @@ func parseStructField(
 		Lua:       lua,
 		CLI:       cli,
 		DB:        db,
+		Query:     query,
 	}
 
 	if err := resolveFieldType(owner, &field, parsed); err != nil {
 		return Field{}, false, fieldError(modelName, label, "%v", err)
+	}
+
+	if field.Query.Visible && !field.Persisted {
+		return Field{}, false, fieldError(modelName, label,
+			"query tag requires a persisted field; relations and transient fields cannot be query-allowlisted")
 	}
 
 	if len(rules) > 0 {
@@ -384,28 +411,33 @@ func parseStructField(
 	return field, true, nil
 }
 
-func parseFieldSurfaces(tag reflect.StructTag, defaultName string) (Surface, Surface, Surface, Surface, error) {
+func parseFieldSurfaces(tag reflect.StructTag, defaultName string) (Surface, Surface, Surface, Surface, Surface, error) {
 	httpX, err := parseSurface(tag, "httpx", defaultName)
 	if err != nil {
-		return Surface{}, Surface{}, Surface{}, Surface{}, err
+		return Surface{}, Surface{}, Surface{}, Surface{}, Surface{}, err
 	}
 
 	lua, err := parseSurface(tag, "lua", defaultName)
 	if err != nil {
-		return Surface{}, Surface{}, Surface{}, Surface{}, err
+		return Surface{}, Surface{}, Surface{}, Surface{}, Surface{}, err
 	}
 
 	cli, err := parseSurface(tag, "cli", defaultName)
 	if err != nil {
-		return Surface{}, Surface{}, Surface{}, Surface{}, err
+		return Surface{}, Surface{}, Surface{}, Surface{}, Surface{}, err
 	}
 
 	db, err := parseSurface(tag, "db", defaultName)
 	if err != nil {
-		return Surface{}, Surface{}, Surface{}, Surface{}, err
+		return Surface{}, Surface{}, Surface{}, Surface{}, Surface{}, err
 	}
 
-	return httpX, lua, cli, db, nil
+	query, err := parseQuerySurface(tag)
+	if err != nil {
+		return Surface{}, Surface{}, Surface{}, Surface{}, Surface{}, err
+	}
+
+	return httpX, lua, cli, db, query, nil
 }
 
 func resolveFieldType(owner reflect.Type, field *Field, parsed modelTag) error {
@@ -433,7 +465,7 @@ func resolveFieldType(owner reflect.Type, field *Field, parsed modelTag) error {
 // validateEmbeddedTags rejects tags on a flattened embedded struct that would
 // otherwise be silently ignored; tags belong on the promoted fields.
 func validateEmbeddedTags(tag reflect.StructTag) error {
-	for _, key := range []string{"httpx", "lua", "cli", "db", "validate"} {
+	for _, key := range []string{"httpx", "lua", "cli", "db", "query", "validate"} {
 		if raw, ok := tag.Lookup(key); ok && strings.TrimSpace(raw) != "" {
 			return fmt.Errorf("embedded struct is flattened and cannot carry a %s tag", key)
 		}

@@ -45,7 +45,7 @@ func (a *Adapter) handler(plan routePlan) echo.HandlerFunc {
 func (a *Adapter) bindRequest(c *echo.Context, plan routePlan) (any, error) {
 	switch plan.action.Kind {
 	case model.ActionKindIndex:
-		return bindListQuery(c)
+		return bindIndexParams(c)
 	case model.ActionKindShow, model.ActionKindDestroy:
 		return bindPrimary(c, plan)
 	case model.ActionKindStore:
@@ -59,26 +59,26 @@ func (a *Adapter) bindRequest(c *echo.Context, plan routePlan) (any, error) {
 	}
 }
 
-func bindListQuery(c *echo.Context) (model.ListQuery, error) {
+func bindIndexParams(c *echo.Context) (map[string]any, error) {
 	query := c.QueryParams()
-	var out model.ListQuery
+	out := make(map[string]any)
 
 	if values, ok := query["limit"]; ok && len(values) > 0 {
 		limit, err := strconv.Atoi(values[0])
 		if err != nil {
-			return out, newBindError("query parameter %q: %v", "limit", err)
+			return nil, newBindError("query parameter %q: %v", "limit", err)
 		}
 
-		out.Limit = limit
+		out["limit"] = limit
 	}
 
 	if values, ok := query["offset"]; ok && len(values) > 0 {
 		offset, err := strconv.Atoi(values[0])
 		if err != nil {
-			return out, newBindError("query parameter %q: %v", "offset", err)
+			return nil, newBindError("query parameter %q: %v", "offset", err)
 		}
 
-		out.Offset = offset
+		out["offset"] = offset
 	}
 
 	return out, nil

@@ -99,10 +99,8 @@ func (t *sqlTransaction) Rollback(context.Context) error {
 	return err
 }
 
-// List returns widget rows.
-func (r *WidgetRepository) List(ctx context.Context, query model.ListQuery) ([]widget.Widget, error) {
-	_ = query
-
+// list returns widget rows.
+func (r *WidgetRepository) list(ctx context.Context) ([]widget.Widget, error) {
 	conn, err := r.conn(ctx)
 	if err != nil {
 		return nil, err
@@ -133,8 +131,8 @@ func (r *WidgetRepository) List(ctx context.Context, query model.ListQuery) ([]w
 	return out, nil
 }
 
-// Get returns the Widget with id, or widget.ErrNotFound.
-func (r *WidgetRepository) Get(ctx context.Context, id string) (widget.Widget, error) {
+// find returns the Widget with id, or widget.ErrNotFound.
+func (r *WidgetRepository) find(ctx context.Context, id string) (widget.Widget, error) {
 	conn, err := r.conn(ctx)
 	if err != nil {
 		return widget.Widget{}, err
@@ -188,7 +186,7 @@ func (r *WidgetRepository) Update(ctx context.Context, id string, input widget.W
 		return widget.Widget{}, widget.ErrNotFound
 	}
 
-	return r.Get(ctx, id)
+	return r.find(ctx, id)
 }
 
 // Delete removes the Widget with id.

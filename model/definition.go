@@ -58,6 +58,7 @@ type Definition struct {
 	typ   reflect.Type
 	opts  definitionOptions
 	state *definitionState
+	build func(definitionOptions) (*ModelSchema, error)
 }
 
 type definitionState struct {
@@ -73,6 +74,7 @@ func Define[T any](opts ...Option) Definition {
 	d := Definition{
 		typ:   reflect.TypeFor[T](),
 		state: &definitionState{},
+		build: reflectSchemaGeneric[T],
 	}
 
 	for _, opt := range opts {
@@ -110,7 +112,13 @@ func (d Definition) Schema() (*ModelSchema, error) {
 	}
 
 	d.state.once.Do(func() {
-		d.state.schema, d.state.err = reflectSchema(d.typ, d.opts)
+		build := d.build
+		if build == nil {
+			d.state.schema, d.state.err = reflectSchema(d.typ, d.opts)
+			return
+		}
+
+		d.state.schema, d.state.err = build(d.opts)
 	})
 
 	return d.state.schema, d.state.err
@@ -128,7 +136,7 @@ func (d Definition) schemaWithCache(cache *SchemaCache) (*ModelSchema, error) {
 		return nil, errors.New("model: zero Definition; construct one with model.Define[T]()")
 	}
 
-	return cache.Schema(d.typ)
+	return cache.schemaWith(d.typ, d.Schema)
 }
 
 // ReflectType builds a ModelSchema directly from a struct type and optional

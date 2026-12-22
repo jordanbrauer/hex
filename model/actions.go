@@ -167,8 +167,13 @@ func WithoutDefaultActions() Option {
 // WithoutCRUD is an alias for WithoutDefaultActions.
 func WithoutCRUD() Option { return WithoutDefaultActions() }
 
-func buildActions(schema *ModelSchema, opts definitionOptions) ([]Action, error) {
-	defaults := buildDefaultActions(schema, opts.repository)
+func buildActions(
+	schema *ModelSchema,
+	opts definitionOptions,
+	buildDefaults func(*ModelSchema, any) []Action,
+	queryType reflect.Type,
+) ([]Action, error) {
+	defaults := buildDefaults(schema, opts.repository)
 	actions, order, declared := initialActionSet(defaults, opts.withoutDefaults)
 
 	if err := applyCustomActions(schema, opts.actionSpecs, actions, &order, declared); err != nil {
@@ -186,7 +191,7 @@ func buildActions(schema *ModelSchema, opts definitionOptions) ([]Action, error)
 	}
 
 	resolved := filterActions(order, actions, onlySet, opts.onlyActionsSet, disabledSet)
-	if err := checkAttachedRepository(schema, opts, resolved); err != nil {
+	if err := checkAttachedRepository(schema, opts, resolved, queryType); err != nil {
 		return nil, err
 	}
 
@@ -288,7 +293,12 @@ func filterActions(
 	return resolved
 }
 
-func checkAttachedRepository(schema *ModelSchema, opts definitionOptions, actions []Action) error {
+func checkAttachedRepository(
+	schema *ModelSchema,
+	opts definitionOptions,
+	actions []Action,
+	queryType reflect.Type,
+) error {
 	if !opts.repositorySet {
 		return nil
 	}
@@ -297,10 +307,47 @@ func checkAttachedRepository(schema *ModelSchema, opts definitionOptions, action
 		return fmt.Errorf("model %s: repository port is nil", schema.name)
 	}
 
-	return checkRepositoryCapabilities(schema, opts.repository, actions)
+	return checkRepositoryCapabilities(schema, opts.repository, actions, queryType)
 }
 
-func buildDefaultActions(schema *ModelSchema, repo any) []Action {
+func buildDefaultActionsGeneric[T any](schema *ModelSchema, repo any) []Action {
+	return buildDefaultActionsWith(
+		schema,
+		func(ctx context.Context, kind ActionKind, input any) (any, error) {
+			switch kind {
+			case ActionKindIndex:
+				return invokeIndexGeneric[T](ctx, schema, repo, input)
+			case ActionKindShow:
+				return invokeShowGeneric[T](ctx, schema, repo, input)
+			default:
+				return invokeDefaultAction(ctx, schema, repo, kind, input)
+			}
+		},
+		reflect.TypeFor[Page[T]](),
+	)
+}
+
+func buildDefaultActionsReflect(schema *ModelSchema, repo any) []Action {
+	return buildDefaultActionsWith(
+		schema,
+		func(ctx context.Context, kind ActionKind, input any) (any, error) {
+			switch kind {
+			case ActionKindIndex, ActionKindShow:
+				return nil, errors.Newf(errors.CodeUnavailable,
+					"model %s action %s requires model.Define[T]", schema.Name(), kind)
+			default:
+				return invokeDefaultAction(ctx, schema, repo, kind, input)
+			}
+		},
+		pageOutputType(schema.typ),
+	)
+}
+
+func buildDefaultActionsWith(
+	schema *ModelSchema,
+	invoke func(ctx context.Context, kind ActionKind, input any) (any, error),
+	indexOutputType reflect.Type,
+) []Action {
 	primary, ok := schema.Primary()
 	if !ok {
 		primary = Field{Type: reflect.TypeFor[string]()}
@@ -308,11 +355,10 @@ func buildDefaultActions(schema *ModelSchema, repo any) []Action {
 
 	primaryType := primary.Type
 	modelType := schema.typ
-	listType := reflect.SliceOf(modelType)
 
 	makeHandler := func(kind ActionKind) func(context.Context, any) (any, error) {
 		return func(ctx context.Context, input any) (any, error) {
-			return invokeDefaultAction(ctx, schema, repo, kind, input)
+			return invoke(ctx, kind, input)
 		}
 	}
 
@@ -321,15 +367,15 @@ func buildDefaultActions(schema *ModelSchema, repo any) []Action {
 			Name:          ActionIndex,
 			Kind:          ActionKindIndex,
 			Transactional: false,
-			InputType:     reflect.TypeFor[ListQuery](),
-			OutputType:    listType,
+			InputType:     reflect.TypeFor[indexInput](),
+			OutputType:    indexOutputType,
 			handler:       makeHandler(ActionKindIndex),
 		},
 		{
 			Name:          ActionShow,
 			Kind:          ActionKindShow,
 			Transactional: false,
-			InputType:     primaryType,
+			InputType:     showInputType(schema),
 			OutputType:    modelType,
 			handler:       makeHandler(ActionKindShow),
 		},
@@ -365,6 +411,10 @@ func buildDefaultActions(schema *ModelSchema, repo any) []Action {
 func buildCustomAction(schema *ModelSchema, spec customActionSpec) (Action, error) {
 	if spec.inputType == nil || spec.outputType == nil {
 		return Action{}, fmt.Errorf("input and output types are required")
+	}
+
+	if err := rejectQueryType("output", spec.outputType); err != nil {
+		return Action{}, err
 	}
 
 	validation, err := newCustomInputValidation(schema, spec.inputType)
@@ -404,15 +454,6 @@ func invokeDefaultAction(ctx context.Context, schema *ModelSchema, repo any, kin
 	}
 
 	switch kind {
-	case ActionKindIndex:
-		query, ok := input.(ListQuery)
-		if !ok {
-			return nil, errors.Newf(errors.CodeInvalidArgument, "index input has type %T, want model.ListQuery", input)
-		}
-
-		return callRepository(ctx, repo, "List", query)
-	case ActionKindShow:
-		return callRepository(ctx, repo, "Get", input)
 	case ActionKindStore:
 		return callRepository(ctx, repo, "Create", input)
 	case ActionKindUpdate:
@@ -622,7 +663,12 @@ func validateRepositoryCapability(
 // checkRepositoryCapabilities verifies that an attached domain repository port
 // implements the capability required by every enabled default action. Missing
 // capabilities fail registration instead of silently dropping actions.
-func checkRepositoryCapabilities(schema *ModelSchema, repo any, actions []Action) error {
+func checkRepositoryCapabilities(
+	schema *ModelSchema,
+	repo any,
+	actions []Action,
+	queryType reflect.Type,
+) error {
 	repoType := reflect.TypeOf(repo)
 	primary, ok := schema.Primary()
 	if !ok {
@@ -638,7 +684,11 @@ func checkRepositoryCapabilities(schema *ModelSchema, repo any, actions []Action
 	checked := make(map[string]bool)
 
 	for _, action := range actions {
-		if action.Kind == ActionKindCustom || checked[string(action.Kind)] {
+		if action.Kind == ActionKindCustom {
+			continue
+		}
+
+		if checked[string(action.Kind)] {
 			continue
 		}
 
@@ -651,14 +701,11 @@ func checkRepositoryCapabilities(schema *ModelSchema, repo any, actions []Action
 		)
 
 		switch action.Kind {
-		case ActionKindIndex:
-			method = "List"
-			inputs = []reflect.Type{contextType, reflect.TypeFor[ListQuery]()}
-			outputs = []reflect.Type{reflect.SliceOf(modelType), errorType}
-		case ActionKindShow:
-			method = "Get"
-			inputs = []reflect.Type{contextType, primaryType}
-			outputs = []reflect.Type{modelType, errorType}
+		case ActionKindIndex, ActionKindShow:
+			if err := validateQueryCapability(repoType, queryType); err != nil {
+				problems = append(problems, fmt.Sprintf("action %q requires repository Query: %v", action.Name, err))
+			}
+			continue
 		case ActionKindStore:
 			method = "Create"
 			inputs = []reflect.Type{contextType, modelType}
@@ -686,6 +733,19 @@ func checkRepositoryCapabilities(schema *ModelSchema, repo any, actions []Action
 	}
 
 	return nil
+}
+
+func validateQueryCapability(repoType, queryType reflect.Type) error {
+	if queryType == nil {
+		return fmt.Errorf("model.Query[T] capability type is required")
+	}
+
+	return validateRepositoryCapability(
+		repoType,
+		"Query",
+		[]reflect.Type{reflect.TypeFor[context.Context]()},
+		[]reflect.Type{queryType},
+	)
 }
 
 func isNilRepository(repo any) bool {

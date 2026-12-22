@@ -497,10 +497,7 @@ func (a *Adapter) buildOperation(builder *openapi.Builder, plan routePlan) (*ope
 				Schema:      builder.SchemaForRules(reflect.TypeFor[int](), nil),
 			},
 		)
-		operation.Responses["200"] = jsonResponse("OK", &openapi.Schema{
-			Type:  "array",
-			Items: builder.SchemaForModel(plan.model),
-		})
+		operation.Responses["200"] = jsonResponse("OK", pageResponseSchema(builder, plan.model))
 	case model.ActionKindShow:
 		operation.Parameters = append(operation.Parameters, modelPathParameter(builder, plan))
 		operation.Responses["200"] = jsonResponse("OK", builder.SchemaForModel(plan.model))
@@ -556,6 +553,23 @@ func addCustomOperation(builder *openapi.Builder, operation *openapi.Operation, 
 	operation.Responses["200"] = jsonResponse("OK", builder.SchemaForCustomOutput(plan.action.OutputType))
 
 	return nil
+}
+
+func pageResponseSchema(builder *openapi.Builder, schema *model.ModelSchema) *openapi.Schema {
+	intSchema := func() *openapi.Schema {
+		return &openapi.Schema{Type: "integer", Format: "int32"}
+	}
+
+	return &openapi.Schema{
+		Type: "object",
+		Properties: map[string]*openapi.Schema{
+			"items":  {Type: "array", Items: builder.SchemaForModel(schema)},
+			"total":  intSchema(),
+			"limit":  intSchema(),
+			"offset": intSchema(),
+		},
+		Required: []string{"items", "total", "limit", "offset"},
+	}
 }
 
 func modelPathParameter(builder *openapi.Builder, plan routePlan) openapi.Parameter {

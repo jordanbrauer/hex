@@ -95,7 +95,14 @@ func (r *lifecycleRepo) Begin(ctx context.Context) (context.Context, model.Trans
 	return ctx, tx, nil
 }
 
-func (r *lifecycleRepo) List(ctx context.Context, _ model.ListQuery) ([]Record, error) {
+func (r *lifecycleRepo) Query(ctx context.Context) model.Query[Record] {
+	return newDelegatingQuery(ctx, r.List, func(ctx context.Context, id any) (Record, error) {
+		text, _ := id.(string)
+		return r.Get(ctx, text)
+	})
+}
+
+func (r *lifecycleRepo) List(ctx context.Context, _ fixtureListQuery) ([]Record, error) {
 	if err := r.recordMethod(ctx, "list", "list"); err != nil {
 		return nil, err
 	}
@@ -280,7 +287,7 @@ func TestLifecycle_hookOrderMatchesFixture(t *testing.T) {
 		{name: "update", key: "update", action: model.ActionUpdate, input: Record{ID: "r1", Name: "Updated"}, seed: true, wantTx: true, repoCall: "update", wantSeen: true},
 		{name: "destroy", key: "destroy", action: model.ActionDestroy, input: "r1", seed: true, wantTx: true, repoCall: "delete", wantSeen: true},
 		{name: "custom", key: "custom", action: "publish", input: PublishInput{ID: "r1", Channel: "email"}, wantTx: true},
-		{name: "index", key: "index", action: model.ActionIndex, input: model.ListQuery{}, repoCall: "list", wantSeen: false},
+		{name: "index", key: "index", action: model.ActionIndex, input: map[string]any{}, repoCall: "list", wantSeen: false},
 		{name: "show", key: "show", action: model.ActionShow, input: "r1", seed: true, repoCall: "get", wantSeen: false},
 	}
 

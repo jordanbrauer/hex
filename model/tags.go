@@ -178,6 +178,22 @@ func parseSurface(tag reflect.StructTag, key, defaultName string) (Surface, erro
 	return Surface{Name: raw, Visible: true}, nil
 }
 
+// parseQuerySurface resolves the default-deny query tag. A missing or empty
+// tag, or "-", hides the field from query allowlisting; any other value must
+// be a valid surface name.
+func parseQuerySurface(tag reflect.StructTag) (Surface, error) {
+	raw, ok := tag.Lookup("query")
+	if !ok || raw == "" || raw == "-" {
+		return Surface{Visible: false}, nil
+	}
+
+	if !validSurfaceName(raw) {
+		return Surface{}, fmt.Errorf("invalid query tag %q: expected a name or '-'", raw)
+	}
+
+	return Surface{Name: raw, Visible: true}, nil
+}
+
 // validSurfaceName accepts non-empty surface identifiers without whitespace,
 // commas, or '=', and rejects a leading '-'. Names may use snake_case,
 // kebab-case, or simple custom tokens; relation keys are stricter.

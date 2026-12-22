@@ -2,26 +2,6 @@ package model
 
 import "context"
 
-// ListQuery is the transport-neutral input for the default index action. The
-// first slice keeps it intentionally small; filtering/pagination DSLs remain
-// adapter or future work.
-type ListQuery struct {
-	Limit  int
-	Offset int
-}
-
-// Lister is the read-list capability of a model repository port. The model
-// package defines the capability contract structurally; domain packages remain
-// free to declare their own port interface with matching methods.
-type Lister[T any] interface {
-	List(ctx context.Context, query ListQuery) ([]T, error)
-}
-
-// Getter is the single-record read capability of a model repository port.
-type Getter[T any, ID any] interface {
-	Get(ctx context.Context, id ID) (T, error)
-}
-
 // Creator is the create capability of a model repository port.
 type Creator[T any] interface {
 	Create(ctx context.Context, input T) (T, error)
@@ -39,19 +19,21 @@ type Deleter[ID any] interface {
 
 // CRUDRepository combines the default CRUD repository capabilities. Domain
 // packages can declare their own port by embedding these capabilities or by
-// writing matching method signatures directly.
+// writing matching method signatures directly. Reads use the Query(ctx)
+// model.Query[T] builder and returns Page[T]/T rather than the legacy List/Get
+// signatures.
 type CRUDRepository[T any, ID any] interface {
-	Lister[T]
-	Getter[T, ID]
+	Querier[T]
 	Creator[T]
 	Updater[T, ID]
 	Deleter[ID]
 }
 
 // WithRepository attaches a domain repository port implementation to the model
-// definition. At registration the enabled default actions are checked against
-// the port's capabilities and missing capabilities fail fast. The model package
-// never imports persistence adapters; the domain owns the port.
+// definition. It requires Define[T]; ReflectType rejects it because it cannot
+// type-check Query[T]. At registration the enabled default actions are checked
+// against the port's capabilities and missing capabilities fail fast. The
+// model package never imports persistence adapters; the domain owns the port.
 func WithRepository(repo any) Option {
 	return func(opts *definitionOptions) {
 		opts.repository = repo

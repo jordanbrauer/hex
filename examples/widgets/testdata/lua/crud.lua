@@ -15,8 +15,9 @@ assert(stored.secret == nil, "secret leaked")
 assert(stored.created_at ~= nil and stored.created_at ~= "", "created_at missing")
 assert(stored.updated_at ~= nil and stored.updated_at ~= "", "updated_at missing")
 
-local listed, indexErr = widgets.index({limit = 10, offset = 0})
+local page, indexErr = widgets.index({limit = 10, offset = 0})
 assert(indexErr == nil, tostring(indexErr))
+local listed = page.items
 assert(#listed == 1, "index count=" .. tostring(#listed))
 assert(listed[1].id == "w1", "index id=" .. tostring(listed[1].id))
 

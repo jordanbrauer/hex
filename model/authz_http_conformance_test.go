@@ -60,7 +60,14 @@ func newOwnedWidgetRepo() *ownedWidgetRepo {
 	return &ownedWidgetRepo{records: make(map[string]OwnedWidget)}
 }
 
-func (r *ownedWidgetRepo) List(_ context.Context, _ model.ListQuery) ([]OwnedWidget, error) {
+func (r *ownedWidgetRepo) Query(ctx context.Context) model.Query[OwnedWidget] {
+	return newDelegatingQuery(ctx, r.List, func(ctx context.Context, id any) (OwnedWidget, error) {
+		text, _ := id.(string)
+		return r.Get(ctx, text)
+	})
+}
+
+func (r *ownedWidgetRepo) List(_ context.Context, _ fixtureListQuery) ([]OwnedWidget, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 

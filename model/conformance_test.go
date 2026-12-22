@@ -97,7 +97,14 @@ func (r *conformanceRepo) lastCreated() ConformanceWidget {
 	return r.lastCreate
 }
 
-func (r *conformanceRepo) List(_ context.Context, _ model.ListQuery) ([]ConformanceWidget, error) {
+func (r *conformanceRepo) Query(ctx context.Context) model.Query[ConformanceWidget] {
+	return newDelegatingQuery(ctx, r.List, func(ctx context.Context, id any) (ConformanceWidget, error) {
+		text, _ := id.(string)
+		return r.Get(ctx, text)
+	})
+}
+
+func (r *conformanceRepo) List(_ context.Context, _ fixtureListQuery) ([]ConformanceWidget, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 

@@ -13,8 +13,7 @@ var ErrNotFound = hexerrors.New(hexerrors.CodeNotFound, "widget not found")
 // Repository is the persistence port for Widget models. Infrastructure
 // adapters implement it; the domain package never imports them.
 type Repository interface {
-	List(ctx context.Context, query model.ListQuery) ([]Widget, error)
-	Get(ctx context.Context, id string) (Widget, error)
+	Query(ctx context.Context) model.Query[Widget]
 	Create(ctx context.Context, input Widget) (Widget, error)
 	Update(ctx context.Context, id string, input Widget) (Widget, error)
 	Delete(ctx context.Context, id string) error

@@ -37,7 +37,7 @@ func PublishAction(repo Repository, now func() time.Time) model.Option {
 			published := make([]string, 0, len(input.WidgetIds))
 
 			for _, id := range input.WidgetIds {
-				widget, err := repo.Get(ctx, id)
+				widget, err := repo.Query(ctx).WhereEq("id", id).First()
 				if err != nil {
 					return PublishOutput{}, err
 				}

@@ -172,11 +172,29 @@ func coerceInput(schema *ModelSchema, action Action, input any) (any, error) {
 			"action %q has no input type", action.Name)
 	}
 
-	if input == nil {
-		if action.Kind == ActionKindIndex && target == reflect.TypeFor[ListQuery]() {
-			return ListQuery{}, nil
+	if action.Kind == ActionKindIndex {
+		if input == nil {
+			return indexInput{}, nil
 		}
 
+		coerced, err := coerceIndexInput(input)
+		if err != nil {
+			return nil, errors.Newf(errors.CodeInvalidArgument, "action %q: %v", action.Name, err)
+		}
+
+		return coerced, nil
+	}
+
+	if action.Kind == ActionKindShow {
+		value, err := coerceShowInput(schema, target, input)
+		if err != nil {
+			return nil, err
+		}
+
+		return value.Interface(), nil
+	}
+
+	if input == nil {
 		if target.Kind() == reflect.Struct && target.NumField() == 0 {
 			return reflect.Zero(target).Interface(), nil
 		}

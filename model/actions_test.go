@@ -40,7 +40,7 @@ type PublishOutput struct {
 // recordRepo is a full in-memory repository port implementation.
 type recordRepo struct {
 	records    map[string]Record
-	listQuery  model.ListQuery
+	listQuery  fixtureListQuery
 	calls      map[string]int
 	methodErrs map[string]error
 }
@@ -73,7 +73,14 @@ func (r *recordRepo) recordCall(method string) error {
 	return r.methodErrs[method]
 }
 
-func (r *recordRepo) List(_ context.Context, query model.ListQuery) ([]Record, error) {
+func (r *recordRepo) Query(ctx context.Context) model.Query[Record] {
+	return newDelegatingQuery(ctx, r.List, func(ctx context.Context, id any) (Record, error) {
+		text, _ := id.(string)
+		return r.Get(ctx, text)
+	})
+}
+
+func (r *recordRepo) List(_ context.Context, query fixtureListQuery) ([]Record, error) {
 	r.listQuery = query
 	if err := r.recordCall("List"); err != nil {
 		return nil, err
@@ -148,19 +155,15 @@ func (r *recordRepo) Delete(_ context.Context, id string) error {
 // listOnlyRepo implements only List.
 type listOnlyRepo struct{}
 
-func (*listOnlyRepo) List(context.Context, model.ListQuery) ([]Record, error) {
+func (*listOnlyRepo) List(context.Context, fixtureListQuery) ([]Record, error) {
 	return nil, nil
 }
 
-// listGetRepo implements only List and Get.
+// listGetRepo implements only the Query read capability.
 type listGetRepo struct{}
 
-func (*listGetRepo) List(context.Context, model.ListQuery) ([]Record, error) {
-	return nil, nil
-}
-
-func (*listGetRepo) Get(context.Context, string) (Record, error) {
-	return Record{}, nil
+func (*listGetRepo) Query(ctx context.Context) model.Query[Record] {
+	return newDelegatingQuery[Record](ctx, nil, nil)
 }
 
 // crudWithoutCreateRepo implements every default capability except Create.
@@ -168,8 +171,8 @@ type crudWithoutCreateRepo struct {
 	inner *recordRepo
 }
 
-func (r *crudWithoutCreateRepo) List(ctx context.Context, query model.ListQuery) ([]Record, error) {
-	return r.inner.List(ctx, query)
+func (r *crudWithoutCreateRepo) Query(ctx context.Context) model.Query[Record] {
+	return r.inner.Query(ctx)
 }
 
 func (r *crudWithoutCreateRepo) Get(ctx context.Context, id string) (Record, error) {
@@ -184,11 +187,11 @@ func (r *crudWithoutCreateRepo) Delete(ctx context.Context, id string) error {
 	return r.inner.Delete(ctx, id)
 }
 
-// wrongSignatureRepo implements List with the wrong return type.
+// wrongSignatureRepo implements Query with the wrong return type.
 type wrongSignatureRepo struct{}
 
-func (*wrongSignatureRepo) List(context.Context, model.ListQuery) (Record, error) {
-	return Record{}, nil
+func (*wrongSignatureRepo) Query(context.Context) string {
+	return ""
 }
 
 func TestDefine_registersDefaultActionsFromFixture(t *testing.T) {
@@ -561,7 +564,8 @@ func TestRepositoryCapabilities_missingCapabilitiesNameModelActionMethod(t *test
 
 	message := err.Error()
 	for _, want := range []string{
-		"Record", "repository", "action \"show\" requires repository Get",
+		"Record", "repository", "action \"index\" requires repository Query",
+		"action \"show\" requires repository Query",
 		"action \"store\" requires repository Create",
 		"action \"update\" requires repository Update",
 		"action \"destroy\" requires repository Delete",
@@ -574,7 +578,7 @@ func TestRepositoryCapabilities_missingCapabilitiesNameModelActionMethod(t *test
 
 func TestRepositoryCapabilities_disabledActionsDropRequirements(t *testing.T) {
 	if _, err := model.NewCatalog(model.Define[Record](
-		model.WithRepository(&listOnlyRepo{}),
+		model.WithRepository(&listGetRepo{}),
 		model.OnlyActions("index"),
 	)); err != nil {
 		t.Fatalf("NewCatalog with only index: %v", err)
@@ -617,8 +621,8 @@ func TestRepositoryCapabilities_wrongSignatureFailsFast(t *testing.T) {
 		model.WithRepository(&wrongSignatureRepo{}),
 		model.OnlyActions("index"),
 	))
-	if err == nil || !strings.Contains(err.Error(), "List") {
-		t.Fatalf("error = %v, want List signature failure", err)
+	if err == nil || !strings.Contains(err.Error(), "Query") {
+		t.Fatalf("error = %v, want Query signature failure", err)
 	}
 }
 

@@ -57,7 +57,7 @@ func outputMap(t *testing.T, stdout string) map[string]any {
 }
 
 func TestAdapter_dispatchesModelActionsThroughCLI(t *testing.T) {
-	t.Run("index flags bind ListQuery and project CLI surface", testCLIIndex)
+	t.Run("index flags bind primitive params and project CLI surface", testCLIIndex)
 	t.Run("show positional argument and JSON projection", testCLIShow)
 	t.Run("store flags bind typed model input", testCLIStore)
 	t.Run("update uses primary argument and flags", testCLIUpdate)
@@ -77,7 +77,7 @@ func testCLIIndex(t *testing.T) {
 		t.Fatalf("index: %v", err)
 	}
 
-	if repo.listQuery != (model.ListQuery{Limit: 2, Offset: 1}) {
+	if repo.listQuery != (fixtureListQuery{Limit: 2, Offset: 1}) {
 		t.Errorf("list query = %+v, want limit=2 offset=1", repo.listQuery)
 	}
 
@@ -481,7 +481,8 @@ func testCLIPolicyDenial(t *testing.T) {
 		t.Errorf("policy request = %+v, want Widget/show/show kind", seen)
 	}
 
-	if seen.Input != "w1" {
+	policyValue := reflect.ValueOf(seen.Input)
+	if policyValue.Kind() != reflect.Struct || policyValue.NumField() == 0 || policyValue.Field(0).String() != "w1" {
 		t.Errorf("policy input = %#v, want coerced primary id w1", seen.Input)
 	}
 

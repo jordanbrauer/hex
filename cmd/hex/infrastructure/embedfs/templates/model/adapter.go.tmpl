@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/doug-martin/goqu/v9"
 	// Register goqu's SQLite and Postgres query dialects.
@@ -36,9 +37,179 @@ func (r *{{.Name}}Repository) selectQuery() *goqu.SelectDataset {
 	return r.qb.From("{{.Table}}").Select({{.ColumnList}})
 }
 
-// List returns {{.Package}} rows.
-func (r *{{.Name}}Repository) List(ctx context.Context, query model.ListQuery) ([]{{.AdapterQualifier}}.{{.Name}}, error) {
-	_ = query
+// Query returns a fresh {{.Name}} read builder bound to ctx. This interim shim
+// supports only unfiltered reads and primary-key lookups; TASK-265.5 replaces
+// it with modelsql delegation.
+func (r *{{.Name}}Repository) Query(ctx context.Context) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	return &{{.Name}}Query{repo: r, ctx: ctx}
+}
+
+type {{.Name}}Query struct {
+	repo         *{{.Name}}Repository
+	ctx          context.Context
+	primaryValue any
+	hasPrimary   bool
+	err          error
+}
+
+func (q *{{.Name}}Query) fail(format string, args ...any) {
+	if q.err == nil {
+		q.err = fmt.Errorf("{{.Package}} query shim: "+format, args...)
+	}
+}
+
+func (q *{{.Name}}Query) WhereEq(column string, value any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	if q.err != nil {
+		return q
+	}
+	if column != "{{range .Persisted}}{{if .Primary}}{{.Name}}{{end}}{{end}}" {
+		q.fail("unsupported filter on column %q", column)
+		return q
+	}
+	if q.hasPrimary {
+		q.fail("multiple primary-key filters are unsupported")
+		return q
+	}
+	q.hasPrimary = true
+	q.primaryValue = value
+	return q
+}
+
+func (q *{{.Name}}Query) WhereNe(column string, _ any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported filter on column %q", column)
+	return q
+}
+
+func (q *{{.Name}}Query) WhereGt(column string, _ any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported filter on column %q", column)
+	return q
+}
+
+func (q *{{.Name}}Query) WhereGe(column string, _ any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported filter on column %q", column)
+	return q
+}
+
+func (q *{{.Name}}Query) WhereLt(column string, _ any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported filter on column %q", column)
+	return q
+}
+
+func (q *{{.Name}}Query) WhereLe(column string, _ any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported filter on column %q", column)
+	return q
+}
+
+func (q *{{.Name}}Query) WhereIn(column string, _ ...any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported filter on column %q", column)
+	return q
+}
+
+func (q *{{.Name}}Query) WhereNotNull(column string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported filter on column %q", column)
+	return q
+}
+
+func (q *{{.Name}}Query) WhereNull(column string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported filter on column %q", column)
+	return q
+}
+
+func (q *{{.Name}}Query) OrderBy(column string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported sort on column %q", column)
+	return q
+}
+
+func (q *{{.Name}}Query) OrderByDesc(column string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported sort on column %q", column)
+	return q
+}
+
+func (q *{{.Name}}Query) Latest(_ ...string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported sort operation")
+	return q
+}
+
+func (q *{{.Name}}Query) With(_ ...string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported include operation")
+	return q
+}
+
+func (q *{{.Name}}Query) Limit(_ int) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported limit operation")
+	return q
+}
+
+func (q *{{.Name}}Query) Offset(_ int) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
+	q.fail("unsupported offset operation")
+	return q
+}
+
+func (q *{{.Name}}Query) Get() ([]{{.AdapterQualifier}}.{{.Name}}, error) {
+	if q.err != nil {
+		return nil, q.err
+	}
+	if q.hasPrimary {
+		q.fail("filtered Get is unsupported; use First for a primary-key lookup")
+		return nil, q.err
+	}
+	return q.repo.list(q.ctx)
+}
+
+func (q *{{.Name}}Query) First() ({{.AdapterQualifier}}.{{.Name}}, error) {
+	if q.err != nil {
+		return {{.AdapterQualifier}}.{{.Name}}{}, q.err
+	}
+	if !q.hasPrimary {
+		q.fail("First requires a primary-key WhereEq filter")
+		return {{.AdapterQualifier}}.{{.Name}}{}, q.err
+	}
+	id, ok := q.primaryValue.(string)
+	if !ok {
+		q.fail("primary-key value must be string, got %T", q.primaryValue)
+		return {{.AdapterQualifier}}.{{.Name}}{}, q.err
+	}
+	return q.repo.find(q.ctx, id)
+}
+
+func (q *{{.Name}}Query) Paginate(limit, offset int) (model.Page[{{.AdapterQualifier}}.{{.Name}}], error) {
+	if q.err != nil {
+		return model.Page[{{.AdapterQualifier}}.{{.Name}}]{}, q.err
+	}
+	if q.hasPrimary {
+		q.fail("filtered Paginate is unsupported")
+		return model.Page[{{.AdapterQualifier}}.{{.Name}}]{}, q.err
+	}
+	items, err := q.repo.list(q.ctx)
+	if err != nil {
+		return model.Page[{{.AdapterQualifier}}.{{.Name}}]{}, err
+	}
+	total := len(items)
+	limit, offset = model.NormalizePage(limit, offset)
+	if offset > len(items) {
+		items = nil
+	} else if offset > 0 {
+		items = items[offset:]
+	}
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	return model.Page[{{.AdapterQualifier}}.{{.Name}}]{Items: items, Total: total, Limit: limit, Offset: offset}, nil
+}
+
+func (q *{{.Name}}Query) Count() (int, error) {
+	if q.err != nil {
+		return 0, q.err
+	}
+	if q.hasPrimary {
+		q.fail("filtered Count is unsupported")
+		return 0, q.err
+	}
+	items, err := q.repo.list(q.ctx)
+	return len(items), err
+}
+
+func (r *{{.Name}}Repository) list(ctx context.Context) ([]{{.AdapterQualifier}}.{{.Name}}, error) {
 	sqlText, args, err := r.selectQuery().Prepared(true).ToSQL()
 	if err != nil {
 		return nil, err
@@ -63,8 +234,7 @@ func (r *{{.Name}}Repository) List(ctx context.Context, query model.ListQuery) (
 	return out, nil
 }
 
-// Get returns the {{.Name}} with id, or {{.AdapterQualifier}}.ErrNotFound.
-func (r *{{.Name}}Repository) Get(ctx context.Context, id string) ({{.AdapterQualifier}}.{{.Name}}, error) {
+func (r *{{.Name}}Repository) find(ctx context.Context, id string) ({{.AdapterQualifier}}.{{.Name}}, error) {
 	sqlText, args, err := r.selectQuery().Where(goqu.Ex{"{{.PrimaryColumn}}": id}).Prepared(true).ToSQL()
 	if err != nil {
 		return {{.AdapterQualifier}}.{{.Name}}{}, err

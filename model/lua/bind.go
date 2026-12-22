@@ -53,13 +53,17 @@ func fieldSpecsFromLua(fields []luafield.Field) []fieldSpec {
 }
 
 func bindIndex(c *lua.Call) (any, error) {
-	raw, present, err := tableArg(c, 1, "query")
-	if err != nil || !present {
-		return model.ListQuery{}, err
+	var params struct {
+		Limit  int
+		Offset int
 	}
 
-	var query model.ListQuery
-	target := reflect.ValueOf(&query).Elem()
+	raw, present, err := tableArg(c, 1, "query")
+	if err != nil || !present {
+		return map[string]any{"limit": params.Limit, "offset": params.Offset}, err
+	}
+
+	target := reflect.ValueOf(&params).Elem()
 	specs := []fieldSpec{
 		{Name: "limit", Path: []int{0}, Type: reflect.TypeFor[int]()},
 		{Name: "offset", Path: []int{1}, Type: reflect.TypeFor[int]()},
@@ -69,7 +73,7 @@ func bindIndex(c *lua.Call) (any, error) {
 		return nil, err
 	}
 
-	return query, nil
+	return map[string]any{"limit": params.Limit, "offset": params.Offset}, nil
 }
 
 func bindPrimary(c *lua.Call, primary model.Field, name string) (any, error) {

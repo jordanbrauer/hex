@@ -803,7 +803,7 @@ func observeAuthzDispatcher(t *testing.T, scenario authzScenario) authzResult {
 	case "store":
 		invocation.Input = conformanceFixtureMapToWidget(t)
 	case "index":
-		invocation.Input = model.ListQuery{Limit: 1}
+		invocation.Input = map[string]any{"limit": 1}
 	}
 
 	_, err = dispatcher.Invoke(ctx, invocation)

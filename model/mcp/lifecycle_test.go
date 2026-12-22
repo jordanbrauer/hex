@@ -2,6 +2,7 @@ package modelmcp_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -124,7 +125,8 @@ func TestAdapter_enforcesPolicyBeforeHooksTransactionsAndRepository(t *testing.T
 		t.Errorf("policy request = %+v, want Widget/show/show kind", seen)
 	}
 
-	if seen.Input != "w1" {
+	policyValue := reflect.ValueOf(seen.Input)
+	if policyValue.Kind() != reflect.Struct || policyValue.NumField() == 0 || policyValue.Field(0).String() != "w1" {
 		t.Errorf("policy input = %#v, want coerced primary id w1", seen.Input)
 	}
 

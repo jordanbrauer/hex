@@ -41,8 +41,7 @@ is a complete consumer vertical slice.
 - You want validation, write transactions, lifecycle hooks, and structured
   errors to run identically no matter which surface invoked the action.
 
-Do not use `hex/model` as an ORM or query builder — it has no SQL dependency and
-no filtering DSL. Do not use it for rendering: models and actions produce data;
+Do not use `hex/model` as an ORM — it has no SQL dependency; the `Query[T]` read contract lives in the model layer while concrete query execution belongs to adapters such as `hex/model/sql`. Do not use it for rendering: models and actions produce data;
 controllers and adapters hand that data to [[Views]], whose docs profile is
 [[Site engine|hex/site]]. Do not use it as an authorization principal system:
 the policy seam exists, and the package-only `hex/model/authz` adapter wires
@@ -161,6 +160,7 @@ from generic serialization tags: **hex never reads or writes `json`, `yaml`, or
 | `lua` | Lua surface name and visibility (`lua:"name"`, `lua:"-"`). Existing `lua/conv` honours the same convention. |
 | `cli` | CLI surface name and visibility (`cli:"name"`, `cli:"-"`). |
 | `db` | SQL adapter column mapping and visibility (`db:"column"`, `db:"-"` skips only the SQL adapter). Prefer `model:"transient"` for storage-agnostic non-persistence. |
+| `query` | Default-deny query-surface allowlist for generic HTTP/CLI/Lua/MCP filter/sort binding (`query:"name"`, or `query:"-"`). Only persisted fields may carry a visible query tag; concrete Go code using `Query[T]` directly may filter/sort any persisted column. |
 | `validate` | Comma-separated validation rules parsed into `hex/validate` (zog) schemas. |
 
 Missing or empty surface tags default to the snake_case of the Go field name via
@@ -235,18 +235,39 @@ fail registration rather than panicking mid-request.
 
 | Action | Repository call | Default HTTP route | Transactional |
 |---|---|---|---|
-| `index` | `List(ctx, query)` | `GET /<collection>` | no |
-| `show` | `Get(ctx, id)` | `GET /<collection>/:<primary>` | no |
+| `index` | `Query(ctx)` → `Query[T].Paginate(...)` | `GET /<collection>` | no |
+| `show` | `Query(ctx)` → `Query[T].WhereEq(...).First()` | `GET /<collection>/:<primary>` | no |
 | `store` | `Create(ctx, input)` | `POST /<collection>` | yes |
 | `update` | `Update(ctx, id, input)` | `PATCH /<collection>/:<primary>` | yes |
 | `destroy` | `Delete(ctx, id)` | `DELETE /<collection>/:<primary>` | yes |
 
-The repository capabilities are structural interfaces (`Lister`, `Getter`,
-`Creator`, `Updater`, `Deleter`, or `CRUDRepository[T, ID]`) so a domain package
-can declare its own port with matching method signatures. `WithRepository`
-checks enabled default actions against the attached port at registration; a
-missing capability fails fast. The default `index` input is
-`model.ListQuery{Limit, Offset}`. No filtering or pagination DSL is included.
+The repository capabilities are structural interfaces (`Querier[T]`,
+`Creator[T]`, `Updater[T, ID]`, `Deleter[ID]`, or `CRUDRepository[T, ID]`) so a
+domain package can declare its own port with matching method signatures.
+Read capabilities are `Query(ctx) model.Query[T]`; `WithRepository` checks
+enabled default actions against the attached port at registration, and a
+missing or wrong-signature capability fails fast.
+
+`model.Query[T]` is the chainable read builder over repository ports. Builder
+methods are `WhereEq`, `WhereNe`, `WhereGt`, `WhereGe`, `WhereLt`, `WhereLe`,
+`WhereIn`, `WhereNotNull`, `WhereNull`, `OrderBy`, `OrderByDesc`, `Latest`,
+`With`, `Limit`, and `Offset`; terminals are `Get`, `First`, `Paginate`, and
+`Count`. Column names validate against persisted schema fields and relation
+paths (including dotted paths such as `"comments.user"`) validate against
+declared relations at the terminal, returning an `invalid_argument` error
+instead of panicking. `Paginate(limit, offset)` returns
+`model.Page[T]{Items, Total, Limit, Offset}` with default limit 20, max 100,
+and offset 0 (`model.NormalizePage` shares the clamping rule).
+
+`Query[T]` is repository/adapter/custom-handler DX only and never appears in
+`Action.InputType`, custom action input types (including nested fields), or a
+surface signature. `WithRepository` requires `Define[T]`; the non-generic
+`ReflectType` rejects it because it cannot type-check `Query[T]`. Default read actions accept
+primitive inputs: `index` takes limit/offset/filters/sorts/include parameters
+and returns `model.Page[T]`; `show` takes the primary ID plus optional include
+parameters and returns `T`. No public Filter/Sort/GetQuery/LoadRelations DTOs
+exist. Domain ports declare `Query(ctx context.Context) model.Query[T]` alongside the write
+methods; the SQL helper lives in `hex/model/sql`.
 
 Default actions are generated defaults, not a required interface. Options change
 them:
@@ -485,8 +506,7 @@ The domain package declares the port it needs. A CRUD port looks like:
 
 ```go
 type Repository interface {
-	List(ctx context.Context, query model.ListQuery) ([]Widget, error)
-	Get(ctx context.Context, id string) (Widget, error)
+	Query(ctx context.Context) model.Query[Widget]
 	Create(ctx context.Context, input Widget) (Widget, error)
 	Update(ctx context.Context, id string, input Widget) (Widget, error)
 	Delete(ctx context.Context, id string) error
@@ -515,6 +535,8 @@ adapter. See [[hex make]] and [[Database]].
 | `NewAction`, `ActionSpec`, `Transactional` | custom action helpers. | Go-first custom operations. |
 | `Hooks`, `HookCall`, `HookFunc` | lifecycle callbacks. | Before/after inside transaction; after_commit/rollback outside. |
 | `Transactor`, `Transaction`, `TransactionFromContext`, `RunInTransaction` | transaction boundary. | Optional repository capability. |
+| `Query[T]`, `Page[T]`, `Querier[T]`, `NormalizePage` | read builder, page result, read capability, page clamp helper. | Repository/adapter DX; never an action input. |
+| `QueryableFields`, `QueryField`, `QueryColumn`, `ValidateQueryRelation` | query-surface allowlist and validation helpers on `ModelSchema`. | Shared by adapters and builders. |
 | `Policy`, `PolicyFunc`, `PolicyRequest` | authorization seam. | Called after validation, before transaction/hooks. |
 | `hex/model/authz` | `modelauthz.NewPolicy[T]`, `WithBindings`, `Binding`, `Scope` | Adapts `auth.Authorizer` to the policy seam; split collection/resource/named mapping, default deny, no resource fetch. |
 | `Error`, `FieldError` | structured model error and field issues. | Wraps `hex/errors`; `FieldError` aliases `errors.FieldError`; JSON-ready extension data. |

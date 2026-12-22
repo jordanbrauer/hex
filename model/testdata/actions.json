@@ -4,14 +4,14 @@
       "name": "index",
       "kind": "index",
       "transactional": false,
-      "input": "model.ListQuery",
-      "output": "[]model_test.Record"
+      "input": "model.indexInput",
+      "output": "model.Page[github.com/jordanbrauer/hex/model_test.Record]"
     },
     {
       "name": "show",
       "kind": "show",
       "transactional": false,
-      "input": "string",
+      "input": "struct { ID string; Include []string }",
       "output": "model_test.Record"
     },
     {

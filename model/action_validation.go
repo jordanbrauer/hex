@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/jordanbrauer/hex/str"
 )
@@ -55,7 +56,80 @@ func newInputValidation(schema *ModelSchema, inputType reflect.Type) *inputValid
 	return &inputValidation{fields: fields}
 }
 
+func rejectQueryType(kind string, actionType reflect.Type) error {
+	return walkQueryType(actionType, kind, make(map[reflect.Type]bool))
+}
+
+func walkQueryType(t reflect.Type, path string, stack map[reflect.Type]bool) error {
+	if t == nil {
+		return nil
+	}
+
+	if isModelQueryType(t) {
+		return fmt.Errorf("%s may not use model.Query[T]", path)
+	}
+
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Chan:
+		return walkQueryType(t.Elem(), path, stack)
+	case reflect.Map:
+		if err := walkQueryType(t.Key(), path, stack); err != nil {
+			return err
+		}
+
+		return walkQueryType(t.Elem(), path, stack)
+	case reflect.Func:
+		for i := 0; i < t.NumIn(); i++ {
+			if err := walkQueryType(t.In(i), path, stack); err != nil {
+				return err
+			}
+		}
+
+		for i := 0; i < t.NumOut(); i++ {
+			if err := walkQueryType(t.Out(i), path, stack); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	case reflect.Struct:
+		if stack[t] {
+			return nil
+		}
+
+		stack[t] = true
+		defer delete(stack, t)
+
+		for i := 0; i < t.NumField(); i++ {
+			field := t.Field(i)
+			if err := walkQueryType(field.Type, path+"."+field.Name, stack); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func isModelQueryType(t reflect.Type) bool {
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+
+	if t == nil || t.Kind() != reflect.Interface {
+		return false
+	}
+
+	queryType := reflect.TypeFor[Query[struct{}]]()
+
+	return t.PkgPath() == queryType.PkgPath() && strings.HasPrefix(t.Name(), "Query[")
+}
+
 func newCustomInputValidation(schema *ModelSchema, inputType reflect.Type) (*inputValidation, error) {
+	if err := rejectQueryType("input", inputType); err != nil {
+		return nil, err
+	}
+
 	base := inputType
 	for base != nil && base.Kind() == reflect.Pointer {
 		base = base.Elem()

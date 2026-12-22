@@ -32,24 +32,24 @@ func TestDispatcher_invokesDefaultIndexAction(t *testing.T) {
 	repo.records["r1"] = Record{ID: "r1", Name: "First", Count: 1}
 	dispatcher := newRecordDispatcher(t, model.Define[Record](model.WithRepository(repo)))
 
-	list, err := model.InvokeAs[[]Record](context.Background(), dispatcher, model.Invocation{
+	page, err := model.InvokeAs[model.Page[Record]](context.Background(), dispatcher, model.Invocation{
 		Model:  "Record",
 		Action: model.ActionIndex,
-		Input:  model.ListQuery{Limit: 10, Offset: 2},
+		Input:  map[string]any{"limit": 10, "offset": 2},
 	})
 	if err != nil {
 		t.Fatalf("Invoke index: %v", err)
 	}
 
-	if len(list) != 1 || list[0].ID != "r1" {
-		t.Errorf("list = %+v", list)
+	if len(page.Items) != 1 || page.Items[0].ID != "r1" {
+		t.Errorf("list = %+v", page)
 	}
 
 	if repo.listQuery.Limit != 10 || repo.listQuery.Offset != 2 {
 		t.Errorf("list query = %+v", repo.listQuery)
 	}
 
-	if _, err := model.InvokeAs[[]Record](context.Background(), dispatcher, model.Invocation{
+	if _, err := model.InvokeAs[model.Page[Record]](context.Background(), dispatcher, model.Invocation{
 		Model:  "Record",
 		Action: model.ActionIndex,
 	}); err != nil {

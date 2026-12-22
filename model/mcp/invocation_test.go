@@ -50,11 +50,16 @@ func assertIndexCall(t *testing.T, client *mcpClient, repo *widgetRepo) {
 		t.Fatalf("widget_index error: %s", resultText(t, res))
 	}
 
-	if repo.listQuery != (model.ListQuery{Limit: 2, Offset: 1}) {
+	if repo.listQuery != (fixtureListQuery{Limit: 2, Offset: 1}) {
 		t.Errorf("list query = %+v, want limit=2 offset=1", repo.listQuery)
 	}
 
-	items, ok := decodeResult(t, res).([]any)
+	page, ok := decodeResult(t, res).(map[string]any)
+	if !ok {
+		t.Fatalf("index result = %v, want page object", decodeResult(t, res))
+	}
+
+	items, ok := page["items"].([]any)
 	if !ok || len(items) != 1 {
 		t.Fatalf("index result = %v, want one widget", decodeResult(t, res))
 	}

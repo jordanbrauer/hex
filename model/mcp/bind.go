@@ -19,7 +19,7 @@ func bindArguments(plan toolPlan, args map[string]any) (any, error) {
 
 	switch plan.action.Kind {
 	case model.ActionKindIndex:
-		return bindListQuery(args)
+		return bindIndexParams(args)
 	case model.ActionKindShow, model.ActionKindDestroy:
 		return bindPrimary(args, plan)
 	case model.ActionKindStore:
@@ -33,9 +33,13 @@ func bindArguments(plan toolPlan, args map[string]any) (any, error) {
 	}
 }
 
-func bindListQuery(args map[string]any) (model.ListQuery, error) {
-	var query model.ListQuery
-	target := reflect.ValueOf(&query).Elem()
+func bindIndexParams(args map[string]any) (map[string]any, error) {
+	var params struct {
+		Limit  int
+		Offset int
+	}
+
+	target := reflect.ValueOf(&params).Elem()
 
 	for _, item := range []struct {
 		name  string
@@ -50,11 +54,11 @@ func bindListQuery(args map[string]any) (model.ListQuery, error) {
 		}
 
 		if err := decodeJSONValue(target.FieldByName(item.field), raw); err != nil {
-			return model.ListQuery{}, fmt.Errorf("argument %q: %w", item.name, err)
+			return nil, fmt.Errorf("argument %q: %w", item.name, err)
 		}
 	}
 
-	return query, nil
+	return map[string]any{"limit": params.Limit, "offset": params.Offset}, nil
 }
 
 func bindPrimary(args map[string]any, plan toolPlan) (any, error) {

@@ -69,7 +69,7 @@ func TestGeneratedSQLiteAdapterCRUD(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	got, err := repo.Get(ctx, "p1")
+	got, err := repo.Query(ctx).WhereEq("id", "p1").First()
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
@@ -81,9 +81,9 @@ func TestGeneratedSQLiteAdapterCRUD(t *testing.T) {
 		t.Fatalf("nullable round trip failed: %+v", got)
 	}
 
-	list, err := repo.List(ctx, model.ListQuery{})
-	if err != nil || len(list) != 1 {
-		t.Fatalf("list = %v, %v; want one row", list, err)
+	page, err := repo.Query(ctx).Paginate(0, 0)
+	if err != nil || len(page.Items) != 1 || page.Total != 1 {
+		t.Fatalf("page = %+v, %v; want one row", page, err)
 	}
 
 	got.Title = "Updated"
@@ -92,7 +92,7 @@ func TestGeneratedSQLiteAdapterCRUD(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 
-	updated, err := repo.Get(ctx, "p1")
+	updated, err := repo.Query(ctx).WhereEq("id", "p1").First()
 	if err != nil || updated.Title != "Updated" {
 		t.Fatalf("get updated = %+v, %v", updated, err)
 	}
@@ -101,7 +101,7 @@ func TestGeneratedSQLiteAdapterCRUD(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 
-	if _, err := repo.Get(ctx, "p1"); !errors.Is(err, post.ErrNotFound) {
+	if _, err := repo.Query(ctx).WhereEq("id", "p1").First(); !errors.Is(err, post.ErrNotFound) {
 		t.Fatalf("get after delete = %v, want ErrNotFound", err)
 	}
 

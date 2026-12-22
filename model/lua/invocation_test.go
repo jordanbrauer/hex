@@ -89,7 +89,7 @@ func testLuaIndex(t *testing.T) {
 		t.Fatalf("index.lua: %v", err)
 	}
 
-	if repo.listQuery != (model.ListQuery{Limit: 2, Offset: 1}) {
+	if repo.listQuery != (fixtureListQuery{Limit: 2, Offset: 1}) {
 		t.Errorf("list query = %+v, want limit=2 offset=1", repo.listQuery)
 	}
 
@@ -97,7 +97,7 @@ func testLuaIndex(t *testing.T) {
 		t.Fatalf("index_default.lua: %v", err)
 	}
 
-	if repo.listQuery != (model.ListQuery{}) {
+	if repo.listQuery != (fixtureListQuery{}) {
 		t.Errorf("default list query = %+v, want zero", repo.listQuery)
 	}
 }

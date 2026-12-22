@@ -117,6 +117,11 @@ type Field struct {
 	CLI   Surface
 	DB    Surface
 
+	// Query is the query-surface name and visibility. It gates which columns
+	// generic surface request binding may filter or sort by and is default
+	// deny: fields without an explicit query tag are not allowlisted.
+	Query Surface
+
 	// Validation is the parsed validate tag and built validation schema.
 	Validation Validation
 }

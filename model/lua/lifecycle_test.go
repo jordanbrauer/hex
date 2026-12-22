@@ -2,6 +2,7 @@ package modellua_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/jordanbrauer/hex/errors"
@@ -87,7 +88,8 @@ func TestAdapter_enforcesPolicyBeforeHooksTransactionsAndRepository(t *testing.T
 		t.Errorf("policy request = %+v, want Widget/show/show kind", seen)
 	}
 
-	if seen.Input != "w1" {
+	policyValue := reflect.ValueOf(seen.Input)
+	if policyValue.Kind() != reflect.Struct || policyValue.NumField() == 0 || policyValue.Field(0).String() != "w1" {
 		t.Errorf("policy input = %#v, want w1", seen.Input)
 	}
 

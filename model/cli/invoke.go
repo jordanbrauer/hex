@@ -59,12 +59,17 @@ func bindInput(cmd *cobra.Command, plan actionPlan, args []string) (any, error) 
 }
 
 func bindIndex(cmd *cobra.Command, plan actionPlan) (any, error) {
-	target := reflect.New(reflect.TypeFor[model.ListQuery]()).Elem()
+	var params struct {
+		Limit  int
+		Offset int
+	}
+
+	target := reflect.ValueOf(&params).Elem()
 	if err := bindFlags(cmd, target, plan.flags); err != nil {
 		return nil, err
 	}
 
-	return target.Interface(), nil
+	return map[string]any{"limit": params.Limit, "offset": params.Offset}, nil
 }
 
 func bindPrimary(plan actionPlan, args []string) (any, error) {

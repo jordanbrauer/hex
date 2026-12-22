@@ -216,6 +216,16 @@ func TestAdapter_servesOpenAPI31AtDefaultAndConfiguredPath(t *testing.T) {
 	}
 }
 
+func containsString(values []any, want string) bool {
+	for _, value := range values {
+		if text, ok := value.(string); ok && text == want {
+			return true
+		}
+	}
+
+	return false
+}
+
 func keysOf(m map[string]any) []string {
 	keys := make([]string, 0, len(m))
 	for key := range m {
@@ -273,12 +283,24 @@ func assertSpecPaths(t *testing.T, doc map[string]any) {
 	}
 
 	indexResponse := getPath(t, doc, "paths", "/widgets", "get", "responses", "200", "content", "application/json", "schema")
-	if indexResponse.(map[string]any)["type"] != "array" {
-		t.Errorf("index 200 schema = %v, want array", indexResponse)
+	if indexResponse.(map[string]any)["type"] != "object" {
+		t.Errorf("index 200 schema = %v, want Page object", indexResponse)
 	}
 
-	if ref := getPath(t, indexResponse, "items", "$ref"); ref != "#/components/schemas/Widget" {
+	if ref := getPath(t, indexResponse, "properties", "items", "items", "$ref"); ref != "#/components/schemas/Widget" {
 		t.Errorf("index items ref = %v", ref)
+	}
+
+	for _, field := range []string{"total", "limit", "offset"} {
+		if got := getPath(t, indexResponse, "properties", field, "type"); got != "integer" {
+			t.Errorf("index %s schema type = %v, want integer", field, got)
+		}
+	}
+
+	for _, field := range []string{"items", "total", "limit", "offset"} {
+		if !containsString(getPath(t, indexResponse, "required").([]any), field) {
+			t.Errorf("index Page schema required missing %q: %v", field, indexResponse)
+		}
 	}
 
 	if ref := getPath(t, doc, "paths", "/widgets", "post", "requestBody", "content", "application/json", "schema", "$ref"); ref != "#/components/schemas/WidgetInput" {
@@ -590,7 +612,7 @@ func assertIndexQueryBinding(t *testing.T, srv *web.Server, repo *widgetRepo) {
 		t.Fatalf("GET index = %d: %s", rec.Code, rec.Body.String())
 	}
 
-	if repo.listQuery != (model.ListQuery{Limit: 2, Offset: 1}) {
+	if repo.listQuery != (fixtureListQuery{Limit: 2, Offset: 1}) {
 		t.Errorf("list query = %+v", repo.listQuery)
 	}
 }

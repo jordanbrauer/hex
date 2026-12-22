@@ -40,10 +40,13 @@ func TestHTTP_modelActionsWorkEndToEnd(t *testing.T) {
 	t.Run("index and show read from SQLite", func(t *testing.T) {
 		client.Get("/widgets").StatusIs(http.StatusOK)
 
-		var list []map[string]any
-		decodeJSON(t, []byte(client.Body()), &list)
-		if len(list) != 2 {
-			t.Fatalf("index returned %d widgets, want 2: %s", len(list), client.Body())
+		var page struct {
+			Items []map[string]any
+			Total int
+		}
+		decodeJSON(t, []byte(client.Body()), &page)
+		if len(page.Items) != 2 || page.Total != 2 {
+			t.Fatalf("index returned %d widgets, want 2: %s", len(page.Items), client.Body())
 		}
 
 		client.Get("/widgets/w1").
