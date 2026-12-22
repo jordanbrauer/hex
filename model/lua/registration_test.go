@@ -72,8 +72,8 @@ func assertWidgetFunctions(t *testing.T, module *hexlua.Module) {
 		}
 	}
 
-	assertFunction(t, funcs["index"], []paramSpec{{"query", "list_query", true}}, []string{"{widget}", "any"})
-	assertFunction(t, funcs["show"], []paramSpec{{"widget_id", "string", false}}, []string{"widget", "any"})
+	assertFunction(t, funcs["index"], []paramSpec{{"query", "list_query", true}}, []string{"widget_page", "any"})
+	assertFunction(t, funcs["show"], []paramSpec{{"widget_id", "string", false}, {"include", "{string}", true}}, []string{"widget", "any"})
 	assertFunction(t, funcs["store"], []paramSpec{{"input", "widget_input", false}}, []string{"widget", "any"})
 	assertFunction(t, funcs["update"], []paramSpec{
 		{"widget_id", "string", false},
@@ -131,7 +131,19 @@ func assertWidgetRecords(t *testing.T, module *hexlua.Module) {
 		"blob":        "string",
 	})
 	assertRecordAbsent(t, module, "widget_update", "widget_id")
-	assertRecord(t, module, "list_query", map[string]string{"limit": "integer", "offset": "integer"})
+	assertRecord(t, module, "list_query", map[string]string{
+		"limit":   "integer",
+		"offset":  "integer",
+		"filters": "{string:any}",
+		"sorts":   "{string}",
+		"include": "{string}",
+	})
+	assertRecord(t, module, "widget_page", map[string]string{
+		"items":  "{widget}",
+		"total":  "integer",
+		"limit":  "integer",
+		"offset": "integer",
+	})
 	assertRecord(t, module, "customer", map[string]string{"id": "string", "name": "string"})
 	assertRecord(t, module, "item", map[string]string{"id": "string", "widget_id": "string"})
 }
@@ -199,7 +211,7 @@ func testActionWhitelist(t *testing.T) {
 	}
 
 	recordNames := recordsByName(module)
-	for _, name := range []string{"widget", "list_query", "publish_input", "publish_output"} {
+	for _, name := range []string{"widget", "widget_page", "list_query", "publish_input", "publish_output"} {
 		if _, ok := recordNames[name]; !ok {
 			t.Errorf("missing selected record %q", name)
 		}

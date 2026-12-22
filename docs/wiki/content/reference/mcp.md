@@ -343,9 +343,10 @@ Boot, construct `modelmcp.New(catalog, modelmcp.Options{...})`, and call
   `Options.ToolNames`.
 - Descriptions and input schemas derive from cached model/action metadata plus
   `httpx` and `validate` tags — never generic `json`/`yaml`/`toml` tags. `index`
-  takes `limit`/`offset`, `show`/`destroy` take the primary field under its
-  `httpx` name, `store`/`update` expose writable visible fields, and custom
-  struct inputs flatten visible `httpx` fields into one JSON object.
+  takes `limit`/`offset`, `filters`, `sorts`, and `include`; `show` takes the
+  primary field under its `httpx` name plus `include`, `destroy` takes the
+  primary field only, `store`/`update` expose writable visible fields, and
+  custom struct inputs flatten visible `httpx` fields into one JSON object.
 - Handlers bind arguments into the action's typed input and call the shared
   `model.Dispatcher` directly. Validation, policy, hooks, transactions, and
   typed errors stay in model core; failures return structured MCP tool errors

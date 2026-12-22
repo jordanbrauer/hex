@@ -78,8 +78,8 @@ Each model becomes one module named with `hex/str.SnakeCase(collection)` — for
 
 | Action | Lua function | Returns |
 |---|---|---|
-| `index` | `widgets.index(query?)` | `({Widget}, err)` — `query` is `{limit?, offset?}` |
-| `show` | `widgets.show(primary)` | `(Widget, err)` |
+| `index` | `widgets.index(query?)` | `(WidgetPage, err)` — `query` is `{limit?, offset?, filters?, sorts?, include?}` |
+| `show` | `widgets.show(primary, include?)` | `(Widget, err)` |
 | `store` | `widgets.store(input)` | `(Widget, err)` |
 | `update` | `widgets.update(primary, input)` | `(Widget, err)` |
 | `destroy` | `widgets.destroy(primary)` | `({string:any}, err)` |
@@ -97,7 +97,11 @@ Custom action shapes follow the Go input type:
 Records are declared with `lua.Module.Record`. The model output record uses
 visible `lua` fields; the store input record includes the primary field, while
 the update input record excludes it. Index query uses `list_query` with
-`limit`/`offset`. Relation targets become records recursively (cycle-safe), and
+`limit`, `offset`, `filters` (`{string:any}` keyed by allowlisted `query`
+names), `sorts` (`{string}`, leading `-` descending), and `include` (`{string}`
+declared relation paths); the index result is the `<model>_page` record with
+`items`, `total`, `limit`, and `offset`. `show` accepts an optional include
+array; omitting it skips eager loading. Relation targets become records recursively (cycle-safe), and
 embedded structs are flattened. Output encoding honours `lua` surface names and
 visibility — `lua:"-"` fields are omitted, and generic `json`/`yaml`/`toml` tags
 are never consulted. `time.Time` maps to an RFC 3339 string and `[]byte` to a

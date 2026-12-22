@@ -53,7 +53,14 @@ func buildActionPlan(
 		}
 
 		plan.flags = flags
-	case model.ActionKindShow, model.ActionKindDestroy:
+	case model.ActionKindShow:
+		flags, err := showFlagSpecs()
+		if err != nil {
+			return actionPlan{}, err
+		}
+
+		plan.flags = flags
+	case model.ActionKindDestroy:
 	case model.ActionKindStore:
 		flags, err := modelFlagSpecs(schema, true)
 		if err != nil {
@@ -100,7 +107,35 @@ func indexFlagSpecs() ([]flagSpec, error) {
 		return nil, err
 	}
 
-	return []flagSpec{limit, offset}, nil
+	filter, err := newFlagSpec("filter", []int{2}, reflect.TypeFor[[]string](),
+		"Filter by an allowlisted query field as name=value (repeatable).")
+	if err != nil {
+		return nil, err
+	}
+
+	sort, err := newFlagSpec("sort", []int{3}, reflect.TypeFor[[]string](),
+		"Sort by an allowlisted query field; prefix with '-' for descending (repeatable).")
+	if err != nil {
+		return nil, err
+	}
+
+	include, err := newFlagSpec("include", []int{4}, reflect.TypeFor[[]string](),
+		"Eager-load a declared relation (repeatable).")
+	if err != nil {
+		return nil, err
+	}
+
+	return []flagSpec{limit, offset, filter, sort, include}, nil
+}
+
+func showFlagSpecs() ([]flagSpec, error) {
+	include, err := newFlagSpec("include", []int{0}, reflect.TypeFor[[]string](),
+		"Eager-load a declared relation (repeatable).")
+	if err != nil {
+		return nil, err
+	}
+
+	return []flagSpec{include}, nil
 }
 
 func modelFlagSpecs(schema *model.ModelSchema, includePrimary bool) ([]flagSpec, error) {

@@ -262,13 +262,13 @@ func assertSpecPaths(t *testing.T, doc map[string]any) {
 	assertMethod(t, doc, "/widgets/publish", "post", "Widget_publish")
 
 	pathParams := getPath(t, doc, "paths", "/widgets/{widget_id}", "get", "parameters").([]any)
-	if len(pathParams) != 1 {
-		t.Fatalf("show parameters = %v, want one path param", pathParams)
+	var showParams = map[string]string{}
+	for _, item := range pathParams {
+		param := item.(map[string]any)
+		showParams[param["name"].(string)] = param["in"].(string)
 	}
-
-	param := pathParams[0].(map[string]any)
-	if param["name"] != "widget_id" || param["in"] != "path" || param["required"] != true {
-		t.Errorf("show path param = %v", param)
+	if showParams["widget_id"] != "path" || showParams["include"] != "query" {
+		t.Errorf("show params = %v, want path widget_id and query include", showParams)
 	}
 
 	indexParams := getPath(t, doc, "paths", "/widgets", "get", "parameters").([]any)
@@ -278,8 +278,10 @@ func assertSpecPaths(t *testing.T, doc map[string]any) {
 		seen[param["name"].(string)] = param["in"].(string)
 	}
 
-	if seen["limit"] != "query" || seen["offset"] != "query" {
-		t.Errorf("index params = %v, want query limit/offset", seen)
+	for _, name := range []string{"limit", "offset", "filter.name", "filter.price_cents", "filter.state", "sort", "include"} {
+		if seen[name] != "query" {
+			t.Errorf("index param %q = %q, want query; all=%v", name, seen[name], seen)
+		}
 	}
 
 	indexResponse := getPath(t, doc, "paths", "/widgets", "get", "responses", "200", "content", "application/json", "schema")
@@ -555,17 +557,17 @@ func TestAdapter_bindsPathQueryBodyAndHttpxProjection(t *testing.T) {
 	adapter := newAdapter(t, catalog, modelhttp.Options{})
 	srv := newServer(t, adapter)
 
-	assertShowBindingsAndProjection(t, srv)
+	assertShowBindingsAndProjection(t, srv, repo)
 	assertIndexQueryBinding(t, srv, repo)
 	assertStoreBodyBinding(t, srv, repo)
 	assertUpdatePathOverridesBody(t, srv, repo)
 	assertDestroyAndBadQuery(t, srv, repo)
 }
 
-func assertShowBindingsAndProjection(t *testing.T, srv *web.Server) {
+func assertShowBindingsAndProjection(t *testing.T, srv *web.Server, repo *widgetRepo) {
 	t.Helper()
 
-	rec := doRequest(srv, http.MethodGet, "/widgets/w1", nil, nil)
+	rec := doRequest(srv, http.MethodGet, "/widgets/w1?include=customer&include=items", nil, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET show = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -602,18 +604,54 @@ func assertShowBindingsAndProjection(t *testing.T, srv *web.Server) {
 	if got := getPath(t, show, "items", 0, "id"); got != "i1" {
 		t.Errorf("show relation items[0].id = %v", got)
 	}
+
+	showQuery := repo.showQuerySnapshot()
+	if !reflect.DeepEqual(showQuery.Include, []string{"customer", "items"}) {
+		t.Errorf("show include = %v, want [customer items]", showQuery.Include)
+	}
+	if !reflect.DeepEqual(showQuery.Filters, map[string]any{"id": "w1"}) {
+		t.Errorf("show filters = %v, want id=w1", showQuery.Filters)
+	}
 }
 
 func assertIndexQueryBinding(t *testing.T, srv *web.Server, repo *widgetRepo) {
 	t.Helper()
 
-	rec := doRequest(srv, http.MethodGet, "/widgets?limit=2&offset=1", nil, nil)
+	rec := doRequest(srv, http.MethodGet,
+		"/widgets?limit=2&offset=1&filter.state=draft&filter.price_cents=1200&filter.name=Sprocket&sort=-name&sort=price_cents&include=customer&include=items",
+		nil, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET index = %d: %s", rec.Code, rec.Body.String())
 	}
 
-	if repo.listQuery != (fixtureListQuery{Limit: 2, Offset: 1}) {
-		t.Errorf("list query = %+v", repo.listQuery)
+	want := fixtureListQuery{
+		Limit:  2,
+		Offset: 1,
+		Filters: map[string]any{
+			"name":        "Sprocket",
+			"price_cents": 1200,
+			"status":      WidgetStatus("draft"),
+		},
+		Sorts:   []string{"-name", "price_cents"},
+		Include: []string{"customer", "items"},
+	}
+	if !reflect.DeepEqual(repo.listQuery, want) {
+		t.Errorf("list query = %+v, want %+v", repo.listQuery, want)
+	}
+
+	page := decodeMap(t, rec.Body.Bytes())
+	for _, key := range []string{"items", "total", "limit", "offset"} {
+		if _, ok := page[key]; !ok {
+			t.Errorf("index page missing %q: %v", key, page)
+		}
+	}
+
+	items, ok := page["items"].([]any)
+	if !ok || len(items) != 1 {
+		t.Fatalf("index items = %v, want one widget", page["items"])
+	}
+	if _, ok := items[0].(map[string]any)["secret"]; ok {
+		t.Error("index item leaked hidden field")
 	}
 }
 
@@ -674,18 +712,29 @@ func assertDestroyAndBadQuery(t *testing.T, srv *web.Server, repo *widgetRepo) {
 		t.Errorf("Delete calls = %d, want 1", repo.count("Delete"))
 	}
 
-	badRec := doRequest(srv, http.MethodGet, "/widgets?limit=nope", nil, nil)
-	if badRec.Code != http.StatusBadRequest {
-		t.Fatalf("GET bad query = %d, want 400: %s", badRec.Code, badRec.Body.String())
-	}
+	for _, path := range []string{
+		"/widgets?limit=nope",
+		"/widgets?filter.secret=x",
+		"/widgets?filter.price_cents=abc",
+		"/widgets?sort=secret",
+		"/widgets?sort=-",
+		"/widgets?include=missing",
+		"/widgets/w1?include=missing",
+	} {
+		badRec := doRequest(srv, http.MethodGet, path, nil, nil)
+		if badRec.Code != http.StatusBadRequest {
+			t.Errorf("GET %s = %d, want 400: %s", path, badRec.Code, badRec.Body.String())
+			continue
+		}
 
-	if ct := badRec.Header().Get(echo.HeaderContentType); !strings.HasPrefix(ct, echo.MIMEApplicationProblemJSON) {
-		t.Errorf("bad query content type = %q, want problem+json", ct)
-	}
+		if ct := badRec.Header().Get(echo.HeaderContentType); !strings.HasPrefix(ct, echo.MIMEApplicationProblemJSON) {
+			t.Errorf("%s content type = %q, want problem+json", path, ct)
+		}
 
-	problem := decodeProblem(t, badRec)
-	if problem.Status != http.StatusBadRequest || problem.Title != "Bad Request" {
-		t.Errorf("bad query problem = %+v", problem)
+		problem := decodeProblem(t, badRec)
+		if problem.Status != http.StatusBadRequest || problem.Title != "Bad Request" {
+			t.Errorf("%s problem = %+v", path, problem)
+		}
 	}
 
 	malformed := doRequest(srv, http.MethodPost, "/widgets", fixture(t, "malformed_store_request.json"), nil)

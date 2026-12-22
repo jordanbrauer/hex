@@ -275,7 +275,9 @@ surface signature. `WithRepository` requires `Define[T]`; the non-generic
 `ReflectType` rejects it because it cannot type-check `Query[T]`. Default read actions accept
 primitive inputs: `index` takes limit/offset/filters/sorts/include parameters
 and returns `model.Page[T]`; `show` takes the primary ID plus optional include
-parameters and returns `T`. No public Filter/Sort/GetQuery/LoadRelations DTOs
+parameters and returns `T`. Surfaces accept primitive names only: filter/sort
+keys map through the field's `query` tag allowlist and includes map through
+declared relation paths. No public Filter/Sort/GetQuery/LoadRelations DTOs
 exist. Domain ports declare `Query(ctx context.Context) model.Query[T]` alongside the write
 methods; the SQL helper lives in `hex/model/sql`.
 

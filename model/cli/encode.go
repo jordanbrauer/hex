@@ -193,10 +193,6 @@ func (a *Adapter) encodeStructValue(value reflect.Value, seen map[encodeRef]bool
 
 func (a *Adapter) encodeSequence(value reflect.Value, seen map[encodeRef]bool) (any, error) {
 	if value.Kind() == reflect.Slice {
-		if value.IsNil() {
-			return nil, nil
-		}
-
 		key := encodeRef{typ: value.Type(), ptr: value.Pointer()}
 		if seen[key] {
 			return nil, fmt.Errorf("cyclic value %s", value.Type())

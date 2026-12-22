@@ -142,6 +142,18 @@ func TestAdapter_derivesFlagsArgsAndHelpFromCLITags(t *testing.T) {
 	assertFlagType(t, store, "blob", "base64")
 	assertFlagType(t, store, "note", "string")
 
+	index, _ := adapter.Command("Widget", "index")
+	for _, name := range []string{"filter", "sort", "include"} {
+		if index.Flags().Lookup(name) == nil {
+			t.Errorf("index missing flag %q", name)
+		}
+	}
+
+	show, _ := adapter.Command("Widget", "show")
+	if show.Flags().Lookup("include") == nil {
+		t.Error("show missing flag include")
+	}
+
 	update, _ := adapter.Command("Widget", "update")
 	if update.Flags().Lookup("widget_id") != nil {
 		t.Error("update exposes primary id flag; it belongs in the positional argument")

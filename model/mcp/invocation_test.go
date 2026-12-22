@@ -2,6 +2,7 @@ package modelmcp_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func TestAdapter_dispatchesModelActionsThroughMCP(t *testing.T) {
 	client := connect(t, srv)
 
 	assertIndexCall(t, client, repo)
-	assertShowProjection(t, client)
+	assertShowProjection(t, client, repo)
 	assertStoreCall(t, client, repo)
 	assertUpdateCall(t, client, repo)
 	assertDestroyCall(t, client, repo)
@@ -50,8 +51,19 @@ func assertIndexCall(t *testing.T, client *mcpClient, repo *widgetRepo) {
 		t.Fatalf("widget_index error: %s", resultText(t, res))
 	}
 
-	if repo.listQuery != (fixtureListQuery{Limit: 2, Offset: 1}) {
-		t.Errorf("list query = %+v, want limit=2 offset=1", repo.listQuery)
+	want := fixtureListQuery{
+		Limit:  2,
+		Offset: 1,
+		Filters: map[string]any{
+			"name":        "Sprocket",
+			"price_cents": 1200,
+			"status":      WidgetStatus("draft"),
+		},
+		Sorts:   []string{"-name", "price_cents"},
+		Include: []string{"customer", "items"},
+	}
+	if !reflect.DeepEqual(repo.listQuery, want) {
+		t.Errorf("list query = %+v, want %+v", repo.listQuery, want)
 	}
 
 	page, ok := decodeResult(t, res).(map[string]any)
@@ -70,10 +82,13 @@ func assertIndexCall(t *testing.T, client *mcpClient, repo *widgetRepo) {
 	}
 }
 
-func assertShowProjection(t *testing.T, client *mcpClient) {
+func assertShowProjection(t *testing.T, client *mcpClient, repo *widgetRepo) {
 	t.Helper()
 
-	res := callTool(t, client, "widget_show", map[string]any{"widget_id": "w1"})
+	res := callTool(t, client, "widget_show", map[string]any{
+		"widget_id": "w1",
+		"include":   []any{"customer", "items"},
+	})
 	if res.IsError {
 		t.Fatalf("widget_show error: %s", resultText(t, res))
 	}
@@ -112,6 +127,11 @@ func assertShowProjection(t *testing.T, client *mcpClient) {
 
 	if item, _ := items[0].(map[string]any); item["id"] != "i1" || item["widget_id"] != "w1" {
 		t.Errorf("show items[0] = %v", items[0])
+	}
+
+	showQuery := repo.showQuerySnapshot()
+	if !reflect.DeepEqual(showQuery.Include, []string{"customer", "items"}) {
+		t.Errorf("show include = %v, want [customer items]", showQuery.Include)
 	}
 }
 

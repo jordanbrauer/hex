@@ -6,6 +6,7 @@ import (
 	"math"
 	"reflect"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jordanbrauer/hex/lua"
@@ -52,28 +53,152 @@ func fieldSpecsFromLua(fields []luafield.Field) []fieldSpec {
 	return specs
 }
 
-func bindIndex(c *lua.Call) (any, error) {
+func bindIndex(c *lua.Call, schema *model.ModelSchema) (any, error) {
 	var params struct {
-		Limit  int
-		Offset int
-	}
-
-	raw, present, err := tableArg(c, 1, "query")
-	if err != nil || !present {
-		return map[string]any{"limit": params.Limit, "offset": params.Offset}, err
+		Limit   int
+		Offset  int
+		Filters map[string]any
+		Sorts   []string
+		Include []string
 	}
 
 	target := reflect.ValueOf(&params).Elem()
-	specs := []fieldSpec{
-		{Name: "limit", Path: []int{0}, Type: reflect.TypeFor[int]()},
-		{Name: "offset", Path: []int{1}, Type: reflect.TypeFor[int]()},
-	}
-
-	if err := decodeStructObject(target, raw, specs, "query"); err != nil {
+	raw, present, err := tableArg(c, 1, "query")
+	if err != nil {
 		return nil, err
 	}
 
-	return map[string]any{"limit": params.Limit, "offset": params.Offset}, nil
+	if present {
+		specs := []fieldSpec{
+			{Name: "limit", Path: []int{0}, Type: reflect.TypeFor[int]()},
+			{Name: "offset", Path: []int{1}, Type: reflect.TypeFor[int]()},
+			{Name: "filters", Path: []int{2}, Type: reflect.TypeFor[map[string]any]()},
+			{Name: "sorts", Path: []int{3}, Type: reflect.TypeFor[[]string]()},
+			{Name: "include", Path: []int{4}, Type: reflect.TypeFor[[]string]()},
+		}
+
+		if err := decodeStructObject(target, raw, specs, "query"); err != nil {
+			return nil, err
+		}
+	}
+
+	out := map[string]any{"limit": params.Limit, "offset": params.Offset}
+
+	filters, err := bindLuaFilters(params.Filters, schema)
+	if err != nil {
+		return nil, err
+	}
+	if len(filters) > 0 {
+		out["filters"] = filters
+	}
+
+	sorts, err := bindLuaSorts(params.Sorts, schema)
+	if err != nil {
+		return nil, err
+	}
+	if len(sorts) > 0 {
+		out["sorts"] = sorts
+	}
+
+	if err := validateLuaIncludes(params.Include, schema); err != nil {
+		return nil, err
+	}
+	if len(params.Include) > 0 {
+		out["include"] = params.Include
+	}
+
+	return out, nil
+}
+
+func bindLuaFilters(values map[string]any, schema *model.ModelSchema) (map[string]any, error) {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	filters := make(map[string]any, len(keys))
+	for _, name := range keys {
+		field, ok := schema.QueryField(name)
+		if !ok {
+			return nil, fmt.Errorf("query filters: field %q is not allowlisted by a query tag", name)
+		}
+
+		target := reflect.New(field.Type).Elem()
+		if err := decodeValue(target, values[name], "query.filters."+name); err != nil {
+			return nil, err
+		}
+
+		filters[field.Name] = target.Interface()
+	}
+
+	return filters, nil
+}
+
+func bindLuaSorts(values []string, schema *model.ModelSchema) ([]string, error) {
+	sorts := make([]string, 0, len(values))
+	for _, raw := range values {
+		descending := strings.HasPrefix(raw, "-")
+		name := strings.TrimPrefix(raw, "-")
+		if name == "" {
+			return nil, fmt.Errorf("query sorts: sort field is empty")
+		}
+
+		field, ok := schema.QueryField(name)
+		if !ok {
+			return nil, fmt.Errorf("query sorts: field %q is not allowlisted by a query tag", name)
+		}
+
+		if descending {
+			sorts = append(sorts, "-"+field.Name)
+		} else {
+			sorts = append(sorts, field.Name)
+		}
+	}
+
+	return sorts, nil
+}
+
+func validateLuaIncludes(values []string, schema *model.ModelSchema) error {
+	for _, path := range values {
+		if err := schema.ValidateQueryRelation(path); err != nil {
+			return fmt.Errorf("query include: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func bindShow(c *lua.Call, schema *model.ModelSchema, primary model.Field, name string) (any, error) {
+	id, err := bindPrimary(c, primary, name)
+	if err != nil {
+		return nil, err
+	}
+
+	var includes []string
+	if c.NumArgs() >= 2 {
+		raw, err := c.Value(2)
+		if err != nil {
+			return nil, err
+		}
+
+		if raw != nil {
+			if err := decodeValue(reflect.ValueOf(&includes).Elem(), raw, "include"); err != nil {
+				return nil, err
+			}
+
+			if err := validateLuaIncludes(includes, schema); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	out := map[string]any{primary.GoName: id}
+	if len(includes) > 0 {
+		out["Include"] = includes
+	}
+
+	return out, nil
 }
 
 func bindPrimary(c *lua.Call, primary model.Field, name string) (any, error) {

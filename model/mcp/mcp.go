@@ -441,6 +441,14 @@ func buildToolPlan(schema *model.ModelSchema, action model.Action, toolName stri
 		mcp.WithOpenWorldHintAnnotation(false),
 	}
 
+	outputSchema, err := buildOutputSchema(plan)
+	if err != nil {
+		return toolPlan{}, fmt.Errorf("modelmcp: model %s action %s: %w", schema.Name(), action.Name, err)
+	}
+	if len(outputSchema) > 0 {
+		options = append(options, mcp.WithRawOutputSchema(outputSchema))
+	}
+
 	switch action.Kind {
 	case model.ActionKindIndex, model.ActionKindShow:
 		options = append(options,

@@ -40,7 +40,7 @@ func TestAdapter_registersModelActionsWithMetadataDerivedSchemas(t *testing.T) {
 
 	assertToolDescriptions(t, tools)
 	assertIndexSchema(t, tools["widget_index"])
-	assertPrimarySchema(t, tools["widget_show"], "widget_id")
+	assertShowSchema(t, tools["widget_show"])
 	assertPrimarySchema(t, tools["widget_destroy"], "widget_id")
 	assertStoreSchema(t, tools["widget_store"])
 	assertUpdateSchema(t, tools["widget_update"])
@@ -93,8 +93,56 @@ func assertIndexSchema(t *testing.T, tool mcplib.Tool) {
 		}
 	}
 
+	filters, ok := props["filters"].(map[string]any)
+	if !ok || filters["type"] != "object" || filters["additionalProperties"] != false {
+		t.Errorf("widget_index filters schema = %v, want object with additionalProperties false", props["filters"])
+	}
+
+	filterProps, _ := filters["properties"].(map[string]any)
+	for _, name := range []string{"name", "price_cents", "state"} {
+		if _, ok := filterProps[name]; !ok {
+			t.Errorf("widget_index filters missing query field %q: %v", name, filterProps)
+		}
+	}
+
+	for _, name := range []string{"sorts", "include"} {
+		prop, ok := props[name].(map[string]any)
+		if !ok || prop["type"] != "array" {
+			t.Errorf("widget_index property %s = %v, want array", name, props[name])
+		}
+	}
+
 	if len(tool.InputSchema.Required) != 0 {
 		t.Errorf("widget_index required = %v, want none", tool.InputSchema.Required)
+	}
+
+	if tool.OutputSchema.Type != "object" {
+		t.Errorf("widget_index output schema = %+v, want page object", tool.OutputSchema)
+	}
+	for _, field := range []string{"items", "total", "limit", "offset"} {
+		if _, ok := tool.OutputSchema.Properties[field]; !ok {
+			t.Errorf("widget_index output schema missing %q: %v", field, tool.OutputSchema.Properties)
+		}
+	}
+	if !reflect.DeepEqual(tool.OutputSchema.Required, []string{"items", "total", "limit", "offset"}) {
+		t.Errorf("widget_index output required = %v", tool.OutputSchema.Required)
+	}
+	items, _ := tool.OutputSchema.Properties["items"].(map[string]any)
+	itemSchema, _ := items["items"].(map[string]any)
+	itemProps, _ := itemSchema["properties"].(map[string]any)
+	for _, hidden := range []string{"secret", "leak"} {
+		if _, ok := itemProps[hidden]; ok {
+			t.Errorf("widget_index output schema leaked hidden %q: %v", hidden, itemProps)
+		}
+	}
+}
+
+func assertShowSchema(t *testing.T, tool mcplib.Tool) {
+	t.Helper()
+
+	assertPrimarySchema(t, tool, "widget_id")
+	if _, ok := tool.InputSchema.Properties["include"]; !ok {
+		t.Errorf("widget_show schema missing include: %v", tool.InputSchema.Properties)
 	}
 }
 

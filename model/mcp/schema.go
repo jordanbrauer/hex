@@ -1,6 +1,7 @@
 package modelmcp
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -21,11 +22,30 @@ func buildInputSchema(plan toolPlan) (mcp.ToolInputSchema, error) {
 		offset := schemaForType(reflect.TypeFor[int](), nil)
 		offset["description"] = "Number of records to skip."
 
+		filters := indexFiltersSchema(plan.schema)
+		sorts := schemaForType(reflect.TypeFor[[]string](), nil)
+		sorts["description"] = "Sort by an allowlisted query field; prefix with '-' for descending."
+
+		include := schemaForType(reflect.TypeFor[[]string](), nil)
+		include["description"] = "Eager-load declared relations by name."
+
 		return objectSchema(map[string]any{
-			"limit":  limit,
-			"offset": offset,
+			"limit":   limit,
+			"offset":  offset,
+			"filters": filters,
+			"sorts":   sorts,
+			"include": include,
 		}, nil), nil
-	case model.ActionKindShow, model.ActionKindDestroy:
+	case model.ActionKindShow:
+		props := map[string]any{
+			plan.primaryName: schemaForType(plan.primary.Type, plan.primary.Validation.Rules),
+		}
+		include := schemaForType(reflect.TypeFor[[]string](), nil)
+		include["description"] = "Eager-load declared relations by name."
+		props["include"] = include
+
+		return objectSchema(props, []string{plan.primaryName}), nil
+	case model.ActionKindDestroy:
 		props := map[string]any{
 			plan.primaryName: schemaForType(plan.primary.Type, plan.primary.Validation.Rules),
 		}
@@ -39,6 +59,47 @@ func buildInputSchema(plan toolPlan) (mcp.ToolInputSchema, error) {
 		return customInputSchema(plan), nil
 	default:
 		return mcp.ToolInputSchema{}, fmt.Errorf("unsupported action kind %q", plan.action.Kind)
+	}
+}
+
+func buildOutputSchema(plan toolPlan) (json.RawMessage, error) {
+	if plan.action.Kind != model.ActionKindIndex {
+		return nil, nil
+	}
+
+	page := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"items": map[string]any{
+				"type":  "array",
+				"items": schemaForType(plan.schema.Type(), nil),
+			},
+			"total":  map[string]any{"type": "integer", "format": "int32"},
+			"limit":  map[string]any{"type": "integer", "format": "int32"},
+			"offset": map[string]any{"type": "integer", "format": "int32"},
+		},
+		"required": []string{"items", "total", "limit", "offset"},
+	}
+
+	raw, err := json.Marshal(page)
+	if err != nil {
+		return nil, fmt.Errorf("render page output schema: %w", err)
+	}
+
+	return raw, nil
+}
+
+func indexFiltersSchema(schema *model.ModelSchema) map[string]any {
+	properties := make(map[string]any)
+	for _, field := range schema.QueryableFields() {
+		properties[field.Query.Name] = schemaForType(field.Type, nil)
+	}
+
+	return map[string]any{
+		"type":                 "object",
+		"description":          "Filter records by allowlisted query field equality.",
+		"properties":           properties,
+		"additionalProperties": false,
 	}
 }
 

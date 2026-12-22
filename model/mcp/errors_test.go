@@ -269,6 +269,31 @@ func testMCPBindEnvelope(t *testing.T) {
 	if payload["model"] != "Widget" || payload["action"] != "show" {
 		t.Errorf("model/action = %v/%v, want Widget/show", payload["model"], payload["action"])
 	}
+
+	badFilter := decodeErrorPayload(t, callTool(t, client, "widget_index", map[string]any{
+		"filters": map[string]any{"secret": "x"},
+	}))
+	if badFilter["code"] != string(errors.CodeInvalidArgument) ||
+		!strings.Contains(badFilter["message"].(string), "not allowlisted") {
+		t.Errorf("bad filter payload = %v, want invalid_argument allowlist error", badFilter)
+	}
+
+	badSort := decodeErrorPayload(t, callTool(t, client, "widget_index", map[string]any{
+		"sorts": []any{"secret"},
+	}))
+	if badSort["code"] != string(errors.CodeInvalidArgument) ||
+		!strings.Contains(badSort["message"].(string), "not allowlisted") {
+		t.Errorf("bad sort payload = %v, want invalid_argument allowlist error", badSort)
+	}
+
+	badInclude := decodeErrorPayload(t, callTool(t, client, "widget_show", map[string]any{
+		"widget_id": "w1",
+		"include":   []any{"missing"},
+	}))
+	if badInclude["code"] != string(errors.CodeInvalidArgument) ||
+		!strings.Contains(badInclude["message"].(string), "missing") {
+		t.Errorf("bad include payload = %v, want invalid_argument include error", badInclude)
+	}
 }
 
 func panicOption() model.Option {

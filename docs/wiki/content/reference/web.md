@@ -271,10 +271,12 @@ Default routes are `GET /<collection>` (index), `GET /<collection>/:<primary>`
 (update), `DELETE /<collection>/:<primary>` (destroy, `204`), and
 `POST /<collection>/<action>` for custom actions; disabled/selected actions
 follow the model schema and adapter options. Request binding is schema-driven
-from model metadata and `httpx` tags (path primary, index `limit`/`offset`
-query, JSON body fields; custom inputs use `httpx:"query:<name>"`,
-`httpx:"header:<name>"`, `httpx:"path:<name>"`, or plain body names).
-Responses use `httpx` names/visibility, not generic `json` tags. Validation
+from model metadata and `httpx` tags (path primary, index `limit`/`offset`,
+allowlisted `filter.<field>`, `sort`, and `include` query parameters, JSON body
+fields; custom inputs use `httpx:"query:<name>"`, `httpx:"header:<name>"`,
+`httpx:"path:<name>"`, or plain body names). Index responses use the `Page`
+envelope (`items`/`total`/`limit`/`offset`), and all responses use `httpx`
+names/visibility, not generic `json` tags. Validation
 failures return `422 application/problem+json`; typed model errors map to
 RFC 9457 problem responses. Every adapter route dispatches through the shared
 model dispatcher, so validation, policy, hooks, and transactions stay in model

@@ -1,6 +1,7 @@
 package modellua_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -57,6 +58,7 @@ func newLuaEnv(t *testing.T, catalog *model.Catalog, opts modellua.Options) *hex
 func TestAdapter_invokesModelActionsThroughLua(t *testing.T) {
 	t.Run("show returns Lua surface fields and relations", testLuaShow)
 	t.Run("index binds optional query table", testLuaIndex)
+	t.Run("index encodes nil items as an empty table", testLuaIndexNilItems)
 	t.Run("store binds writable fields and encodes output", testLuaStore)
 	t.Run("update takes primary and writable input separately", testLuaUpdate)
 	t.Run("destroy returns empty result table", testLuaDestroy)
@@ -78,6 +80,11 @@ func testLuaShow(t *testing.T) {
 	if err := newActionEnv(t, repo).ExecString(fixture(t, "show.lua"), "show.lua"); err != nil {
 		t.Fatalf("show.lua: %v", err)
 	}
+
+	showQuery := repo.showQuerySnapshot()
+	if !reflect.DeepEqual(showQuery.Include, []string{"customer", "items"}) {
+		t.Errorf("show include = %v, want [customer items]", showQuery.Include)
+	}
 }
 
 func testLuaIndex(t *testing.T) {
@@ -89,16 +96,36 @@ func testLuaIndex(t *testing.T) {
 		t.Fatalf("index.lua: %v", err)
 	}
 
-	if repo.listQuery != (fixtureListQuery{Limit: 2, Offset: 1}) {
-		t.Errorf("list query = %+v, want limit=2 offset=1", repo.listQuery)
+	want := fixtureListQuery{
+		Limit:  2,
+		Offset: 1,
+		Filters: map[string]any{
+			"name":        "Sprocket",
+			"price_cents": 1200,
+			"status":      WidgetStatus("draft"),
+		},
+		Sorts:   []string{"-name", "price_cents"},
+		Include: []string{"customer", "items"},
+	}
+	if !reflect.DeepEqual(repo.listQuery, want) {
+		t.Errorf("list query = %+v, want %+v", repo.listQuery, want)
 	}
 
 	if err := env.ExecString(fixture(t, "index_default.lua"), "index_default.lua"); err != nil {
 		t.Fatalf("index_default.lua: %v", err)
 	}
 
-	if repo.listQuery != (fixtureListQuery{}) {
+	if !reflect.DeepEqual(repo.listQuery, fixtureListQuery{}) {
 		t.Errorf("default list query = %+v, want zero", repo.listQuery)
+	}
+}
+
+func testLuaIndexNilItems(t *testing.T) {
+	repo := newWidgetRepo()
+	repo.nilList = true
+
+	if err := newActionEnv(t, repo).ExecString(fixture(t, "index_empty.lua"), "index_empty.lua"); err != nil {
+		t.Fatalf("index_empty.lua: %v", err)
 	}
 }
 
@@ -226,12 +253,14 @@ func TestAdapter_tealScriptTypechecksAgainstGeneratedStub(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = console.Close() })
 
-	_, incomplete, err := console.Eval(fixture(t, "teal_show.tl"))
-	if err != nil {
-		t.Fatalf("Eval teal: %v", err)
-	}
+	for _, name := range []string{"teal_show.tl", "teal_index.tl"} {
+		_, incomplete, err := console.Eval(fixture(t, name))
+		if err != nil {
+			t.Fatalf("Eval %s: %v", name, err)
+		}
 
-	if incomplete {
-		t.Fatal("teal fixture reported incomplete")
+		if incomplete {
+			t.Fatalf("%s reported incomplete", name)
+		}
 	}
 }

@@ -361,7 +361,7 @@ func (b *moduleBuilder) planIndex(action model.Action) (actionPlan, error) {
 		return actionPlan{}, err
 	}
 
-	outputName, err := b.ensureModelOutputRecord(b.schema)
+	pageName, err := b.ensurePageRecord(b.schema)
 	if err != nil {
 		return actionPlan{}, err
 	}
@@ -370,8 +370,10 @@ func (b *moduleBuilder) planIndex(action model.Action) (actionPlan, error) {
 		schema:     b.schema,
 		action:     action,
 		params:     []lua.Param{lua.Optional("query", "list_query")},
-		returnType: "{" + outputName + "}",
-		bind:       bindIndex,
+		returnType: pageName,
+		bind: func(c *lua.Call) (any, error) {
+			return bindIndex(c, b.schema)
+		},
 	}, nil
 }
 
@@ -387,12 +389,15 @@ func (b *moduleBuilder) planShow(action model.Action) (actionPlan, error) {
 	}
 
 	return actionPlan{
-		schema:     b.schema,
-		action:     action,
-		params:     []lua.Param{lua.Required(primaryName, primaryType)},
+		schema: b.schema,
+		action: action,
+		params: []lua.Param{
+			lua.Required(primaryName, primaryType),
+			lua.Optional("include", "{string}"),
+		},
 		returnType: outputName,
 		bind: func(c *lua.Call) (any, error) {
-			return bindPrimary(c, primary, primaryName)
+			return bindShow(c, b.schema, primary, primaryName)
 		},
 	}, nil
 }
@@ -598,15 +603,37 @@ func (b *moduleBuilder) customInputSpecs(t reflect.Type) ([]fieldSpec, error) {
 
 func (b *moduleBuilder) ensureQueryRecord() error {
 	_, err := b.records.ensure(recordKey{shape: "query"}, "list_query",
-		"Pagination parameters for a model index action.",
+		"Query parameters for a model index action.",
 		func() ([]lua.RecordField, error) {
 			return []lua.RecordField{
 				{Name: "limit", Type: "integer"},
 				{Name: "offset", Type: "integer"},
+				{Name: "filters", Type: "{string:any}"},
+				{Name: "sorts", Type: "{string}"},
+				{Name: "include", Type: "{string}"},
 			}, nil
 		})
 
 	return err
+}
+
+func (b *moduleBuilder) ensurePageRecord(schema *model.ModelSchema) (string, error) {
+	outputName, err := b.ensureModelOutputRecord(schema)
+	if err != nil {
+		return "", err
+	}
+
+	return b.records.ensure(recordKey{typ: schema.Type(), shape: "page"},
+		modelRecordName(schema)+"_page",
+		fmt.Sprintf("Paged index result for %s.", schema.Name()),
+		func() ([]lua.RecordField, error) {
+			return []lua.RecordField{
+				{Name: "items", Type: "{" + outputName + "}"},
+				{Name: "total", Type: "integer"},
+				{Name: "limit", Type: "integer"},
+				{Name: "offset", Type: "integer"},
+			}, nil
+		})
 }
 
 func (b *moduleBuilder) ensureModelOutputRecord(schema *model.ModelSchema) (string, error) {

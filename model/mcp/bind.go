@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jordanbrauer/hex/model"
@@ -19,8 +21,10 @@ func bindArguments(plan toolPlan, args map[string]any) (any, error) {
 
 	switch plan.action.Kind {
 	case model.ActionKindIndex:
-		return bindIndexParams(args)
-	case model.ActionKindShow, model.ActionKindDestroy:
+		return bindIndexParams(args, plan.schema)
+	case model.ActionKindShow:
+		return bindShowArgs(args, plan)
+	case model.ActionKindDestroy:
 		return bindPrimary(args, plan)
 	case model.ActionKindStore:
 		return bindModelArgs(args, plan, false)
@@ -33,7 +37,15 @@ func bindArguments(plan toolPlan, args map[string]any) (any, error) {
 	}
 }
 
-func bindIndexParams(args map[string]any) (map[string]any, error) {
+func bindIndexParams(args map[string]any, schema *model.ModelSchema) (map[string]any, error) {
+	for name := range args {
+		switch name {
+		case "limit", "offset", "filters", "sorts", "include":
+		default:
+			return nil, fmt.Errorf("unknown argument %q", name)
+		}
+	}
+
 	var params struct {
 		Limit  int
 		Offset int
@@ -58,7 +70,154 @@ func bindIndexParams(args map[string]any) (map[string]any, error) {
 		}
 	}
 
-	return map[string]any{"limit": params.Limit, "offset": params.Offset}, nil
+	out := map[string]any{"limit": params.Limit, "offset": params.Offset}
+
+	filters, err := bindMCPFilters(args["filters"], schema)
+	if err != nil {
+		return nil, err
+	}
+	if len(filters) > 0 {
+		out["filters"] = filters
+	}
+
+	sorts, err := bindMCPSorts(args["sorts"], schema)
+	if err != nil {
+		return nil, err
+	}
+	if len(sorts) > 0 {
+		out["sorts"] = sorts
+	}
+
+	includes, err := bindMCPIncludes(args["include"], schema)
+	if err != nil {
+		return nil, err
+	}
+	if len(includes) > 0 {
+		out["include"] = includes
+	}
+
+	return out, nil
+}
+
+func bindMCPFilters(raw any, schema *model.ModelSchema) (map[string]any, error) {
+	if raw == nil {
+		return nil, nil
+	}
+
+	object, ok := raw.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("argument %q: want object, got %T", "filters", raw)
+	}
+
+	keys := make([]string, 0, len(object))
+	for key := range object {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	filters := make(map[string]any, len(keys))
+	for _, name := range keys {
+		field, ok := schema.QueryField(name)
+		if !ok {
+			return nil, fmt.Errorf("argument %q: field %q is not allowlisted by a query tag", "filters", name)
+		}
+
+		target := reflect.New(field.Type).Elem()
+		if err := decodeJSONValue(target, object[name]); err != nil {
+			return nil, fmt.Errorf("argument %q: %s: %w", "filters", name, err)
+		}
+
+		filters[field.Name] = target.Interface()
+	}
+
+	return filters, nil
+}
+
+func bindMCPSorts(raw any, schema *model.ModelSchema) ([]string, error) {
+	items, err := decodeMCPStringList(raw, "sorts")
+	if err != nil {
+		return nil, err
+	}
+
+	sorts := make([]string, 0, len(items))
+	for _, item := range items {
+		descending := strings.HasPrefix(item, "-")
+		name := strings.TrimPrefix(item, "-")
+		if name == "" {
+			return nil, fmt.Errorf("argument %q: sort field is empty", "sorts")
+		}
+
+		field, ok := schema.QueryField(name)
+		if !ok {
+			return nil, fmt.Errorf("argument %q: field %q is not allowlisted by a query tag", "sorts", name)
+		}
+
+		if descending {
+			sorts = append(sorts, "-"+field.Name)
+		} else {
+			sorts = append(sorts, field.Name)
+		}
+	}
+
+	return sorts, nil
+}
+
+func bindMCPIncludes(raw any, schema *model.ModelSchema) ([]string, error) {
+	items, err := decodeMCPStringList(raw, "include")
+	if err != nil {
+		return nil, err
+	}
+
+	for _, path := range items {
+		if err := schema.ValidateQueryRelation(path); err != nil {
+			return nil, fmt.Errorf("argument %q: %w", "include", err)
+		}
+	}
+
+	return items, nil
+}
+
+func decodeMCPStringList(raw any, name string) ([]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+
+	var items []string
+	if err := decodeJSONValue(reflect.ValueOf(&items).Elem(), raw); err != nil {
+		return nil, fmt.Errorf("argument %q: %w", name, err)
+	}
+
+	return items, nil
+}
+
+func bindShowArgs(args map[string]any, plan toolPlan) (any, error) {
+	raw, ok := args[plan.primaryName]
+	if !ok {
+		return nil, fmt.Errorf("missing required argument %q", plan.primaryName)
+	}
+
+	target := reflect.New(plan.primary.Type).Elem()
+	if err := decodeJSONValue(target, raw); err != nil {
+		return nil, fmt.Errorf("argument %q: %w", plan.primaryName, err)
+	}
+
+	for name := range args {
+		if name != plan.primaryName && name != "include" {
+			return nil, fmt.Errorf("unknown argument %q", name)
+		}
+	}
+
+	includes, err := bindMCPIncludes(args["include"], plan.schema)
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[string]any{plan.primary.GoName: target.Interface()}
+	if len(includes) > 0 {
+		out["Include"] = includes
+	}
+
+	return out, nil
 }
 
 func bindPrimary(args map[string]any, plan toolPlan) (any, error) {

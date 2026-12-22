@@ -120,8 +120,8 @@ Default actions map to:
 
 | Action | Route | Success | Dispatch input |
 |---|---|---|---|
-| `index` | `GET /<collection>` | `200` | `model.ListQuery` from `limit` and `offset` query parameters |
-| `show` | `GET /<collection>/:<primary>` | `200` | Primary ID from the path parameter named by the primary field's `httpx` name |
+| `index` | `GET /<collection>` | `200` | `limit`/`offset`, allowlisted `filter.<query>` parameters, repeatable `sort` (`-` descending), and repeatable `include` query parameters; returns `model.Page[T]` |
+| `show` | `GET /<collection>/:<primary>` | `200` | Primary ID from the path parameter named by the primary field's `httpx` name plus repeatable `include` query parameters |
 | `store` | `POST /<collection>` | `201` | JSON body from visible, writable model fields |
 | `update` | `PATCH /<collection>/:<primary>` | `200` | Path primary ID plus JSON body from visible, writable model fields (primary is not bound from the body) |
 | `destroy` | `DELETE /<collection>/:<primary>` | `204` | Primary ID from the path |
@@ -135,6 +135,13 @@ Request binding is schema-driven from cached metadata and `httpx` tags:
 
 - Hidden (`httpx:"-"`), readonly, transient, and relation fields are never
   bound from JSON bodies.
+- Index `filter.<query>` names must be allowlisted by a `query` struct tag
+  (`query:"name"`); values parse to the field type. `sort` accepts an
+  allowlisted query name with an optional leading `-` for descending, and
+  `include` accepts declared relation names or dotted relation paths. Unknown
+  filters, sorts, includes, or unparsable values fail as `400` invalid-request
+  problems. OpenAPI documents each allowlisted filter plus the repeatable
+  `sort`/`include` parameters and the `Page` response schema.
 - Custom action input structs use plain field names for JSON body members;
   prefixes select other locations: `httpx:"query:<name>"`,
   `httpx:"header:<name>"`, `httpx:"path:<name>"`, and `httpx:"body:<name>"`.

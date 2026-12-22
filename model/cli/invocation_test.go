@@ -56,6 +56,22 @@ func outputMap(t *testing.T, stdout string) map[string]any {
 	return decoded
 }
 
+func TestAdapter_indexEncodesNilItemsAsEmptyArray(t *testing.T) {
+	repo := newWidgetRepo()
+	repo.nilList = true
+	catalog := newWidgetCatalog(t, repo, publishOption(), echoOption(), pingOption())
+
+	stdout, err := executeCLI(t, catalog, modelcli.Options{}, "widgets", "index")
+	if err != nil {
+		t.Fatalf("index: %v", err)
+	}
+
+	items, ok := outputMap(t, stdout)["items"].([]any)
+	if !ok || len(items) != 0 {
+		t.Fatalf("items = %#v, want empty JSON array; output=%s", outputMap(t, stdout)["items"], stdout)
+	}
+}
+
 func TestAdapter_dispatchesModelActionsThroughCLI(t *testing.T) {
 	t.Run("index flags bind primitive params and project CLI surface", testCLIIndex)
 	t.Run("show positional argument and JSON projection", testCLIShow)
@@ -72,13 +88,35 @@ func testCLIIndex(t *testing.T) {
 	repo.records["w1"] = seededWidget()
 	catalog := newWidgetCatalog(t, repo, publishOption(), echoOption(), pingOption())
 
-	stdout, err := executeCLI(t, catalog, modelcli.Options{}, "widgets", "index", "--limit", "2", "--offset", "1")
+	stdout, err := executeCLI(t, catalog, modelcli.Options{},
+		"widgets", "index",
+		"--limit", "2",
+		"--offset", "1",
+		"--filter", "state=draft",
+		"--filter", "price_cents=1200",
+		"--filter", "name=Sprocket",
+		"--sort=-name",
+		"--sort=price_cents",
+		"--include", "customer",
+		"--include", "items",
+	)
 	if err != nil {
 		t.Fatalf("index: %v", err)
 	}
 
-	if repo.listQuery != (fixtureListQuery{Limit: 2, Offset: 1}) {
-		t.Errorf("list query = %+v, want limit=2 offset=1", repo.listQuery)
+	want := fixtureListQuery{
+		Limit:  2,
+		Offset: 1,
+		Filters: map[string]any{
+			"name":        "Sprocket",
+			"price_cents": 1200,
+			"status":      WidgetStatus("draft"),
+		},
+		Sorts:   []string{"-name", "price_cents"},
+		Include: []string{"customer", "items"},
+	}
+	if !reflect.DeepEqual(repo.listQuery, want) {
+		t.Errorf("list query = %+v, want %+v", repo.listQuery, want)
 	}
 
 	assertJSONFixture(t, stdout, "outputs/index.json")
@@ -89,12 +127,17 @@ func testCLIShow(t *testing.T) {
 	repo.records["w1"] = seededWidget()
 	catalog := newWidgetCatalog(t, repo, publishOption(), echoOption(), pingOption())
 
-	stdout, err := executeCLI(t, catalog, modelcli.Options{}, "widgets", "show", "w1")
+	stdout, err := executeCLI(t, catalog, modelcli.Options{}, "widgets", "show", "w1", "--include", "customer", "--include", "items")
 	if err != nil {
 		t.Fatalf("show: %v", err)
 	}
 
 	assertJSONFixture(t, stdout, "outputs/show.json")
+
+	showQuery := repo.showQuerySnapshot()
+	if !reflect.DeepEqual(showQuery.Include, []string{"customer", "items"}) {
+		t.Errorf("show include = %v, want [customer items]", showQuery.Include)
+	}
 
 	if strings.Contains(stdout, "top-secret") || strings.Contains(stdout, "leak") || strings.Contains(stdout, "display_name_json") {
 		t.Errorf("show output leaked hidden/generic-tag field: %s", stdout)
@@ -326,6 +369,21 @@ func TestAdapter_mapsValidationTypedAndBindErrors(t *testing.T) {
 
 		_, err = executeCLI(t, catalog, modelcli.Options{}, "widgets", "publish", "--id", "w1", "--channel", "email", "--scheduled_at", "tomorrow")
 		assertErrorContains(t, err, "model Widget action publish", `flag "scheduled_at"`, "invalid RFC 3339 time")
+
+		_, err = executeCLI(t, catalog, modelcli.Options{}, "widgets", "index", "--filter", "secret=x")
+		assertErrorContains(t, err, "model Widget action index", `flag "filter"`, "not allowlisted")
+
+		_, err = executeCLI(t, catalog, modelcli.Options{}, "widgets", "index", "--filter", "price_cents=many")
+		assertErrorContains(t, err, "model Widget action index", `flag "filter"`, "invalid integer")
+
+		_, err = executeCLI(t, catalog, modelcli.Options{}, "widgets", "index", "--sort=secret")
+		assertErrorContains(t, err, "model Widget action index", `flag "sort"`, "not allowlisted")
+
+		_, err = executeCLI(t, catalog, modelcli.Options{}, "widgets", "index", "--include", "missing")
+		assertErrorContains(t, err, "model Widget action index", `flag "include"`)
+
+		_, err = executeCLI(t, catalog, modelcli.Options{}, "widgets", "show", "w1", "--include", "missing")
+		assertErrorContains(t, err, "model Widget action show", `flag "include"`)
 
 		if repo.count("Create") != 0 {
 			t.Errorf("Create calls = %d, want 0 on bind failure", repo.count("Create"))

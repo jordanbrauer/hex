@@ -96,9 +96,11 @@ func TestCatalogue_rendersModelTealStubsWithoutDatabaseAndKeepsManualEntries(t *
 		"local record widget",
 		"widget_id: string",
 		"label: string",
-		"show: function(widget_id: string): (widget, any)",
+		"show: function(widget_id: string, include: {string}): (widget, any)",
 		"store: function(input: widget_input): (widget, any)",
 		"list_query",
+		"widget_page",
+		"filters: {string:any}",
 	} {
 		if !strings.Contains(modelStub, want) {
 			t.Errorf("model stub missing %q:\n%s", want, modelStub)

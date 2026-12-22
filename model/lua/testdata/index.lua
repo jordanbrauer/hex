@@ -1,6 +1,12 @@
 local widgets = require("widgets")
 
-local page, err = widgets.index({limit = 2, offset = 1})
+local page, err = widgets.index({
+    limit = 2,
+    offset = 1,
+    filters = {state = "draft", price_cents = 1200, name = "Sprocket"},
+    sorts = {"-name", "price_cents"},
+    include = {"customer", "items"},
+})
 assert(err == nil, tostring(err))
 local rows = page.items
 assert(#rows == 1, "rows len=" .. tostring(#rows))

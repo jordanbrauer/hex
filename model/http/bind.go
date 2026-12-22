@@ -8,7 +8,9 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/labstack/echo/v5"
@@ -45,8 +47,10 @@ func (a *Adapter) handler(plan routePlan) echo.HandlerFunc {
 func (a *Adapter) bindRequest(c *echo.Context, plan routePlan) (any, error) {
 	switch plan.action.Kind {
 	case model.ActionKindIndex:
-		return bindIndexParams(c)
-	case model.ActionKindShow, model.ActionKindDestroy:
+		return bindIndexParams(c, plan.model)
+	case model.ActionKindShow:
+		return bindShow(c, plan)
+	case model.ActionKindDestroy:
 		return bindPrimary(c, plan)
 	case model.ActionKindStore:
 		return bindModelBody(c, plan, false)
@@ -59,7 +63,7 @@ func (a *Adapter) bindRequest(c *echo.Context, plan routePlan) (any, error) {
 	}
 }
 
-func bindIndexParams(c *echo.Context) (map[string]any, error) {
+func bindIndexParams(c *echo.Context, schema *model.ModelSchema) (map[string]any, error) {
 	query := c.QueryParams()
 	out := make(map[string]any)
 
@@ -79,6 +83,124 @@ func bindIndexParams(c *echo.Context) (map[string]any, error) {
 		}
 
 		out["offset"] = offset
+	}
+
+	filters, err := bindIndexFilters(query, schema)
+	if err != nil {
+		return nil, err
+	}
+	if len(filters) > 0 {
+		out["filters"] = filters
+	}
+
+	sorts, err := bindIndexSorts(query["sort"], schema)
+	if err != nil {
+		return nil, err
+	}
+	if len(sorts) > 0 {
+		out["sorts"] = sorts
+	}
+
+	includes, err := bindIncludes(query["include"], schema)
+	if err != nil {
+		return nil, err
+	}
+	if len(includes) > 0 {
+		out["include"] = includes
+	}
+
+	return out, nil
+}
+
+func bindIndexFilters(query map[string][]string, schema *model.ModelSchema) (map[string]any, error) {
+	keys := make([]string, 0, len(query))
+	for key := range query {
+		if strings.HasPrefix(key, "filter.") {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+
+	filters := make(map[string]any, len(keys))
+	for _, key := range keys {
+		name := strings.TrimPrefix(key, "filter.")
+		if name == "" {
+			return nil, newBindError("query parameter %q: filter field is empty", key)
+		}
+
+		field, ok := schema.QueryField(name)
+		if !ok {
+			return nil, newBindError("query parameter %q: field %q is not allowlisted by a query tag", key, name)
+		}
+
+		values := query[key]
+		if len(values) == 0 {
+			continue
+		}
+
+		target := reflect.New(field.Type).Elem()
+		if err := parseScalarString(values[len(values)-1], target); err != nil {
+			return nil, newBindError("query parameter %q: %v", key, err)
+		}
+
+		filters[field.Name] = target.Interface()
+	}
+
+	return filters, nil
+}
+
+func bindIndexSorts(values []string, schema *model.ModelSchema) ([]string, error) {
+	sorts := make([]string, 0, len(values))
+	for _, raw := range values {
+		descending := strings.HasPrefix(raw, "-")
+		name := strings.TrimPrefix(raw, "-")
+		if name == "" {
+			return nil, newBindError("query parameter %q: sort field is empty", "sort")
+		}
+
+		field, ok := schema.QueryField(name)
+		if !ok {
+			return nil, newBindError("query parameter %q: field %q is not allowlisted by a query tag", "sort", name)
+		}
+
+		if descending {
+			sorts = append(sorts, "-"+field.Name)
+		} else {
+			sorts = append(sorts, field.Name)
+		}
+	}
+
+	return sorts, nil
+}
+
+func bindIncludes(values []string, schema *model.ModelSchema) ([]string, error) {
+	includes := make([]string, 0, len(values))
+	for _, path := range values {
+		if err := schema.ValidateQueryRelation(path); err != nil {
+			return nil, newBindError("query parameter %q: %v", "include", err)
+		}
+
+		includes = append(includes, path)
+	}
+
+	return includes, nil
+}
+
+func bindShow(c *echo.Context, plan routePlan) (map[string]any, error) {
+	raw := c.Param(plan.primaryParam)
+	value := reflect.New(plan.primary.Type).Elem()
+	if err := parseScalarString(raw, value); err != nil {
+		return nil, newBindError("path parameter %q: %v", plan.primaryParam, err)
+	}
+
+	includes, err := bindIncludes(c.QueryParams()["include"], plan.model)
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[string]any{plan.primary.GoName: value.Interface()}
+	if len(includes) > 0 {
+		out["Include"] = includes
 	}
 
 	return out, nil

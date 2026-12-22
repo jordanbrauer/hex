@@ -131,7 +131,7 @@ var ErrNotFound = hexerrors.New(hexerrors.CodeNotFound, "widget not found")
 // Repository is the persistence port for Widget models. Infrastructure
 // adapters implement it; the domain package never imports them.
 type Repository interface {
-	List(ctx context.Context, query model.ListQuery) ([]Widget, error)
+	Query(ctx context.Context) model.Query[Widget]
 	Get(ctx context.Context, id string) (Widget, error)
 	Create(ctx context.Context, input Widget) (Widget, error)
 	Update(ctx context.Context, id string, input Widget) (Widget, error)
@@ -256,8 +256,10 @@ Default actions become `GET /widgets` (index), `GET /widgets/:id` (show),
 `POST /widgets` (store, `201`), `PATCH /widgets/:id` (update), and
 `DELETE /widgets/:id` (destroy, `204`); custom `publish` becomes
 `POST /widgets/publish`. Request binding uses `httpx` tags (`id`, `name`,
-`price_cents`, `status`), query `limit`/`offset` for index, and custom action
-location prefixes (`query:`, `header:`, `path:`, `body:`). Validation failures
+`price_cents`, `status`), query `limit`/`offset`, allowlisted
+`filter.<query>`, `sort`, and `include` parameters for index (returning a
+`model.Page[T]` envelope), and custom action location prefixes (`query:`,
+`header:`, `path:`, `body:`). Validation failures
 return `422 application/problem+json` with `model`, `action`, and structured
 `fields`; typed errors map to RFC 9457 problem responses. Raw Echo routes and
 middleware coexist on the same server; `hex make controller` remains the escape

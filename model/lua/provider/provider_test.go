@@ -92,8 +92,15 @@ func TestProvider_installsModelModulesIntoSharedEnvironment(t *testing.T) {
 		t.Fatal("widgets Teal stub was not registered on the shared environment")
 	}
 
-	if !strings.Contains(stub, "local record widgets") || !strings.Contains(stub, "show: function(widget_id: string)") {
-		t.Errorf("widgets stub = %s", stub)
+	for _, want := range []string{
+		"local record widgets",
+		"show: function(widget_id: string, include: {string})",
+		"local record widget_page",
+		"filters: {string:any}",
+	} {
+		if !strings.Contains(stub, want) {
+			t.Errorf("widgets stub missing %q:\n%s", want, stub)
+		}
 	}
 
 	if err := luaEnv.ExecString(fixture(t, "show.lua"), "show.lua"); err != nil {

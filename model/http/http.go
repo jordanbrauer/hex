@@ -483,23 +483,12 @@ func (a *Adapter) buildOperation(builder *openapi.Builder, plan routePlan) (*ope
 
 	switch plan.action.Kind {
 	case model.ActionKindIndex:
-		operation.Parameters = append(operation.Parameters,
-			openapi.Parameter{
-				Name:        "limit",
-				In:          "query",
-				Description: "Maximum number of records to return.",
-				Schema:      builder.SchemaForRules(reflect.TypeFor[int](), nil),
-			},
-			openapi.Parameter{
-				Name:        "offset",
-				In:          "query",
-				Description: "Number of records to skip.",
-				Schema:      builder.SchemaForRules(reflect.TypeFor[int](), nil),
-			},
-		)
+		operation.Parameters = append(operation.Parameters, indexParameters(builder, plan.model)...)
+		operation.Parameters = append(operation.Parameters, includeParameter("Eager-load a declared relation; repeat for multiple relations."))
 		operation.Responses["200"] = jsonResponse("OK", pageResponseSchema(builder, plan.model))
 	case model.ActionKindShow:
 		operation.Parameters = append(operation.Parameters, modelPathParameter(builder, plan))
+		operation.Parameters = append(operation.Parameters, includeParameter("Eager-load a declared relation; repeat for multiple relations."))
 		operation.Responses["200"] = jsonResponse("OK", builder.SchemaForModel(plan.model))
 	case model.ActionKindStore:
 		operation.RequestBody = modelRequestBody(builder, plan.model)
@@ -553,6 +542,56 @@ func addCustomOperation(builder *openapi.Builder, operation *openapi.Operation, 
 	operation.Responses["200"] = jsonResponse("OK", builder.SchemaForCustomOutput(plan.action.OutputType))
 
 	return nil
+}
+
+func indexParameters(builder *openapi.Builder, schema *model.ModelSchema) []openapi.Parameter {
+	params := []openapi.Parameter{
+		{
+			Name:        "limit",
+			In:          "query",
+			Description: "Maximum number of records to return.",
+			Schema:      builder.SchemaForRules(reflect.TypeFor[int](), nil),
+		},
+		{
+			Name:        "offset",
+			In:          "query",
+			Description: "Number of records to skip.",
+			Schema:      builder.SchemaForRules(reflect.TypeFor[int](), nil),
+		},
+	}
+
+	for _, field := range schema.QueryableFields() {
+		params = append(params, openapi.Parameter{
+			Name:        "filter." + field.Query.Name,
+			In:          "query",
+			Description: fmt.Sprintf("Filter records where %s equals the supplied value.", field.Query.Name),
+			Schema:      builder.SchemaForField(field),
+		})
+	}
+
+	params = append(params, openapi.Parameter{
+		Name:        "sort",
+		In:          "query",
+		Description: "Sort by an allowlisted query field; prefix with '-' for descending. Repeat for multiple sorts.",
+		Schema: &openapi.Schema{
+			Type:  "array",
+			Items: &openapi.Schema{Type: "string"},
+		},
+	})
+
+	return params
+}
+
+func includeParameter(description string) openapi.Parameter {
+	return openapi.Parameter{
+		Name:        "include",
+		In:          "query",
+		Description: description,
+		Schema: &openapi.Schema{
+			Type:  "array",
+			Items: &openapi.Schema{Type: "string"},
+		},
+	}
 }
 
 func pageResponseSchema(builder *openapi.Builder, schema *model.ModelSchema) *openapi.Schema {

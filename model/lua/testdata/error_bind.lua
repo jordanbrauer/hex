@@ -37,3 +37,23 @@ local missingInput, missingInputErr = widgets.store()
 assert(missingInput == nil, "missing input value should be nil")
 assert(missingInputErr ~= nil, "expected missing input error")
 assert(string.find(tostring(missingInputErr), "model Widget action store", 1, true), "missing context: " .. tostring(missingInputErr))
+
+local badFilter, badFilterErr = widgets.index({filters = {secret = "x"}})
+assert(badFilter == nil, "bad filter should be nil")
+assert(badFilterErr ~= nil, "expected bad filter error")
+assert(string.find(tostring(badFilterErr), "not allowlisted", 1, true), "missing filter allowlist error: " .. tostring(badFilterErr))
+
+local badSort, badSortErr = widgets.index({sorts = {"secret"}})
+assert(badSort == nil, "bad sort should be nil")
+assert(badSortErr ~= nil, "expected bad sort error")
+assert(string.find(tostring(badSortErr), "not allowlisted", 1, true), "missing sort allowlist error: " .. tostring(badSortErr))
+
+local badInclude, badIncludeErr = widgets.index({include = {"missing"}})
+assert(badInclude == nil, "bad include should be nil")
+assert(badIncludeErr ~= nil, "expected bad include error")
+assert(string.find(tostring(badIncludeErr), "missing", 1, true), "missing include error: " .. tostring(badIncludeErr))
+
+local badShowInclude, badShowIncludeErr = widgets.show("w1", {"missing"})
+assert(badShowInclude == nil, "bad show include should be nil")
+assert(badShowIncludeErr ~= nil, "expected bad show include error")
+assert(string.find(tostring(badShowIncludeErr), "missing", 1, true), "missing show include error: " .. tostring(badShowIncludeErr))

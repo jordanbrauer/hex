@@ -108,16 +108,21 @@ metadata plus `httpx` and `validate` tags:
 
 | Action | Input schema | Annotations |
 |---|---|---|
-| `index` | `limit` and `offset` integers (both optional). | Read-only, non-destructive, idempotent. |
-| `show` | Required primary field under its `httpx` name. | Read-only, non-destructive, idempotent. |
+| `index` | Optional `limit`/`offset` integers, `filters` object keyed by allowlisted `query` fields, and `sorts`/`include` string arrays; declares the `Page` output schema (`items`/`total`/`limit`/`offset`). | Read-only, non-destructive, idempotent. |
+| `show` | Required primary field under its `httpx` name plus optional `include` string array. | Read-only, non-destructive, idempotent. |
 | `store` | Writable visible model fields, with required/enum/format/bounds from `validate` rules. | Non-read-only; not destructive/idempotent by default. |
 | `update` | Primary field (required) plus writable visible model fields. | Non-read-only; not destructive/idempotent by default. |
 | `destroy` | Required primary field under its `httpx` name. | Non-read-only, destructive, idempotent. |
 | custom action | All visible `httpx` fields flattened into one JSON object (location prefixes stripped); non-struct input becomes a single `value` property. | Non-read-only; not destructive/idempotent by default. |
 
 Hidden (`httpx:"-"`), readonly, transient, and relation fields never appear in
-writable schemas. Required, enum, format, length, and numeric bounds derive from
-validation rules. Successful results are JSON-encoded from `httpx` field names
+writable schemas. Filter keys and sort names must be allowlisted by a `query`
+struct tag, sort names accept a leading `-` for descending, and includes must
+be declared relation names or dotted relation paths; invalid query arguments
+return invalid-argument tool errors. Required, enum, format, length, and numeric
+bounds derive from validation rules. Index results use the `Page` object
+(`items`/`total`/`limit`/`offset`) and declare it as the tool output schema;
+show returns the model record. Successful results are JSON-encoded from `httpx` field names
 and visibility, never generic `json`/`yaml`/`toml` tags; hidden and
 relation-projected fields follow the same model surface rules as HTTP.
 

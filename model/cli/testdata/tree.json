@@ -9,12 +9,17 @@
         "index": {
           "flags": [
             "limit",
-            "offset"
+            "offset",
+            "filter",
+            "sort",
+            "include"
           ],
           "use": "index"
         },
         "show": {
-          "flags": [],
+          "flags": [
+            "include"
+          ],
           "use": "show <id>"
         },
         "store": {
@@ -53,7 +58,10 @@
         "index": {
           "flags": [
             "limit",
-            "offset"
+            "offset",
+            "filter",
+            "sort",
+            "include"
           ],
           "use": "index"
         },
@@ -74,7 +82,9 @@
           "use": "publish"
         },
         "show": {
-          "flags": [],
+          "flags": [
+            "include"
+          ],
           "use": "show <widget_id>"
         },
         "store": {

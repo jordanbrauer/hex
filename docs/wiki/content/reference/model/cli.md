@@ -110,8 +110,8 @@ custom actions unless renamed).
 
 | Action | Arguments and flags | Result |
 |---|---|---|
-| `index` | `--limit`, `--offset` | JSON array of visible model fields. |
-| `show` | Required positional primary ID (under its `cli` name). | JSON object. |
+| `index` | `--limit`, `--offset`, repeatable `--filter name=value`, repeatable `--sort name` (prefix `-` for descending), repeatable `--include relation`. | JSON `Page` object with `items`, `total`, `limit`, `offset`. |
+| `show` | Required positional primary ID (under its `cli` name) plus repeatable `--include relation`. | JSON object. |
 | `store` | One flag per writable visible model field (including the primary ID). | JSON object. |
 | `update` | Required positional primary ID plus one flag per writable visible model field (primary excluded from flags). | JSON object. |
 | `destroy` | Required positional primary ID. | JSON result. |
@@ -123,7 +123,11 @@ relation, and `cli:"-"` fields are never writable flags. Flag types accept
 strings, booleans, signed/unsigned integers, floats, `time.Time` (RFC 3339),
 `[]byte` (base64), slices of scalar values, and nullable pointers. Positional
 IDs and scalar arguments parse to the action input type; conversion failures
-carry model/action context.
+carry model/action context. Filter keys and sort names must be allowlisted by a
+`query` struct tag, filter values parse to the field type, and includes must be
+declared relations; invalid names fail with model/action context. JSON output
+for a model struct uses `Page`'s `items`/`total`/`limit`/`offset` envelope for
+index and the model object for show, store, update, and custom actions.
 
 Handlers bind flags/arguments into the action's typed input and call
 `model.Dispatcher.Invoke`; successful outputs are JSON encoded to
@@ -139,8 +143,8 @@ Lua, and MCP.
 Example generated shape (for the `Widget` model with `publish`):
 
 ```text
-widgets index [--limit N] [--offset N]
-widgets show <id>
+widgets index [--limit N] [--offset N] [--filter key=value] [--sort -name] [--include relation]
+widgets show <id> [--include relation]
 widgets store --id w1 --name Sprocket --price_cents 1200 --status draft
 widgets update <id> --name Gear --price_cents 1500 --status published
 widgets destroy <id>

@@ -223,8 +223,9 @@ type Repository interface {
 [[Model|hex/model]] with declarative tags, default CRUD plus custom actions,
 shared validation/hooks/transactions, and HTTP/Lua/CLI/MCP projections, use
 `hex make model <name> --adapter sqlite|postgres` instead: it emits the model
-struct and `model.ListQuery`-style port, raw SQL migrations, catalog wiring, and
-the SQL adapter in `infrastructure/<dialect>/`. See [[Build a model-first app]]
+struct and a `model.Query[T]` port (`Query(ctx) model.Query[T]`), raw SQL
+migrations, catalog wiring, and the SQL adapter in `infrastructure/<dialect>/`.
+See [[Build a model-first app]]
 and [[hex make]].
 
 ```bash
