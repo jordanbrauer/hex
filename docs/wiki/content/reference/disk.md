@@ -550,6 +550,28 @@ The program uses three bindings: `"disk"` for the default disk, `"disk.mounts"`
 for DSN resolution, and — available to any other component — a per-disk
 `"disk.<name>"` binding for code that already knows which disk it wants.
 
+## Testing disk effects
+
+`hextest.NewDisk(t)` returns a `*TempDisk` embedding a `hex/disk/local` disk
+rooted in a fresh `t.TempDir()`, removed in `t.Cleanup`. Pass it anywhere a
+`disk.Disk` is accepted and assert the resulting filesystem state:
+
+```go
+d := hextest.NewDisk(t)
+
+// call the action or service with d
+d.AssertExists("uploads/report.txt")
+d.AssertContents("uploads/report.txt", []byte("data"))
+d.AssertDirectory("uploads")
+d.AssertMissing("uploads/old.txt")
+```
+
+`AssertExists` accepts files and directories; `AssertContents` compares exact
+bytes; `AssertDirectory` requires a directory; `AssertMissing` fails when either
+a file or directory exists. Assertions report through `t.Errorf` and include
+the path. Each call owns its root, so subtests can run in parallel. See
+[[App in tests]].
+
 ## Lua
 
 The `disk` module exposes the default disk and hands out handles for the rest;
@@ -608,6 +630,6 @@ registered before `hex/disk/provider`; an app without Lua boots unchanged.
 - ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) — the `disk` module
   descriptor, including the mount handle.
 - Tests: `disk/mounts_test.go`, `disk/path_test.go`, `disk/local/local_test.go`,
-  `disk/provider/provider_test.go`
+  `disk/provider/provider_test.go`, `hextest/disk_test.go`
 - Related: [[Configuration]], [[Providers]], [[Lua bindings]], [[Assets]],
   [[HTTP server]], [[Cache and disk]]

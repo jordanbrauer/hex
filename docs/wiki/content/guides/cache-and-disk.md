@@ -1466,6 +1466,25 @@ Why these tests are enough for the behaviour:
 - **The race detector covers the counter.** Fifty goroutines increment one key
   and the total is exactly 51, so a lost update fails the test.
 
+For action and service tests that assert effects instead of wiring real
+backends, `hextest` provides recording wrappers:
+
+```go
+c := hextest.NewRecordingCache(t, nil) // or memory.WithClock(...) for TTLs
+d := hextest.NewDisk(t)
+
+// call the action/service with c and d
+c.AssertPresent("file:notes/today.txt")
+c.AssertOperation(hextest.CacheSet, "file:notes/today.txt")
+d.AssertContents("notes/today.txt", []byte("v1"))
+d.AssertDirectory("notes")
+```
+
+`NewRecordingCache` delegates to a real cache (a fresh memory cache when the
+base is nil), records every operation, and checks state without adding
+operations. `NewDisk` embeds a `hex/disk/local` disk rooted in `t.TempDir()`.
+See [[App in tests]].
+
 ## Know the pitfalls
 
 - **Writes do not invalidate the cache.** In the worked example the cached

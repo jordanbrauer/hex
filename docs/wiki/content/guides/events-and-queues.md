@@ -1400,6 +1400,25 @@ Do not assert `EmitAsync` by capturing log output. Log records are
 interleaved, timestamped and handler-dependent; assert the observable effect
 (a channel close, a recorded value) and let [[Logging]] own formatting.
 
+For action and service tests that only need to assert side effects rather than
+exercise delivery, `hextest` offers drop-in helpers on the real seams:
+
+```go
+rec := hextest.NewEventRecorder(t, app.Events(), "order.paid")
+q := hextest.NewRecordingQueue(t)
+runner := jobs.NewRunner(q, jobs.Options{Topic: "jobs"})
+
+// call the action/service with runner
+rec.AssertEmitted("order.paid")
+messages := q.AssertPublished("jobs")
+// messages[0].ID, .Topic, .Body, .Options
+```
+
+`NewEventRecorder` watches only the names you pass, keeps existing subscribers,
+and unsubscribes in `t.Cleanup`. `NewRecordingQueue` records publishes and
+options without delivering, so use `queue/memory` when the test needs retries or
+consumers. See [[App in tests]].
+
 ## Know the pitfalls
 
 - **Events are not a queue.** A bus emission is lost if the process exits

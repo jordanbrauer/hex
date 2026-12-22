@@ -394,6 +394,30 @@ func main() {
 redelivered after restart: monthly.csv
 ```
 
+## Testing queued messages
+
+`hextest.NewRecordingQueue(t)` is a `queue.Queue` double that captures publishes
+without delivering them, so action and service tests can inspect job envelopes
+and options directly:
+
+```go
+q := hextest.NewRecordingQueue(t)
+runner := jobs.NewRunner(q, jobs.Options{Topic: "jobs"})
+
+_, err := runner.Dispatch(ctx, "send-receipt", Receipt{OrderID: "ord-1"})
+messages := q.AssertPublished("jobs")
+// messages[0].ID, .Topic, .Body, .Options
+```
+
+Published messages receive sequential IDs (`m1`, `m2`, …), copy the body and
+metadata, and expose `Delay`, `DedupKey`, and `Metadata` from the captured
+options. `Messages()`, `MessagesFor(topic)`, `AssertPublished(topic)`, and
+`AssertPublishedCount(topic, n)` are safe for concurrent use and return copies.
+`Subscribe` accepts handlers for wiring compatibility but never delivers; use
+`hex/queue/memory` when a test needs consumption, retries, or competing
+consumers. `Close` runs in `t.Cleanup` and makes later publishes return
+`queue.ErrClosed`. See [[App in tests]].
+
 ## Lua
 
 The `queue` module is publish-only in v1:
@@ -450,6 +474,6 @@ long-running Go consumer to a Lua callback needs `LState` serialisation, and
 - ADR-0004 (`docs/adr/0004-db-package-is-driver-agnostic.md`) — the "no driver
   imports in the core" pattern the provider follows.
 - Tests: `queue/memory/memory_test.go`, `queue/sqlite/sqlite_test.go`,
-  `queue/provider/provider_test.go`
+  `queue/provider/provider_test.go`, `hextest/queue_test.go`
 - Related: [[Queue jobs]], [[Pool]], [[Database]], [[Lua bindings]],
   [[Events and queues]]

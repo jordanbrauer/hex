@@ -157,6 +157,29 @@ passed, and an `EmitAsync` payload is shared with the background goroutine. If
 the payload is a mutable map or slice, treat it as read-only or copy it before
 emitting.
 
+## Testing emitted events
+
+`hextest.NewEventRecorder(t, bus, names...)` subscribes to named events on the
+real bus and records their payload args without replacing existing subscribers:
+
+```go
+rec := hextest.NewEventRecorder(t, app.Events(), "order.paid")
+
+if err := service.Paid(ctx, "ord-1"); err != nil {
+	t.Fatalf("Paid: %v", err)
+}
+
+paid := rec.AssertEmitted("order.paid")
+rec.AssertEmittedCount("order.paid", 1)
+rec.AssertNotEmitted("order.refunded")
+```
+
+The recorder watches only the names passed to `NewEventRecorder` (the bus has no
+wildcard), copies the argument slice per emission, is safe for concurrent use,
+and unsubscribes in `t.Cleanup`. `Records(name)`, `All()`, and `Count(name)`
+return captured data without failing the test. See [[App in tests]] for the full
+helper reference.
+
 ## The Lua module
 
 When a shared `*hex/lua.Environment` is bound, `hex/lua/provider` installs the
@@ -243,6 +266,7 @@ returns the same bus with no App around it.
 - GoDoc: [`hex/events`](https://pkg.go.dev/github.com/jordanbrauer/hex/events)
 - ADR-0003 (`docs/adr/0003-events-as-core-primitive.md`) — why every App has a
   bus, and why `On`/`Emit` are part of `provider.Application`.
-- Tests: `events/bus_test.go`, `events/lua/lua_test.go`
+- Tests: `events/bus_test.go`, `events/lua/lua_test.go`,
+  `hextest/events_test.go`
 - Related: [[App]], [[Providers]], [[Queue]], [[Queue jobs]], [[Lua bindings]],
   [[Logging]], [[Events and queues]]

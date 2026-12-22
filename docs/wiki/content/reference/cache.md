@@ -264,6 +264,30 @@ remember -> Grace (loader calls: 1)
 visits: 3
 ```
 
+## Testing cache effects
+
+`hextest.NewRecordingCache(t, base)` wraps a `cache.Cache` and records every
+operation while delegating to the wrapped backend. A nil base uses a fresh
+memory cache; pass `memory.WithClock(now)` when TTL expiry is under test:
+
+```go
+c := hextest.NewRecordingCache(t, nil)
+
+// call the action or service with c
+c.AssertPresent("user:1")
+c.AssertMissing("user:2")
+c.AssertOperation(hextest.CacheSet, "user:1")
+c.AssertOperationCount(hextest.CacheGet, "user:1", 2)
+```
+
+Each `CacheOperation` records the kind (`CacheGet`, `CacheSet`, `CacheDelete`,
+`CacheHas`, `CacheClear`, `CacheIncrement`), key, value bytes, TTL, hit flag,
+increment delta/result, and error. `Operations()` and `OperationsFor(key)` return
+copies in call order. `AssertPresent` returns the current value bytes and
+`AssertMissing` checks absence; both inspect the wrapped cache without adding a
+recorded operation. `AssertOperation` and `AssertOperationCount` return the
+matching recorded operations. See [[App in tests]].
+
 ## Lua
 
 The `cache` module exposes the same six operations with a `(value, err)` tuple
@@ -313,6 +337,7 @@ generated Teal stub follow the conventions in [[Lua bindings]].
   layering the provider's `Configs()` participates in.
 - ADR-0026 (`docs/adr/0026-lua-binding-descriptors.md`) — the module descriptor
   behind the `cache` Lua module.
-- Tests: `cache/memory/memory_test.go`, `cache/lua/lua_test.go`
+- Tests: `cache/memory/memory_test.go`, `cache/lua/lua_test.go`,
+  `hextest/cache_test.go`
 - Related: [[Configuration]], [[Providers]], [[Container]], [[Lua bindings]],
   [[Cache and disk]]

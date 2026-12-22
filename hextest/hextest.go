@@ -1,5 +1,5 @@
-// Package hextest bootstraps a hex.App and throwaway SQLite databases for
-// tests.
+// Package hextest bootstraps a hex.App, throwaway SQLite databases, and
+// side-effect test doubles for tests.
 //
 // NewApp boots a hex.App with env pinned to Test, providers registered,
 // Bootstrap run, and Shutdown scheduled via t.Cleanup:
@@ -34,6 +34,13 @@
 //	    })
 //	    // ...
 //	}
+//
+// For typical action and service tests, NewEventRecorder records named events
+// emitted on an *events.Bus, NewRecordingQueue captures published messages and
+// their options, NewRecordingCache wraps a cache.Cache and records operations
+// while asserting state, and NewDisk opens a temporary local disk with
+// filesystem assertions. Each helper is isolated per call, safe for concurrent
+// use, and schedules cleanup with t.Cleanup where it owns a resource.
 package hextest
 
 import (

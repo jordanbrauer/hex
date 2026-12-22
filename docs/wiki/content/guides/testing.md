@@ -1,6 +1,6 @@
 ---
 title: Testing a hex app
-summary: "Test a hex app at every level: black-box unit tests, a booted kernel with hextest, HTTP and DOM acceptance with webtest, Gherkin features with bdd, plus the database suite and the gates CI runs."
+summary: "Test a hex app at every level: black-box unit tests, a booted kernel with hextest, HTTP and DOM acceptance with webtest, Gherkin features with bdd, side-effect fixtures/assertions, plus the database suite and the gates CI runs."
 aliases: [testing guide, test a hex app, how to test a hex app, bdd guide, test conventions]
 tags: [guides, testing]
 owner: "@jordanbrauer"
@@ -1066,6 +1066,43 @@ ubuntu integration job runs the same recipe against the same pinned image. Copy 
 when it adopts the pattern; [[Database]] has the migration API, and
 [[Database and migrations]] has the worked repository test.
 
+## Assert side effects with hextest
+
+Action and service tests can assert emitted events, queued jobs, cache state,
+and disk effects through the documented `hextest` helpers instead of hand-rolled
+spies:
+
+```go
+import (
+	"testing"
+
+	"github.com/jordanbrauer/hex/hextest"
+)
+
+func TestCheckoutNotifiesAndRecords(t *testing.T) {
+	events := hextest.NewEventRecorder(t, app.Events(), "order.paid")
+	queue := hextest.NewRecordingQueue(t)
+	cache := hextest.NewRecordingCache(t, nil)
+	disk := hextest.NewDisk(t)
+
+	// call the action/service with queue, cache, disk
+
+	events.AssertEmitted("order.paid")
+	queue.AssertPublished("jobs")
+	cache.AssertPresent("order:ord-1")
+	disk.AssertContents("receipts/ord-1.txt", []byte("paid"))
+}
+```
+
+Each helper is isolated per call and safe for concurrent use; cleanup it owns
+runs via `t.Cleanup` (event unsubscribe, queue close, temp-disk removal).
+`NewEventRecorder` captures only the named events on the real bus;
+`NewRecordingQueue` records publishes and options without delivering (use
+`hex/queue/memory` for consumption tests); `NewRecordingCache` delegates to a
+real cache and records every operation while state assertions inspect it without
+adding operations; `NewDisk` embeds a `hex/disk/local` disk rooted in
+`t.TempDir()`. See [[App in tests]] for the full API and failure messages.
+
 ## Run the gates
 
 Run the same commands locally and in CI. From the module root:
@@ -1188,8 +1225,9 @@ Fixture hygiene is part of the gate:
 - [[Acceptance testing with Lua]] — the complete test-owned Gherkin suite:
   global Lua/Teal/Fennel steps, page objects, reusable actions, and shared
   features across the HTTP and browser tiers.
-- [[App in tests]] — `hextest.NewApp`, `hextest.NewSQLiteDB`, the `Providers()`
-  helper, isolation, and the failure modes.
+- [[App in tests]] — `hextest.NewApp`, `hextest.NewSQLiteDB`, the event/queue/
+  cache/disk recording helpers, the `Providers()` helper, isolation, and failure
+  modes.
 - [[Web testing]] — the full `webtest` client, selections, cookies, redirects,
   and diagnostics.
 - [[Browser testing]] — the real-browser tier, chromedp options, capabilities,

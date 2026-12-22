@@ -1,7 +1,7 @@
 ---
 title: App in tests
-summary: "hextest boots real apps and isolated SQLite databases for tests: NewApp pins the environment and schedules Shutdown via t.Cleanup; NewSQLiteDB migrates a temp-dir SQLite database and runs an optional seed callback."
-aliases: [hextest, hex/hextest, test app, test bootstrap, app in tests, boot an app in a test, sqlite test database, database test harness]
+summary: "hextest boots real apps and isolated SQLite databases, and provides side-effect test doubles for events, queues, caches, and disk: NewApp, NewSQLiteDB, NewEventRecorder, NewRecordingQueue, NewRecordingCache, and NewDisk."
+aliases: [hextest, hex/hextest, test app, test bootstrap, app in tests, boot an app in a test, sqlite test database, database test harness, event recorder, recording queue, recording cache, temp disk]
 tags: [reference, testing]
 verified_until: 2027-06-08
 infobox:
@@ -11,16 +11,23 @@ infobox:
 
 # App in tests
 
-`hex/hextest` has two entry points. `NewApp` builds a real [[App]] for a test —
-environment pinned to Test, every provider you pass registered, `Bootstrap` run,
-and `Shutdown` scheduled through `t.Cleanup` — so a test exercises the app's
-actual wiring ([[Container]] bindings, config, providers, routes) instead of a
-hand-assembled stand-in. `NewSQLiteDB` opens an isolated SQLite database in
-`t.TempDir()`, applies the app's raw SQL migrations, runs an optional seed
-callback, and closes and deletes the database through `t.Cleanup`.
+`hex/hextest` has two lifecycle entry points and four side-effect helpers.
+`NewApp` builds a real [[App]] for a test — environment pinned to Test, every
+provider you pass registered, `Bootstrap` run, and `Shutdown` scheduled through
+`t.Cleanup` — so a test exercises the app's actual wiring ([[Container]]
+bindings, config, providers, routes) instead of a hand-assembled stand-in.
+`NewSQLiteDB` opens an isolated SQLite database in `t.TempDir()`, applies the
+app's raw SQL migrations, runs an optional seed callback, and closes and deletes
+the database through `t.Cleanup`.
 
-It is a thin lifecycle helper, not a test framework. There are no assertions, no
-fixtures, and no fake providers: a test that needs a fake binds one itself.
+For typical action and service tests, the side-effect helpers assert what the
+code did without external infrastructure: `NewEventRecorder` captures named
+events and payload args from an `*events.Bus`, `NewRecordingQueue` records
+published messages and options, `NewRecordingCache` wraps any `cache.Cache` and
+logs operations while asserting present/missing state, and `NewDisk` opens a
+temporary local disk with filesystem assertions. They install no production
+globals and are safe for concurrent use; cleanup that they own runs through
+`t.Cleanup`.
 
 ## When to use it
 
@@ -30,6 +37,9 @@ fixtures, and no fake providers: a test that needs a fake binds one itself.
 - A test needs `config`/`container.Make` to behave exactly as in `main`.
 - A repository or seeder test needs a migrated, optionally seeded SQLite
   database with no external service — use `NewSQLiteDB`.
+- An action or service test needs to assert emitted events, queued messages,
+  cache operations/state, or filesystem effects without a broker, Redis, or a
+  real storage service — use the recording helpers and `NewDisk`.
 
 Do not boot an App to unit-test a function that takes its dependencies as
 parameters; construct the value directly. Do not use it to test the CLI binary;
@@ -63,8 +73,16 @@ hex.New(hex.WithEnvironment(env.Test))
 | `NewSQLiteDB` | `func NewSQLiteDB(t *testing.T, opts SQLiteOptions) *sql.DB` | Opens a temp-dir SQLite database, migrates it, optionally seeds it, and schedules close + directory removal via `t.Cleanup`. |
 | `SQLiteOptions` | `type SQLiteOptions struct` | `Migrations fs.FS` (required), `MigrationsDir string`, `Seed SeedFunc`. |
 | `SeedFunc` | `func(context.Context, *sql.DB) error` | Optional post-migration seed callback; invoke the app's own seeder/factory here. |
+| `NewEventRecorder` | `func NewEventRecorder(t testing.TB, bus *events.Bus, names ...string) *EventRecorder` | Subscribes to each distinct named event, records emissions with payload args, and unsubscribes via `t.Cleanup`. |
+| `EventRecord`, `EventRecorder` | structs | One captured emission (`Name`, `Args`) and the recorder (`Records`, `All`, `Count`, `AssertEmitted`, `AssertNotEmitted`, `AssertEmittedCount`). |
+| `NewRecordingQueue` | `func NewRecordingQueue(t testing.TB) *RecordingQueue` | A `queue.Queue` test double that captures publishes and closes via `t.Cleanup`. |
+| `PublishedMessage`, `RecordingQueue` | structs | Captured `ID`, `Topic`, `Body`, `Options` and the queue (`Messages`, `MessagesFor`, `AssertPublished`, `AssertPublishedCount`). |
+| `NewRecordingCache` | `func NewRecordingCache(t testing.TB, base cache.Cache) *RecordingCache` | Wraps `base` (nil means a fresh memory cache), records every operation, and asserts state/ops. |
+| `CacheOp`, `CacheOperation`, `RecordingCache` | types | Operation kind constants, captured operation fields, and the wrapper (`Operations`, `OperationsFor`, `AssertPresent`, `AssertMissing`, `AssertOperation`, `AssertOperationCount`). |
+| `NewDisk` | `func NewDisk(t testing.TB) *TempDisk` | A `hex/disk/local` disk rooted in `t.TempDir()` with filesystem assertions. |
+| `TempDisk` | `type TempDisk struct{ *local.Local; … }` | Embeds the local disk and adds `AssertExists`, `AssertMissing`, `AssertContents`, `AssertDirectory`. |
 
-There is no option bag. The signature pins three decisions on purpose:
+`NewApp` has no option bag. Its signature pins three decisions on purpose:
 
 | Decision | Value | Why |
 |---|---|---|
@@ -74,7 +92,9 @@ There is no option bag. The signature pins three decisions on purpose:
 
 `NewApp` takes `*testing.T`, not `testing.TB`. It cannot be used from a
 benchmark or from a helper declared against `testing.TB`, and it must be called
-on the test goroutine — `t.Fatalf` from another goroutine is a test bug.
+on the test goroutine — `t.Fatalf` from another goroutine is a test bug. The
+side-effect helpers accept `testing.TB`, and their assertion methods report via
+`t.Errorf` with a `hextest: <seam>: …` prefix.
 
 ## Supplying the provider list
 
@@ -184,6 +204,134 @@ calls are isolated and safe from parallel tests. Use it directly for repository,
 seeder, and parity-fixture tests; pass `NewApp` providers when the test also
 needs the full app wiring.
 
+## Events: record named emissions
+
+`NewEventRecorder(t, bus, names...)` subscribes to each distinct name through
+the bus's normal `On` path, so it never replaces the bus or stops existing
+subscribers. It records the event name and a copy of the payload argument slice
+in emission order, and removes its subscriptions in `t.Cleanup`:
+
+```go
+rec := hextest.NewEventRecorder(t, app.Events(), "order.paid", "order.refunded")
+
+if err := service.Paid(ctx, "ord-1"); err != nil {
+	t.Fatalf("Paid: %v", err)
+}
+
+paid := rec.AssertEmitted("order.paid")
+if got := paid[0].Args[0]; got != "ord-1" {
+	t.Errorf("order.paid order = %v, want ord-1", got)
+}
+
+rec.AssertEmittedCount("order.paid", 1)
+rec.AssertNotEmitted("order.refunded")
+```
+
+- Only watched names are captured; the bus has no wildcard subscription. Use
+  `Records(name)` for one name, `All()` for global order, and `Count(name)` for a
+  raw count.
+- `Args` values are not deep-copied, matching the bus; treat mutable payloads as
+  read-only.
+- `AssertEmitted` fails with the emitted event names in the message and returns
+  the captured records; `AssertEmittedCount` and `AssertNotEmitted` include the
+  observed counts in their failure messages.
+
+## Queue: record published messages
+
+`NewRecordingQueue(t)` is a `queue.Queue` test double that records each
+`Publish` call as a `PublishedMessage{ID, Topic, Body, Options}` and returns
+deterministic IDs (`m1`, `m2`, …). Bodies and option metadata are copied, so
+mutating the caller's slices or maps after `Publish` does not change the
+record. `Close` is scheduled in `t.Cleanup` and also accepts an earlier call:
+
+```go
+q := hextest.NewRecordingQueue(t)
+runner := jobs.NewRunner(q, jobs.Options{Topic: "jobs"})
+
+if _, err := runner.Dispatch(ctx, "send-receipt", Receipt{OrderID: "ord-1"}); err != nil {
+	t.Fatalf("Dispatch: %v", err)
+}
+
+messages := q.AssertPublished("jobs")
+if messages[0].ID != "m1" || messages[0].Topic != "jobs" {
+	t.Errorf("published = %+v, want m1 on jobs", messages[0])
+}
+
+var env jobs.Envelope
+if err := json.Unmarshal(messages[0].Body, &env); err != nil {
+	t.Fatalf("decode envelope: %v", err)
+}
+```
+
+- `Messages()` returns all captured messages, `MessagesFor(topic)` filters by
+  topic, `AssertPublished(topic)` fails when none were published, and
+  `AssertPublishedCount(topic, n)` fails on a mismatch.
+- Only the first `PublishOptions` value is captured, matching the memory backend.
+  `Options` carries `Delay`, `DedupKey`, and `Metadata` for assertions.
+- `Subscribe` accepts handlers for wiring compatibility but the recording queue
+  never delivers messages. Use `hex/queue/memory` when a test needs consumption,
+  retries, or competing consumers.
+
+## Cache: record operations and assert state
+
+`NewRecordingCache(t, base)` wraps any `cache.Cache` and delegates every method
+to it while appending a `CacheOperation` to the log. Passing a nil base uses a
+fresh `hex/cache/memory` cache; pass `memory.WithClock(...)` when TTL behaviour
+matters:
+
+```go
+c := hextest.NewRecordingCache(t, nil)
+
+if err := service.Read(ctx, "notes/today.txt"); err != nil {
+	t.Fatalf("Read: %v", err)
+}
+
+c.AssertPresent("file:notes/today.txt")
+c.AssertMissing("file:notes/missing.txt")
+c.AssertOperation(hextest.CacheSet, "file:notes/today.txt")
+c.AssertOperationCount(hextest.CacheGet, "file:notes/today.txt", 2)
+
+for _, op := range c.OperationsFor("file:notes/today.txt") {
+	_ = op // Op, Key, Value, TTL, Delta, Hit, Result, Err
+}
+```
+
+- `Operations()` and `OperationsFor(key)` return defensive copies in call order.
+  Each record carries the kind (`CacheGet`, `CacheSet`, `CacheDelete`,
+  `CacheHas`, `CacheClear`, `CacheIncrement`) plus the relevant value, TTL, hit
+  flag, delta, result, and any error.
+- `AssertPresent(key)` fails when the key is missing and returns its bytes;
+  `AssertMissing(key)` fails when it is present. State assertions read the
+  wrapped cache directly and do not add an operation to the log.
+- `AssertOperation(op, key)` and `AssertOperationCount(op, key, n)` assert on the
+  recorded operation log and return the matching operations.
+
+## Disk: assert filesystem effects
+
+`NewDisk(t)` returns a `*TempDisk`: a `hex/disk/local` disk rooted in a fresh
+`t.TempDir()`, removed through `t.Cleanup`. It embeds `*local.Local`, so it
+satisfies `disk.Disk` directly and adds assertions for the common effects:
+
+```go
+d := hextest.NewDisk(t)
+
+if err := service.Upload(ctx, d, "uploads/report.txt", []byte("data")); err != nil {
+	t.Fatalf("Upload: %v", err)
+}
+
+d.AssertExists("uploads/report.txt")
+d.AssertContents("uploads/report.txt", []byte("data"))
+d.AssertDirectory("uploads")
+d.AssertMissing("uploads/old.txt")
+```
+
+- `AssertExists` accepts files and directories; `AssertMissing` fails when either
+  exists; `AssertContents` compares exact bytes and reports a read error for a
+  missing file or directory; `AssertDirectory` requires an existing directory.
+- Assertions report through `t.Errorf` with a `hextest: disk: …` prefix, include
+  the path, and are safe on a nil receiver. Each `NewDisk` owns its root, so
+  parallel subtests do not share files.
+
 ## Example
 
 ```go
@@ -292,7 +440,13 @@ func TestBoot(t *testing.T) {
 | SQLite close fails | `t.Errorf("hextest: sqlite close: …")` during cleanup. |
 | Two providers bind the same name | The later binding replaces the earlier one, as in production; the earlier provider is silently shadowed. |
 | `NewApp` is called after a previous App booted | A second App exists; both see their own Container, but the package-level config default now points at the new one. |
-| A test calls `t.Parallel()` around `NewApp` | The Apps boot concurrently and compete for process-wide defaults (last boot wins). Prefer serial boot, or isolate the globals explicitly. `NewSQLiteDB` has no such restriction. |
+| A test calls `t.Parallel()` around `NewApp` | The Apps boot concurrently and compete for process-wide defaults (last boot wins). Prefer serial boot, or isolate the globals explicitly. `NewSQLiteDB`, `NewDisk`, and the recording helpers have no such restriction. |
+| `NewEventRecorder` receives a nil bus | `t.Fatalf("hextest: events: Bus is nil")`; the returned recorder records nothing. |
+| A watched event is never emitted | `AssertEmitted` reports the emitted event names; `AssertNotEmitted` and `AssertEmittedCount` report the observed count. |
+| `RecordingQueue` has no message for a topic | `AssertPublished` lists the published topics; `AssertPublishedCount` reports got/want. |
+| `RecordingCache` key is present when it should be missing | `AssertMissing` reports the key and current value; `AssertPresent` reports a missing key or lookup error. |
+| `TempDisk` path is missing, wrong type, or wrong content | The matching assertion reports the path and the mismatch; assertions never call `t.Fatal`. |
+| A recording/assertion helper is called on a nil receiver | Queue and cache methods return an error; assertions are no-ops instead of panicking; disk assertions are no-ops. |
 
 ## Threading and ownership
 
@@ -300,6 +454,15 @@ func TestBoot(t *testing.T) {
   may use it until the test returns. Do not hand it to a goroutine that outlives
   the test. The `*sql.DB` from `NewSQLiteDB` has the same ownership: the test
   owns it until `t.Cleanup` runs.
+- `EventRecorder`, `RecordingQueue`, and `RecordingCache` guard their logs with a
+  mutex, so concurrent `Emit`, `Publish`, and cache calls are safe under
+  `-race`. `TempDisk` is a normal real directory; each call has its own root.
+  The returned records and operation slices are copies, but payload values
+  inside event args are shared as the bus shares them.
+- `NewEventRecorder` unsubscribes in `t.Cleanup`; `NewRecordingQueue` closes in
+  `t.Cleanup`; `NewDisk` relies on `t.TempDir` cleanup. `RecordingCache` owns no
+  goroutines or handles and schedules no cleanup; it never closes the wrapped
+  cache.
 - `NewApp` is not goroutine-safe to call concurrently from one `*testing.T`
   (the `*testing.T` methods it uses are not). Call it once per test, on the test
   goroutine.
@@ -314,8 +477,9 @@ func TestBoot(t *testing.T) {
 
 - GoDoc: [`hex/hextest`](https://pkg.go.dev/github.com/jordanbrauer/hex/hextest),
   [`hex`](https://pkg.go.dev/github.com/jordanbrauer/hex)
-- Tests: `hextest/hextest_test.go` (including the SQLite harness),
-  `examples/widgets/database/seeders/seeders_test.go`,
+- Tests: `hextest/hextest_test.go` (SQLite harness),
+  `hextest/events_test.go`, `hextest/queue_test.go`, `hextest/cache_test.go`,
+  `hextest/disk_test.go`, `examples/widgets/database/seeders/seeders_test.go`,
   `examples/swapi/main_test.go`, `cmd/hex/app/command/make/harness_test.go`
 - Related: [[App]], [[Providers]], [[Container]], [[Environments]],
   [[Configuration]], [[Web testing]], [[Testing a hex app]]
