@@ -8,10 +8,11 @@ import (
 )
 
 // Package-level convenience mirrors the pattern where
-// callers do `config.String("database.dsn")` without threading a *Store
-// around. The default store is set by SetDefault (typically from a service
-// provider during Register) and read atomically so concurrent access from
-// long-running processes is safe.
+// callers do `config.String("database.dsn")` or
+// `config.String("hex:database.dsn")` without threading a *Store around. The
+// default store is set by SetDefault (typically from a service provider during
+// Register) and read atomically so concurrent access from long-running
+// processes is safe.
 
 //nolint:gochecknoglobals // package-level default store is the whole point
 var defaultStore atomic.Pointer[Store]
@@ -25,60 +26,118 @@ func SetDefault(s *Store) { defaultStore.Store(s) }
 // not been called.
 func Default() *Store { return defaultStore.Load() }
 
-// String returns the string at path in the default store, or "" if no default
-// is set.
+// GetString returns the string at path in the default store. Returns errNoDefault
+// when no default store is set.
+func GetString(path string) (string, error) {
+	if s := defaultStore.Load(); s != nil {
+		return s.GetString(path)
+	}
+
+	return "", errNoDefault
+}
+
+// GetInt returns the int at path in the default store. Returns errNoDefault
+// when no default store is set.
+func GetInt(path string) (int, error) {
+	if s := defaultStore.Load(); s != nil {
+		return s.GetInt(path)
+	}
+
+	return 0, errNoDefault
+}
+
+// GetBool returns the bool at path in the default store. Returns errNoDefault
+// when no default store is set.
+func GetBool(path string) (bool, error) {
+	if s := defaultStore.Load(); s != nil {
+		return s.GetBool(path)
+	}
+
+	return false, errNoDefault
+}
+
+// GetFloat64 returns the float64 at path in the default store. Returns
+// errNoDefault when no default store is set.
+func GetFloat64(path string) (float64, error) {
+	if s := defaultStore.Load(); s != nil {
+		return s.GetFloat64(path)
+	}
+
+	return 0, errNoDefault
+}
+
+// GetDuration returns the duration at path in the default store. Returns
+// errNoDefault when no default store is set.
+func GetDuration(path string) (time.Duration, error) {
+	if s := defaultStore.Load(); s != nil {
+		return s.GetDuration(path)
+	}
+
+	return 0, errNoDefault
+}
+
+// GetStringSlice returns the []string at path in the default store. Returns
+// errNoDefault when no default store is set.
+func GetStringSlice(path string) ([]string, error) {
+	if s := defaultStore.Load(); s != nil {
+		return s.GetStringSlice(path)
+	}
+
+	return nil, errNoDefault
+}
+
+// String returns the string at path in the default store, or "" if unset,
+// invalid, or no default is set. It is a compatibility wrapper around
+// GetString that discards path validation errors.
 func String(path string) string {
-	if s := defaultStore.Load(); s != nil {
-		return s.String(path)
-	}
+	value, _ := GetString(path)
 
-	return ""
+	return value
 }
 
-// Int returns the int at path in the default store, or 0 if no default is set.
+// Int returns the int at path in the default store, or 0 if unset, invalid, or
+// no default is set. It is a compatibility wrapper around GetInt that discards
+// path validation errors.
 func Int(path string) int {
-	if s := defaultStore.Load(); s != nil {
-		return s.Int(path)
-	}
+	value, _ := GetInt(path)
 
-	return 0
+	return value
 }
 
-// Bool returns the bool at path in the default store, or false if no default
-// is set.
+// Bool returns the bool at path in the default store, or false if unset,
+// invalid, or no default is set. It is a compatibility wrapper around GetBool
+// that discards path validation errors.
 func Bool(path string) bool {
-	if s := defaultStore.Load(); s != nil {
-		return s.Bool(path)
-	}
+	value, _ := GetBool(path)
 
-	return false
+	return value
 }
 
-// Float64 returns the float64 at path in the default store, or 0.
+// Float64 returns the float64 at path in the default store, or 0 if unset,
+// invalid, or no default is set. It is a compatibility wrapper around
+// GetFloat64 that discards path validation errors.
 func Float64(path string) float64 {
-	if s := defaultStore.Load(); s != nil {
-		return s.Float64(path)
-	}
+	value, _ := GetFloat64(path)
 
-	return 0
+	return value
 }
 
-// Duration returns the duration at path in the default store, or 0.
+// Duration returns the duration at path in the default store, or 0 if unset,
+// invalid, or no default is set. It is a compatibility wrapper around
+// GetDuration that discards path validation errors.
 func Duration(path string) time.Duration {
-	if s := defaultStore.Load(); s != nil {
-		return s.Duration(path)
-	}
+	value, _ := GetDuration(path)
 
-	return 0
+	return value
 }
 
-// StringSlice returns the []string at path in the default store, or nil.
+// StringSlice returns the []string at path in the default store, or nil if
+// unset, invalid, or no default is set. It is a compatibility wrapper around
+// GetStringSlice that discards path validation errors.
 func StringSlice(path string) []string {
-	if s := defaultStore.Load(); s != nil {
-		return s.StringSlice(path)
-	}
+	value, _ := GetStringSlice(path)
 
-	return nil
+	return value
 }
 
 // Has reports whether path is set in the default store.
@@ -88,6 +147,17 @@ func Has(path string) bool {
 	}
 
 	return false
+}
+
+// Lookup returns the value at path in the default store and surfaces path
+// validation errors such as an unknown or malformed source prefix. Returns
+// errNoDefault when no default store is set.
+func Lookup(path string) (any, error) {
+	if s := defaultStore.Load(); s != nil {
+		return s.Lookup(path)
+	}
+
+	return nil, errNoDefault
 }
 
 // Unmarshal decodes path into target using the default store. Returns an
@@ -129,7 +199,7 @@ func Namespaces() []string {
 	return nil
 }
 
-// errNoDefault is returned by write-shaped package-level funcs when no
+// errNoDefault is returned by error-returning package-level funcs when no
 // default has been installed.
 var errNoDefault = configError("config: no default store set (call config.SetDefault)")
 

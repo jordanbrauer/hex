@@ -1,0 +1,5 @@
+driver = "sqlite"
+dsn = "hex://framework:5432/hex"
+
+[pool]
+max_open_conns = 10

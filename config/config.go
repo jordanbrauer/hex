@@ -6,6 +6,10 @@
 // `config.String("database.<key.path>")`. This mirrors the pattern used in
 // production by real Go services.
 //
+// A path may carry a source prefix — `config.String("hex:database.dsn")` —
+// to read the raw TOML contributed by one named source layer instead of the
+// merged effective value. See Config.Sources and Source.
+//
 // Priority order for each namespace (highest wins):
 //
 //  1. environment variables (mapped via env.yaml)
@@ -49,6 +53,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"cuelang.org/go/cue"
 	"github.com/joho/godotenv"
@@ -62,12 +67,15 @@ type Config struct {
 	// for *.toml + *.cue files; later sources override earlier ones for
 	// the same namespace (for TOML) or unify with them (for CUE).
 	//
+	// Wrap a layer in Source to give it a name for source-prefixed reads
+	// without changing the []fs.FS shape. Named and unnamed layers share
+	// the same ordering; unnamed layers contribute only to the merged view.
+	//
 	// Typical ordering:
 	//
 	//	[]fs.FS{
-	//	    hexdb.Configs(),       // framework defaults + schema
-	//	    hexcache.Configs(),
-	//	    appconfig.Files,        // consumer overrides + own schema.cue
+	//	    config.Source{Name: "hex", FS: hexdb.Configs()},
+	//	    config.Source{Name: "app", FS: appconfig.Files},
 	//	}
 	Sources []fs.FS
 
@@ -118,12 +126,75 @@ type Config struct {
 	StrictValidation bool
 }
 
+// Source is a named config layer. It implements fs.FS by delegating to FS,
+// so it can be placed directly in Config.Sources alongside unnamed fs.FS
+// layers and participates in the same ordered merge.
+//
+// Name is convention-only: "hex" for framework providers, "app" for the
+// consumer's config directory, or a vendor label such as "stripe". An empty
+// Name keeps the layer unnamed (merged view only, not addressable by a
+// source prefix).
+type Source struct {
+	Name string
+	FS   fs.FS
+}
+
+// Open opens name in the underlying FS.
+func (s Source) Open(name string) (fs.File, error) {
+	fsys, err := s.underlying()
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: err}
+	}
+
+	return fsys.Open(name)
+}
+
+// ReadDir reads directory name in the underlying FS.
+func (s Source) ReadDir(name string) ([]fs.DirEntry, error) {
+	fsys, err := s.underlying()
+	if err != nil {
+		return nil, &fs.PathError{Op: "readdir", Path: name, Err: err}
+	}
+
+	return fs.ReadDir(fsys, name)
+}
+
+// ReadFile reads file name in the underlying FS.
+func (s Source) ReadFile(name string) ([]byte, error) {
+	fsys, err := s.underlying()
+	if err != nil {
+		return nil, &fs.PathError{Op: "read", Path: name, Err: err}
+	}
+
+	return fs.ReadFile(fsys, name)
+}
+
+// Stat stats name in the underlying FS.
+func (s Source) Stat(name string) (fs.FileInfo, error) {
+	fsys, err := s.underlying()
+	if err != nil {
+		return nil, &fs.PathError{Op: "stat", Path: name, Err: err}
+	}
+
+	return fs.Stat(fsys, name)
+}
+
+func (s Source) underlying() (fs.FS, error) {
+	if s.FS == nil {
+		return nil, fs.ErrInvalid
+	}
+
+	return s.FS, nil
+}
+
 // Store holds all loaded configuration namespaces. Each namespace is a
 // separate *viper.Viper with its own defaults, overrides, and env-var
 // bindings. Value access uses dotted paths of the form
-// "<namespace>.<key.path>".
+// "<namespace>.<key.path>", optionally prefixed with "<source>:" to read a
+// single named Source layer's raw TOML.
 type Store struct {
 	namespaces map[string]*viper.Viper
+	sources    map[string]map[string]*viper.Viper
 	schemas    *schemaSet
 }
 
@@ -152,15 +223,45 @@ func Load(cfg Config) (*Store, error) {
 		return nil, err
 	}
 
-	s := &Store{namespaces: make(map[string]*viper.Viper, len(found.order))}
+	s := &Store{
+		namespaces: make(map[string]*viper.Viper, len(found.order)),
+		sources:    make(map[string]map[string]*viper.Viper, len(found.sourceNames)),
+	}
+
+	for _, name := range found.sourceNames {
+		s.sources[name] = make(map[string]*viper.Viper)
+	}
 
 	for _, name := range found.order {
-		v, err := loadNamespaceLayers(found.files[name], userDir, envBindings[name])
+		layers := found.files[name]
+
+		v, err := loadNamespaceLayers(layers, userDir, envBindings[name])
 		if err != nil {
 			return nil, fmt.Errorf("config: load %s: %w", name, err)
 		}
 
 		s.namespaces[name] = v
+
+		bySource := make(map[string][]namespaceSource)
+		for _, layer := range layers {
+			if layer.sourceName != "" {
+				bySource[layer.sourceName] = append(bySource[layer.sourceName], layer)
+			}
+		}
+
+		for _, sourceName := range found.sourceNames {
+			srcLayers := bySource[sourceName]
+			if len(srcLayers) == 0 {
+				continue
+			}
+
+			sv, err := loadLayerTOML(srcLayers)
+			if err != nil {
+				return nil, fmt.Errorf("config: load %s from source %q: %w", name, sourceName, err)
+			}
+
+			s.sources[sourceName][name] = sv
+		}
 	}
 
 	if err := s.attachSchemas(cfg); err != nil {
@@ -191,8 +292,9 @@ func applyEnvFiles(cfg Config) error {
 // order preserves first-seen order across sources so iteration is
 // deterministic even though the map is not.
 type namespaceSources struct {
-	order []string
-	files map[string][]namespaceSource
+	order       []string
+	files       map[string][]namespaceSource
+	sourceNames []string
 }
 
 // discoverNamespaces walks every configured source in order and records the
@@ -205,13 +307,25 @@ func discoverNamespaces(cfg Config) (*namespaceSources, error) {
 	}
 
 	found := &namespaceSources{files: map[string][]namespaceSource{}}
+	seenSource := make(map[string]bool)
 
 	for srcIdx, src := range cfg.Sources {
 		if src == nil {
 			continue
 		}
 
-		entries, err := fs.ReadDir(src, sourcesDir)
+		srcName, srcFS, err := unwrapSource(src, srcIdx)
+		if err != nil {
+			return nil, err
+		}
+
+		if srcFS == nil {
+			continue
+		}
+
+		recordSourceName(found, seenSource, srcName)
+
+		entries, err := fs.ReadDir(srcFS, sourcesDir)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
@@ -220,32 +334,47 @@ func discoverNamespaces(cfg Config) (*namespaceSources, error) {
 			return nil, fmt.Errorf("config: read source[%d]: %w", srcIdx, err)
 		}
 
-		for _, entry := range entries {
-			if entry.IsDir() || filepath.Ext(entry.Name()) != ".toml" {
-				continue
-			}
-
-			name := strings.TrimSuffix(entry.Name(), ".toml")
-			if _, seen := found.files[name]; !seen {
-				found.order = append(found.order, name)
-			}
-
-			found.files[name] = append(found.files[name], namespaceSource{
-				source:   src,
-				dir:      sourcesDir,
-				filename: entry.Name(),
-			})
-		}
+		recordNamespaceFiles(found, entries, srcFS, sourcesDir, srcName)
 	}
 
 	return found, nil
 }
 
+func recordSourceName(found *namespaceSources, seen map[string]bool, name string) {
+	if name == "" || seen[name] {
+		return
+	}
+
+	seen[name] = true
+	found.sourceNames = append(found.sourceNames, name)
+}
+
+func recordNamespaceFiles(found *namespaceSources, entries []fs.DirEntry, srcFS fs.FS, dir, sourceName string) {
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".toml" {
+			continue
+		}
+
+		name := strings.TrimSuffix(entry.Name(), ".toml")
+		if _, seen := found.files[name]; !seen {
+			found.order = append(found.order, name)
+		}
+
+		found.files[name] = append(found.files[name], namespaceSource{
+			source:     srcFS,
+			dir:        dir,
+			filename:   entry.Name(),
+			sourceName: sourceName,
+		})
+	}
+}
+
 // namespaceSource describes one contributor to a namespace's values.
 type namespaceSource struct {
-	source   fs.FS
-	dir      string
-	filename string
+	source     fs.FS
+	dir        string
+	filename   string
+	sourceName string
 }
 
 // attachSchemas gathers CUE schemas from every configured source and
@@ -287,10 +416,9 @@ func (s *Store) attachSchemas(cfg Config) error {
 	return nil
 }
 
-// loadNamespaceLayers loads all sources contributing to a namespace in
-// order (first is lowest priority, last wins), then merges an optional
-// UserDir override, then installs env-var bindings.
-func loadNamespaceLayers(layers []namespaceSource, userDir string, bindings map[string]string) (*viper.Viper, error) {
+// loadLayerTOML reads and merges only the TOML layers in order (first is
+// lowest priority, last wins), with no user overrides or env bindings.
+func loadLayerTOML(layers []namespaceSource) (*viper.Viper, error) {
 	v := viper.New()
 	v.SetConfigType("toml")
 
@@ -309,6 +437,18 @@ func loadNamespaceLayers(layers []namespaceSource, userDir string, bindings map[
 				return nil, fmt.Errorf("merge layer[%d]: %w", i, err)
 			}
 		}
+	}
+
+	return v, nil
+}
+
+// loadNamespaceLayers loads all sources contributing to a namespace in
+// order (first is lowest priority, last wins), then merges an optional
+// UserDir override, then installs env-var bindings.
+func loadNamespaceLayers(layers []namespaceSource, userDir string, bindings map[string]string) (*viper.Viper, error) {
+	v, err := loadLayerTOML(layers)
+	if err != nil {
+		return nil, err
 	}
 
 	if userDir != "" && len(layers) > 0 {
@@ -430,21 +570,135 @@ func expandHome(p string) (string, error) {
 	return filepath.Join(home, p[2:]), nil
 }
 
-// source splits a dotted path into (namespace, remaining key). The namespace
-// must be the first segment. Returns an error if the path lacks a "." or
-// the namespace is unknown.
-func (s *Store) source(fullpath string) (*viper.Viper, string, error) {
-	segments := strings.SplitN(fullpath, ".", 2)
+// unwrapSource extracts a named Source layer's name and underlying FS.
+// Unnamed fs.FS layers and Source values with an empty Name return an empty
+// name; nil *Source values return a nil FS.
+func unwrapSource(src fs.FS, idx int) (string, fs.FS, error) {
+	switch s := src.(type) {
+	case Source:
+		return unwrapNamedSource(s.Name, s.FS, idx)
+	case *Source:
+		if s == nil {
+			return "", nil, nil
+		}
+
+		return unwrapNamedSource(s.Name, s.FS, idx)
+	default:
+		return "", src, nil
+	}
+}
+
+func unwrapNamedSource(name string, fsys fs.FS, idx int) (string, fs.FS, error) {
+	if name == "" {
+		if fsys == nil {
+			return "", nil, fmt.Errorf("config: source[%d]: nil FS", idx)
+		}
+
+		return "", fsys, nil
+	}
+
+	if !validSourceName(name) {
+		return "", nil, fmt.Errorf("config: source[%d]: invalid source name %q", idx, name)
+	}
+
+	if fsys == nil {
+		return "", nil, fmt.Errorf("config: source[%d]: nil FS", idx)
+	}
+
+	return name, fsys, nil
+}
+
+func validSourceName(name string) bool {
+	if name == "" {
+		return false
+	}
+
+	for _, r := range name {
+		if r == ':' || unicode.IsSpace(r) || unicode.IsControl(r) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// splitSourcePrefix splits a lookup path on its first colon into source name
+// and remaining path. A path without a colon is unprefixed.
+func splitSourcePrefix(fullpath string) (string, string, bool, error) {
+	idx := strings.IndexByte(fullpath, ':')
+	if idx < 0 {
+		return "", fullpath, false, nil
+	}
+
+	if idx == 0 {
+		return "", "", true, fmt.Errorf("config: validation: path %q: empty source prefix", fullpath)
+	}
+
+	name := fullpath[:idx]
+	rest := fullpath[idx+1:]
+
+	if !validSourceName(name) {
+		return "", "", true, fmt.Errorf("config: validation: path %q: malformed source prefix %q", fullpath, name)
+	}
+
+	if rest == "" {
+		return "", "", true, fmt.Errorf("config: validation: path %q: missing path after source prefix %q", fullpath, name)
+	}
+
+	if strings.HasPrefix(rest, ":") {
+		return "", "", true, fmt.Errorf("config: validation: path %q: malformed source prefix %q", fullpath, name+":")
+	}
+
+	return name, rest, true, nil
+}
+
+// resolve routes fullpath to a Viper view and its remaining key. Prefixed
+// paths route to the named source view; unprefixed paths route to the merged
+// namespace view. allowBare permits a namespace-only path for Unmarshal.
+func (s *Store) resolve(fullpath string, allowBare bool) (*viper.Viper, string, error) {
+	sourceName, rest, prefixed, err := splitSourcePrefix(fullpath)
+	if err != nil {
+		return nil, "", err
+	}
+
+	views := s.namespaces
+	if prefixed {
+		var ok bool
+
+		views, ok = s.sources[sourceName]
+		if !ok {
+			return nil, "", fmt.Errorf("config: validation: path %q: unknown source prefix %q", fullpath, sourceName)
+		}
+	}
+
+	if allowBare && !strings.Contains(rest, ".") {
+		v, ok := views[rest]
+		if !ok {
+			return nil, "", unknownNamespaceError(rest, prefixed, sourceName)
+		}
+
+		return v, "", nil
+	}
+
+	segments := strings.SplitN(rest, ".", 2)
 	if len(segments) < 2 {
 		return nil, "", fmt.Errorf("config: path %q missing namespace (expected \"<namespace>.<key>\")", fullpath)
 	}
 
-	v, ok := s.namespaces[segments[0]]
+	v, ok := views[segments[0]]
 	if !ok {
-		return nil, "", fmt.Errorf("config: unknown namespace %q", segments[0])
+		return nil, "", unknownNamespaceError(segments[0], prefixed, sourceName)
 	}
 
 	return v, segments[1], nil
+}
+
+func unknownNamespaceError(namespace string, prefixed bool, sourceName string) error {
+	if prefixed {
+		return fmt.Errorf("config: unknown namespace %q in source %q", namespace, sourceName)
+	}
+
+	return fmt.Errorf("config: unknown namespace %q", namespace)
 }
 
 // Namespaces returns the sorted list of loaded namespace names. Useful for
@@ -467,12 +721,26 @@ func (s *Store) Namespaces() []string {
 
 // Has reports whether path resolves to a set value.
 func (s *Store) Has(fullpath string) bool {
-	v, key, err := s.source(fullpath)
+	v, key, err := s.resolve(fullpath, false)
 	if err != nil {
 		return false
 	}
 
 	return v.IsSet(key)
+}
+
+// Lookup returns the value at path and surfaces path validation errors.
+// A source-prefixed path reads the raw TOML from that named Source layer;
+// an unprefixed path reads the merged effective value. Missing keys return
+// (nil, nil); an unknown or malformed source prefix, or an unknown namespace,
+// returns an error.
+func (s *Store) Lookup(fullpath string) (any, error) {
+	v, key, err := s.resolve(fullpath, false)
+	if err != nil {
+		return nil, err
+	}
+
+	return v.Get(key), nil
 }
 
 // Viper returns the underlying *viper.Viper for a namespace, or nil if the
@@ -507,96 +775,152 @@ func (s *Store) Validate(namespace string) error {
 
 // -- Typed accessors -------------------------------------------------------
 //
-// Each accessor takes a dotted path "<namespace>.<key.path>". Missing values
-// return the zero value. Missing or malformed paths return the zero value —
-// use Has() first when the distinction matters.
+// Each accessor takes a dotted path "<namespace>.<key.path>", optionally
+// prefixed as "<source>:<namespace>.<key.path>" to read one named Source
+// layer's raw TOML. Get* accessors return (value, error): a valid path with an
+// unset key yields the zero value and nil, while an unknown namespace or an
+// unknown/malformed source prefix returns a validation error. String, Int,
+// Bool, Float64, Duration, and StringSlice are compatibility wrappers that
+// discard errors and return the zero value.
 
-// String returns the string at path, or "" if unset or invalid.
+// GetString returns the string at path, or "" and nil when the path is valid
+// but unset.
+func (s *Store) GetString(fullpath string) (string, error) {
+	v, key, err := s.resolve(fullpath, false)
+	if err != nil {
+		return "", err
+	}
+
+	return v.GetString(key), nil
+}
+
+// GetInt returns the int at path, or 0 and nil when the path is valid but
+// unset.
+func (s *Store) GetInt(fullpath string) (int, error) {
+	v, key, err := s.resolve(fullpath, false)
+	if err != nil {
+		return 0, err
+	}
+
+	return v.GetInt(key), nil
+}
+
+// GetBool returns the bool at path, or false and nil when the path is valid
+// but unset.
+func (s *Store) GetBool(fullpath string) (bool, error) {
+	v, key, err := s.resolve(fullpath, false)
+	if err != nil {
+		return false, err
+	}
+
+	return v.GetBool(key), nil
+}
+
+// GetFloat64 returns the float64 at path, or 0 and nil when the path is valid
+// but unset.
+func (s *Store) GetFloat64(fullpath string) (float64, error) {
+	v, key, err := s.resolve(fullpath, false)
+	if err != nil {
+		return 0, err
+	}
+
+	return v.GetFloat64(key), nil
+}
+
+// GetDuration returns the time.Duration at path, parsed via time.ParseDuration
+// on strings like "5s" or "1h30m", or 0 and nil when the path is valid but
+// unset.
+func (s *Store) GetDuration(fullpath string) (time.Duration, error) {
+	v, key, err := s.resolve(fullpath, false)
+	if err != nil {
+		return 0, err
+	}
+
+	return v.GetDuration(key), nil
+}
+
+// GetStringSlice returns the []string at path, or nil and nil when the path is
+// valid but unset.
+func (s *Store) GetStringSlice(fullpath string) ([]string, error) {
+	v, key, err := s.resolve(fullpath, false)
+	if err != nil {
+		return nil, err
+	}
+
+	return v.GetStringSlice(key), nil
+}
+
+// String returns the string at path, or "" if unset or invalid. It is a
+// compatibility wrapper around GetString that discards path validation errors.
 func (s *Store) String(fullpath string) string {
-	v, key, err := s.source(fullpath)
-	if err != nil {
-		return ""
-	}
+	value, _ := s.GetString(fullpath)
 
-	return v.GetString(key)
+	return value
 }
 
-// Int returns the int at path, or 0 if unset or invalid.
+// Int returns the int at path, or 0 if unset or invalid. It is a compatibility
+// wrapper around GetInt that discards path validation errors.
 func (s *Store) Int(fullpath string) int {
-	v, key, err := s.source(fullpath)
-	if err != nil {
-		return 0
-	}
+	value, _ := s.GetInt(fullpath)
 
-	return v.GetInt(key)
+	return value
 }
 
-// Bool returns the bool at path, or false if unset or invalid.
+// Bool returns the bool at path, or false if unset or invalid. It is a
+// compatibility wrapper around GetBool that discards path validation errors.
 func (s *Store) Bool(fullpath string) bool {
-	v, key, err := s.source(fullpath)
-	if err != nil {
-		return false
-	}
+	value, _ := s.GetBool(fullpath)
 
-	return v.GetBool(key)
+	return value
 }
 
-// Float64 returns the float64 at path, or 0 if unset or invalid.
+// Float64 returns the float64 at path, or 0 if unset or invalid. It is a
+// compatibility wrapper around GetFloat64 that discards path validation errors.
 func (s *Store) Float64(fullpath string) float64 {
-	v, key, err := s.source(fullpath)
-	if err != nil {
-		return 0
-	}
+	value, _ := s.GetFloat64(fullpath)
 
-	return v.GetFloat64(key)
+	return value
 }
 
 // Duration returns the time.Duration at path, parsed via time.ParseDuration
-// on strings like "5s" or "1h30m". Zero on error.
+// on strings like "5s" or "1h30m", or 0 if unset or invalid. It is a
+// compatibility wrapper around GetDuration that discards path validation
+// errors.
 func (s *Store) Duration(fullpath string) time.Duration {
-	v, key, err := s.source(fullpath)
-	if err != nil {
-		return 0
-	}
+	value, _ := s.GetDuration(fullpath)
 
-	return v.GetDuration(key)
+	return value
 }
 
-// StringSlice returns the []string at path, or nil.
+// StringSlice returns the []string at path, or nil if unset or invalid. It is
+// a compatibility wrapper around GetStringSlice that discards path validation
+// errors.
 func (s *Store) StringSlice(fullpath string) []string {
-	v, key, err := s.source(fullpath)
-	if err != nil {
-		return nil
-	}
+	value, _ := s.GetStringSlice(fullpath)
 
-	return v.GetStringSlice(key)
+	return value
 }
 
 // Unmarshal decodes the value at path into target (a pointer). To unmarshal
-// an entire namespace, pass "<namespace>".
+// an entire namespace, pass "<namespace>" or "<source>:<namespace>".
 func (s *Store) Unmarshal(fullpath string, target any) error {
-	// A bare namespace with no dot decodes the whole namespace.
-	if !strings.Contains(fullpath, ".") {
-		v, ok := s.namespaces[fullpath]
-		if !ok {
-			return fmt.Errorf("config: unknown namespace %q", fullpath)
-		}
-
-		return v.Unmarshal(target)
-	}
-
-	v, key, err := s.source(fullpath)
+	v, key, err := s.resolve(fullpath, true)
 	if err != nil {
 		return err
+	}
+
+	if key == "" {
+		return v.Unmarshal(target)
 	}
 
 	return v.UnmarshalKey(key, target)
 }
 
 // Set overrides a value at runtime. Useful for tests; production paths should
-// prefer files or env vars.
+// prefer files or env vars. An unprefixed path updates the merged view; a
+// source-prefixed path updates that named source view only.
 func (s *Store) Set(fullpath string, value any) error {
-	v, key, err := s.source(fullpath)
+	v, key, err := s.resolve(fullpath, false)
 	if err != nil {
 		return err
 	}

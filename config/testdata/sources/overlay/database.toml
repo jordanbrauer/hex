@@ -1,0 +1,2 @@
+driver = "mysql"
+dsn = "mysql://overlay:3306/overlay"

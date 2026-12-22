@@ -23,7 +23,8 @@ type Provider struct {
 	// Sources is the ordered layer stack. Framework providers contribute
 	// their own defaults via their exported Configs() fs.FS; the
 	// application's own config directory is typically added last so it
-	// overrides framework defaults.
+	// overrides framework defaults. Wrap layers in config.Source{Name, FS}
+	// to enable source-prefixed reads; unnamed layers stay merged-only.
 	Sources []fs.FS
 
 	// SourcesDir is the subdirectory scanned within each Source. Empty

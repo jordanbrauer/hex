@@ -1,0 +1,4 @@
+key = "sk_live:colon:value"
+
+[webhook]
+endpoint = "https://example.com/hook:8443/cb"

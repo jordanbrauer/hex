@@ -1,0 +1,5 @@
+driver = "postgres"
+dsn = "postgres://app@localhost:5432/app"
+
+[pool]
+max_open_conns = 25

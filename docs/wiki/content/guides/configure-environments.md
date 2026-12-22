@@ -139,6 +139,16 @@ Two details make that order work:
 files there sit above the layered sources and below environment variables.
 Namespaces and `UserDir` expansion are covered in [[Configuration]].
 
+Wrap a layer in `config.Source{Name: "hex", FS: ...}` (or `"app"`) if you want
+to inspect that layer directly: `config.String("hex:database.dsn")` (or
+`config.GetString("hex:database.dsn")` when you want an error) returns the raw
+TOML from the `hex` source and bypasses environment, `.env`, `UserDir`, and
+merged runtime overrides. `GetString` and the other `Get*` accessors return
+validation errors for an unknown/malformed source prefix or unknown namespace,
+while the legacy `String`/`Int`/... wrappers return zero values. The unprefixed
+path stays the effective value; source naming, ordering, colon-in-lookup-key
+caveats, and prefix validation errors are covered in [[Configuration]].
+
 ### Watch a provider default lose
 
 `config/server.toml` is a published copy of the web provider's embedded
