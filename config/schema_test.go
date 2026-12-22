@@ -12,6 +12,9 @@ import (
 //go:embed testdata/schemas/*.toml testdata/schemas/*.cue
 var schemasFS embed.FS
 
+//go:embed testdata/orphan-schema/*.toml testdata/orphan-schema/*.cue
+var orphanSchemaFS embed.FS
+
 func TestSchema_perNamespaceCueValidatesTOML(t *testing.T) {
 	_, err := config.Load(config.Config{
 		Sources:    []fs.FS{schemasFS},
@@ -108,10 +111,19 @@ func TestSchema_accessorReturnsSchemaValue(t *testing.T) {
 }
 
 func TestSchema_orphanCueFailsLoad(t *testing.T) {
-	// A schema.cue with a field for a namespace we did not load should
-	// fail — likely a typo.
-	// Use the existing testFS (no cue files) plus a small in-memory
-	// override via an anonymous FS is overkill; skip in favour of a
-	// direct positive assertion by mutating testdata later if needed.
-	t.Skip("orphan detection covered when scaffold-generated schemas ship for unknown namespaces")
+	// orphan.cue declares a namespace with no matching TOML file — likely
+	// a typo — so Load must fail instead of silently ignoring it.
+	_, err := config.Load(config.Config{
+		Sources:    []fs.FS{orphanSchemaFS},
+		SourcesDir: "testdata/orphan-schema",
+	})
+	if err == nil {
+		t.Fatalf("Load with orphan schema returned nil error")
+	}
+
+	const want = `config: schema orphan.cue references namespace "orphan" with no matching TOML file`
+
+	if got := err.Error(); got != want {
+		t.Errorf("error = %q, want %q", got, want)
+	}
 }
