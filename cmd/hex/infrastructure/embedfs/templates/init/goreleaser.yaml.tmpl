@@ -27,10 +27,10 @@ builds:
     ldflags:
       - >-
         -s -w
-        -X {{.ModulePath}}/app/build.branch={{ "{{" }}.Branch{{ "}}" }}
-        -X {{.ModulePath}}/app/build.commit={{ "{{" }}.Commit{{ "}}" }}
-        -X {{.ModulePath}}/app/build.date={{ "{{" }}.Date{{ "}}" }}
-        -X {{.ModulePath}}/app/build.version={{ "{{" }}.Version{{ "}}" }}
+        -X github.com/jordanbrauer/hex/build.branch={{ "{{" }}.Branch{{ "}}" }}
+        -X github.com/jordanbrauer/hex/build.commit={{ "{{" }}.Commit{{ "}}" }}
+        -X github.com/jordanbrauer/hex/build.date={{ "{{" }}.Date{{ "}}" }}
+        -X github.com/jordanbrauer/hex/build.version={{ "{{" }}.Version{{ "}}" }}
     env:
       - CGO_ENABLED=0
     hooks:

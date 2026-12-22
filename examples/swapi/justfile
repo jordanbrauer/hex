@@ -12,9 +12,10 @@ default:
 build:
     #!/usr/bin/env bash
     VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
-    COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+    COMMIT=$(git rev-parse HEAD 2>/dev/null || echo HEAD)
+    BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)
     DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    go build -ldflags "-X github.com/jordanbrauer/hex/examples/swapi/app/build.version=$VERSION -X github.com/jordanbrauer/hex/examples/swapi/app/build.commit=$COMMIT -X github.com/jordanbrauer/hex/examples/swapi/app/build.date=$DATE" -o bin/swapi .
+    go build -ldflags "-X github.com/jordanbrauer/hex/build.version=$VERSION -X github.com/jordanbrauer/hex/build.commit=$COMMIT -X github.com/jordanbrauer/hex/build.branch=$BRANCH -X github.com/jordanbrauer/hex/build.date=$DATE" -o bin/swapi .
 
 # Build the frontend into dist/web (served under /assets).
 build-fe:

@@ -2,29 +2,16 @@
 // Consumers of this codebase read build info from here so they do not
 // need to import hex/build directly.
 //
-// Set at compile time via ldflags:
+// Build metadata is set at compile time via ldflags on the hex/build
+// package path; this package only re-exports the accessors:
 //
-//	go build -ldflags "-X {{.ModulePath}}/app/build.version=v1.0.0 \
-//	                   -X {{.ModulePath}}/app/build.commit=$(git rev-parse HEAD) \
-//	                   -X {{.ModulePath}}/app/build.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+//	go build -ldflags "-X github.com/jordanbrauer/hex/build.version=v1.0.0 \
+//	                   -X github.com/jordanbrauer/hex/build.commit=$(git rev-parse HEAD) \
+//	                   -X github.com/jordanbrauer/hex/build.branch=$(git rev-parse --abbrev-ref HEAD) \
+//	                   -X github.com/jordanbrauer/hex/build.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 package build
 
-import hexbuild "github.com/jordanbrauer/hex/build"
-
-// ldflags targets. hex/build reads its own versions from ldflags on
-// its own package path; this file re-exports them.
-//
-//nolint:gochecknoglobals
-var (
-	version = ""
-	commit  = ""
-	branch  = ""
-	date    = ""
-	_       = version
-	_       = commit
-	_       = branch
-	_       = date
-)
+import "github.com/jordanbrauer/hex/build"
 
 // AppInfo carries the human-readable app identity.
 type AppInfo struct {
@@ -38,8 +25,8 @@ type AppInfo struct {
 func Info() AppInfo {
 	return AppInfo{
 		Name:    "{{.Name}}",
-		Version: hexbuild.Version(),
-		Commit:  hexbuild.Commit(),
-		Branch:  hexbuild.Branch(),
+		Version: build.Version(),
+		Commit:  build.Commit(),
+		Branch:  build.Branch(),
 	}
 }

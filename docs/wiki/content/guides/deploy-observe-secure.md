@@ -82,13 +82,11 @@ The Go version and platform vary with the build host. The `version` command is
 the one the scaffolder mounts from `hex/cli`; an app that does not use the
 scaffolder can mount the same command itself.
 
-> [!WARNING]
-> The scaffold's `just build` recipe and generated `.goreleaser.yaml` pass their
-> version variables to the app's own `app/build` package. `hex/build` reads
-> ldflags on `github.com/jordanbrauer/hex/build`, so a generated build can still
-> report `dev`. Verify `./bin/<app> version` after every build, and add the
-> `-X github.com/jordanbrauer/hex/build.version=…` form above (plus the commit
-> and date companions) when it does.
+> [!NOTE]
+> The scaffold's `just build` recipe and generated `.goreleaser.yaml` stamp these
+> `github.com/jordanbrauer/hex/build.*` variables for you, including the branch.
+> The scaffolded `app/build` package only re-exports those accessors; it carries
+> no ldflags variables of its own.
 
 Cross-compilation does not need GoReleaser. The generated release config does
 the same thing with a release wrapper:

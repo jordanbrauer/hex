@@ -211,7 +211,7 @@ transactions, and errors. See the hex docs for the model reference and
 ## Build
 
 ```bash
-just build          # produces bin/{{.BinaryName}} with ldflags-populated version info
+just build          # produces bin/{{.BinaryName}} with ldflags-populated version, commit, branch, and date
 just                # list all recipes
 ```
 {{ if or .Lint .Goreleaser }}
