@@ -18,7 +18,8 @@ provider you pass registered, `Bootstrap` run, and `Shutdown` scheduled through
 bindings, config, providers, routes) instead of a hand-assembled stand-in.
 `NewSQLiteDB` opens an isolated SQLite database in `t.TempDir()`, applies the
 app's raw SQL migrations, runs an optional seed callback, and closes and deletes
-the database through `t.Cleanup`.
+the database through `t.Cleanup`. `examples/parity/` uses `NewApp` and
+`NewEventRecorder` to boot and assert the canonical typical-app fixture.
 
 For typical action and service tests, the side-effect helpers assert what the
 code did without external infrastructure: `NewEventRecorder` captures named
@@ -480,6 +481,8 @@ func TestBoot(t *testing.T) {
 - Tests: `hextest/hextest_test.go` (SQLite harness),
   `hextest/events_test.go`, `hextest/queue_test.go`, `hextest/cache_test.go`,
   `hextest/disk_test.go`, `examples/widgets/database/seeders/seeders_test.go`,
-  `examples/swapi/main_test.go`, `cmd/hex/app/command/make/harness_test.go`
+  `examples/swapi/main_test.go`, `examples/parity/fixtures_test.go`,
+  `examples/parity/app_test.go`, `examples/parity/http_test.go`,
+  `cmd/hex/app/command/make/harness_test.go`
 - Related: [[App]], [[Providers]], [[Container]], [[Environments]],
   [[Configuration]], [[Web testing]], [[Testing a hex app]]

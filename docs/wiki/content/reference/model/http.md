@@ -367,6 +367,7 @@ coexist with adapter routes on the same Echo instance. See [[hex make]] and
 - ADR-0029 (`docs/adr/0029-model-and-operation-architecture.md`),
   ADR-0030 (`docs/adr/0030-model-http-openapi-adapter.md`)
 - Tests: `model/http/http_test.go` (adapter and generated OpenAPI document)
-- Example: `examples/widgets/` (`http_test.go`, `app/provider/http.go`)
+- Example: `examples/widgets/` (`http_test.go`, `app/provider/http.go`),
+  `examples/parity/` (`http_test.go`, `app/provider/projections.go`)
 - Related: [[Model]], [[Model authorization]], [[Auth]], [[HTTP server]],
   [[MCP]], [[Site engine]], [[hex make]]

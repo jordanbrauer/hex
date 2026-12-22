@@ -213,6 +213,7 @@ fails mounting before any tool is added.
   (`docs/adr/0021-hex-mcp.md`)
 - Tests: `model/mcp/registration_test.go`, `model/mcp/invocation_test.go`,
   `model/mcp/errors_test.go`, `model/mcp/reporting_test.go`, `model/mcp/lifecycle_test.go`,
-  `model/mcp/architecture_test.go`, `model/conformance_test.go`
+  `model/mcp/architecture_test.go`, `model/conformance_test.go`,
+  `examples/parity/mcp_test.go`
 - Related: [[Model]], [[Model authorization]], [[MCP]], [[Model HTTP and OpenAPI]],
   [[Model Lua projection]], [[Model CLI projection]]

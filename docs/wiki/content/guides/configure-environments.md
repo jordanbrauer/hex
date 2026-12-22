@@ -161,6 +161,8 @@ validation errors for an unknown/malformed source prefix or unknown namespace,
 while the legacy `String`/`Int`/... wrappers return zero values. The unprefixed
 path stays the effective value; source naming, ordering, colon-in-lookup-key
 caveats, and prefix validation errors are covered in [[Configuration]].
+`examples/parity/app_test.go` exercises source-prefixed reads, the optional user
+config directory override, and env bindings in one fixture app.
 
 ### Watch a provider default lose
 

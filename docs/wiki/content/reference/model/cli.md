@@ -194,6 +194,7 @@ same action dispatcher, not a separate implementation of CRUD.
   ADR-0033 (`docs/adr/0033-model-cli-adapter.md`), ADR-0007
   (`docs/adr/0007-lua-runtime-only.md`)
 - Tests: `model/cli/registration_test.go`, `model/cli/invocation_test.go`,
-  `model/cli/coexist_test.go`, `model/cli/architecture_test.go`
+  `model/cli/coexist_test.go`, `model/cli/architecture_test.go`,
+  `examples/parity/cli_test.go`
 - Related: [[Model]], [[Model authorization]], [[CLI]], [[Lua plugins]],
   [[Model HTTP and OpenAPI]], [[Model MCP projection]]

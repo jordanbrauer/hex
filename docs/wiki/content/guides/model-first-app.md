@@ -17,8 +17,10 @@ Lua/REPL, CLI, and MCP are **projections** over the same action dispatcher.
 
 This guide takes one model from `hex make model` through raw SQL persistence,
 catalog registration, and every surface. `examples/widgets/` is the complete,
-runnable version of the HTTP/OpenAPI and Lua/REPL walkthrough; the CLI and MCP
-projections are package-only and wired the same way from the app provider. The
+runnable version of the HTTP/OpenAPI and Lua/REPL walkthrough; `examples/parity/`
+is the canonical typical-app fixture with every projection wired together. The
+CLI and MCP projections are package-only and wired the same way from the app
+provider. The
 reference pages hold the exact APIs: [[Model]], [[Model HTTP and OpenAPI]],
 [[Model Lua projection]], [[Model MCP projection]], and [[Model CLI projection]].
 
@@ -468,6 +470,26 @@ The widgets example owns no framework code: the `Widget` model lives in
 `examples/widgets/domain/widget`, not in `github.com/jordanbrauer/hex`. See
 `examples/widgets/README.md` for the route, validation, hook, and error walkthrough
 and [[Model]] for the full schema and action contract.
+
+## Canonical parity fixture
+
+`examples/parity/` is the full typical-app fixture: layered config with user
+overrides and source prefixes, SQLite migrations, factories and seeders, model
+CRUD with allowlisted filters/sort/pagination/relations, policy and hooks,
+session auth and CSRF, cache, local-disk uploads, a queued job, cron, events,
+and HTTP/OpenAPI, Lua, CLI, MCP, and REPL surfaces. Its `go test ./...` suite
+covers each surface in-process and skips the browser smoke when no Chrome-family
+browser is installed unless `HEX_REQUIRE_BROWSER=1` is set.
+
+```bash
+cd examples/parity
+go run . seed
+go run . serve
+go test ./...
+```
+
+See `examples/parity/README.md` for seeded accounts, run commands, and the env
+vars used to isolate tests.
 
 ## References
 

@@ -217,5 +217,6 @@ request 2 -> 429 Retry-After="1"
 - GoDoc: [`hex/web/ratelimit`](https://pkg.go.dev/github.com/jordanbrauer/hex/web/ratelimit)
 - Underlying limiter: [[Rate limiting]] (`hex/ratelimit`)
 - Tests: `web/ratelimit/ratelimit_test.go`,
-  `web/ratelimit/architecture_test.go`
+  `web/ratelimit/architecture_test.go`, `examples/parity/http_test.go`
+  (end-to-end 429 burst)
 - Related: [[HTTP server]], [[Rate limiting]], [[Errors]]

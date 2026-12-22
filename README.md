@@ -129,6 +129,11 @@ boundaries.
 
 Runnable apps under [`examples/`](./examples):
 
+- [`examples/parity`](./examples/parity) — the canonical typical-app fixture:
+  layered config with user overrides and source prefixes, SQLite migrations and
+  seeders/factories, model CRUD with queries/relations/policy/hooks, session
+  auth and CSRF, cache, local-disk uploads, a queued job, cron, events,
+  HTTP/OpenAPI/Lua/CLI/MCP projections, REPL, and a browser smoke test.
 - [`examples/widgets`](./examples/widgets) — a consumer app with a `Widget`
   model, repository port, SQLite adapter, raw SQL migration, model
   catalog/dispatcher wiring, HTTP/OpenAPI projection, and Lua/REPL projection

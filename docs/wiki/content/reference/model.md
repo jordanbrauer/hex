@@ -8,7 +8,7 @@ infobox:
   package: "`hex/model`"
   provider: "`hex/model/provider`"
   generator: "`hex make model`"
-  related: "[[Model HTTP and OpenAPI]], [[Model Lua projection]], [[Model MCP projection]], [[Model CLI projection]], [[Providers]], [[Validation]], [[Database]]"
+  related: "[[Model SQL read builder]], [[Model HTTP and OpenAPI]], [[Model Lua projection]], [[Model MCP projection]], [[Model CLI projection]], [[Providers]], [[Validation]], [[Database]]"
 ---
 
 # Model
@@ -28,7 +28,8 @@ domain unit is the Model.
 The framework ships the runtime, provider, projections, generator templates,
 and adapters. Applications own their concrete model structs and repository
 ports; no application model type ships in `hex` itself. `examples/widgets/`
-is a complete consumer vertical slice.
+is a focused consumer vertical slice, and `examples/parity/` is the canonical
+typical-app fixture exercising the model layer across every surface.
 
 ## When to use it
 
@@ -279,7 +280,8 @@ parameters and returns `T`. Surfaces accept primitive names only: filter/sort
 keys map through the field's `query` tag allowlist and includes map through
 declared relation paths. No public Filter/Sort/GetQuery/LoadRelations DTOs
 exist. Domain ports declare `Query(ctx context.Context) model.Query[T]` alongside the write
-methods; the SQL helper lives in `hex/model/sql`.
+methods; the SQL helper lives in `hex/model/sql` (see
+[[Model SQL read builder]]).
 
 Default actions are generated defaults, not a required interface. Options change
 them:
@@ -580,7 +582,8 @@ return copies; treat the schema as immutable metadata.
 
 - GoDoc: [`hex/model`](https://pkg.go.dev/github.com/jordanbrauer/hex/model),
   [`hex/model/provider`](https://pkg.go.dev/github.com/jordanbrauer/hex/model/provider),
-  [`hex/model/authz`](https://pkg.go.dev/github.com/jordanbrauer/hex/model/authz)
+  [`hex/model/authz`](https://pkg.go.dev/github.com/jordanbrauer/hex/model/authz),
+  [`hex/model/sql`](https://pkg.go.dev/github.com/jordanbrauer/hex/model/sql)
 - ADR-0029 (`docs/adr/0029-model-and-operation-architecture.md`) — the
   model-first architecture and tag/action/naming contract.
 - Generator: `cmd/hex/app/command/make/model/` (the `hex make model` source)
@@ -589,7 +592,9 @@ return copies; treat the schema as immutable metadata.
   `model/dispatcher_test.go`, `model/lifecycle_test.go`,
   `model/validation_test.go`, `model/conformance_test.go`,
   `model/provider/provider_test.go`
-- Example: `examples/widgets/`
-- Related: [[Model HTTP and OpenAPI]], [[Model Lua projection]],
-  [[Model MCP projection]], [[Model CLI projection]], [[Model authorization]],
-  [[Providers]], [[Validation]], [[Policy]], [[Database]]
+- Example: `examples/widgets/` (vertical slice),
+  `examples/parity/` (canonical typical-app fixture)
+- Related: [[Model SQL read builder]], [[Model HTTP and OpenAPI]],
+  [[Model Lua projection]], [[Model MCP projection]], [[Model CLI projection]],
+  [[Model authorization]], [[Providers]], [[Validation]], [[Policy]],
+  [[Database]]

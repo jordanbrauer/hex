@@ -496,7 +496,8 @@ work:
   [`PuerkitoBio/goquery`](https://pkg.go.dev/github.com/PuerkitoBio/goquery)
 - Tests: `webtest/webtest_test.go`, `webtest/newurl_test.go`,
   `webtest/page_test.go`, `webtest/diagnostics_test.go`,
-  `examples/swapi/main_test.go`
+  `examples/swapi/main_test.go`, `examples/parity/http_test.go`,
+  `examples/parity/browser_test.go`
 - Related: [[Acceptance testing with Lua]], [[Browser testing]],
   [[Web acceptance steps]], [[Lua page objects]], [[App in tests]],
   [[BDD suites]], [[HTTP server]], [[Views]], [[Testing a hex app]]

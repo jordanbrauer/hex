@@ -1117,6 +1117,8 @@ drops its per-test databases.
   connection, once a request is too slow to do it inline.
 - [[App in tests]] and [[Web testing]] — boot a whole app around this
   repository, or drive it over HTTP.
+- `examples/parity/` — canonical typical-app fixture with embedded migrations,
+  SQLite repositories over `modelsql`, factories, and seeders.
 - [[hex make]] and [[hex init]] — every generator flag, including
   `--dialect` for adapters.
 - [Guides](/guides/) — the rest of the task-oriented walkthroughs, including

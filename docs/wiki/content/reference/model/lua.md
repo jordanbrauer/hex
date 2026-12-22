@@ -286,6 +286,7 @@ render pages. See [[Views]] and [[Site engine]].
   (`docs/adr/0026-lua-binding-descriptors.md`)
 - Tests: `model/lua/registration_test.go`, `model/lua/invocation_test.go`,
   `model/lua/catalogue_test.go`, `model/lua/provider/provider_test.go`
-- Example: `examples/widgets/` (`lua_test.go`, `app/provider/lua.go`)
+- Example: `examples/widgets/` (`lua_test.go`, `app/provider/lua.go`),
+  `examples/parity/` (`lua_test.go`, `app/provider/projections.go`)
 - Related: [[Model]], [[Model authorization]], [[Lua runtime]],
   [[Lua bindings]], [[REPL]], [[Model HTTP and OpenAPI]]

@@ -967,6 +967,11 @@ loop), and uploads failure artifacts: a screenshot and bounded HTML dump from
 `WithRemoteURL`, `WithTimeout`, `WithDebug`), the capability table, and the
 full failure-mode list.
 
+The canonical fixture app's `examples/parity/browser_test.go` shows the same
+skip/require pattern around a booted app: it logs in against the real server and
+asserts the rendered home page, skipping when no Chrome-family browser is
+available unless `HEX_REQUIRE_BROWSER=1` is set.
+
 ## Test the database
 
 Database tests split into a fast SQLite tier and a tagged Postgres tier. Both
@@ -1297,5 +1302,9 @@ Fixture hygiene is part of the gate:
   the scaffold this example mirrors, including its `main_test.go`.
 - [[Deploy, observe and secure a hex app]] — production config and secrets,
   health and shutdown, telemetry, and security boundaries.
+- `examples/parity/` — canonical typical-app fixture: `app_test.go`,
+  `http_test.go`, `cli_test.go`, `lua_test.go`, `mcp_test.go`, and
+  `browser_test.go` exercise every surface with `hextest`, `webtest`, and
+  `chromedp`.
 - [[Releasing hex]] — shipping the binary and its configuration today.
 - [Guides](/guides/) — the rest of the task-oriented walkthroughs.

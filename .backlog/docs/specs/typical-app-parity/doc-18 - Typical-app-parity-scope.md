@@ -3,7 +3,7 @@ id: doc-18
 title: Typical-app parity scope
 type: specification
 created_date: '2026-12-22T02:13:00Z'
-updated_date: '2026-12-22T02:59:00Z'
+updated_date: '2026-12-22T21:40:00Z'
 ---
 # Typical-app parity scope
 
@@ -35,27 +35,27 @@ Status values: **Done** (existing surface complete enough to exercise in the fix
 
 | Area | Status | Notes / tracking |
 |---|---|---|
-| Kernel, container, providers, lifecycle | Done | Root app + provider lifecycle |
-| Config, CUE schema, env, logging | Done | Source-prefix routing unfinished: TASK-21 |
-| CLI, `hex init`, `hex make`, REPL/TUI | Done | Generator coverage gaps listed below; scaffold fixes TASK-260–264 |
-| HTTP stack (Echo, middleware, static, compression, CORS, CSRF, sessions, errors, health/ready, security headers) | Done | Generic Echo rate-limit middleware is combined with JWT wiring in TASK-19 — split so rate limiting is not gated on excluded JWT work |
-| Validation | Done | `hex/validate` + model action validation; no request-form/validator generator |
-| Auth, sessions, guards, RBAC, policies, CSRF, crypt, hashing | Core done | Richer adapters/account lifecycle/admin UI excluded (TASK-242, TASK-243, TASK-245) |
-| Model runtime, actions, schema, hooks, transactions, HTTP/OpenAPI/Lua/CLI/MCP projections | Done | Relations metadata exists; runtime querying/loading unfinished |
-| Persistence querying: filter/sort/pagination, relation/eager loading, seeders/factories, adapter query ergonomics | **Unfinished** | API settled by decision-35: repository-only chainable `model.Query[T]` + `Page[T]`, `hex/model/sql` (`modelsql`), `With` relation loading; action inputs stay primitive and surfaces stay action-only; default read handlers built via generic `Define[T]`; tracked by TASK-265.1–TASK-265.7; seeders/factories settled by decision-36. `TASK-197` only experiments with a non-SQL adapter and documents gaps |
-| Migrations and SQL database drivers | Done | Raw SQL migrations; SQLite/Postgres connections |
-| Cache, disk, queue, session, policy drivers | Embedded done | Memory/SQLite/file/local drivers prove contracts. Exhaustive external drivers excluded (TASK-20) |
-| Events, cron, queue jobs, pool | Done | Queue pipeline and bounded concurrency tracked by TASK-27 |
-| Outbound HTTP, retry, rate limiting, i18n, feature flags, clock/id/str/errors | Done | — |
-| Telemetry | Done | Correlation-only logger bridge per ADR-0024 |
-| Views/templates | Done | Layout helpers/extensible goldmark tracked TASK-41 |
-| Lua runtime, bindings, REPL, content, site, search, MCP, AI, assets | Done | Known gaps remain in their own tasks (e.g. TASK-33, TASK-117, TASK-253) |
-| Testing: `hextest`, `webtest`, BDD, browser tier | Done | Fakes and DB evolve/seed harness unfinished |
-| Test fakes/assertions for queue/events/cache/disk | **Unfinished** | TASK-267.2 |
-| Generator coverage for existing seams | **Unfinished** | TASK-268.1 and TASK-268.2; TASK-13 is custom blueprints only |
-| Driver conformance suite | Done | Shared contract suites in `cache/cachetest`, `disk/disktest`, `queue/queuetest`, `session/sessiontest`, `policy/policytest`, exercised by the embedded drivers (TASK-269.1) |
-| Docs completeness | **Unfinished** | TASK-250 and TASK-271.1 cover missing reference pages and parity docs/manpages |
-| Manual-controller OpenAPI coverage | Open question | Model routes generate OpenAPI 3.1; manually registered Echo routes do not. Track only if an app-level acceptance case requires it |
+| Kernel, container, providers, lifecycle | Done | Root app + provider lifecycle; evidence `hextest/hextest_test.go`, `examples/parity/fixtures_test.go`, `examples/parity/app_test.go` |
+| Config, CUE schema, env, logging | Done | Named sources and `hex:`/`app:` source-prefix routing (TASK-21); evidence `config/source_prefix_test.go`, `config/config_test.go`, `examples/parity/app_test.go::TestApp_configLayeringUsesSourcePrefixesUserDirAndEnvBindings` |
+| CLI, `hex init`, `hex make`, REPL/TUI | Done | Generator coverage below; scaffold fixes TASK-260–264 landed (`cmd/hex/app/command/init/cmd_test.go`, `cmd/hex/app/command/make/*_test.go`); generator UX follow-ups TASK-251/TASK-252 remain tracked |
+| HTTP stack (Echo, middleware, static, compression, CORS, CSRF, sessions, errors, health/ready, security headers) | Done | Generic Echo rate-limit middleware in `hex/web/ratelimit` (`web/ratelimit/ratelimit_test.go`); evidence `examples/parity/http_test.go` (views, static, config greeting, cached stats, 429 burst, auth/CSRF CRUD) |
+| Validation | Done | `hex/validate` + model action validation; evidence `model/validation_test.go`, `examples/parity/lua_test.go::TestLua_validationErrors`, `examples/parity/app_test.go` |
+| Auth, sessions, guards, RBAC, policies, CSRF, crypt, hashing | Done | Evidence `examples/parity/http_test.go::TestHTTP_authCSRFAndModelCRUD`, `examples/parity/browser_test.go::TestBrowser_parityHomePingAndLogin`, `examples/parity/app_test.go::TestApp_modelActionsPolicyValidationHooksQueriesAndRelations`. Richer adapters/account lifecycle/admin UI excluded (TASK-242, TASK-243, TASK-245) |
+| Model runtime, actions, schema, hooks, transactions, HTTP/OpenAPI/Lua/CLI/MCP projections | Done | Runtime querying/loading complete (see Persistence row); projections bind primitive query params; evidence `model/query_test.go`, `model/conformance_test.go`, `examples/parity/{http,lua,cli,mcp}_test.go` |
+| Persistence querying: filter/sort/pagination, relation/eager loading, seeders/factories, adapter query ergonomics | Done | decision-35/36 landed in TASK-265.1–TASK-265.7: repository-only chainable `model.Query[T]` + `Page[T]`, `hex/model/sql` (`modelsql`), `With` relation loading, primitive action inputs, `Define[T]` read handlers; evidence `model/query_test.go`, `model/sql/modelsql_test.go`, `model/sql/relations_test.go`, `examples/parity/infrastructure/sqlite/repository.go`, `examples/parity/database/{factories,seeders}`, `cmd/hex/app/command/make/{factory,seeder}_test.go`. `TASK-197` remains a non-SQL experiment |
+| Migrations and SQL database drivers | Done | Raw SQL migrations; SQLite/Postgres connections; evidence `db/sqlite/*_test.go`, `examples/parity/database`, `examples/parity/app_test.go::TestApp_seedCommandPopulatesUsersProjectsAndTasks`, `db/postgres` integration suite |
+| Cache, disk, queue, session, policy drivers | Done | Memory/SQLite/file/local drivers and shared contract suites (`cache/memory/memory_test.go`, `disk/local/local_test.go`, `queue/{memory,sqlite}/*_test.go`, `session/{file,sql}/*_test.go`, `policy/sql/sql_test.go`); parity exercises cache, local-disk uploads, queued job, and sessions in `examples/parity/http_test.go`. Exhaustive external drivers excluded (TASK-20) |
+| Events, cron, queue jobs, pool | Done | Queue pipeline and bounded concurrency tracked by TASK-27; evidence `examples/parity/http_test.go::TestHTTP_uploadsUseLocalDiskAndReportJobWritesCache`, `examples/parity/http_test.go::TestHTTP_cronHeartbeatWritesCacheAndEmitsEvent`, `hextest/events_test.go`, `queue/*/*_test.go` |
+| Outbound HTTP, retry, rate limiting, i18n, feature flags, clock/id/str/errors | Done | Evidence `ratelimit/ratelimit_test.go`, `web/ratelimit/ratelimit_test.go`, `examples/parity/http_test.go::TestHTTP_rateLimitReturns429AfterBurst`, package tests under `retry/`, `i18n/`, `featureflag/`, `clock/`, `id/`, `str/`, `errors/` |
+| Telemetry | Done | Correlation-only logger bridge per ADR-0024; evidence `telemetry/*_test.go`, `log/*_test.go` |
+| Views/templates | Done | Evidence `examples/parity/http_test.go::TestHTTP_viewsStaticConfigGreetingStatsAndRateLimit`, `examples/parity/browser_test.go`; layout helpers/extensible goldmark tracked TASK-41 |
+| Lua runtime, bindings, REPL, content, site, search, MCP, AI, assets | Done | Evidence `examples/parity/lua_test.go`, `examples/parity/mcp_test.go`, `examples/parity/cli_test.go`; known gaps remain in their own tasks (e.g. TASK-33, TASK-117, TASK-253) |
+| Testing: `hextest`, `webtest`, BDD, browser tier | Done | Evidence `hextest/hextest_test.go`, `hextest/{events,queue,cache,disk}_test.go`, `examples/parity/{app,http,cli,lua,mcp,browser}_test.go`, `webtest/webtest_test.go` |
+| Test fakes/assertions for queue/events/cache/disk | Done | TASK-267.2 landed; evidence `hextest/events_test.go`, `hextest/queue_test.go`, `hextest/cache_test.go`, `hextest/disk_test.go`, `examples/parity/app_test.go` (`NewEventRecorder`), `examples/parity/http_test.go` |
+| Generator coverage for existing seams | Done | TASK-268.1 and TASK-268.2 landed: middleware, event, listener, job, policy, request, test, factory, seeder, init seed command; evidence `cmd/hex/app/command/make/generators_test.go`, `cmd/hex/app/command/make/factory_test.go`, `cmd/hex/app/command/make/seeder_test.go`, `cmd/hex/app/command/init/cmd_test.go`. TASK-13 is custom blueprints only (out of parity) |
+| Driver conformance suite | Done | Shared contract suites in `cache/cachetest`, `disk/disktest`, `queue/queuetest`, `session/sessiontest`, `policy/policytest`, exercised by the embedded drivers (TASK-269.1): `TestMemoryCache_satisfiesSharedContract`, `TestLocalDisk_satisfiesSharedContract`, `TestMemoryQueue_satisfiesSharedContract`, `TestSQLiteQueue_satisfiesSharedContract`, `TestFileStore_satisfiesSharedContract`, `TestSQLStore_satisfiesSharedContract` |
+| Docs completeness | Done | Parity docs reconciled: `examples/parity/README.md`, `reference/model/sql.md`, `reference/hextest.md`, `reference/web/ratelimit.md`, projection references, contract-suite sections, and doc-18; `just lint` verifies generated manpages and Teal stubs. TASK-250 tracks separate non-parity package reference pages (str, clock, id, hash, gen, concepts index) |
+| Manual-controller OpenAPI coverage | Excluded | Settled default: model routes generate OpenAPI 3.1 (`examples/parity/http_test.go::TestHTTP_openAPI31IsGeneratedFromModelMetadata`); manually registered Echo routes do not, and no parity acceptance case requires it |
 
 ## In scope for the parity milestone
 
@@ -90,7 +90,7 @@ Excluded items stay in Backlog where they already live; excluding them here mean
 - **Existing tasks moved**: TASK-21, TASK-250, TASK-251–TASK-253, TASK-255, TASK-258, TASK-260–TASK-264. TASK-19 was narrowed to JWT wiring only and stays in `m-1`; generic rate-limit middleware is TASK-266.1. Do not duplicate tasks.
 - **Tasks created**: persistence TASK-265.1–TASK-265.7; testing TASK-267.1–TASK-267.2; generators TASK-268.1–TASK-268.2; contracts TASK-269.1; fixture app TASK-270.1; docs TASK-271.1. Split any task that mixes an in-scope change with an excluded subsystem.
 - **Priority/order**: dependency-driven. Persistence decision gates persistence implementation and fixture app data work; everything else can proceed in parallel once groomed.
-- **Progress**: milestone counts plus updating this matrix at each milestone review. Status is evidence-based: Done requires the fixture app or a black-box test exercising the surface, not merely a merged package.
+- **Progress**: milestone counts plus updating this matrix at each milestone review. Status is evidence-based: Done requires the fixture app or a black-box test exercising the surface, not merely a merged package. **Parity review (2026-12-22):** every in-scope row is Done; excluded rows remain Excluded. Remaining m-25 tasks TASK-250, TASK-251, TASK-252, TASK-253, TASK-255, TASK-258 are follow-ups outside these parity capability rows.
 
 ## Completion criteria
 
