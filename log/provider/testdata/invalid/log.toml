@@ -1,0 +1,3 @@
+level = "verbose"
+caller = false
+timestamp = false

@@ -1,0 +1,3 @@
+level = "debug"
+caller = true
+timestamp = false

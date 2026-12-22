@@ -1,0 +1,5 @@
+provider = "openai"
+model = "gpt-4o-mini"
+
+[openai]
+api_key = "registration-openai-key"

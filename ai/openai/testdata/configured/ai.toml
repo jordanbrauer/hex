@@ -1,0 +1,8 @@
+provider = "openai"
+model = "gpt-4o-mini"
+
+[openai]
+api_key = "config-openai-key"
+base_url = "__BASE_URL__"
+organization = "org-config"
+project = "project-config"

@@ -1,0 +1,4 @@
+service_name = "orders-api"
+service_version = "1.2.3"
+environment = "staging"
+exporter = "none"

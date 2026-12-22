@@ -1,0 +1,6 @@
+provider = "anthropic"
+model = "claude-sonnet-4-20250514"
+
+[anthropic]
+api_key = "config-anthropic-key"
+base_url = "__BASE_URL__"
