@@ -49,6 +49,27 @@ func TestHTTP_modelActionsWorkEndToEnd(t *testing.T) {
 			t.Fatalf("index returned %d widgets, want 2: %s", len(page.Items), client.Body())
 		}
 
+		client.Get("/widgets?filter.status=draft&sort=-price_cents&limit=1&offset=0").
+			StatusIs(http.StatusOK)
+
+		var filtered struct {
+			Items  []map[string]any
+			Total  int
+			Limit  int
+			Offset int
+		}
+		decodeJSON(t, []byte(client.Body()), &filtered)
+		if filtered.Total != 2 || filtered.Limit != 1 || filtered.Offset != 0 ||
+			len(filtered.Items) != 1 || filtered.Items[0]["id"] != "w1" {
+			t.Fatalf("filtered index = %+v, want w1 on page 1 of 2", filtered)
+		}
+
+		client.Get("/widgets?filter.name=Gear").StatusIs(http.StatusOK)
+		decodeJSON(t, []byte(client.Body()), &filtered)
+		if filtered.Total != 1 || len(filtered.Items) != 1 || filtered.Items[0]["id"] != "w2" {
+			t.Fatalf("name-filtered index = %+v, want w2", filtered)
+		}
+
 		client.Get("/widgets/w1").
 			StatusIs(http.StatusOK).
 			BodyContains(`"name":"Sprocket"`)

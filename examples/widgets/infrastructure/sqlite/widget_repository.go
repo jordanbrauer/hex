@@ -4,152 +4,70 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/jordanbrauer/hex/model"
+	"github.com/jordanbrauer/hex/model/sql"
 
 	"github.com/jordanbrauer/hex/examples/widgets/domain/widget"
 )
 
 // WidgetRepository implements widget.Repository against a SQLite database.
-// Columns map model fields through their db tags. It also implements
-// model.Transactor so the action dispatcher runs write actions inside a real
-// SQL transaction.
+// Reads delegate to modelsql, writes use the model's db tags, and the
+// repository implements model.Transactor so write actions and their reads
+// share one SQL transaction.
 type WidgetRepository struct {
-	mu sync.RWMutex
-	db *sql.DB
+	db    *sql.DB
+	reads *modelsql.Builder[widget.Widget]
 }
 
 // NewWidgetRepository wires a WidgetRepository to db.
-func NewWidgetRepository(db *sql.DB) *WidgetRepository {
-	return &WidgetRepository{db: db}
+func NewWidgetRepository(db *sql.DB) (*WidgetRepository, error) {
+	reads, err := modelsql.New[widget.Widget](db, modelsql.Options{Dialect: modelsql.SQLite})
+	if err != nil {
+		return nil, err
+	}
+
+	return &WidgetRepository{db: db, reads: reads}, nil
 }
 
-// Bind attaches db after the database provider opens the connection. It lets
-// the catalog provider build definitions during Register without opening I/O
-// before Boot.
-func (r *WidgetRepository) Bind(db *sql.DB) {
-	r.mu.Lock()
-	r.db = db
-	r.mu.Unlock()
+// Query returns a fresh Widget read builder bound to ctx. Reads join any
+// active model transaction bound to ctx.
+func (r *WidgetRepository) Query(ctx context.Context) model.Query[widget.Widget] {
+	return r.reads.Query(ctx)
 }
 
-func (r *WidgetRepository) database() (*sql.DB, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+type widgetExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
 
-	if r.db == nil {
-		return nil, errors.New("sqlite: widget repository has no database; has Boot run?")
+func (r *WidgetRepository) conn(ctx context.Context) (widgetExecer, error) {
+	if active, ok := model.TransactionFromContext(ctx); ok {
+		tx, ok := active.(modelsql.Transaction)
+		if !ok {
+			return nil, fmt.Errorf("sqlite: unexpected transaction type %T", active)
+		}
+
+		sqlTx := tx.SQLTx()
+		if sqlTx == nil {
+			return nil, fmt.Errorf("sqlite: active transaction has no SQL connection")
+		}
+
+		return sqlTx, nil
 	}
 
 	return r.db, nil
 }
 
-type queryer interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
-func (r *WidgetRepository) conn(ctx context.Context) (queryer, error) {
-	if active, ok := model.TransactionFromContext(ctx); ok {
-		tx, ok := active.(*sqlTransaction)
-		if !ok {
-			return nil, fmt.Errorf("sqlite: unexpected transaction type %T", active)
-		}
-
-		return tx.tx, nil
-	}
-
-	return r.database()
-}
-
-// Begin opens a SQL transaction and returns it through the context so every
-// repository operation in the action pipeline joins the same transaction.
+// Begin opens a SQL transaction and returns a modelsql transaction so writes
+// and reads in the action pipeline join the same connection.
 func (r *WidgetRepository) Begin(ctx context.Context) (context.Context, model.Transaction, error) {
-	db, err := r.database()
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, nil, err
+		return ctx, nil, err
 	}
 
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return ctx, &sqlTransaction{tx: tx}, nil
-}
-
-type sqlTransaction struct {
-	tx *sql.Tx
-}
-
-func (t *sqlTransaction) Commit(context.Context) error {
-	return t.tx.Commit()
-}
-
-func (t *sqlTransaction) Rollback(context.Context) error {
-	err := t.tx.Rollback()
-	if errors.Is(err, sql.ErrTxDone) {
-		return nil
-	}
-
-	return err
-}
-
-// list returns widget rows.
-func (r *WidgetRepository) list(ctx context.Context) ([]widget.Widget, error) {
-	conn, err := r.conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	rows, err := conn.QueryContext(ctx, "SELECT id, name, price_cents, status, secret, created_at, updated_at FROM widgets")
-	if err != nil {
-		return nil, err
-	}
-
-	defer rows.Close()
-
-	var out []widget.Widget
-
-	for rows.Next() {
-		item, err := scanWidget(rows)
-		if err != nil {
-			return nil, err
-		}
-
-		out = append(out, item)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return out, nil
-}
-
-// find returns the Widget with id, or widget.ErrNotFound.
-func (r *WidgetRepository) find(ctx context.Context, id string) (widget.Widget, error) {
-	conn, err := r.conn(ctx)
-	if err != nil {
-		return widget.Widget{}, err
-	}
-
-	row := conn.QueryRowContext(ctx, "SELECT id, name, price_cents, status, secret, created_at, updated_at FROM widgets WHERE id = ?", id)
-
-	item, err := scanWidget(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return widget.Widget{}, widget.ErrNotFound
-	}
-
-	if err != nil {
-		return widget.Widget{}, err
-	}
-
-	return item, nil
+	return ctx, modelsql.NewTx(tx), nil
 }
 
 // Create inserts input and returns it.
@@ -169,7 +87,7 @@ func (r *WidgetRepository) Create(ctx context.Context, input widget.Widget) (wid
 }
 
 // Update rewrites the row with id from input while preserving created_at. It
-// returns the persisted row.
+// returns the persisted row from modelsql.
 func (r *WidgetRepository) Update(ctx context.Context, id string, input widget.Widget) (widget.Widget, error) {
 	conn, err := r.conn(ctx)
 	if err != nil {
@@ -186,7 +104,7 @@ func (r *WidgetRepository) Update(ctx context.Context, id string, input widget.W
 		return widget.Widget{}, widget.ErrNotFound
 	}
 
-	return r.find(ctx, id)
+	return r.Query(ctx).WhereEq("id", id).First()
 }
 
 // Delete removes the Widget with id.
@@ -208,17 +126,8 @@ func (r *WidgetRepository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func scanWidget(scanner interface{ Scan(dest ...any) error }) (widget.Widget, error) {
-	var v widget.Widget
-	if err := scanner.Scan(&v.ID, &v.Name, &v.PriceCents, &v.Status, &v.Secret, &v.CreatedAt, &v.UpdatedAt); err != nil {
-		return v, err
-	}
-
-	return v, nil
-}
-
 // Compile-time confirmation the SQL adapter satisfies the domain port and the
-// optional transactional capability.
+// transactional capability.
 var (
 	_ widget.Repository = (*WidgetRepository)(nil)
 	_ model.Transactor  = (*WidgetRepository)(nil)

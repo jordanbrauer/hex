@@ -194,8 +194,8 @@ hex make model <name> [flags]
 
 `hex make model` is the opinionated, model-aware generator for the hexagonal
 layout: it emits the model struct + tags, the repository port, a standalone raw
-SQL migration pair, the catalog provider wiring, and (with `--adapter`) a basic
-CRUD SQL adapter. It does **not** create a runtime descriptor: the generated
+SQL migration pair, the catalog provider wiring, and (with `--adapter`) a SQL
+adapter. It does **not** create a runtime descriptor: the generated
 `model.Define[T]()` is reflection-based, and options are only added for
 customisation tags cannot express.
 
@@ -222,10 +222,10 @@ What each file is:
 | Path | Contents |
 |---|---|
 | `domain/<pkg>/<pkg>.go` | Model struct with `model:"primary"` on `ID`, `db` column tags, `validate` rules, relation tags, and readonly timestamps. |
-| `domain/<pkg>/repository.go` | The `Repository` port (`List`, `Get`, `Create`, `Update`, `Delete`) and `ErrNotFound`. |
+| `domain/<pkg>/repository.go` | The `Repository` port (`Query(ctx) model.Query[T]`, `Create`, `Update`, `Delete`) and `ErrNotFound`. |
 | `database/migrations/<ts>_create_<table>.{up,down}.sql` | Raw SQL, hand-editable, with columns, primary key, timestamps, and foreign keys/pivot tables. Skip with `--migration=false`. |
 | `app/provider/models.go` | The app catalog provider, created on first use or updated above `// hex:models`, and registered in `app/boot.go` above `// hex:providers`. |
-| `infrastructure/<dialect>/<pkg>_repository.go` | Optional basic CRUD adapter (only with `--adapter sqlite|postgres`) implementing the domain port through `db` tags. |
+| `infrastructure/<dialect>/<pkg>_repository.go` | Optional SQL adapter (only with `--adapter sqlite|postgres`): `Query(ctx)` delegates to `hex/model/sql` (`modelsql`) for filters, sorts, paging, counts, and relation includes; writes use goqu and `db` tags; implements `model.Transactor` for transaction routing. |
 
 Field types are `string`, `int`, `int64`, `float64`, `bool`, `time`, and `bytes`;
 suffix `?` for a nullable pointer (except bytes). Rules use the model

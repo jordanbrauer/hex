@@ -4,254 +4,89 @@ package {{.Dialect}}
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 
 	"github.com/doug-martin/goqu/v9"
 	// Register goqu's SQLite and Postgres query dialects.
 	_ "github.com/doug-martin/goqu/v9/dialect/postgres"
 	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
-	"github.com/jordanbrauer/hex/config"
 	"github.com/jordanbrauer/hex/model"
+	"github.com/jordanbrauer/hex/model/sql"
 
 	{{if .AdapterDomainAlias}}{{.AdapterDomainAlias}} {{end}}"{{.ModulePath}}/domain/{{.Package}}"
 )
 
 // {{.Name}}Repository implements {{.AdapterQualifier}}.Repository against a
-// {{.Dialect}} database. Columns map model fields through their db tags.
+// {{.Dialect}} database. Reads delegate to modelsql; writes use goqu and the
+// model's db tags. It also implements model.Transactor so write actions run
+// their writes and reads over the same SQL transaction.
 type {{.Name}}Repository struct {
-	db *sql.DB
-	qb goqu.DialectWrapper
+	db    *sql.DB
+	qb    goqu.DialectWrapper
+	reads *modelsql.Builder[{{.AdapterQualifier}}.{{.Name}}]
 }
 
-// New{{.Name}}Repository wires a {{.Name}}Repository to db for the configured
-// database driver.
-func New{{.Name}}Repository(db *sql.DB) *{{.Name}}Repository {
+// New{{.Name}}Repository wires a {{.Name}}Repository to db for the
+// {{.Dialect}} dialect.
+func New{{.Name}}Repository(db *sql.DB) (*{{.Name}}Repository, error) {
+	reads, err := modelsql.New[{{.AdapterQualifier}}.{{.Name}}](db, modelsql.Options{Dialect: {{.ModelsqlDialect}}, Table: "{{.Table}}"})
+	if err != nil {
+		return nil, err
+	}
+
 	return &{{.Name}}Repository{
-		db: db,
-		qb: goqu.Dialect(config.String("database.driver")),
-	}
+		db:    db,
+		qb:    goqu.Dialect("{{.GoquDialect}}"),
+		reads: reads,
+	}, nil
 }
 
-func (r *{{.Name}}Repository) selectQuery() *goqu.SelectDataset {
-	return r.qb.From("{{.Table}}").Select({{.ColumnList}})
-}
-
-// Query returns a fresh {{.Name}} read builder bound to ctx. This interim shim
-// supports only unfiltered reads and primary-key lookups; TASK-265.5 replaces
-// it with modelsql delegation.
+// Query returns a fresh {{.Name}} read builder bound to ctx. Reads join any
+// active model transaction bound to ctx.
 func (r *{{.Name}}Repository) Query(ctx context.Context) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	return &{{.Name}}Query{repo: r, ctx: ctx}
+	return r.reads.Query(ctx)
 }
 
-type {{.Name}}Query struct {
-	repo         *{{.Name}}Repository
-	ctx          context.Context
-	primaryValue any
-	hasPrimary   bool
-	err          error
+type {{.Package}}Execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-func (q *{{.Name}}Query) fail(format string, args ...any) {
-	if q.err == nil {
-		q.err = fmt.Errorf("{{.Package}} query shim: "+format, args...)
-	}
-}
-
-func (q *{{.Name}}Query) WhereEq(column string, value any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	if q.err != nil {
-		return q
-	}
-	if column != "{{range .Persisted}}{{if .Primary}}{{.Name}}{{end}}{{end}}" {
-		q.fail("unsupported filter on column %q", column)
-		return q
-	}
-	if q.hasPrimary {
-		q.fail("multiple primary-key filters are unsupported")
-		return q
-	}
-	q.hasPrimary = true
-	q.primaryValue = value
-	return q
-}
-
-func (q *{{.Name}}Query) WhereNe(column string, _ any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported filter on column %q", column)
-	return q
-}
-
-func (q *{{.Name}}Query) WhereGt(column string, _ any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported filter on column %q", column)
-	return q
-}
-
-func (q *{{.Name}}Query) WhereGe(column string, _ any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported filter on column %q", column)
-	return q
-}
-
-func (q *{{.Name}}Query) WhereLt(column string, _ any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported filter on column %q", column)
-	return q
-}
-
-func (q *{{.Name}}Query) WhereLe(column string, _ any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported filter on column %q", column)
-	return q
-}
-
-func (q *{{.Name}}Query) WhereIn(column string, _ ...any) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported filter on column %q", column)
-	return q
-}
-
-func (q *{{.Name}}Query) WhereNotNull(column string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported filter on column %q", column)
-	return q
-}
-
-func (q *{{.Name}}Query) WhereNull(column string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported filter on column %q", column)
-	return q
-}
-
-func (q *{{.Name}}Query) OrderBy(column string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported sort on column %q", column)
-	return q
-}
-
-func (q *{{.Name}}Query) OrderByDesc(column string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported sort on column %q", column)
-	return q
-}
-
-func (q *{{.Name}}Query) Latest(_ ...string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported sort operation")
-	return q
-}
-
-func (q *{{.Name}}Query) With(_ ...string) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported include operation")
-	return q
-}
-
-func (q *{{.Name}}Query) Limit(_ int) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported limit operation")
-	return q
-}
-
-func (q *{{.Name}}Query) Offset(_ int) model.Query[{{.AdapterQualifier}}.{{.Name}}] {
-	q.fail("unsupported offset operation")
-	return q
-}
-
-func (q *{{.Name}}Query) Get() ([]{{.AdapterQualifier}}.{{.Name}}, error) {
-	if q.err != nil {
-		return nil, q.err
-	}
-	if q.hasPrimary {
-		q.fail("filtered Get is unsupported; use First for a primary-key lookup")
-		return nil, q.err
-	}
-	return q.repo.list(q.ctx)
-}
-
-func (q *{{.Name}}Query) First() ({{.AdapterQualifier}}.{{.Name}}, error) {
-	if q.err != nil {
-		return {{.AdapterQualifier}}.{{.Name}}{}, q.err
-	}
-	if !q.hasPrimary {
-		q.fail("First requires a primary-key WhereEq filter")
-		return {{.AdapterQualifier}}.{{.Name}}{}, q.err
-	}
-	id, ok := q.primaryValue.(string)
-	if !ok {
-		q.fail("primary-key value must be string, got %T", q.primaryValue)
-		return {{.AdapterQualifier}}.{{.Name}}{}, q.err
-	}
-	return q.repo.find(q.ctx, id)
-}
-
-func (q *{{.Name}}Query) Paginate(limit, offset int) (model.Page[{{.AdapterQualifier}}.{{.Name}}], error) {
-	if q.err != nil {
-		return model.Page[{{.AdapterQualifier}}.{{.Name}}]{}, q.err
-	}
-	if q.hasPrimary {
-		q.fail("filtered Paginate is unsupported")
-		return model.Page[{{.AdapterQualifier}}.{{.Name}}]{}, q.err
-	}
-	items, err := q.repo.list(q.ctx)
-	if err != nil {
-		return model.Page[{{.AdapterQualifier}}.{{.Name}}]{}, err
-	}
-	total := len(items)
-	limit, offset = model.NormalizePage(limit, offset)
-	if offset > len(items) {
-		items = nil
-	} else if offset > 0 {
-		items = items[offset:]
-	}
-	if len(items) > limit {
-		items = items[:limit]
-	}
-	return model.Page[{{.AdapterQualifier}}.{{.Name}}]{Items: items, Total: total, Limit: limit, Offset: offset}, nil
-}
-
-func (q *{{.Name}}Query) Count() (int, error) {
-	if q.err != nil {
-		return 0, q.err
-	}
-	if q.hasPrimary {
-		q.fail("filtered Count is unsupported")
-		return 0, q.err
-	}
-	items, err := q.repo.list(q.ctx)
-	return len(items), err
-}
-
-func (r *{{.Name}}Repository) list(ctx context.Context) ([]{{.AdapterQualifier}}.{{.Name}}, error) {
-	sqlText, args, err := r.selectQuery().Prepared(true).ToSQL()
-	if err != nil {
-		return nil, err
-	}
-	rows, err := r.db.QueryContext(ctx, sqlText, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []{{.AdapterQualifier}}.{{.Name}}
-	for rows.Next() {
-		item, err := scan{{.Name}}(rows)
-		if err != nil {
-			return nil, err
+func (r *{{.Name}}Repository) conn(ctx context.Context) ({{.Package}}Execer, error) {
+	if active, ok := model.TransactionFromContext(ctx); ok {
+		tx, ok := active.(modelsql.Transaction)
+		if !ok {
+			return nil, fmt.Errorf("{{.Package}}: active transaction %T is not SQL-backed", active)
 		}
-		out = append(out, item)
+
+		sqlTx := tx.SQLTx()
+		if sqlTx == nil {
+			return nil, fmt.Errorf("{{.Package}}: active SQL transaction has no connection")
+		}
+
+		return sqlTx, nil
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
+
+	return r.db, nil
 }
 
-func (r *{{.Name}}Repository) find(ctx context.Context, id string) ({{.AdapterQualifier}}.{{.Name}}, error) {
-	sqlText, args, err := r.selectQuery().Where(goqu.Ex{"{{.PrimaryColumn}}": id}).Prepared(true).ToSQL()
+// Begin opens a SQL transaction and returns a modelsql transaction so writes
+// and reads in the action pipeline join the same connection.
+func (r *{{.Name}}Repository) Begin(ctx context.Context) (context.Context, model.Transaction, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return {{.AdapterQualifier}}.{{.Name}}{}, err
+		return ctx, nil, err
 	}
-	row := r.db.QueryRowContext(ctx, sqlText, args...)
-	item, err := scan{{.Name}}(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return {{.AdapterQualifier}}.{{.Name}}{}, {{.AdapterQualifier}}.ErrNotFound
-	}
-	if err != nil {
-		return {{.AdapterQualifier}}.{{.Name}}{}, err
-	}
-	return item, nil
+
+	return ctx, modelsql.NewTx(tx), nil
 }
 
 // Create inserts input and returns it.
 func (r *{{.Name}}Repository) Create(ctx context.Context, input {{.AdapterQualifier}}.{{.Name}}) ({{.AdapterQualifier}}.{{.Name}}, error) {
+	conn, err := r.conn(ctx)
+	if err != nil {
+		return {{.AdapterQualifier}}.{{.Name}}{}, err
+	}
+
 	sqlText, args, err := r.qb.Insert("{{.Table}}").
 		Cols({{.ColumnList}}).
 		Vals([]any{ {{.InsertArgs}} }).
@@ -260,14 +95,21 @@ func (r *{{.Name}}Repository) Create(ctx context.Context, input {{.AdapterQualif
 	if err != nil {
 		return {{.AdapterQualifier}}.{{.Name}}{}, err
 	}
-	if _, err := r.db.ExecContext(ctx, sqlText, args...); err != nil {
+
+	if _, err := conn.ExecContext(ctx, sqlText, args...); err != nil {
 		return {{.AdapterQualifier}}.{{.Name}}{}, err
 	}
+
 	return input, nil
 }
 
 // Update rewrites the row with id from input.
 func (r *{{.Name}}Repository) Update(ctx context.Context, id string, input {{.AdapterQualifier}}.{{.Name}}) ({{.AdapterQualifier}}.{{.Name}}, error) {
+	conn, err := r.conn(ctx)
+	if err != nil {
+		return {{.AdapterQualifier}}.{{.Name}}{}, err
+	}
+
 	sqlText, args, err := r.qb.Update("{{.Table}}").
 		Set(goqu.Record{
 {{range .Persisted}}{{if not .Primary}}			"{{.DBColumn}}": input.{{.GoName}},
@@ -278,18 +120,26 @@ func (r *{{.Name}}Repository) Update(ctx context.Context, id string, input {{.Ad
 	if err != nil {
 		return {{.AdapterQualifier}}.{{.Name}}{}, err
 	}
-	result, err := r.db.ExecContext(ctx, sqlText, args...)
+
+	result, err := conn.ExecContext(ctx, sqlText, args...)
 	if err != nil {
 		return {{.AdapterQualifier}}.{{.Name}}{}, err
 	}
+
 	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
 		return {{.AdapterQualifier}}.{{.Name}}{}, {{.AdapterQualifier}}.ErrNotFound
 	}
+
 	return input, nil
 }
 
 // Delete removes the {{.Name}} with id.
 func (r *{{.Name}}Repository) Delete(ctx context.Context, id string) error {
+	conn, err := r.conn(ctx)
+	if err != nil {
+		return err
+	}
+
 	sqlText, args, err := r.qb.Delete("{{.Table}}").
 		Where(goqu.Ex{"{{.PrimaryColumn}}": id}).
 		Prepared(true).
@@ -297,25 +147,22 @@ func (r *{{.Name}}Repository) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	result, err := r.db.ExecContext(ctx, sqlText, args...)
+
+	result, err := conn.ExecContext(ctx, sqlText, args...)
 	if err != nil {
 		return err
 	}
+
 	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
 		return {{.AdapterQualifier}}.ErrNotFound
 	}
+
 	return nil
 }
 
-func scan{{.Name}}(scanner interface{ Scan(dest ...any) error }) ({{.AdapterQualifier}}.{{.Name}}, error) {
-	var v {{.AdapterQualifier}}.{{.Name}}
-{{range .Persisted}}{{if .Nullable}}	var {{.ScanVar}} {{.NullType}}
-{{end}}{{end}}	if err := scanner.Scan({{.ScanArgs}}); err != nil {
-		return v, err
-	}
-{{range .Persisted}}{{range .ScanAssigns}}	{{.}}
-{{end}}{{end}}	return v, nil
-}
-
-// Compile-time confirmation the SQL adapter satisfies the domain port.
-var _ {{.AdapterQualifier}}.Repository = (*{{.Name}}Repository)(nil)
+// Compile-time confirmation the SQL adapter satisfies the domain port and the
+// transactional capability.
+var (
+	_ {{.AdapterQualifier}}.Repository = (*{{.Name}}Repository)(nil)
+	_ model.Transactor                  = (*{{.Name}}Repository)(nil)
+)

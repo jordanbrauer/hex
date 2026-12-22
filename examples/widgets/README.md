@@ -20,8 +20,8 @@ hex make model widget \
 That produced `domain/widget/widget.go`, `domain/widget/repository.go`,
 `infrastructure/sqlite/widget_repository.go`, the raw SQL migration pair, and
 `app/provider/models.go` with the `// hex:models` marker. The generated files
-remain ordinary editable application source: this example adds surface tags,
-hooks, a custom action, and transaction support to the SQLite adapter.
+remain ordinary editable application source: this example adds surface and
+`query` tags, hooks, and a custom action.
 
 ## Run
 
@@ -46,6 +46,7 @@ curl -s -X POST http://127.0.0.1:8080/widgets \
   -d '{"id":"w1","name":"Sprocket","price_cents":1200,"status":"draft"}'
 
 curl -s http://127.0.0.1:8080/widgets/w1
+curl -s 'http://127.0.0.1:8080/widgets?filter.status=draft&sort=-price_cents&limit=1'
 curl -s http://127.0.0.1:8080/openapi.json
 
 curl -s -X POST http://127.0.0.1:8080/widgets/publish \
@@ -57,17 +58,17 @@ curl -s -X POST http://127.0.0.1:8080/widgets/publish \
 
 ```text
 domain/widget/
-  widget.go         Widget struct + model/httpx/lua/db/validate tags
-  repository.go     Repository persistence port (List/Get/Create/Update/Delete)
+  widget.go         Widget struct + model/httpx/lua/query/db/validate tags
+  repository.go     Repository persistence port (Query(ctx) + Create/Update/Delete)
   hooks.go          BeforeCreate/BeforeUpdate timestamps + after-commit events
   actions.go        PublishInput/PublishOutput + custom `publish` action
 infrastructure/sqlite/
-  widget_repository.go  SQLite adapter implementing the port and model.Transactor
+  widget_repository.go  modelsql-backed adapter implementing the port and model.Transactor
 database/
   migrations.go     //go:embed of migrations/*.sql
   migrations/       generated raw SQL up/down migration
 app/provider/
-  models.go         model.Define[widget.Widget](...) catalog + repository binding
+  models.go         model.Define[widget.Widget](...) catalog + modelsql repository binding
   dispatcher.go     shared *model.Dispatcher binding used by every surface
   http.go           mounts model HTTP routes + programmatic /openapi.json
   lua.go            installs the widgets Lua module + Teal stub
@@ -86,11 +87,13 @@ Rules that keep the hexagon intact:
   `hex/model`, `hex/errors`, and the standard library. It never imports SQL,
   HTTP, Lua, the container, or infrastructure.
 - **Infrastructure owns persistence.** `infrastructure/sqlite` implements the
-  domain `Repository` port and `model.Transactor`; the domain never imports it.
-- **Providers own wiring.** `app/provider/models.go` registers
-  `model.Define[widget.Widget]()` with the repository, hooks, and custom action,
-  and binds the repository to `*sql.DB` during Boot after the database provider
-  opens the connection. `app/boot.go` lists provider registration order.
+  domain `Repository` port and `model.Transactor`; reads delegate to
+  `hex/model/sql` (`modelsql`) while writes use raw SQL through the active
+  transaction. The domain never imports it.
+- **Providers own wiring.** `app/provider/models.go` constructs the
+  modelsql-backed repository from the opened `*sql.DB` and registers
+  `model.Define[widget.Widget]()` with the repository, hooks, and custom action
+  during Boot. `app/boot.go` lists provider registration order.
 - **Raw SQL migrations are standalone.** `database/migrations/*.sql` is
   hand-editable SQL applied at boot; migration execution never reflects the
   model.
@@ -115,12 +118,15 @@ model/http, model/lua -> shared model.Dispatcher (never app code)
 
 | Action | HTTP route | Lua (`widgets`) | Notes |
 |---|---|---|---|
-| `index` | `GET /widgets` | `widgets.index(query?)` | `limit`/`offset` query params |
+| `index` | `GET /widgets` | `widgets.index(query?)` | `Page[T]`; `limit`/`offset`, query-tag-allowlisted `filter.<query>`/`sort`, relation `include` |
 | `show` | `GET /widgets/:id` | `widgets.show(id)` | 404 problem when missing |
 | `store` | `POST /widgets` | `widgets.store(input)` | 201, validation before transaction |
 | `update` | `PATCH /widgets/:id` | `widgets.update(id, input)` | preserves `created_at` |
 | `destroy` | `DELETE /widgets/:id` | `widgets.destroy(id)` | 204 or 404 |
 | `publish` | `POST /widgets/publish` | `widgets.publish(input)` | custom transactional batch action |
+
+`Widget`'s `query` tags allowlist `name`, `price_cents`, and `status` for
+`filter.<query>` and `sort` parameters (and the OpenAPI query schema).
 
 `GET /openapi.json` is generated programmatically from cached model metadata
 (OpenAPI 3.1, no Huma, no generated DTOs). It documents every route,
@@ -171,8 +177,8 @@ assert(err == nil, tostring(err))
 exercises:
 
 - `http_test.go` — `webtest` CRUD/custom action/rollback/validation/error
-  flows, RFC 9457 problems, post-commit/rollback hook events, and the served
-  OpenAPI 3.1 document.
+  flows, filtered/sorted/paginated `Page[T]` reads, RFC 9457 problems,
+  post-commit/rollback hook events, and the served OpenAPI 3.1 document.
 - `lua_test.go` — the generated `widgets` Lua module, validation/rollback
   errors, Teal stub, `run` command, and Teal REPL invocation through the shared
   dispatcher.

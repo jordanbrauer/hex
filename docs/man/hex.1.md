@@ -876,7 +876,9 @@ Files:
 - `domain/<name>/<name>.go` — a model struct with `model:"primary"` on `ID`,
   `db` column tags, `validate` rules, relation tags, and readonly timestamps.
 - `domain/<name>/repository.go` — the `Repository` persistence port
-  (`List`, `Get`, `Create`, `Update`, `Delete`) and `ErrNotFound`.
+  (`Query(ctx) model.Query[T]`, `Create`, `Update`, `Delete`) and
+  `ErrNotFound`. Read inputs stay primitive on actions; `Query[T]` is the
+  repository/adapter read contract.
 - `database/migrations/<timestamp>_create_<table>.{up,down}.sql` — standalone,
   hand-editable raw SQL with columns, primary key, timestamps, and foreign
   keys/pivot tables for relations. Skip with `--migration=false`.
@@ -884,10 +886,12 @@ Files:
   on first use or updated above the `// hex:models` marker, and registered in
   `app/boot.go` above `// hex:providers`. The generated `model.Define[T]()`
   needs no descriptor.
-- `infrastructure/<dialect>/<name>_repository.go` — optional basic CRUD SQL
-  adapter, requested with `--adapter sqlite|postgres`. It implements the
-  domain port using the model's `db` tags; no adapter is generated in the
-  domain.
+- `infrastructure/<dialect>/<name>_repository.go` — optional SQL adapter,
+  requested with `--adapter sqlite|postgres`. It implements the domain port:
+  reads delegate to `hex/model/sql` (`modelsql`) with filters, sorts, paging,
+  counts, and relation includes; writes use goqu and the model's `db` tags; and
+  the adapter implements `model.Transactor` so action writes and reads share
+  one SQL transaction. No adapter is generated in the domain.
 
 Declare fields with repeatable `--field name:type[:rules]` flags. Types are
 `string`, `int`, `int64`, `float64`, `bool`, `time`, and `bytes`; append `?`

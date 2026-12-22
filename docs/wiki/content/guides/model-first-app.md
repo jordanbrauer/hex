@@ -132,7 +132,6 @@ var ErrNotFound = hexerrors.New(hexerrors.CodeNotFound, "widget not found")
 // adapters implement it; the domain package never imports them.
 type Repository interface {
 	Query(ctx context.Context) model.Query[Widget]
-	Get(ctx context.Context, id string) (Widget, error)
 	Create(ctx context.Context, input Widget) (Widget, error)
 	Update(ctx context.Context, id string, input Widget) (Widget, error)
 	Delete(ctx context.Context, id string) error
@@ -157,8 +156,10 @@ CREATE TABLE IF NOT EXISTS widgets (
 ```
 
 Edit the SQL by hand as the schema evolves. `infrastructure/sqlite/` (or
-`infrastructure/postgres/`) implements the repository port using the model's `db`
-tags and can implement `model.Transactor` so write actions run in a transaction.
+`infrastructure/postgres/`) implements the repository port: reads delegate to
+`hex/model/sql` (`modelsql`) for filters, sorts, paging, counts, and relation
+includes, writes use the model's `db` tags, and the adapter implements
+`model.Transactor` so write actions and their reads run in one transaction.
 `hex make adapter <domain> --dialect sqlite|postgres` scaffolds an adapter for an
 existing domain. See [[Database]] and [[Database and migrations]].
 
@@ -168,23 +169,33 @@ The generator writes `app/provider/models.go` (a plain `*modelprovider.Provider`
 returning `model.Define[T]()`) and adds `provider.Models()` to `app/boot.go`.
 Register the definition with its repository, hooks, and custom actions; options
 are only for customization tags cannot express. `examples/widgets` wraps the
-generated provider so its Boot step can attach the opened database:
+generated provider so its Boot step can build the modelsql-backed repository
+from the opened database and register the definitions:
 
 ```go
 func Models() *ModelsProvider {
-	p := &ModelsProvider{repo: sqlite.NewWidgetRepository(nil)}
-	p.Provider = &modelprovider.Provider{
-		Models: []model.Definition{
-			model.Define[widget.Widget](
-				model.WithRepository(p.repo),
-				model.WithHooks(widget.Hooks(time.Now, p.emit)),
-				widget.PublishAction(p.repo, time.Now),
-			),
-			// hex:models
-		},
+	return &ModelsProvider{Provider: &modelprovider.Provider{}}
+}
+
+func (p *ModelsProvider) Boot(_ context.Context, app provider.Application) error {
+	db, err := container.Make[*sql.DB](app, "db")
+	if err != nil {
+		return err
 	}
 
-	return p
+	repo, err := sqlite.NewWidgetRepository(db)
+	if err != nil {
+		return err
+	}
+
+	return p.Catalog().Register(
+		model.Define[widget.Widget](
+			model.WithRepository(repo),
+			model.WithHooks(widget.Hooks(time.Now, p.emit)),
+			widget.PublishAction(repo, time.Now),
+		),
+		// hex:models
+	)
 }
 ```
 
@@ -210,9 +221,9 @@ func (*DispatcherProvider) Register(app provider.Application) error {
 }
 ```
 
-Boot order matters: database opens and migrates before the catalog binding's
-repository is attached, and surface providers boot after the catalog,
-repository, and dispatcher exist. `examples/widgets/app/boot.go` is the worked
+Boot order matters: database opens and migrates before the models provider
+constructs the modelsql repository and registers the catalog, and surface
+providers boot after the catalog, repository, and dispatcher exist. `examples/widgets/app/boot.go` is the worked
 order:
 
 ```go

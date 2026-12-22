@@ -532,8 +532,9 @@ supported. See [[Errors]] for the canonical contract, attributes, and
 `ErrorEnvelope`. Adapters live in
 `infrastructure/<dialect>/`, may implement `model.Transactor`, and compile-check
 the port with `var _ widget.Repository = (*WidgetRepository)(nil)`. `hex make
-model` scaffolds this port and, with `--adapter sqlite|postgres`, a basic CRUD
-adapter. See [[hex make]] and [[Database]].
+model` scaffolds this port and, with `--adapter sqlite|postgres`, a
+modelsql-backed SQL adapter that implements `model.Transactor`. See [[hex make]]
+and [[Database]].
 
 ## API summary
 

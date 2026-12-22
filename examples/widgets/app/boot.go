@@ -17,7 +17,8 @@ import (
 // remove the marker.
 //
 // Order matters: config loads first, log reads config, database opens SQLite
-// and runs migrations in Boot before ModelsProvider.Boot binds the repository.
+// and runs migrations in Boot before ModelsProvider.Boot constructs the modelsql
+// repository and registers the model catalog.
 // The Lua/HTTP projections boot after the catalog, repository, and shared
 // dispatcher exist.
 func Boot(kernel *hex.App) error {

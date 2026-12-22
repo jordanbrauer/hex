@@ -180,16 +180,28 @@ func assertWidgetAdapter(t *testing.T, dir string) {
 	mustContain(t, "adapter", adapterSrc,
 		"package sqlite",
 		"type WidgetRepository struct",
-		"func NewWidgetRepository(db *sql.DB) *WidgetRepository",
+		"func NewWidgetRepository(db *sql.DB) (*WidgetRepository, error)",
 		`"example.com/demo/domain/widget"`,
-		"var _ widget.Repository = (*WidgetRepository)(nil)",
+		"modelsql.New[widget.Widget](db, modelsql.Options{Dialect: modelsql.SQLite, Table: \"widgets\"})",
+		"type widgetExecer interface",
+		`goqu.Dialect("sqlite3")`,
+		`r.reads.Query(ctx)`,
 		"func (r *WidgetRepository) Query(ctx context.Context) model.Query[widget.Widget]",
-		`goqu.Dialect(config.String("database.driver"))`,
-		`r.qb.From("widgets").Select("id", "name", "price_cents", "bio", "created_at", "updated_at")`,
+		"func (r *WidgetRepository) Begin(ctx context.Context) (context.Context, model.Transaction, error)",
+		"modelsql.NewTx(tx)",
+		"var (",
+		"_ widget.Repository = (*WidgetRepository)(nil)",
+		"_ model.Transactor  = (*WidgetRepository)(nil)",
 		`r.qb.Insert("widgets")`,
 		"Prepared(true)",
+	)
+	mustNotContain(t, "adapter", adapterSrc,
+		"query shim",
+		"unsupported filter",
+		"r.qb.From(",
 		"sql.NullString",
 		"scanBio",
+		`config.String("database.driver")`,
 	)
 }
 
@@ -323,14 +335,16 @@ func TestMakeModel_namingInflectionAndTableOverride(t *testing.T) {
 		adapterSrc := mustRead(t, dir, "infrastructure/postgres/blogpost_repository.go")
 		mustContain(t, "postgres adapter", adapterSrc,
 			"package postgres",
-			`goqu.Dialect(config.String("database.driver"))`,
-			`r.qb.From("articles").Select("id", "title", "created_at", "updated_at")`,
+			"modelsql.New[blogpost.BlogPost](db, modelsql.Options{Dialect: modelsql.Postgres, Table: \"articles\"})",
+			`goqu.Dialect("postgres")`,
+			`"github.com/doug-martin/goqu/v9/dialect/postgres"`,
+			`"github.com/doug-martin/goqu/v9/dialect/sqlite3"`,
 			`r.qb.Insert("articles")`,
 			`r.qb.Update("articles")`,
 			`goqu.Ex{"id": id}`,
 			"Prepared(true)",
 		)
-		mustNotContain(t, "postgres adapter", adapterSrc, "VALUES (", "WHERE id = ")
+		mustNotContain(t, "postgres adapter", adapterSrc, "VALUES (", "WHERE id = ", "query shim", "unsupported filter")
 	})
 }
 
@@ -425,7 +439,7 @@ func TestMakeModel_generatedProjectCompilesAndDefinesModel(t *testing.T) {
 		{"tag"},
 		{"author"},
 		{"comment"},
-		{"post", "--field", "title:string:required", "--field", "score:float64?", "--field", "views:int?", "--field", "active:bool?", "--field", "raw:bytes", "--field", "at:time?", "--relation", "author:belongs_to:Author", "--relation", "comments:has_many:Comment", "--relation", "tags:many_to_many:Tag", "--adapter", "sqlite"},
+		{"post", "--field", "title:string:required", "--field", "score:float64?", "--field", "views:int?", "--field", "active:bool?", "--field", "raw:bytes", "--field", "at:time?", "--relation", "author:belongs_to:Author", "--relation", "comments:has_many:Comment", "--relation", "tags:many_to_many:Tag", "--table", "custom_posts", "--adapter", "sqlite"},
 		{"model", "--field", "value:string", "--adapter", "sqlite"},
 	} {
 		if _, stderr, err := runModelCmd(t, args...); err != nil {

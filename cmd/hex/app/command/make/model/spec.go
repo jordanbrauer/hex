@@ -32,8 +32,7 @@ type modelImport struct {
 	Path  string
 }
 
-// modelField is one struct field with its Go type, tags, SQL mapping, and
-// adapter scan metadata.
+// modelField is one struct field with its Go type, tags, and SQL mapping.
 type modelField struct {
 	GoName     string
 	Name       string
@@ -52,12 +51,6 @@ type modelField struct {
 	// Migration rendering metadata.
 	MigrationColumn string
 	Last            bool
-
-	// Adapter scan metadata.
-	NullType    string
-	ScanVar     string
-	ScanArg     string
-	ScanAssigns []string
 }
 
 // modelRelation is one resolved relation field on the generated model.
@@ -107,17 +100,17 @@ type modelData struct {
 	AdapterDomainAlias string
 	AdapterQualifier   string
 
-	Fields        []modelField
-	Persisted     []modelField
-	userFieldList []modelField
-	Imports       []modelImport
-	Relations     []modelRelation
-	Pivots        []modelPivot
-	ScanArgs      string
-	InsertArgs    string
-	GoquDialect   string
-	ColumnList    string
-	PrimaryColumn string
+	Fields          []modelField
+	Persisted       []modelField
+	userFieldList   []modelField
+	Imports         []modelImport
+	Relations       []modelRelation
+	Pivots          []modelPivot
+	InsertArgs      string
+	GoquDialect     string
+	ModelsqlDialect string
+	ColumnList      string
+	PrimaryColumn   string
 }
 
 // buildModelData validates and resolves every flag into template data. It
@@ -882,7 +875,7 @@ func assembleProviderRefs(data *modelData) {
 // assembleAdapterRefs computes the SQL adapter's domain import alias.
 func assembleAdapterRefs(data *modelData) {
 	switch data.Package {
-	case "model", "sql", "context", "errors":
+	case "model", "sql", "context", "errors", "modelsql":
 		data.AdapterDomainAlias = data.Package + "domain"
 		data.AdapterQualifier = data.AdapterDomainAlias
 	default:
@@ -897,13 +890,18 @@ func assembleSQL(data *modelData) {
 		field.SQLType = sqlType(field.Kind, data.Dialect)
 		field.MigrationColumn = migrationColumn(*field)
 		field.Last = i == len(data.Persisted)-1
-		prepareScan(field)
 	}
 
-	data.ScanArgs = joinScanArgs(data.Persisted)
 	data.InsertArgs = joinArgExprs(data.Persisted, "input")
 	data.ColumnList = quotedColumnList(data.Persisted)
 	data.PrimaryColumn = primaryField(data.Persisted).DBColumn
+	data.GoquDialect = "sqlite3"
+	data.ModelsqlDialect = "modelsql.SQLite"
+
+	if data.Dialect == "postgres" {
+		data.GoquDialect = "postgres"
+		data.ModelsqlDialect = "modelsql.Postgres"
+	}
 }
 
 // assembleTags assigns the full struct tag strings for every field.
@@ -944,16 +942,6 @@ func quotedColumnList(persisted []modelField) string {
 	}
 
 	return strings.Join(cols, ", ")
-}
-
-// joinScanArgs builds the scanner.Scan argument expression list.
-func joinScanArgs(persisted []modelField) string {
-	args := make([]string, len(persisted))
-	for i, field := range persisted {
-		args[i] = field.ScanArg
-	}
-
-	return strings.Join(args, ", ")
 }
 
 // joinArgExprs builds input field argument expressions for INSERT.
@@ -1020,42 +1008,6 @@ func migrationColumn(field modelField) string {
 	}
 
 	return strings.Join(parts, " ")
-}
-
-// prepareScan fills scanner metadata for one persisted field.
-func prepareScan(field *modelField) {
-	if !field.Nullable {
-		field.ScanArg = "&v." + field.GoName
-
-		return
-	}
-
-	field.ScanVar = "scan" + field.GoName
-	field.ScanArg = "&" + field.ScanVar
-	assign := ""
-
-	switch field.Kind {
-	case "string":
-		field.NullType = "sql.NullString"
-		assign = "if " + field.ScanVar + ".Valid { v." + field.GoName + " = &" + field.ScanVar + ".String }"
-	case "int":
-		field.NullType = "sql.NullInt64"
-		assign = "if " + field.ScanVar + ".Valid { value := int(" + field.ScanVar + ".Int64); v." + field.GoName + " = &value }"
-	case "int64":
-		field.NullType = "sql.NullInt64"
-		assign = "if " + field.ScanVar + ".Valid { value := " + field.ScanVar + ".Int64; v." + field.GoName + " = &value }"
-	case "float64":
-		field.NullType = "sql.NullFloat64"
-		assign = "if " + field.ScanVar + ".Valid { v." + field.GoName + " = &" + field.ScanVar + ".Float64 }"
-	case "bool":
-		field.NullType = "sql.NullBool"
-		assign = "if " + field.ScanVar + ".Valid { v." + field.GoName + " = &" + field.ScanVar + ".Bool }"
-	default:
-		field.NullType = "sql.NullTime"
-		assign = "if " + field.ScanVar + ".Valid { v." + field.GoName + " = &" + field.ScanVar + ".Time }"
-	}
-
-	field.ScanAssigns = append(field.ScanAssigns, assign)
 }
 
 // goFieldName converts a snake/kebab field name to an exported Go name,
