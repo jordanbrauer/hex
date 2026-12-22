@@ -1,0 +1,4 @@
+greeting = "hello from project config"
+rate_limit_rps = 2
+rate_limit_burst = 2
+report_cache_ttl = "1h"

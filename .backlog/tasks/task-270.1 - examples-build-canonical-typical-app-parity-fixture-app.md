@@ -1,9 +1,10 @@
 ---
 id: TASK-270.1
 title: 'examples: build canonical typical-app parity fixture app'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T02:51:00Z'
+updated_date: '2026-12-22T21:37:00Z'
 labels: []
 milestone: m-25
 dependencies:
@@ -33,6 +34,18 @@ Build one canonical fixture app under examples/ or an acceptance suite that exer
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Fixture app builds, migrates, seeds, starts, and passes unit, HTTP, and browser acceptance tests with no external services.
-- [ ] #2 Each in-scope parity slice has an end-to-end assertion in the fixture app; just check passes.
+- [x] #1 Fixture app builds, migrates, seeds, starts, and passes unit, HTTP, and browser acceptance tests with no external services.
+- [x] #2 Each in-scope parity slice has an end-to-end assertion in the fixture app; just check passes.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Added examples/parity canonical fixture app covering migrations/factories/seed, CRUD filters/sort/pagination/relations, validation/policy, session auth+CSRF, cache, disk, queue, cron, events, config layering+prefix reads, rate limiting, CLI/Lua/REPL/HTTP/OpenAPI/MCP projections, browser smoke, and hextest helpers.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Changed: nested examples/parity module, README, tests, browser smoke, go.mod/sum. Why: TASK-270.1 canonical fixture. Verification: gofmt clean, go build, go vet, go test -race, just examples, just check, git diff --check, browser test under HEX_REQUIRE_BROWSER=1. Risks/follow-ups: CI browser job does not explicitly run parity; a few delete/relation edges untested; doc-18 matrix owned by TASK-271.1.
+<!-- SECTION:FINAL_SUMMARY:END -->

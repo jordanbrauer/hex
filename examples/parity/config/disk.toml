@@ -1,0 +1,9 @@
+default = "local"
+
+[disks.local]
+driver = "local"
+root = "storage"
+
+[disks.uploads]
+driver = "local"
+root = "storage/uploads"

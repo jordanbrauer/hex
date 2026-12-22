@@ -1,0 +1,9 @@
+guard = "session"
+provider = "custom"
+
+[throttle]
+enabled = true
+limit = 5
+window = "15m"
+failure_only = true
+max_keys = 4096

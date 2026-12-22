@@ -1,0 +1,2 @@
+local project, err = projects.show("p1"); print(project.name, err)
+exit

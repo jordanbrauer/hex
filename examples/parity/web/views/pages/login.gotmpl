@@ -1,0 +1,13 @@
+{{ define "pages/login" }}
+{{ template "layouts/head" . }}
+<main>
+    <h1>Login</h1>
+    <form method="post" action="/login" id="login-form">
+        {{ csrfField }}
+        <label>Email <input type="email" name="identifier" required></label>
+        <label>Password <input type="password" name="password" required></label>
+        <button type="submit">Sign in</button>
+    </form>
+</main>
+{{ template "layouts/foot" . }}
+{{ end }}

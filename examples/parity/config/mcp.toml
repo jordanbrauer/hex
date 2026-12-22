@@ -1,0 +1,4 @@
+name = "parity"
+path = "/mcp"
+stateless = true
+sniff_client = false

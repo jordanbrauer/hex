@@ -1,0 +1,10 @@
+driver = "auto"
+lifetime = "2h"
+idle_timeout = "30m"
+
+[cookie]
+name = "parity_session"
+path = "/"
+secure = false
+http_only = true
+same_site = "lax"
