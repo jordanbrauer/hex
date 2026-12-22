@@ -1,0 +1,5 @@
+use   = "hello"
+short = "say hello"
+
+[flags]
+out = { type = "string", usage = "output path", value = "" }

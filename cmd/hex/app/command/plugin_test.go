@@ -1,7 +1,9 @@
 package command_test
 
 import (
+	"embed"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +12,9 @@ import (
 	"github.com/jordanbrauer/hex"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command"
 )
+
+//go:embed testdata
+var pluginFixtures embed.FS
 
 // chdir switches the process into dir for the duration of the test,
 // restoring the original working directory on cleanup. Command-plugin
@@ -38,23 +43,15 @@ func TestRoot_loadsCommandPlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config := `
-use   = "hello"
-short = "say hello"
+	for _, name := range []string{"config.toml", "run.lua"} {
+		data, err := fs.ReadFile(pluginFixtures, "testdata/"+name)
+		if err != nil {
+			t.Fatalf("read fixture %s: %v", name, err)
+		}
 
-[flags]
-out = { type = "string", usage = "output path", value = "" }
-`
-	if err := os.WriteFile(filepath.Join(pluginDir, "config.toml"), []byte(config), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	script := `
-local disk = require("disk")
-disk.write(cmd.flags().get_string("out"), "hello from plugin")
-`
-	if err := os.WriteFile(filepath.Join(pluginDir, "run.lua"), []byte(script), 0o600); err != nil {
-		t.Fatal(err)
+		if err := os.WriteFile(filepath.Join(pluginDir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	chdir(t, dir)
