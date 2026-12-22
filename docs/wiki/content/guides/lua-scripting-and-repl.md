@@ -551,8 +551,8 @@ disagree.
 
 Inside the hex repository the same loop is wrapped in two recipes: `just lua`
 regenerates every framework stub, and `just lua-check` (part of `just lint` and
-CI's docs job) writes them and fails on any `*.d.tl` that is stale, untracked, or
-deleted. Applications get the same guarantee by adding `demo gen lua` to their
+CI's docs job) writes them and fails on any `*.d.tl` that is stale, untracked,
+deleted, or has no catalogue Target. Applications get the same guarantee by adding `demo gen lua` to their
 own `justfile` and checking `git status`, which is what the loop above does by
 hand.
 

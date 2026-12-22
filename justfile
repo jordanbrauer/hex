@@ -258,11 +258,16 @@ man-check:
 # and deleted stubs — and prints a deterministic, sorted report. Gitignored
 # paths are out of scope: git status skips them, and a catalogue Target under
 # an ignored directory is a repository-layout bug rather than stub drift.
+# The luacheck step catches the other direction: a tracked <pkg>/lua/*.d.tl
+# with no catalogue Target (an orphan left behind after a catalogue entry or
+# Target changed), which regeneration leaves untouched and git status reports
+# clean.
 [private]
 lua-check:
     #!/usr/bin/env bash
     set -euo pipefail
     go run ./cmd/hex gen lua
+    go run ./gen/framework/cmd/luacheck
     status=$(git status --porcelain --untracked-files=all -- '*.d.tl')
     if [ -n "$status" ]; then
         echo "Generated Teal type stubs are stale, untracked, or deleted."

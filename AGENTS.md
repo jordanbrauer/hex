@@ -244,15 +244,18 @@ each module's `Params`/`Returns`/`Record`/`StubDoc` metadata (auxiliary
 descriptor and run `just lua`. `just lua-check` regenerates, then fails on
 any `*.d.tl` entry in `git status`: a stale committed stub and an untracked
 new stub (a newly catalogued module) both fail it, so a generated file
-cannot be forgotten. hex(3) renders from the same descriptors, so stale
-stubs fail both gates. Two `gen/framework` tests guard the catalogue
-itself: `TestCatalog_coversEveryDescriptorBackedBindingPackage` fails when
-a top-level `<pkg>/lua` package declares `func New(...) *lua.Module` but
+cannot be forgotten. It also runs `gen/framework/cmd/luacheck`, which fails
+when a tracked `<pkg>/lua/*.d.tl` stub has no catalogue Target (an orphan
+left behind after a catalogue entry or Target changed). hex(3) renders from
+the same descriptors, so stale stubs fail both gates. Two `gen/framework`
+tests guard the catalogue itself: `TestCatalog_coversEveryDescriptorBackedBindingPackage`
+fails when a top-level `<pkg>/lua` package declares `func New(...) *lua.Module` but
 has no catalogue entry, and `TestCatalog_rawFunctionsDeclareStubMetadata`
 fails when a catalogued module's `lua.Raw` function carries neither `Params`
 nor `Returns` — check it with `lua.Function.IsRaw` — because the generated
-stub cannot describe that function. Adding a module to the catalogue is
-what opts it into generation. The renderers and the
+stub cannot describe that function. `TestOrphanStubs_namesStubsWithNoCatalogueTarget`
+and `TestOrphanStubs_isEmptyForTheExistingCatalogue` cover the orphan gate.
+Adding a module to the catalogue is what opts it into generation. The renderers and the
 `gen man`/`gen lua` commands live in `hex/gen`; consumer apps mount them
 with their own catalogue (TASK-129).
 

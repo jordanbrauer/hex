@@ -79,6 +79,9 @@ jobs:
       - name: regenerate Lua Teal type stubs
         run: go run ./cmd/hex gen lua
 
+      - name: check for orphan stubs
+        run: go run ./gen/framework/cmd/luacheck
+
       - name: check for stub drift
         run: |
           status=$(git status --porcelain --untracked-files=all -- '*.d.tl')

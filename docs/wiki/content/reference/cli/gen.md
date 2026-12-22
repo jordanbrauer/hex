@@ -293,10 +293,14 @@ git diff --quiet -- docs/man
 ```
 
 `lua-check` uses `git status` instead of `git diff`, so a newly catalogued
-module — whose stub is a brand-new, untracked file — is caught too. When either
-fails, run the matching generator, review the diff, and commit it with the code
-change that caused it. CI's docs job runs the same two checks inline; there is
-no separate drift check to remember.
+module — whose stub is a brand-new, untracked file — is caught too. It also
+runs `go run ./gen/framework/cmd/luacheck`, which fails naming any tracked
+`<pkg>/lua/*.d.tl` with no `gen.Entry` Target in `gen/framework/catalog.go` —
+an orphan left after a catalogue entry or Target changes, which regeneration
+leaves untouched. When either fails, run the matching generator or remove the
+orphan, review the diff, and commit it with the code change that caused it.
+CI's docs job runs the same checks inline; there is no separate drift check to
+remember.
 
 ## Where to go next
 

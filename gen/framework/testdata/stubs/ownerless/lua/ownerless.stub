@@ -1,0 +1,5 @@
+-- fixture stub
+local record ownerless
+end
+
+return ownerless

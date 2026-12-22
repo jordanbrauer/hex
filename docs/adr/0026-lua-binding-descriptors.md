@@ -114,7 +114,8 @@ are tracked separately so each review stays bounded.
   discovery/management surface, and its scripts remain trusted repo-local
   code (decision-6).
 - Generated `.d.tl` files are committed artifacts and are never edited by hand: `just lua-check` and the CI docs/lint gate enforce
-  that, including untracked new stubs, and the `gen/framework` tests fail
+  that, including untracked new stubs and tracked stubs with no catalogue
+  Target (orphans), and the `gen/framework` tests fail
   when a descriptor-backed binding package is missing from the catalogue or a
   raw function carries no stub metadata.
 - Deferred follow-ups are tracked, not implied: per-parameter/return prose

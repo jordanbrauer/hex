@@ -1,0 +1,5 @@
+-- fixture stub
+local record alpha
+end
+
+return alpha

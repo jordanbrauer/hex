@@ -501,7 +501,7 @@ prefixes come for free.
    ```bash
    myapp gen lua    # in an application: writes app-owned stubs from app/lua/catalog.go
    hex gen lua      # in the hex repo: writes every framework stub
-   just lua-check   # in the hex repo: fails if a <pkg>.d.tl is stale or untracked
+   just lua-check   # in the hex repo: fails if a <pkg>.d.tl is stale, untracked, or has no catalogue Target
    ```
 
 ## Generated stubs carry the docs
@@ -609,10 +609,13 @@ func LuaGen(root *cobra.Command) *cobra.Command {
 `just lua-check` compares `git status` for `*.d.tl` rather than `git diff`, so it
 also fails when generation writes a stub that is not tracked yet: cataloguing a
 new module creates `<pkg>/lua/<module>.d.tl`, and forgetting the `git add` fails
-the gate instead of slipping through. CI's `docs` job runs the same check
-(`git status --porcelain --untracked-files=all -- '*.d.tl'`), so an untracked
-stub fails the build too. `man-check` keeps its `git diff` form: the manpage
-generator writes a fixed page set (`hex.1.md`, `hex.3.md`), so it has no
+the gate instead of slipping through. It also runs
+`go run ./gen/framework/cmd/luacheck`, which fails naming any tracked
+`<pkg>/lua/*.d.tl` whose path has no `gen.Entry` Target — an orphan left after
+a catalogue entry or Target changes, which regeneration leaves alone. CI's
+`docs` job runs the same checks inline, so both an untracked stub and an orphan
+fail the build. `man-check` keeps its `git diff` form: the manpage generator
+writes a fixed page set (`hex.1.md`, `hex.3.md`), so it has no
 untracked-new-page case.
 
 For the framework catalogue, two tests in `gen/framework` keep it complete — they
@@ -729,7 +732,8 @@ its chunk.
 
 In the hex repository, cataloguing a binding and running `just lua` (or
 `hex gen lua`) replaces its stub; `just lua-check` fails when a `<pkg>.d.tl` is
-stale *or* untracked, and the `gen/framework` catalogue tests fail when a
+stale, untracked, *or* has no catalogue Target, and the `gen/framework`
+catalogue tests fail when a
 descriptor-backed binding package has no catalogue entry. A scaffolded binding
 starts with a placeholder stub that already carries the example function's
 signature, so the package builds and Teal type-checks immediately; regenerating
@@ -747,6 +751,7 @@ it is what needs the catalogue entry, which `hex make lua` writes for you.
 | A module `Field` value `lua/conv` cannot represent | Requiring the module raises a Lua error naming the module and field. |
 | `docs/<fn>.md` is missing | `FuncDoc` panics at startup or test time; docs are build-time metadata, not runtime fallbacks. |
 | The committed stub is stale | `just lua-check` (and CI's `docs` job) fails on the `*.d.tl` status entry. |
+| A tracked `<pkg>/lua/*.d.tl` has no catalogue Target | `luacheck` in `just lua-check` (and CI's `docs` job) fails naming the orphan file. |
 | A descriptor-backed binding package is missing from the catalogue | The `gen/framework` completeness test fails in `go test ./...`. |
 | A raw function has no `Params`/`Returns` | The catalogue test fails; the generated stub would describe the wrong surface. |
 

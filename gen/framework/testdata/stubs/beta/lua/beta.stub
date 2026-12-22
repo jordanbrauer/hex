@@ -1,0 +1,5 @@
+-- fixture stub
+local record beta
+end
+
+return beta

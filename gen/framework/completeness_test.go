@@ -55,6 +55,81 @@ func TestCatalog_rawFunctionsDeclareStubMetadata(t *testing.T) {
 	}
 }
 
+// TestOrphanStubs_namesStubsWithNoCatalogueTarget is the failure mode of the
+// orphan-stub check: a descriptor-backed package's *.d.tl with no catalogue
+// Target, and a stub left in a directory with no owning package, are both
+// reported by path; a hand-installed module's stub stays out of scope.
+func TestOrphanStubs_namesStubsWithNoCatalogueTarget(t *testing.T) {
+	entries := []gen.Entry{
+		{Module: func() *lua.Module { return lua.NewModule("alpha") }, Target: "alpha/lua/alpha.d.tl"},
+	}
+
+	got, err := framework.OrphanStubs(stubFixtures(t), entries)
+	if err != nil {
+		t.Fatalf("OrphanStubs: %v", err)
+	}
+
+	want := []string{"beta/lua/beta.d.tl", "ownerless/lua/ownerless.d.tl"}
+	if !slices.Equal(got, want) {
+		t.Errorf("OrphanStubs = %v, want %v", got, want)
+	}
+}
+
+// TestOrphanStubs_isEmptyForTheExistingCatalogue is the clean case: every
+// committed framework stub matches a catalogue Target, so the repo check
+// passes and names no file.
+func TestOrphanStubs_isEmptyForTheExistingCatalogue(t *testing.T) {
+	got, err := framework.OrphanStubs(os.DirFS(filepath.Join("..", "..")), framework.Catalog())
+	if err != nil {
+		t.Fatalf("OrphanStubs: %v", err)
+	}
+
+	if len(got) != 0 {
+		t.Errorf("OrphanStubs = %v, want none", got)
+	}
+}
+
+// stubFixtures copies the stubs testdata tree to a temp dir, renaming each
+// *.stub fixture to *.d.tl so the checked-in fixtures do not trip lua-check's
+// repository-wide *.d.tl status scan before they are committed.
+func stubFixtures(t *testing.T) fs.FS {
+	t.Helper()
+
+	src := filepath.Join("testdata", "stubs")
+	root := t.TempDir()
+
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(root, rel), 0o750)
+		}
+
+		if strings.HasSuffix(rel, ".stub") {
+			rel = strings.TrimSuffix(rel, ".stub") + ".d.tl"
+		}
+
+		data, err := os.ReadFile(p) //nolint:gosec // G304: p is under testdata
+		if err != nil {
+			return err
+		}
+
+		return os.WriteFile(filepath.Join(root, rel), data, 0o600) //nolint:gosec // G703: rel comes from the fixture tree under testdata
+	})
+	if err != nil {
+		t.Fatalf("copy stub fixtures: %v", err)
+	}
+
+	return os.DirFS(root)
+}
+
 // TestDescriptorPackages_findsOnlyDescriptorConstructors proves the scan sees
 // both constructor spellings the framework uses — an aliased *hexlua.Module and
 // a plain *lua.Module — and ignores a package whose New builds something else,
