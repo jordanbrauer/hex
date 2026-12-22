@@ -1,7 +1,7 @@
 ---
 title: Rate limiting
-summary: "The x/time/rate token-bucket wrapper: New and NewFromInterval, Allow/Wait/Reserve, per-key limiters with bounded eviction, keying, and HTTP wiring."
-aliases: [ratelimit, hex/ratelimit, rate limit, rate limiting, rate limiter, throttling, token bucket, keyed limiter, burst]
+summary: "The x/time/rate token-bucket wrapper: New and NewFromInterval, Allow/Wait/Reserve, per-key limiters with bounded eviction, keying, and HTTP middleware in hex/web/ratelimit."
+aliases: [ratelimit, hex/ratelimit, hex/web/ratelimit, rate limit, rate limiting, rate limiter, throttling, token bucket, keyed limiter, burst]
 tags: [reference, reliability]
 verified_until: 2027-06-08
 infobox:
@@ -173,24 +173,31 @@ and insert; the per-key buckets are themselves safe for concurrent use.
 
 ## HTTP integration
 
-`hex/ratelimit` does not ship an HTTP middleware. [[HTTP server|hex/web]] owns the
-server and its built-in stack, and rate limiting is application policy — the
-limit, the key, and the rejection response differ per route. On a `*web.Server`,
-wire it as Echo middleware:
+`hex/ratelimit` stays transport-free; generic Echo v5 route middleware lives in
+`hex/web/ratelimit` (package `webratelimit`). Build a `KeyedLimiter`, pass it to
+the middleware, and mount the handler on the route or group you want to limit:
 
 ```go
+import (
+	"github.com/jordanbrauer/hex/ratelimit"
+	"github.com/jordanbrauer/hex/web/ratelimit"
+)
+
 perIP := ratelimit.NewKeyed(10, 20, 10_000)
 
-srv.Echo().Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c *echo.Context) error {
-		if !perIP.Allow(c.RealIP()) {
-			return c.NoContent(http.StatusTooManyRequests)
-		}
+mw, err := webratelimit.New(webratelimit.Options{Limiter: perIP})
+if err != nil {
+	return err
+}
 
-		return next(c)
-	}
-})
+srv.Echo().Use(mw.Handler())
 ```
+
+The middleware defaults to keying on `c.RealIP()` (`KeyByIP`) and returns
+Echo's standard 429 error, which `hex/web` renders as canonical `rate_limited`
+problem+json with a `Retry-After` header. Customize `Options.Key` for
+authenticated users, tenants, or route/method-scoped budgets. See
+[[Rate-limit middleware]] for the full keying, response, and failure contract.
 
 `c.RealIP()` is the socket peer unless the Echo instance has an `IPExtractor`.
 Behind a trusted proxy, set `Echo().IPExtractor` to
@@ -200,23 +207,10 @@ collapses into one bucket; with one, an untrusted client can spoof the header
 unless the trust range is correct. For authenticated traffic, key by the user or
 tenant ID instead.
 
-Returning `429` with no body is enough for a machine client. If browsers or
-well-behaved clients should back off, add `Retry-After` — for a single bucket,
-`limiter.Reserve().Delay()` is the hint; for a keyed limiter, reserve on the
-same key. Cancel that reservation when you only wanted the hint, or it holds the
-token until its time arrives:
-
-```go
-r := perIP.Reserve(c.RealIP())
-if r.OK() {
-	c.Response().Header().Set("Retry-After",
-		strconv.Itoa(int(math.Ceil(r.Delay().Seconds()))))
-}
-r.Cancel()
-```
-
-Rounding up keeps a sub-second delay from becoming `Retry-After: 0`. Do not leak
-whether the key exists or how close it is to the limit.
+The middleware sets `Retry-After` from a cancelled `Reserve` reservation, rounded
+up to whole seconds. It does not emit `X-RateLimit-*` headers because
+`KeyedLimiter` does not expose a per-key limit or reset API. Do not leak whether
+the key exists or how close it is to the limit.
 
 ## Failure modes and threading
 
@@ -248,8 +242,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/jordanbrauer/hex/ratelimit"
 	"github.com/labstack/echo/v5"
+
+	"github.com/jordanbrauer/hex/ratelimit"
+	"github.com/jordanbrauer/hex/web/ratelimit"
 )
 
 func main() {
@@ -266,20 +262,17 @@ func main() {
 	fmt.Println("bob:", keyed.Allow("bob"))
 	fmt.Println("keys:", keyed.Len())
 
-	perIP := ratelimit.NewKeyed(1, 2, 1000)
+	mw, err := webratelimit.New(webratelimit.Options{
+		Limiter: ratelimit.NewKeyed(1, 2, 1000),
+	})
+	if err != nil {
+		panic(err)
+	}
 
 	e := echo.New()
-	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c *echo.Context) error {
-			if !perIP.Allow(c.RealIP()) {
-				return c.NoContent(http.StatusTooManyRequests)
-			}
-			return next(c)
-		}
-	})
 	e.GET("/", func(c *echo.Context) error {
 		return c.String(http.StatusOK, "ok")
-	})
+	}, mw.Handler())
 
 	for i := 1; i <= 3; i++ {
 		rec := httptest.NewRecorder()
@@ -317,4 +310,5 @@ two and returns 429 on the third request from the same address.
 - Tests: `ratelimit/ratelimit_test.go`
 - Guide: [[Deploy, observe and secure a hex app]] — middleware placement, key
   choice, and trusted-proxy IP extraction.
+- Middleware: [[Rate-limit middleware]] (`hex/web/ratelimit`)
 - Related: [[HTTP server]], [[Pool]], [[Logging]], [[Telemetry]]

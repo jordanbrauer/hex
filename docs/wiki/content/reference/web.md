@@ -8,7 +8,7 @@ infobox:
   package: "`hex/web`"
   provider: "`hex/web/provider`"
   config: "`server.*` ([[Configuration]])"
-  related: "[[Providers]], [[Logging]], [[Views]], [[Assets]], [[Model HTTP and OpenAPI]], [[CSRF]], [[Session]]"
+  related: "[[Providers]], [[Logging]], [[Views]], [[Assets]], [[Model HTTP and OpenAPI]], [[CSRF]], [[Session]], [[Rate-limit middleware]]"
 ---
 
 # HTTP server
@@ -176,7 +176,8 @@ Consequences worth knowing:
 Middleware you add with `Echo().Use` runs after the built-in stack, in the order
 you register it. Middleware that augments a response must respect the
 header-commit rule above. Install session middleware before CSRF and auth;
-see [[CSRF]] and [[Session]] for their adapter contracts.
+see [[CSRF]] and [[Session]] for their adapter contracts. Route rate limiting
+lives in the standalone [[Rate-limit middleware|hex/web/ratelimit]] adapter.
 
 The request logger writes one structured line per request through
 [[Logging|hex/log]]: `method`, `path`, `status`, `latency`, `remote_ip`, plus

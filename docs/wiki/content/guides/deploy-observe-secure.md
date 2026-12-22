@@ -780,30 +780,24 @@ Rate limiting and other application policy stay in the web provider's
 package provider
 
 import (
-	"net/http"
-
-	"github.com/labstack/echo/v5"
-
 	"github.com/jordanbrauer/hex/ratelimit"
 	"github.com/jordanbrauer/hex/web"
 	"github.com/jordanbrauer/hex/web/provider"
+	"github.com/jordanbrauer/hex/web/ratelimit"
 )
 
 func Web() *provider.Provider {
-	perIP := ratelimit.NewKeyed(10, 20, 10_000)
-
 	return &provider.Provider{
 		Namespace: "server",
 		Configure: func(server *web.Server) error {
-			server.Echo().Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-				return func(c *echo.Context) error {
-					if !perIP.Allow(c.RealIP()) {
-						return c.NoContent(http.StatusTooManyRequests)
-					}
-
-					return next(c)
-				}
+			mw, err := webratelimit.New(webratelimit.Options{
+				Limiter: ratelimit.NewKeyed(10, 20, 10_000),
 			})
+			if err != nil {
+				return err
+			}
+
+			server.Echo().Use(mw.Handler())
 
 			return nil
 		},
@@ -845,18 +839,20 @@ config keys do not include compression, so an app that uses the provider either
 constructs the server itself, adds another compression middleware through
 `Configure`, or accepts the default. See [[HTTP server]] for the skip rules.
 
-`hex/ratelimit` does not ship middleware; the snippet above is the whole
-integration. Key by a stable, bounded identity — an authenticated user or tenant
-ID, not a client-supplied header. By default `c.RealIP()` is the socket peer, so
-behind a load balancer every request shares one bucket and the limiter throttles
-the proxy, not the client. Set `Echo().IPExtractor` to
+`hex/ratelimit` stays transport-free; generic Echo middleware lives in
+`hex/web/ratelimit`. Key by a stable, bounded identity — an authenticated user
+or tenant ID, not a client-supplied header. The middleware's default
+`KeyByIP` keys on `c.RealIP()`, which is the socket peer, so behind a load
+balancer every request shares one bucket and the limiter throttles the proxy,
+not the client. Set `Echo().IPExtractor` to
 `echo.ExtractIPFromXFFHeader` or `echo.ExtractIPFromRealIPHeader` with explicit
 trust options when a trusted proxy overwrites the forwarding headers; once you
 do, untrusted clients can spoof those headers unless the trust range is correct.
 `maxKeys` bounds the map. Each process keeps its own buckets, so `N` replicas
 admit up to `N` times the configured rate; a shared quota belongs in a gateway
 or a shared store. [[Rate limiting]] covers `Allow`, `Wait`, `Reserve`, and
-eviction.
+eviction; [[Rate-limit middleware]] covers the Echo adapter's keying,
+`Retry-After` response, and custom key functions.
 
 ### Authorization
 
