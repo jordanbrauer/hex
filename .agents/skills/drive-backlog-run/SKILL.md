@@ -136,9 +136,9 @@ go vet ./...
 go test -race ./...
 ```
 
-`just check` is the real pre-commit gate, but it runs `golangci-lint`, which is **not installed** in this
-environment — `just lint` will fail for toolchain reasons. Run the three commands above instead, and state
-that lint was left to CI. If the ticket touched `cmd/hex`'s cobra tree, flags, or Teal stubs, also verify
+`just check` is the real pre-commit gate (fmt-check, lua-check, man-check, golangci-lint, vet, race,
+examples); run it and verify the same three commands above. Only state lint was left to CI if the tool is
+genuinely unavailable. If the ticket touched `cmd/hex`'s cobra tree, flags, or Teal stubs, also verify
 manpage freshness: `go run ./cmd/hex gen man && git diff --exit-code -- docs/man` (see the
 `regen-manpages` skill).
 

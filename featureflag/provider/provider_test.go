@@ -58,7 +58,7 @@ func TestProvider_registerDoesNotBindOrBuildClient(t *testing.T) {
 	resetDefault(t)
 
 	kernel := hex.New()
-	p := &provider.Provider{FS: fixtureFS(t), File: "flags.yaml"}
+	p := &provider.Provider{}
 
 	if err := p.Register(kernel); err != nil {
 		t.Fatalf("Register: %v", err)

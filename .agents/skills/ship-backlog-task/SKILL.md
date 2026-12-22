@@ -39,8 +39,8 @@ Read before doing anything else:
 Environment notes (this repo, not every shell):
 
 - Go toolchain only; no .NET.
-- `golangci-lint` is **not installed** locally — `just lint` fails on toolchain, not code. Use
-  `gofmt -l .`, `go vet ./...`, `go test -race ./...` and note that lint is CI's job.
+- `golangci-lint` is installed locally (pinned CI version). Run `just check` (lint + vet + race +
+  examples) before handing off; only state lint was deferred to CI if the tool is genuinely unavailable.
 - Node is needed only for `docs/wiki/` frontend work (`pnpm install --frozen-lockfile && pnpm run build` there).
 - Build the CLI with `just bin` (→ `./hex`); the Homebrew `hex` on PATH is an old release — never use it.
 
@@ -134,8 +134,8 @@ Add evidence whenever the AC talks about observable behaviour — never "the cod
 - **docs/wiki frontend**: `cd docs/wiki && pnpm install --frozen-lockfile && pnpm run build`.
 - **scaffolder**: run the generator against a temp dir and inspect the emitted tree + marker wiring.
 
-`just check` is the full gate but needs `golangci-lint`; if it is unavailable, say so explicitly rather
-than claiming it passed.
+`just check` is the full gate (fmt-check, lua-check, man-check, golangci-lint, vet, race, examples); run
+it, or say explicitly that a gate could not run rather than claiming it passed.
 
 ## 5. Hand off for independent review (no commit yet)
 
