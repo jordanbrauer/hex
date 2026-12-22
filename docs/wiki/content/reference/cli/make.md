@@ -345,12 +345,12 @@ e.DELETE("/users/:id", users.Destroy)
 ```
 
 `hex make controller` requires the routes provider, so the project must have
-been scaffolded with `--web`. Without it, the run writes
-`app/controller/<pkg>.go` and then fails on the missing routes file, leaving
-that file behind:
+been scaffolded with `--web`. It validates `app/provider/routes.go` and the
+`// hex:routes` marker before rendering, so a missing routes file or marker
+fails without leaving `app/controller/<pkg>.go` behind:
 
 ```text
-error: read /path/to/app/provider/routes.go: open /path/to/app/provider/routes.go: no such file or directory
+error: preflight routes in /path/to/app/provider/routes.go: read /path/to/app/provider/routes.go: open /path/to/app/provider/routes.go: no such file or directory
 ```
 
 Scaffold the routes provider (or the whole project) first, then re-run the

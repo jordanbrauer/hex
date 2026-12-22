@@ -130,16 +130,21 @@ func run(app *hex.App, all *bool, actionsFlag *string, flags *generator.Flags) f
 
 		ctx := cmd.Context()
 
-		// 1. Scaffold app/controller/<name>.go.
+		// 1. Preflight app/provider/routes.go so a missing file or marker
+		// rejects the run before the controller file is rendered.
+		routesFile := filepath.Join(root, "app", "provider", "routes.go")
+		if err := svc.PreflightWire(routesFile, routesMarker, "", modulePath+"/app/controller", routeInsertion(data)); err != nil {
+			return fmt.Errorf("preflight routes in %s: %w", routesFile, err)
+		}
+
+		// 2. Scaffold app/controller/<name>.go.
 		actionsDone, err := svc.Run(ctx, "controller", root, data, opts)
 		if err != nil {
 			return err
 		}
 
-		// 2. Wire routes into app/provider/routes.go. Multi-target,
+		// 3. Wire routes into app/provider/routes.go. Multi-target,
 		// data-dependent wiring — not a static Blueprint Wire.
-		routesFile := filepath.Join(root, "app", "provider", "routes.go")
-
 		wireActions, err := wireControllerRoutes(svc, routesFile, modulePath, data, opts)
 		actionsDone = append(actionsDone, wireActions...)
 

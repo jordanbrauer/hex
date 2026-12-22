@@ -147,10 +147,9 @@ func TestMakeController_rejectsInvalidActions(t *testing.T) {
 }
 
 // TestMakeController_requiresTheRoutesProvider proves the documented
-// prerequisite is enforced: without app/provider/routes.go (a project
-// scaffolded without --web) route wiring fails with a read error. The
-// controller file is rendered before wiring — the command is not
-// transactional here; see the TASK-12 notes.
+// prerequisite is enforced transactionally: without app/provider/routes.go (a
+// project scaffolded without --web) the run fails before rendering the
+// controller, leaving no file behind.
 func TestMakeController_requiresTheRoutesProvider(t *testing.T) {
 	dir := seedProject(t)
 
@@ -165,10 +164,33 @@ func TestMakeController_requiresTheRoutesProvider(t *testing.T) {
 		t.Fatalf("execute = %v, want a routes.go read error", err)
 	}
 
-	// Pinned current behaviour: the controller file is rendered before route
-	// wiring, so the failed run creates it. Flip this to assertTreeUnchanged
-	// once the command validates its prerequisite before generating.
-	assertCreated(t, dir, before, "app/controller/users.go")
+	assertTreeUnchanged(t, dir, before)
+}
+
+// TestMakeController_requiresTheRoutesMarker proves a routes.go without the
+// // hex:routes marker fails before rendering the controller, leaving no file
+// behind.
+func TestMakeController_requiresTheRoutesMarker(t *testing.T) {
+	dir := seedProject(t)
+	routesPath := filepath.Join(dir, "app", "provider", "routes.go")
+	src, err := os.ReadFile(routesPath) //nolint:gosec // G304: path is built by the test itself (scratch dir)
+	if err != nil {
+		t.Fatalf("read routes.go: %v", err)
+	}
+
+	body := strings.Replace(string(src), "// hex:routes", "// routes marker removed", 1)
+	if err := os.WriteFile(routesPath, []byte(body), 0o600); err != nil { //nolint:gosec // G306: test scratch file
+		t.Fatalf("rewrite routes.go: %v", err)
+	}
+
+	before := tree(t, dir)
+
+	_, err = runCmd(t, controller.New(newApp(t)), "users")
+	if err == nil || !strings.Contains(err.Error(), "hex:routes") {
+		t.Fatalf("execute = %v, want a hex:routes marker error", err)
+	}
+
+	assertTreeUnchanged(t, dir, before)
 }
 
 // TestMakeController_refusesToOverwriteWithoutForce proves an existing
