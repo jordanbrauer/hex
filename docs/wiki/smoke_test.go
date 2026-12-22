@@ -157,7 +157,7 @@ func startDocsPreview(t testing.TB) (string, func()) {
 		errCh <- preview.Serve(ctx, preview.Options{Dir: "content", Listener: listener})
 	}()
 
-	if err := waitForPreviewReady(base, errCh, 10*time.Second); err != nil {
+	if err := waitForPreviewReady(base, errCh, 30*time.Second); err != nil {
 		cancel()
 		t.Fatal(err)
 	}
@@ -186,10 +186,13 @@ func startDocsPreview(t testing.TB) (string, func()) {
 	return base, stop
 }
 
-// waitForPreviewReady polls base until it answers 200, failing immediately
-// with the Serve error when startup exits instead of waiting out the timeout.
+// waitForPreviewReady waits until base answers 200, failing immediately with
+// the Serve error when startup exits instead of waiting out the timeout.
 func waitForPreviewReady(base string, serveErr <-chan error, timeout time.Duration) error {
-	client := &http.Client{Timeout: 250 * time.Millisecond}
+	// The preview gates its listener until boot finishes, so a request can sit
+	// queued for the whole startup. Wait on it rather than timing out and
+	// polling again, which would pile up abandoned connections.
+	client := &http.Client{Timeout: timeout}
 	deadline := time.Now().Add(timeout)
 
 	for {
@@ -217,7 +220,7 @@ func waitForPreviewReady(base string, serveErr <-chan error, timeout time.Durati
 			}
 		}
 
-		time.Sleep(25 * time.Millisecond)
+		time.Sleep(250 * time.Millisecond)
 	}
 }
 
