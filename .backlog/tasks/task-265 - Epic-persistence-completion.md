@@ -1,9 +1,10 @@
 ---
 id: TASK-265
 title: 'Epic: persistence completion'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-22T02:50:00Z'
+updated_date: '2026-12-22T19:27:00Z'
 labels: []
 milestone: m-25
 dependencies: []
@@ -24,5 +25,17 @@ Outcome epic for completing model persistence reads for typical apps: chainable 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 All persistence child tasks are Done and the parity fixture app exercises CRUD filters, sorting, pagination, and relation loading end to end.
-- [ ] #2 No Query[T] type appears in action inputs or surface method signatures; action inputs remain primitive.
+- [x] #2 No Query[T] type appears in action inputs or surface method signatures; action inputs remain primitive.
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-22T19:27:00Z
+
+---
+
+Persistence epic progress: TASK-265.1–265.7 Done (modelsql Query/Page, eager loading, projections, scaffold/widget migration, reference factories/seeders). AC1 parity-fixture leg remains blocked on TASK-270.1.
+
+---
+<!-- COMMENTS:END -->
