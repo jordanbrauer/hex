@@ -19,7 +19,8 @@ hex is an opinionated Go application framework and a companion CLI that
 scaffolds and extends applications built on it. The `init` command creates a
 complete, runnable project; the `make` generators add correctly-placed,
 correctly-wired code for providers, domains, models, migrations, commands,
-adapters, and controllers.
+adapters, controllers, middleware, events and listeners, jobs, policies,
+requests, and tests.
 
 **Prefer the generators over hand-authoring source.** They read the project's
 `go.mod` to compute import paths, apply the framework's naming conventions, and
@@ -38,9 +39,10 @@ interfaces), `infrastructure/` (adapters that implement those ports),
 
 Generators auto-wire code by inserting above marker comments —
 `// hex:providers` in `app/boot.go`, `// hex:commands` in
-`app/command/root.go`, `// hex:routes` in `app/provider/routes.go`, and
-`// hex:models` in `app/provider/models.go`. **Never remove these markers**;
-they are how `hex make` finds where to register new code.
+`app/command/root.go`, `// hex:routes` in `app/provider/routes.go`,
+`// hex:events` in `app/provider/events.go`, and `// hex:models` in
+`app/provider/models.go`. **Never remove these markers**; they are how
+`hex make` finds where to register new code.
 
 # PLUGINS
 
@@ -644,6 +646,42 @@ hex make domain order
 hex make domain order --dry-run
 ```
 
+## hex make event
+
+Generate an event payload struct and topic constant at `app/event/<snake>.go`.
+
+The struct name is PascalCase and the topic is the lower-case snake_case name
+with underscores replaced by dots (`order-placed` -> `order.placed`). Emit the
+event with `app.Emit(event.OrderPlacedName, event.OrderPlaced{...})`; pair it
+with `hex make listener` to subscribe a handler.
+
+Usage:
+
+```
+hex make event <name> [flags]
+```
+
+Options:
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+Examples:
+
+```sh
+# Generate app/event/order_placed.go with OrderPlacedName and OrderPlaced
+hex make event order-placed
+
+# Preview without writing
+hex make event order-placed --dry-run
+```
+
 ## hex make frontend
 
 Add a frontend toolchain to an existing hex project.
@@ -770,6 +808,86 @@ hex make frontend --dir=./apps/docs
 hex make frontend --templating jade --ts
 ```
 
+## hex make job
+
+Generate a typed queued job at `app/job/<snake>.go`.
+
+The file carries the job name constant, a `Payload` struct, and a
+`Register<Name>(runner *jobs.Runner)` function that decodes the JSON payload
+and calls `runner.Register`. Register it with the application's
+`jobs.Runner` during provider boot.
+
+No marker wiring is generated: hex has no built-in jobs-runner provider seam,
+so the runner is application-owned.
+
+Usage:
+
+```
+hex make job <name> [flags]
+```
+
+Options:
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+Examples:
+
+```sh
+# Generate app/job/send_email.go
+hex make job send-email
+
+# Preview without writing
+hex make job send-email --dry-run
+```
+
+## hex make listener
+
+Generate an event listener at `app/listener/<snake>.go` and subscribe it to the
+hex event bus.
+
+On first use the command creates `app/provider/events.go` with an `Events`
+provider and a `// hex:events` marker, registers `&provider.Events{}` above
+`// hex:providers` in `app/boot.go`, and adds the listener import and call
+above `// hex:events`. Later runs accumulate listeners above the same marker.
+
+The listener subscribes to the event bus topic derived from the name
+(`order-placed` -> `order.placed`); pair it with `hex make event` for the
+payload type.
+
+Usage:
+
+```
+hex make listener <name> [flags]
+```
+
+Options:
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+Examples:
+
+```sh
+# Generate app/listener/order_placed.go and wire it into provider.Events
+hex make listener order-placed
+
+# Preview the listener and provider wiring without writing
+hex make listener order-placed --dry-run
+```
+
 ## hex make lua
 
 Scaffold a decision-18 Lua binding package for an existing hex package at
@@ -865,6 +983,44 @@ hex make lua payment --provider --dry-run --format json
 
 # Then, from the project root, regenerate this app's own Teal stubs
 myapp gen lua
+```
+
+## hex make middleware
+
+Generate an Echo middleware at `app/middleware/<snake>.go` and wire it into the
+web server above the `// hex:routes` marker in `app/provider/routes.go`.
+
+The generated function returns `echo.MiddlewareFunc`; add your request
+inspection or augmentation there. The generator also adds the
+`<module>/app/middleware` import and an `e.Use(middleware.<Name>())` call.
+The project must have been scaffolded with `--web` so the Routes provider and
+its marker exist.
+
+Usage:
+
+```
+hex make middleware <name> [flags]
+```
+
+Options:
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+Examples:
+
+```sh
+# Generate app/middleware/request_context.go and register it on the Echo server
+hex make middleware request-context
+
+# Preview the middleware and route wiring without writing
+hex make middleware request-context --dry-run
 ```
 
 ## hex make migration
@@ -1011,6 +1167,46 @@ hex make model widget --field name:string --migration=false --dry-run
 hex make model widget --field name:string --adapter sqlite --dry-run --format json
 ```
 
+## hex make policy
+
+Generate a typed authorization policy at `app/policy/<snake>.go`.
+
+The file returns an `auth.Option` registering a named ability with
+`auth.Define`, ready to pass to `auth.NewAuthorizer(...)` alongside the
+application's other policy options. Add resource or collection abilities by
+hand.
+
+Policies use hex's typed Go `hex/auth` authorization seam, not Casbin policy
+CSV files; no provider wiring is generated because the application owns its
+`auth.Authorizer` composition.
+
+Usage:
+
+```
+hex make policy <name> [flags]
+```
+
+Options:
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+Examples:
+
+```sh
+# Generate app/policy/project.go with ProjectPolicy()
+hex make policy project
+
+# Preview without writing
+hex make policy project --dry-run
+```
+
 ## hex make provider
 
 Generate a service provider at `app/provider/<name>.go` and wire it into
@@ -1048,6 +1244,81 @@ hex make provider payments --dry-run
 
 # Machine-readable output for tooling / agents
 hex make provider payments --dry-run --format json
+```
+
+## hex make request
+
+Generate a request payload and validation helper at `app/request/<snake>.go`.
+
+The file contains the payload struct, a `validate.Struct` schema over
+`validate.Shape` rules, a `Validate` method returning `validate.ToError`
+(rendered by hex/web as RFC 9457 `application/problem+json`), and a
+`Bind<Name>(*echo.Context)` helper that decodes and validates the request.
+
+Add fields to the struct and matching rules to the schema. Wiring is left to
+the receiving controller or handler.
+
+Usage:
+
+```
+hex make request <name> [flags]
+```
+
+Options:
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+Examples:
+
+```sh
+# Generate app/request/create_user.go
+hex make request create-user
+
+# Preview without writing
+hex make request create-user --dry-run
+```
+
+## hex make test
+
+Generate a black-box kernel test at `app/<snake>_test.go` (`package app_test`).
+
+The generated test boots the application with `hex.New()` and
+`app.Bootstrap`, registers `kernel.Shutdown` cleanup, and leaves a TODO for the
+behaviour under test. Put test fixtures under `testdata/` and embed them with
+`//go:embed`.
+
+Usage:
+
+```
+hex make test <name> [flags]
+```
+
+Options:
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+Examples:
+
+```sh
+# Generate app/user_test.go
+hex make test user
+
+# Preview without writing
+hex make test user --dry-run
 ```
 
 ## hex publish

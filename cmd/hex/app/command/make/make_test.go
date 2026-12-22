@@ -14,10 +14,17 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/command"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/controller"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/domain"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/event"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/job"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/listener"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/lua"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/middleware"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/migration"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/model"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/policy"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/provider"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/request"
+	maketest "github.com/jordanbrauer/hex/cmd/hex/app/command/make/test"
 	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
 )
 
@@ -40,10 +47,17 @@ func generatorCommands() []generatorCommand {
 		{name: "command", args: []string{"greet"}, build: command.New},
 		{name: "controller", args: []string{"users"}, build: controller.New},
 		{name: "domain", args: []string{"user"}, build: domain.New},
+		{name: "event", args: []string{"order-placed"}, build: event.New},
+		{name: "job", args: []string{"send-email"}, build: job.New},
+		{name: "listener", args: []string{"order-placed"}, build: listener.New},
 		{name: "lua", args: []string{"payment"}, build: lua.New},
+		{name: "middleware", args: []string{"request-context"}, build: middleware.New},
 		{name: "migration", args: []string{"create_users_table"}, build: migration.New, freeform: true},
 		{name: "model", args: []string{"widget"}, build: model.New},
+		{name: "policy", args: []string{"project"}, build: policy.New},
 		{name: "provider", args: []string{"payments"}, build: provider.New},
+		{name: "request", args: []string{"create-user"}, build: request.New},
+		{name: "test", args: []string{"smoke"}, build: maketest.New},
 	}
 }
 

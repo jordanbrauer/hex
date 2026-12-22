@@ -1,0 +1,26 @@
+package app_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/jordanbrauer/hex"
+
+	"{{.ModulePath}}/app"
+)
+
+// Test{{.Name}} is a kernel smoke test for the application.
+func Test{{.Name}}(t *testing.T) {
+	kernel := hex.New()
+	if err := app.Bootstrap(context.Background(), kernel); err != nil {
+		t.Fatalf("bootstrap app: %v", err)
+	}
+
+	t.Cleanup(func() {
+		if err := kernel.Shutdown(context.Background()); err != nil {
+			t.Errorf("shutdown app: %v", err)
+		}
+	})
+
+	// TODO: exercise the behaviour under test.
+}

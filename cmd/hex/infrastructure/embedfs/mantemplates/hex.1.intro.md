@@ -19,7 +19,8 @@ hex is an opinionated Go application framework and a companion CLI that
 scaffolds and extends applications built on it. The `init` command creates a
 complete, runnable project; the `make` generators add correctly-placed,
 correctly-wired code for providers, domains, models, migrations, commands,
-adapters, and controllers.
+adapters, controllers, middleware, events and listeners, jobs, policies,
+requests, and tests.
 
 **Prefer the generators over hand-authoring source.** They read the project's
 `go.mod` to compute import paths, apply the framework's naming conventions, and
@@ -38,9 +39,10 @@ interfaces), `infrastructure/` (adapters that implement those ports),
 
 Generators auto-wire code by inserting above marker comments —
 `// hex:providers` in `app/boot.go`, `// hex:commands` in
-`app/command/root.go`, `// hex:routes` in `app/provider/routes.go`, and
-`// hex:models` in `app/provider/models.go`. **Never remove these markers**;
-they are how `hex make` finds where to register new code.
+`app/command/root.go`, `// hex:routes` in `app/provider/routes.go`,
+`// hex:events` in `app/provider/events.go`, and `// hex:models` in
+`app/provider/models.go`. **Never remove these markers**; they are how
+`hex make` finds where to register new code.
 
 # PLUGINS
 

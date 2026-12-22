@@ -1,0 +1,12 @@
+package listener
+
+import "github.com/jordanbrauer/hex/provider"
+
+// {{.Name}} subscribes to the "{{.Topic}}" event.
+func {{.Name}}(app provider.Application) {
+	app.On("{{.Topic}}", func(data ...any) error {
+		_ = data
+		// TODO: handle the event payload.
+		return nil
+	})
+}

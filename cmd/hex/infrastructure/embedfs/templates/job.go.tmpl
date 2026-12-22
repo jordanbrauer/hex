@@ -1,0 +1,31 @@
+package job
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/jordanbrauer/hex/queue/jobs"
+)
+
+// {{.Name}}Name is the job name registered with the runner.
+const {{.Name}}Name = "{{.Topic}}"
+
+// {{.Name}}Payload is the JSON payload for the {{.Name}} job.
+type {{.Name}}Payload struct {
+	// TODO: add payload fields.
+}
+
+// Register{{.Name}} registers the {{.Name}} job handler with runner.
+func Register{{.Name}}(runner *jobs.Runner) {
+	runner.Register({{.Name}}Name, func(_ context.Context, payload json.RawMessage) error {
+		var in {{.Name}}Payload
+		if err := json.Unmarshal(payload, &in); err != nil {
+			return fmt.Errorf("%s: decode payload: %w", {{.Name}}Name, err)
+		}
+
+		_ = in
+		// TODO: handle the job.
+		return nil
+	})
+}

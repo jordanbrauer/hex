@@ -80,6 +80,62 @@ var blueprints = map[string]*generator.Blueprint{
 			{Template: "templates/controller.go.tmpl", Target: "app/controller/{{.Package}}.go"},
 		},
 	},
+	"middleware": {
+		ID:          "middleware",
+		Name:        "HTTP middleware",
+		Description: "An Echo middleware function; route wiring is applied separately.",
+		Files: []generator.FileSpec{
+			{Template: "templates/middleware.go.tmpl", Target: "app/middleware/{{.Package}}.go"},
+		},
+	},
+	"event": {
+		ID:          "event",
+		Name:        "Event payload",
+		Description: "An application event payload and its event-bus topic constant.",
+		Files: []generator.FileSpec{
+			{Template: "templates/event.go.tmpl", Target: "app/event/{{.Package}}.go"},
+		},
+	},
+	"listener": {
+		ID:          "listener",
+		Name:        "Event listener",
+		Description: "An application event listener; provider wiring is applied separately.",
+		Files: []generator.FileSpec{
+			{Template: "templates/listener.go.tmpl", Target: "app/listener/{{.Package}}.go"},
+		},
+	},
+	"job": {
+		ID:          "job",
+		Name:        "Queued job",
+		Description: "A typed job payload and runner handler registration.",
+		Files: []generator.FileSpec{
+			{Template: "templates/job.go.tmpl", Target: "app/job/{{.Package}}.go"},
+		},
+	},
+	"policy": {
+		ID:          "policy",
+		Name:        "Authorization policy",
+		Description: "A typed auth.Authorizer option registering a named ability.",
+		Files: []generator.FileSpec{
+			{Template: "templates/policy.go.tmpl", Target: "app/policy/{{.Package}}.go"},
+		},
+	},
+	"request": {
+		ID:          "request",
+		Name:        "Validated request",
+		Description: "A request payload struct, validate schema, and HTTP bind/validate helper.",
+		Files: []generator.FileSpec{
+			{Template: "templates/request.go.tmpl", Target: "app/request/{{.Package}}.go"},
+		},
+	},
+	"test": {
+		ID:          "test",
+		Name:        "Kernel test",
+		Description: "A black-box app_test kernel smoke test.",
+		Files: []generator.FileSpec{
+			{Template: "templates/test.go.tmpl", Target: "app/{{.Package}}_test.go"},
+		},
+	},
 	"command": {
 		ID:          "command",
 		Name:        "Top-level cobra command",
@@ -143,7 +199,7 @@ var blueprints = map[string]*generator.Blueprint{
 }
 
 // blueprintOrder fixes List's output order.
-var blueprintOrder = []string{"provider", "domain", "model", "adapter", "controller", "command", "migration", "lua", "auth", "auth-rbac"}
+var blueprintOrder = []string{"provider", "domain", "model", "adapter", "controller", "middleware", "event", "listener", "job", "policy", "request", "test", "command", "migration", "lua", "auth", "auth-rbac"}
 
 // Repository implements generator.Repository over the embedded
 // templates tree. The built-in blueprint set is fixed at compile time —

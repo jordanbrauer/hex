@@ -220,8 +220,8 @@ instead. Full rules and the canonical provider shape:
 ### Scaffolder marker comments
 
 Generators insert registrations above marker comments (`//
-hex:providers`, `// hex:commands`, `// hex:routes`,
-`// hex:web-provider`, `// hex:lua-modules`) in the scaffolded app's tree.
+hex:providers`, `// hex:commands`, `// hex:routes`, `// hex:events`,
+`// hex:models`, `// hex:web-provider`, `// hex:lua-modules`) in the scaffolded app's tree.
 `Service.WireBefore` anchors on a bare code line for order-sensitive
 wiring (the frontend's disk provider above `provider.Web()`).
 `// hex:repl` is a reserved hand-wiring point in

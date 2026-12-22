@@ -1,0 +1,13 @@
+package middleware
+
+import "github.com/labstack/echo/v5"
+
+// {{.Name}} returns an Echo middleware for the {{.Name}} concern.
+func {{.Name}}() echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			// TODO: inspect or augment the request before calling next.
+			return next(c)
+		}
+	}
+}

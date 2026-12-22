@@ -6,6 +6,9 @@ in the scaffolded app's tree:
 - `// hex:providers` in `app/boot.go`
 - `// hex:commands` in `app/command/root.go`
 - `// hex:routes` in `app/provider/routes.go`
+- `// hex:events` in `app/provider/events.go` (`hex make listener` entries;
+  `app/provider/events.go` itself is created on first use and its
+  `provider.Events()` registration is wired above `// hex:providers`)
 - `// hex:models` in `app/provider/models.go` (`hex make model` entries;
   `app/provider/models.go` itself is created on first use and its
   `provider.Models()` registration is wired above `// hex:providers`)

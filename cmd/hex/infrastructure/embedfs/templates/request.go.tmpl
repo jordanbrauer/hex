@@ -1,0 +1,37 @@
+package request
+
+import (
+	"github.com/labstack/echo/v5"
+
+	"github.com/jordanbrauer/hex/validate"
+)
+
+// {{.Name}} is the payload for the {{.Package}} request.
+type {{.Name}} struct {
+	// TODO: add request fields.
+}
+
+// {{.Variable}}Schema validates {{.Name}}. Add field rules here.
+var {{.Variable}}Schema = validate.Struct(validate.Shape{
+	// TODO: map field names to schemas, e.g. "email": validate.String().Required().Email().
+})
+
+// Validate checks {{.Name}} against {{.Variable}}Schema and returns a
+// canonical invalid-argument error on failure.
+func (in *{{.Name}}) Validate() error {
+	return validate.ToError({{.Variable}}Schema.Validate(in))
+}
+
+// Bind{{.Name}} decodes the request into {{.Name}} and validates it.
+func Bind{{.Name}}(c *echo.Context) (*{{.Name}}, error) {
+	var in {{.Name}}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+
+	if err := in.Validate(); err != nil {
+		return nil, err
+	}
+
+	return &in, nil
+}

@@ -1,6 +1,6 @@
 ---
 title: hex make
-summary: "Every hex generator — provider, domain, model, adapter, controller, command, migration, frontend, docs, lua — with its flags, emitted files, marker wiring, shared dry-run/json output, and the marker-comment contract."
+summary: "Every hex generator — provider, domain, model, adapter, controller, middleware, event, listener, job, policy, request, test, command, migration, frontend, docs, lua — with its flags, emitted files, marker wiring, shared dry-run/json output, and the marker-comment contract."
 aliases: [hex make command, make, generators, scaffolded code, code generator]
 tags: [reference, cli]
 verified_until: 2027-06-08
@@ -38,6 +38,13 @@ error: go.mod not found (are you inside a hex project?)
 | `hex make model` | `<name>` | `domain/<pkg>/{<pkg>,repository}.go`, raw migration pair, `app/provider/models.go`, optional `infrastructure/<dialect>/<pkg>_repository.go` | `// hex:models` in `app/provider/models.go`, `// hex:providers` in `app/boot.go` |
 | `hex make adapter` | `<domain>` | `infrastructure/<dialect>/<domain>_repository.go` | nothing |
 | `hex make controller` | `<name>` | `app/controller/<pkg>.go` | `// hex:routes` in `app/provider/routes.go` |
+| `hex make middleware` | `<name>` | `app/middleware/<snake>.go` | `// hex:routes` in `app/provider/routes.go` |
+| `hex make event` | `<name>` | `app/event/<snake>.go` | nothing |
+| `hex make listener` | `<name>` | `app/listener/<snake>.go`, `app/provider/events.go` | `// hex:events` in `app/provider/events.go`, `// hex:providers` in `app/boot.go` |
+| `hex make job` | `<name>` | `app/job/<snake>.go` | nothing |
+| `hex make policy` | `<name>` | `app/policy/<snake>.go` | nothing |
+| `hex make request` | `<name>` | `app/request/<snake>.go` | nothing |
+| `hex make test` | `<name>` | `app/<snake>_test.go` | nothing |
 | `hex make command` | `<name>` | `app/command/<name>.go` | `// hex:commands` in `app/command/root.go` |
 | `hex make command --group` | `<name>` | `app/command/<group>/<name>.go` plus the group's `root.go` | `// hex:commands:<group>`, then `// hex:commands` |
 | `hex make auth` | — | auth-safe `domain/user` model, SQL auth repository, `/login`/`/logout`/`/me` controller and routes, `config/auth.toml`, `user create` CLI, key command mount, idempotent `users`/`sessions` migrations | `// hex:providers`, `// hex:commands`, `// hex:models`, `// hex:auth-forms` (frontend) |
@@ -47,7 +54,8 @@ error: go.mod not found (are you inside a hex project?)
 | `hex make lua` | `<package>` | `<package>/lua/…` plus the app catalogue | `// hex:lua-modules`, `// hex:commands`, and with `--provider` `// hex:providers` |
 
 Arguments to the code generators (`provider`, `domain`, `model`, `adapter`,
-`controller`, `command`, `lua`) must start with a letter, contain only letters,
+`controller`, `middleware`, `event`, `listener`, `job`, `policy`, `request`,
+`test`, `command`, `lua`) must start with a letter, contain only letters,
 digits, `-` and `_`, and not be a Go keyword; they become Go identifiers,
 package names, and file names. A name the case helpers cannot turn into valid Go — `user:list`,
 say — is rejected before anything is written, so a failed run never leaves
@@ -345,6 +353,73 @@ error: read /path/to/app/provider/routes.go: open /path/to/app/provider/routes.g
 
 Scaffold the routes provider (or the whole project) first, then re-run the
 generator.
+
+## Making a middleware
+
+```text
+hex make middleware <name>
+```
+
+Writes `app/middleware/<snake>.go` with an `echo.MiddlewareFunc` constructor,
+adds the `<module>/app/middleware` import to `app/provider/routes.go`, and
+wires `e.Use(middleware.<Name>())` above `// hex:routes`:
+
+```bash
+hex make middleware request-context
+```
+
+```text
+→ /path/to/app/middleware/request_context.go
+→ /path/to/app/provider/routes.go (import example.com/app/app/middleware)
+→ /path/to/app/provider/routes.go (added middleware.RequestContext)
+```
+
+The routes preflight runs before the file is written, so a project without
+`--web` or a missing marker is refused with nothing left on disk.
+
+## Making events, listeners, and jobs
+
+`hex make event <name>` writes `app/event/<snake>.go`: a PascalCase payload
+struct and a `<Name>Name` topic constant with underscores replaced by dots
+(`order-placed` -> `order.placed`). It wires nothing.
+
+`hex make listener <name>` writes `app/listener/<snake>.go` and subscribes it
+to the same dotted topic with `app.On`. On first use it also creates
+`app/provider/events.go` — an `Events` provider with a `// hex:events` marker —
+wires `&provider.Events{}` above `// hex:providers` in `app/boot.go`, and calls
+the listener from `Events.Register`. Later listeners accumulate above
+`// hex:events`:
+
+```bash
+hex make listener order-placed
+```
+
+```text
+→ /path/to/app/listener/order_placed.go
+→ /path/to/app/provider/events.go
+→ /path/to/app/boot.go (added provider.Events)
+```
+
+`hex make job <name>` writes `app/job/<snake>.go`: a `<Name>Payload` struct, a
+`<Name>Name` constant, and `Register<Name>(runner *jobs.Runner)` that decodes
+the JSON payload into the struct and calls `runner.Register`. There is no
+built-in jobs-runner provider seam, so job files are not marker-wired.
+
+## Making policies, requests, and tests
+
+`hex make policy <name>` writes `app/policy/<snake>.go` returning an
+`auth.Option` with a named `auth.Define` ability. It targets hex's typed Go
+`hex/auth` authorization seam (not Casbin CSV policies) and leaves composition
+to the application's `auth.Authorizer`.
+
+`hex make request <name>` writes `app/request/<snake>.go`: a payload struct, a
+`validate.Struct(validate.Shape{...})` schema, a `Validate` method returning
+`validate.ToError`, and `Bind<Name>(*echo.Context)` to decode and validate a
+request. Add fields and rules to the schema; controllers consume the helper.
+
+`hex make test <name>` writes a black-box `app/<snake>_test.go` kernel smoke
+test in `package app_test` that boots via `hex.New` + `app.Bootstrap` and
+shuts down in `t.Cleanup`.
 
 ## Making a command
 
@@ -752,10 +827,11 @@ the rest of the file alone.
 
 | Marker | File | Inserted by |
 |---|---|---|
-| `// hex:providers` | `app/boot.go` | `make provider`, `make lua --provider`, `make frontend` |
+| `// hex:providers` | `app/boot.go` | `make provider`, `make lua --provider`, `make frontend`, `make listener` |
 | `// hex:commands` | `app/command/root.go` | `make command`, `make lua` |
 | `// hex:commands:<group>` | `app/command/<group>/root.go` | `make command --group` |
-| `// hex:routes` | `app/provider/routes.go` | `make controller` |
+| `// hex:routes` | `app/provider/routes.go` | `make controller`, `make middleware` |
+| `// hex:events` | `app/provider/events.go` | `make listener` |
 | `// hex:lua-modules` | `app/lua/catalog.go` | `make lua` |
 | `// hex:repl` | `app/provider/repl_bindings.go` | nothing — wire Lua module bindings by hand; REPL UI hooks are embedded `app/repl/*.{lua,tl,fnl}` scripts (no generator), see [[REPL Lua hooks]] |
 

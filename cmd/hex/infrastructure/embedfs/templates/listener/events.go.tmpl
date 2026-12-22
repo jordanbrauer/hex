@@ -1,0 +1,21 @@
+package provider
+
+import (
+	"github.com/jordanbrauer/hex/provider"
+
+	"{{.ModulePath}}/app/listener"
+)
+
+// Events registers application event listeners with the hex event bus.
+// `hex make listener` inserts new subscriptions above the hex:events marker
+// below. Do not remove the marker.
+type Events struct {
+	provider.Base
+}
+
+// Register subscribes every application listener to its event.
+func (p *Events) Register(app provider.Application) error {
+	listener.{{.Name}}(app)
+	// hex:events
+	return nil
+}

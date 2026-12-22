@@ -1,6 +1,7 @@
 // Package make holds the `hex make` command group — one subpackage per
 // generator (provider, domain, model, migration, adapter, controller,
-// frontend, docs, command, lua, auth).
+// middleware, event, listener, job, policy, request, test, frontend, docs,
+// command, lua, auth).
 package make
 
 import (
@@ -14,11 +15,18 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/controller"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/docs"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/domain"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/event"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/frontend"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/job"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/listener"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/lua"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/middleware"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/migration"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/model"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/policy"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/provider"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/request"
+	maketest "github.com/jordanbrauer/hex/cmd/hex/app/command/make/test"
 )
 
 // New builds the `hex make` command group.
@@ -40,6 +48,13 @@ func New(app *hex.App) *cobra.Command {
 		makecommand.New(app),
 		lua.New(app),
 		makeauth.New(app),
+		middleware.New(app),
+		event.New(app),
+		listener.New(app),
+		job.New(app),
+		policy.New(app),
+		request.New(app),
+		maketest.New(app),
 	)
 
 	return cmd

@@ -1,0 +1,9 @@
+package policy
+
+import "github.com/jordanbrauer/hex/auth"
+
+// {{.Name}}Policy registers the {{.Package}} authorization abilities on an
+// auth.Authorizer.
+func {{.Name}}Policy() auth.Option {
+	return auth.Define("{{.Package}}.manage", auth.Authenticated())
+}
