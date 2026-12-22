@@ -2,12 +2,9 @@ package seeders_test
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 
-	_ "modernc.org/sqlite"
-
-	hexsqlite "github.com/jordanbrauer/hex/db/sqlite"
+	"github.com/jordanbrauer/hex/hextest"
 
 	"github.com/jordanbrauer/hex/examples/widgets/database"
 	"github.com/jordanbrauer/hex/examples/widgets/database/seeders"
@@ -18,19 +15,12 @@ import (
 func newWidgetRepository(t *testing.T) widget.Repository {
 	t.Helper()
 
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
+	conn := hextest.NewSQLiteDB(t, hextest.SQLiteOptions{
+		Migrations:    database.Migrations,
+		MigrationsDir: database.MigrationsDir,
+	})
 
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-
-	if err := hexsqlite.Migrate(db, database.Migrations, database.MigrationsDir); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-
-	repo, err := widgetsqlite.NewWidgetRepository(db)
+	repo, err := widgetsqlite.NewWidgetRepository(conn)
 	if err != nil {
 		t.Fatalf("new widget repository: %v", err)
 	}

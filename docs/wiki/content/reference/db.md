@@ -59,7 +59,7 @@ hex/db/provider
   Boot     → read database.* config → BeforeOpen → Open → AfterOpen → BeforeMigrate → Migrator
   Shutdown → Close
 
-hex/db/{sqlite,postgres}.Migrate(sqldb, embed.FS, dir)
+hex/db/{sqlite,postgres}.Migrate(sqldb, fs.FS, dir)
   └── golang-migrate over an iofs source; the caller keeps ownership of sqldb
 ```
 
@@ -79,9 +79,9 @@ Two ownership rules follow from that picture:
 | `Config` | `type Config struct` | Driver, DSN, pragmas, pool tuning. See below. |
 | `Open` | `func Open(ctx context.Context, cfg Config) (*sql.DB, error)` | Opens, tunes, pings. Closes the handle if tuning or the ping fails. |
 | `Tune` | `func Tune(ctx context.Context, sqldb *sql.DB, cfg Config) error` | Pool settings, pragmas, ping — for a handle you opened yourself. |
-| `sqlite.Migrate` | `func Migrate(sqldb *sql.DB, migrations embed.FS, dir string) error` | Applies every pending Up. Treats `migrate.ErrNoChange` as success (`nil`). |
-| `sqlite.MigrateDown` | `func MigrateDown(sqldb *sql.DB, migrations embed.FS, dir string) error` | Rolls back every applied migration. |
-| `sqlite.MigrateSteps` | `func MigrateSteps(sqldb *sql.DB, migrations embed.FS, dir string, n int) error` | `n > 0` up, `n < 0` down. |
+| `sqlite.Migrate` | `func Migrate(sqldb *sql.DB, migrations fs.FS, dir string) error` | Applies every pending Up. Treats `migrate.ErrNoChange` as success (`nil`). |
+| `sqlite.MigrateDown` | `func MigrateDown(sqldb *sql.DB, migrations fs.FS, dir string) error` | Rolls back every applied migration. |
+| `sqlite.MigrateSteps` | `func MigrateSteps(sqldb *sql.DB, migrations fs.FS, dir string, n int) error` | `n > 0` up, `n < 0` down. |
 | `sqlite.DefaultPath` | `func DefaultPath(appName string) (string, error)` | Per-user state path `<state>/<app>/<app>.db`; creates the parent directory (0700). Linux uses `$XDG_STATE_HOME` or `~/.local/state`, macOS Application Support, Windows `%LOCALAPPDATA%`. |
 | `postgres.Migrate`, `MigrateDown`, `MigrateSteps` | same signatures | The Postgres migration driver. |
 
@@ -101,11 +101,13 @@ Zero pool values mean "leave the driver default": `Open` never calls a setter
 with `0`, because `SetMaxOpenConns(0)` means unlimited and would quietly undo a
 deliberate default.
 
-Migrations take `embed.FS` specifically, not `fs.FS`, so the fixture has to be
-declared with `//go:embed` in the package that calls the migrator. An empty
-`dir` means the FS root. The directory is read before any migration runs, so a
-typo fails with `sqlite: open embedded migrations dir "…"` rather than a
-half-applied schema.
+Migrations take an `fs.FS`, so the fixture can be an embedded `//go:embed`
+filesystem in production and any other `fs.FS` (`os.DirFS`, a `testing/fstest`
+map, or the embedded FS itself) in tests. An empty `dir` means the FS root. The
+directory is read before any migration runs, so a typo fails with
+`sqlite: open embedded migrations dir "…"` rather than a half-applied schema.
+For app tests, `hextest.NewSQLiteDB` wraps open + migrate + optional seed and
+cleanup against a temp-dir SQLite file ([[App in tests]]).
 
 ## Drivers
 

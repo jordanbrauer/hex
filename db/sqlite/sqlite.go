@@ -10,7 +10,6 @@ package sqlite
 
 import (
 	"database/sql"
-	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,13 +19,13 @@ import (
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 )
 
-// Migrate applies all pending Up migrations from the embedded FS. Returns nil
+// Migrate applies all pending Up migrations from the filesystem. Returns nil
 // if there are no changes.
 //
 // The caller retains ownership of sqldb; this function never closes it (even
 // though golang-migrate's Migrate.Close would). The iofs source has no
 // external resources to release, so no cleanup is required.
-func Migrate(sqldb *sql.DB, migrations embed.FS, dir string) error {
+func Migrate(sqldb *sql.DB, migrations fs.FS, dir string) error {
 	m, err := newMigrator(sqldb, migrations, dir)
 	if err != nil {
 		return err
@@ -40,7 +39,7 @@ func Migrate(sqldb *sql.DB, migrations embed.FS, dir string) error {
 }
 
 // MigrateDown rolls back every applied migration. sqldb is not closed.
-func MigrateDown(sqldb *sql.DB, migrations embed.FS, dir string) error {
+func MigrateDown(sqldb *sql.DB, migrations fs.FS, dir string) error {
 	m, err := newMigrator(sqldb, migrations, dir)
 	if err != nil {
 		return err
@@ -55,7 +54,7 @@ func MigrateDown(sqldb *sql.DB, migrations embed.FS, dir string) error {
 
 // MigrateSteps applies n migrations up (n > 0) or down (n < 0). sqldb is not
 // closed.
-func MigrateSteps(sqldb *sql.DB, migrations embed.FS, dir string, n int) error {
+func MigrateSteps(sqldb *sql.DB, migrations fs.FS, dir string, n int) error {
 	m, err := newMigrator(sqldb, migrations, dir)
 	if err != nil {
 		return err
@@ -68,7 +67,7 @@ func MigrateSteps(sqldb *sql.DB, migrations embed.FS, dir string, n int) error {
 	return nil
 }
 
-func newMigrator(sqldb *sql.DB, migrations embed.FS, dir string) (*migrate.Migrate, error) {
+func newMigrator(sqldb *sql.DB, migrations fs.FS, dir string) (*migrate.Migrate, error) {
 	if dir == "" {
 		dir = "."
 	}

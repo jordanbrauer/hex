@@ -974,10 +974,20 @@ use a real database; neither mocks `database/sql`.
 
 **SQLite is the unit-test database.** An app database test opens a file in
 `t.TempDir()`, applies the app's embedded migrations, seeds what it needs, and
-lets cleanup delete the file. The test asserts through the repository's public
-methods, so a schema change is caught by the real migration rather than by a
-hand-built fixture. [[Database and migrations]] walks through the full
-repository test; the conventions are:
+lets cleanup delete the file. `hextest.NewSQLiteDB` packages that sequence: it
+opens a fresh temp-dir SQLite file with `MaxOpenConns: 1`, applies the raw SQL
+migrations from an `fs.FS`, runs an optional `Seed` callback, and closes and
+removes the file via `t.Cleanup` with no App, config, or production global
+touched.
+
+The `Seed` option takes `func(ctx context.Context, conn *sql.DB) error` and runs
+after migrations on the same connection, so it can construct the app's
+repository over `conn` and call its seeder.
+
+The test asserts through the repository's public methods, so a schema change is
+caught by the real migration rather than by a hand-built fixture.
+[[Database and migrations]] walks through the full repository test; the
+conventions are:
 
 - app migrations are real `.sql` files under `database/migrations/`, embedded
   once in production code (`database/migrations.go`) and applied by the test;
@@ -985,6 +995,9 @@ repository test; the conventions are:
   fixtures) lives under `testdata/` and is embedded in the `_test.go` file;
 - the DSN points at `t.TempDir()`, so no two tests share a file and nothing
   mutable is committed;
+- seeding through `Seed` invokes the same app-owned `database/seeders` and
+  `database/factories` code the `seed` command runs — there is no test-only
+  fixture copy (decision-36);
 - `:memory:` is fine for a driver-level test that keeps to one connection, but a
   file in `t.TempDir()` behaves like the app and avoids SQLite's in-memory
   pooling surprises.
@@ -992,7 +1005,8 @@ repository test; the conventions are:
 Run the framework's own SQLite suite for driver-level coverage, from your hex
 checkout. It opens `:memory:` connections and exercises the migrator; the
 repository test in [[Database and migrations]] is the `t.TempDir()` file pattern
-described above.
+described above, and `hextest` runs the harness's own migrate/seed/cleanup tests
+against `t.TempDir()` files.
 
 ```bash
 go test -race ./db/sqlite
@@ -1174,8 +1188,8 @@ Fixture hygiene is part of the gate:
 - [[Acceptance testing with Lua]] — the complete test-owned Gherkin suite:
   global Lua/Teal/Fennel steps, page objects, reusable actions, and shared
   features across the HTTP and browser tiers.
-- [[App in tests]] — `hextest.NewApp`, the `Providers()` helper, isolation, and
-  the failure modes.
+- [[App in tests]] — `hextest.NewApp`, `hextest.NewSQLiteDB`, the `Providers()`
+  helper, isolation, and the failure modes.
 - [[Web testing]] — the full `webtest` client, selections, cookies, redirects,
   and diagnostics.
 - [[Browser testing]] — the real-browser tier, chromedp options, capabilities,

@@ -775,8 +775,9 @@ by contrast, are idempotent — they return `nil` when there is nothing to do.
 ## Test against SQLite
 
 The adapter is ordinary Go over `database/sql`, so its test needs a real
-database and no HTTP server. Open a throwaway file in `t.TempDir()`, run the
-app's embedded migrations against it, and delete it when the test ends:
+database and no HTTP server. `hextest.NewSQLiteDB` opens a throwaway file in
+`t.TempDir()`, runs the app's embedded raw SQL migrations against it, optionally
+seeds through app-owned code, and closes and deletes it when the test ends:
 
 ```go
 package sqlite_test
@@ -784,40 +785,24 @@ package sqlite_test
 import (
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"testing"
 
-	_ "modernc.org/sqlite"
+	"github.com/jordanbrauer/hex/hextest"
 
 	"example.com/ledger/database"
 	"example.com/ledger/domain/account"
 	"example.com/ledger/infrastructure/sqlite"
-
-	hexdb "github.com/jordanbrauer/hex/db"
-	hexsqlite "github.com/jordanbrauer/hex/db/sqlite"
 )
 
-// newDB opens a throwaway SQLite database, applies the app's embedded
-// migrations to it, and closes it when the test ends.
+// newDB opens a migrated throwaway SQLite database and closes it when the
+// test ends.
 func newDB(t *testing.T) *sql.DB {
 	t.Helper()
 
-	conn, err := hexdb.Open(t.Context(), hexdb.Config{
-		Driver:       "sqlite",
-		DSN:          "file:" + filepath.Join(t.TempDir(), "test.db"),
-		MaxOpenConns: 1,
+	return hextest.NewSQLiteDB(t, hextest.SQLiteOptions{
+		Migrations:    database.Migrations,
+		MigrationsDir: database.MigrationsDir,
 	})
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-
-	t.Cleanup(func() { _ = conn.Close() })
-
-	if err := hexsqlite.Migrate(conn, database.Migrations, database.MigrationsDir); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-
-	return conn
 }
 
 func TestAccountRepository_storesAndListsAccounts(t *testing.T) {
@@ -869,18 +854,17 @@ PASS
 ok  	example.com/ledger/infrastructure/sqlite	0.165s
 ```
 
-The test aliases `hex/db` and `hex/db/sqlite` with the `hex` prefix because the
-app's own adapter package is also named `sqlite`; the compiler requires the
-distinction. The `_ "modernc.org/sqlite"` import is redundant here — importing
-`hex/db/sqlite` already registers the driver through golang-migrate — but a test
-that imports only `hex/db` needs it.
+The harness registers the SQLite driver through `hex/db/sqlite` and owns the
+connection lifetime; no alias or blank import is needed in the test. It uses one
+connection against a temp-dir file, so tests are isolated and safe to run in
+parallel with no shared schema state.
 
 Two properties make this test worth having: it runs the *real* migrations, so a
 migration and an adapter that disagree fail here rather than in production, and
 it uses a file in `t.TempDir()`, so `go test ./...` needs no fixture, no server,
-and no cleanup. Use a temp file rather than `:memory:` unless you also pin
-`MaxOpenConns: 1` — two pool connections to `:memory:` are two empty databases,
-and the migration would land in one of them.
+and no manual cleanup. Use `hextest.NewSQLiteDB`'s `Seed` callback to invoke the
+app's `database/seeders` and `database/factories` code directly against the
+migrated connection; see [[App in tests]] for the options.
 
 The whole suite, for reference:
 
@@ -963,10 +947,12 @@ survive between processes.
 
 Booting never seeds automatically — seeding is an explicit command, never a
 provider Boot side effect. Tests and fixtures invoke the same factories and
-seeders directly against their throwaway migrated database, so there is no
-separate test-only fixture copy and seeded data stays deterministic through the
-factory seed. The reference tests in `examples/widgets` cover the factory
-operations, seeder composition, and the wired `seed` command.
+seeders directly against their throwaway migrated database — either from a
+callback passed to `hextest.NewSQLiteDB`'s `Seed` option or immediately after
+creating the connection — so there is no separate test-only fixture copy and
+seeded data stays deterministic through the factory seed. The reference tests in
+`examples/widgets` cover the factory operations, seeder composition, and the
+wired `seed` command.
 
 ## Test against Postgres
 
