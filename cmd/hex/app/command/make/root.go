@@ -1,7 +1,7 @@
 // Package make holds the `hex make` command group — one subpackage per
 // generator (provider, domain, model, migration, adapter, controller,
 // middleware, event, listener, job, policy, request, test, frontend, docs,
-// command, lua, auth).
+// command, lua, auth, factory, seeder).
 package make
 
 import (
@@ -16,6 +16,7 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/docs"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/domain"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/event"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/factory"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/frontend"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/job"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/listener"
@@ -26,6 +27,7 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/policy"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/provider"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/request"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/seeder"
 	maketest "github.com/jordanbrauer/hex/cmd/hex/app/command/make/test"
 )
 
@@ -40,6 +42,8 @@ func New(app *hex.App) *cobra.Command {
 		provider.New(app),
 		domain.New(app),
 		model.New(app),
+		factory.New(app),
+		seeder.New(app),
 		migration.New(app),
 		adapter.New(app),
 		controller.New(app),

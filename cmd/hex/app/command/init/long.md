@@ -11,7 +11,10 @@ name should not name the binary.
 
 The generated project is runnable immediately: it wires an app kernel, a
 provider registry, config, logging, and an embedded Lua REPL, and drops the
-`// hex:*` marker comments that `hex make` uses to auto-wire new code.
+`// hex:*` marker comments that `hex make` uses to auto-wire new code. It also
+scaffolds `database/seeders/database_seeder.go` (with the `// hex:seeders`
+marker) and the `seed` command wired into `app/command/root.go`; `seed` runs
+`DatabaseSeeder` after boot migrations and nothing seeds automatically on boot.
 
 The generated SQLite provider leaves `database.dsn` empty and resolves it at
 boot through `sqlite.DefaultPath`, which follows the OS per-user state

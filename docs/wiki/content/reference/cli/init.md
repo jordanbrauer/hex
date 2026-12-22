@@ -140,7 +140,8 @@ The core files (the REPL-only entries are marked; see `--repl=false` below):
 |---|---|
 | `main.go` | Boots the App, runs the command tree, shuts providers down, and exits with the command's status. |
 | `app/boot.go` | Provider list in boot order, with the `// hex:providers` marker; when `--repl` is enabled, ends with `provider.ReplBindings()` and `provider.Repl()` so the REPL boots after every other provider. |
-| `app/command/root.go` | Cobra root wired to the App, with the `// hex:commands` marker; when `--repl` is enabled, mounts `replprovider.Command(app)` and `luaprovider.RunCommand(app)`. |
+| `app/command/root.go` | Cobra root wired to the App, with `Seed(app)` wired above the `// hex:commands` marker; when `--repl` is enabled, mounts `replprovider.Command(app)` and `luaprovider.RunCommand(app)`. |
+| `app/command/seed.go` | `Seed(app)` cobra command that runs `seeders.DatabaseSeeder` after Bootstrap has migrated; never seeds automatically on boot. |
 | `app/build/build.go` | Build metadata for the generated `version` command. |
 | `app/provider/config.go`, `log.go`, `lua.go` | Config, logging, and Lua runtime providers; `config.go` sources `luaprovider.Configs()` only when `--repl` is enabled, and enables the user override layer at `os.UserConfigDir()/<binary>` (`$XDG_CONFIG_HOME/<binary>` or `~/.config/<binary>` on Linux, `~/Library/Application Support/<binary>` on macOS, `%AppData%\<binary>` on Windows). |
 | `app/provider/repl_bindings.go` | Lua module-bindings provider carrying the reserved `// hex:repl` marker. Omitted with `--repl=false`. |
@@ -149,6 +150,7 @@ The core files (the REPL-only entries are marked; see `--repl=false` below):
 | `config/log.toml` | Published verbatim from the framework provider's embedded defaults. |
 | `config/repl.toml` | Published verbatim from the Lua provider's embedded defaults. Omitted with `--repl=false`. |
 | `justfile`, `.air.toml`, `.gitignore`, `.env.dist`, `README.md`, `AGENTS.md`, `go.mod` | Developer tooling and module definition. |
+| `database/seeders/database_seeder.go` | App-owned `Deps` and `DatabaseSeeder` with the `// hex:seeders` marker for `hex make seeder` registrations; present even with `--db none`. |
 | `domain/`, `infrastructure/`, `lib/` | Empty homes with `.gitkeep`, for domain logic, adapters, and local utilities. |
 
 `--repl=false` omits the REPL/`run` surface from the core: no
@@ -162,7 +164,8 @@ registered.
 `--db sqlite|postgres` adds `app/provider/database.go`,
 `config/database.toml`, `database/migrations.go`, and an initial
 `database/migrations/00000000000000_init.{up,down}.sql` pair. `--db none`
-omits them all.
+omits them all; the `database/seeders/database_seeder.go` and
+`app/command/seed.go` scaffold stays as a no-op until seeders are added.
 
 For SQLite, `config/database.toml` leaves `database.dsn` empty and
 `app/provider/database.go` sets `DefaultDSN` to `sqlite.DefaultPath(<binary>)`.
@@ -256,6 +259,7 @@ generator contract, not documentation, and never get deleted:
 |---|---|---|
 | `// hex:providers` | `app/boot.go` | `hex make provider`, `hex make lua --provider`, `hex make frontend` |
 | `// hex:commands` | `app/command/root.go` | `hex make command`, `hex make lua` |
+| `// hex:seeders` | `database/seeders/database_seeder.go` | `hex make seeder` |
 | `// hex:routes` | `app/provider/routes.go` | `hex make controller` |
 | `// hex:web-provider` | `app/provider/web.go` | `hex make frontend` |
 | `// hex:repl` | `app/provider/repl_bindings.go` | nothing — bind Lua modules for the REPL by hand; UI hooks live in embedded `app/repl` scripts, which no generator creates. Omitted with `--repl=false`. |

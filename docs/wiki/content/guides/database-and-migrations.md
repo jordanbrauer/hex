@@ -908,6 +908,12 @@ created, err := factory.Published().Create(ctx)  // persisted via widget.Reposit
   the same values through the model's domain repository port (or an injected
   create func via `WithWidgetCreate`).
 
+`hex make factory <name> [--model=<model>]` generates this factory shape under
+`database/factories`, and `hex make seeder <name>` generates a seeder under
+`database/seeders` and registers it in `DatabaseSeeder`. `hex init` scaffolds
+`database/seeders/database_seeder.go` and the `seed` command; no framework
+runtime package is involved.
+
 A **seeder** is a concrete app-owned type with a `Run(ctx, deps)` entry point
 that writes through repositories and factories, never raw ad-hoc SQL:
 

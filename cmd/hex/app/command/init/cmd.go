@@ -979,6 +979,8 @@ func coreFiles(cfg initConfig) []fileSpec {
 		{"templates/init/README.md.tmpl", filepath.Join(cfg.Directory, "README.md")},
 		{"templates/init/AGENTS.md.tmpl", filepath.Join(cfg.Directory, "AGENTS.md")},
 		{"templates/init/go.mod.tmpl", filepath.Join(cfg.Directory, "go.mod")},
+		{"templates/init/database_seeder.go.tmpl", filepath.Join(cfg.Directory, "database", "seeders", "database_seeder.go")},
+		{"templates/init/seed.go.tmpl", filepath.Join(cfg.Directory, "app", "command", "seed.go")},
 		{"templates/init/air.toml.tmpl", filepath.Join(cfg.Directory, ".air.toml")},
 	}...)
 }

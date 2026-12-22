@@ -50,6 +50,7 @@ func Root(app *hex.App) *cobra.Command {
 {{- end }}
 
 	commands := []*cobra.Command{
+		Seed(app),
 		// hex:commands
 	}
 

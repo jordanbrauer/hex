@@ -1,0 +1,223 @@
+// Package factories holds the application's model factories. Each factory is
+// ordinary app-owned code: it builds typed model values with deterministic
+// gofakeit defaults and persists them through the domain repository.
+package factories
+
+import (
+	"context"
+	"errors"
+	"fmt"
+{{- if or .CreatedAtName .UpdatedAtName }}
+	"time"
+{{- end }}
+
+	"github.com/brianvoe/gofakeit/v7"
+
+	{{ if .ModelImportAlias }}{{ .ModelImportAlias }} {{ end }}"{{ .ModulePath }}/domain/{{ .ModelDir }}"
+)
+
+// Default{{ .Base }}Seed is the deterministic gofakeit seed used when no
+// With{{ .Base }}Seed or With{{ .Base }}Faker option is supplied.
+const Default{{ .Base }}Seed uint64 = 1
+
+// {{ .Base }}CreateFunc persists one {{ .ModelPackage }} value. It matches
+// {{ .ModelQualifier }}.Repository.Create and lets callers inject a custom
+// persistence boundary.
+type {{ .Base }}CreateFunc func(ctx context.Context, input {{ .ModelQualifier }}.{{ .ModelName }}) ({{ .ModelQualifier }}.{{ .ModelName }}, error)
+
+// {{ .Base }}Option customizes a {{ .FactoryType }}.
+type {{ .Base }}Option func(*{{ .FactoryType }})
+
+// With{{ .Base }}Seed sets the gofakeit seed used by the factory's faker. The
+// faker is rebuilt from the seed after options are applied, so deterministic
+// Definition and Make output depends only on the seed and call order.
+func With{{ .Base }}Seed(seed uint64) {{ .Base }}Option {
+	return func(f *{{ .FactoryType }}) {
+		f.seed = seed
+		f.faker = nil
+	}
+}
+
+// With{{ .Base }}Faker replaces the factory's seeded faker with faker. A nil
+// faker is ignored so the default seeded faker stays in place.
+func With{{ .Base }}Faker(faker *gofakeit.Faker) {{ .Base }}Option {
+	return func(f *{{ .FactoryType }}) {
+		if faker != nil {
+			f.faker = faker
+		}
+	}
+}
+
+// With{{ .Base }}Create overrides how Create persists values, for example to
+// wrap the repository call or use a custom create function.
+func With{{ .Base }}Create(create {{ .Base }}CreateFunc) {{ .Base }}Option {
+	return func(f *{{ .FactoryType }}) {
+		f.create = create
+	}
+}
+
+// {{ .FactoryType }} builds {{ .ModelQualifier }}.{{ .ModelName }} values with
+// seeded fake defaults and persists them through the
+// {{ .ModelQualifier }}.Repository port. Fluent methods return a configured
+// copy; the copy shares the faker and unique sequence so Count and State chains
+// stay deterministic and IDs stay unique. The ID sequence is per factory
+// instance: repeated factory runs with the same seed against a persistent
+// database reuse IDs, so use a distinct seed or explicit IDs there.
+type {{ .FactoryType }} struct {
+	seed   uint64
+	faker  *gofakeit.Faker
+	create {{ .Base }}CreateFunc
+	count  int
+	states []func(*{{ .ModelQualifier }}.{{ .ModelName }})
+	seq    *{{ .SeqType }}
+}
+
+type {{ .SeqType }} struct {
+	n uint64
+}
+
+// New{{ .FactoryType }} returns a {{ .FactoryType }} for repo. With no options
+// it uses Default{{ .Base }}Seed and count 1. A nil repository is allowed for
+// Make-only fixtures; Create then fails unless With{{ .Base }}Create supplies a
+// create func.
+func New{{ .FactoryType }}(repo {{ .ModelQualifier }}.Repository, opts ...{{ .Base }}Option) *{{ .FactoryType }} {
+	f := &{{ .FactoryType }}{
+		seed:  Default{{ .Base }}Seed,
+		count: 1,
+		seq:   &{{ .SeqType }}{},
+	}
+
+	if repo != nil {
+		f.create = repo.Create
+	}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(f)
+		}
+	}
+
+	if f.faker == nil {
+		f.faker = gofakeit.New(f.seed)
+	}
+
+	return f
+}
+
+// Definition returns the factory's generated {{ .ModelPackage }} defaults.
+// Explicit values set here or by states win over generated defaults when Make
+// completes the value. The identity and timestamps stay zero here; Make fills
+// them only when they are still zero.
+func (f *{{ .FactoryType }}) Definition() {{ .ModelQualifier }}.{{ .ModelName }} {
+	return {{ .ModelQualifier }}.{{ .ModelName }}{
+{{- range .DefinitionFields }}
+		{{ .GoName }}: {{ .Expr }},
+{{- end }}
+	}
+}
+
+// State returns a copy of the factory with mutators appended. Mutators run
+// after Definition and can override any generated field.
+func (f *{{ .FactoryType }}) State(mutators ...func(*{{ .ModelQualifier }}.{{ .ModelName }})) *{{ .FactoryType }} {
+	clone := f.clone()
+	clone.states = append(clone.states, mutators...)
+
+	return clone
+}
+
+// Count returns a copy of the factory configured to build n values. A
+// non-positive count builds no values.
+func (f *{{ .FactoryType }}) Count(n int) *{{ .FactoryType }} {
+	clone := f.clone()
+	if n < 0 {
+		n = 0
+	}
+
+	clone.count = n
+
+	return clone
+}
+
+// Make builds count unpersisted {{ .ModelPackage }} values. Each item comes
+// from Definition with states applied; an empty primary key gets the next
+// unique sequence ID and zero timestamps are stamped with the current UTC time.
+func (f *{{ .FactoryType }}) Make() []{{ .ModelQualifier }}.{{ .ModelName }} {
+	items := make([]{{ .ModelQualifier }}.{{ .ModelName }}, 0, f.count)
+
+	for range f.count {
+		value := f.Definition()
+
+		for _, mutate := range f.states {
+			if mutate != nil {
+				mutate(&value)
+			}
+		}
+
+		f.complete(&value)
+		items = append(items, value)
+	}
+
+	return items
+}
+
+// Create builds count {{ .ModelPackage }} values and persists each through the
+// repository or injected create func, returning the persisted values in
+// creation order.
+func (f *{{ .FactoryType }}) Create(ctx context.Context) ([]{{ .ModelQualifier }}.{{ .ModelName }}, error) {
+	if f.create == nil {
+		return nil, errors.New("factories: {{ .ModelPackage }} create func is nil")
+	}
+
+	items := f.Make()
+	created := make([]{{ .ModelQualifier }}.{{ .ModelName }}, 0, len(items))
+
+	for _, item := range items {
+		persisted, err := f.create(ctx, item)
+		if err != nil {
+			return nil, fmt.Errorf("factories: create {{ .ModelPackage }}: %w", err)
+		}
+
+		created = append(created, persisted)
+	}
+
+	return created, nil
+}
+
+func (f *{{ .FactoryType }}) clone() *{{ .FactoryType }} {
+	clone := *f
+	clone.states = append([]func(*{{ .ModelQualifier }}.{{ .ModelName }}){}, f.states...)
+
+	return &clone
+}
+
+func (f *{{ .FactoryType }}) complete(value *{{ .ModelQualifier }}.{{ .ModelName }}) {
+{{- if .PrimaryName }}
+	if value.{{ .PrimaryName }} == "" {
+		value.{{ .PrimaryName }} = f.nextID()
+	}
+{{- end }}
+{{- if or .CreatedAtName .UpdatedAtName }}
+	now := time.Now().UTC()
+{{- end }}
+{{- if .CreatedAtName }}
+	if value.{{ .CreatedAtName }}.IsZero() {
+		value.{{ .CreatedAtName }} = now
+	}
+{{- end }}
+{{- if .UpdatedAtName }}
+	if value.{{ .UpdatedAtName }}.IsZero() {
+		value.{{ .UpdatedAtName }} = {{ if .CreatedAtName }}value.{{ .CreatedAtName }}{{ else }}now{{ end }}
+	}
+{{- end }}
+}
+
+func (f *{{ .FactoryType }}) nextID() string {
+	f.seq.n++
+
+	return fmt.Sprintf("{{ .ModelPackage }}-%d-%04d", f.seed, f.seq.n)
+}
+{{ if .HasNullable }}
+func {{ .PtrFunc }}[T any](value T) *T {
+	return &value
+}
+{{ end }}

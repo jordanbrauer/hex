@@ -12,6 +12,8 @@ in the scaffolded app's tree:
 - `// hex:models` in `app/provider/models.go` (`hex make model` entries;
   `app/provider/models.go` itself is created on first use and its
   `provider.Models()` registration is wired above `// hex:providers`)
+- `// hex:seeders` in `database/seeders/database_seeder.go` (`hex make seeder`
+  entries; `database_seeder.go` itself is created on first use when missing)
 - `// hex:web-provider` in `app/provider/web.go` (fields on the web
   provider's literal, written by `hex make frontend`)
 - `// hex:lua-modules` in `app/lua/catalog.go` (`hex make lua` app entries;

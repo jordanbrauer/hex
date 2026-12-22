@@ -1,0 +1,31 @@
+package command
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/jordanbrauer/hex"
+
+	"{{ .ModulePath }}/database/seeders"
+)
+
+// Seed returns the `seed` command. The app bootstraps and migrates before
+// commands run; Seed runs DatabaseSeeder after migrations. It never seeds
+// automatically on boot. The scaffold's seeders.Deps is empty; when you add
+// model repositories, add them to Deps and resolve them from app before
+// calling DatabaseSeeder.Run.
+func Seed(app *hex.App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "seed",
+		Short: "Run database seeders",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := (seeders.DatabaseSeeder{}).Run(cmd.Context(), seeders.Deps{}); err != nil {
+				return fmt.Errorf("seed: %w", err)
+			}
+
+			return nil
+		},
+	}
+}

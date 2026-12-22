@@ -17,6 +17,7 @@ import (
 	"github.com/jordanbrauer/hex/hextest"
 
 	initcmd "github.com/jordanbrauer/hex/cmd/hex/app/command/init"
+	makeseeder "github.com/jordanbrauer/hex/cmd/hex/app/command/make/seeder"
 	"github.com/jordanbrauer/hex/cmd/hex/app/provider"
 )
 
@@ -1188,7 +1189,7 @@ func TestInit_generatedAppCompilesAndBoots(t *testing.T) {
 	env, dbPath, _ := isolateGeneratedRuntimeEnv(t, env, "example")
 
 	helpOutput := mustOutput(t, project, env, "./example", "--help")
-	for _, want := range []string{"repl", "run"} {
+	for _, want := range []string{"repl", "run", "seed"} {
 		if !strings.Contains(string(helpOutput), want) {
 			t.Errorf("generated app help missing %q", want)
 		}
@@ -1213,6 +1214,84 @@ func TestInit_generatedAppCompilesAndBoots(t *testing.T) {
 
 	if !strings.Contains(string(output), "generated-boot-ok") {
 		t.Errorf("generated app repl output = %q, want generated-boot-ok", output)
+	}
+}
+
+// TestInit_scaffoldsSeederAndSeedCommand proves a fresh scaffold carries the
+// app-owned DatabaseSeeder marker and mounts the seed command above
+// // hex:commands.
+func TestInit_scaffoldsSeederAndSeedCommand(t *testing.T) {
+	project := runInit(t, "example", "--yes", "--module", "example.com/demo")
+
+	dbSeeder := mustRead(t, filepath.Join(project, "database", "seeders", "database_seeder.go"))
+	for _, want := range []string{
+		"package seeders",
+		"type Deps struct{}",
+		"type DatabaseSeeder struct{}",
+		"func (DatabaseSeeder) Run(ctx context.Context, deps Deps) error",
+		"// hex:seeders",
+	} {
+		if !strings.Contains(dbSeeder, want) {
+			t.Errorf("database_seeder.go missing %q:\n%s", want, dbSeeder)
+		}
+	}
+
+	seedCmd := mustRead(t, filepath.Join(project, "app", "command", "seed.go"))
+	for _, want := range []string{
+		"func Seed(app *hex.App) *cobra.Command",
+		`Use:   "seed"`,
+		"seeders.DatabaseSeeder{}",
+		"seeders.Deps{}",
+	} {
+		if !strings.Contains(seedCmd, want) {
+			t.Errorf("seed.go missing %q:\n%s", want, seedCmd)
+		}
+	}
+
+	root := mustRead(t, filepath.Join(project, "app", "command", "root.go"))
+	if !strings.Contains(root, "Seed(app),") {
+		t.Errorf("root.go missing Seed(app):\n%s", root)
+	}
+
+	if strings.Index(root, "Seed(app),") > strings.LastIndex(root, "// hex:commands") {
+		t.Errorf("Seed(app) must be wired above // hex:commands:\n%s", root)
+	}
+}
+
+// TestInit_makeSeederCompilesGeneratedApp proves the init scaffold plus
+// `hex make seeder` compiles as one module: DatabaseSeeder accepts the wiring
+// call, the generated seeder joins the package, and `go test ./...` passes.
+func TestInit_makeSeederCompilesGeneratedApp(t *testing.T) {
+	project := runInit(t, "example", "--yes", "--module", "example.com/demo")
+	t.Chdir(project)
+
+	app := hextest.NewApp(t, provider.Generator())
+	cmd := makeseeder.New(app)
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SilenceErrors = true
+	cmd.SilenceUsage = true
+	cmd.SetArgs([]string{"widget"})
+
+	if err := cmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("hex make seeder widget: %v", err)
+	}
+
+	dbSeeder := mustRead(t, filepath.Join(project, "database", "seeders", "database_seeder.go"))
+	mustContain := func(want string) {
+		t.Helper()
+		if !strings.Contains(dbSeeder, want) {
+			t.Errorf("database_seeder.go missing %q:\n%s", want, dbSeeder)
+		}
+	}
+	mustContain("(WidgetSeeder{}).Run(ctx, deps)")
+
+	env := buildGeneratedApp(t, project)
+	testCmd := exec.Command("go", "test", "./...")
+	testCmd.Dir = project
+	testCmd.Env = env
+	if output, err := testCmd.CombinedOutput(); err != nil {
+		t.Fatalf("generated module go test ./...: %v\n%s", err, output)
 	}
 }
 

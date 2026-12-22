@@ -1,0 +1,17 @@
+// Package seeders holds the application's database seeders. Seeders are
+// ordinary app-owned code that write through domain repositories and factories
+// rather than raw SQL.
+package seeders
+
+import "context"
+
+// {{ .Name }}Seeder seeds {{ .Name }} data through the application's repositories
+// and factories.
+type {{ .Name }}Seeder struct{}
+
+// Run seeds rows through database/factories and the Deps repositories. Add
+// child seeders to DatabaseSeeder when this seeder should run with `go run . seed` (or `<binary> seed`).
+func ({{ .Name }}Seeder) Run(_ context.Context, _ Deps) error {
+	// TODO: create rows through database/factories and Deps repositories.
+	return nil
+}

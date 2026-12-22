@@ -1,6 +1,6 @@
 ---
 title: hex make
-summary: "Every hex generator — provider, domain, model, adapter, controller, middleware, event, listener, job, policy, request, test, command, migration, frontend, docs, lua — with its flags, emitted files, marker wiring, shared dry-run/json output, and the marker-comment contract."
+summary: "Every hex generator — provider, domain, model, factory, seeder, adapter, controller, middleware, event, listener, job, policy, request, test, command, migration, frontend, docs, lua — with its flags, emitted files, marker wiring, shared dry-run/json output, and the marker-comment contract."
 aliases: [hex make command, make, generators, scaffolded code, code generator]
 tags: [reference, cli]
 verified_until: 2027-06-08
@@ -36,6 +36,8 @@ error: go.mod not found (are you inside a hex project?)
 | `hex make provider` | `<name>` | `app/provider/<snake>.go` | `// hex:providers` in `app/boot.go` |
 | `hex make domain` | `<name>` | `domain/<pkg>/{<pkg>,repository,service,errors}.go` | nothing |
 | `hex make model` | `<name>` | `domain/<pkg>/{<pkg>,repository}.go`, raw migration pair, `app/provider/models.go`, optional `infrastructure/<dialect>/<pkg>_repository.go` | `// hex:models` in `app/provider/models.go`, `// hex:providers` in `app/boot.go` |
+| `hex make factory` | `<name>` (`--model=<model>`) | `database/factories/<snake>_factory.go` | nothing |
+| `hex make seeder` | `<name>` | `database/seeders/<snake>_seeder.go`, plus `database/seeders/database_seeder.go` on first use | `// hex:seeders` in `database/seeders/database_seeder.go` |
 | `hex make adapter` | `<domain>` | `infrastructure/<dialect>/<domain>_repository.go` | nothing |
 | `hex make controller` | `<name>` | `app/controller/<pkg>.go` | `// hex:routes` in `app/provider/routes.go` |
 | `hex make middleware` | `<name>` | `app/middleware/<snake>.go` | `// hex:routes` in `app/provider/routes.go` |
@@ -53,9 +55,9 @@ error: go.mod not found (are you inside a hex project?)
 | `hex make docs` | — | `docs/wiki/{content,theme,resources,package.json,vite.config.js}` plus a README | a managed `docs-*` recipe block in `justfile`, and the docs outputs in `.gitignore` |
 | `hex make lua` | `<package>` | `<package>/lua/…` plus the app catalogue | `// hex:lua-modules`, `// hex:commands`, and with `--provider` `// hex:providers` |
 
-Arguments to the code generators (`provider`, `domain`, `model`, `adapter`,
-`controller`, `middleware`, `event`, `listener`, `job`, `policy`, `request`,
-`test`, `command`, `lua`) must start with a letter, contain only letters,
+Arguments to the code generators (`provider`, `domain`, `model`, `factory`,
+`seeder`, `adapter`, `controller`, `middleware`, `event`, `listener`, `job`,
+`policy`, `request`, `test`, `command`, `lua`) must start with a letter, contain only letters,
 digits, `-` and `_`, and not be a Go keyword; they become Go identifiers,
 package names, and file names. A name the case helpers cannot turn into valid Go — `user:list`,
 say — is rejected before anything is written, so a failed run never leaves
@@ -420,6 +422,35 @@ request. Add fields and rules to the schema; controllers consume the helper.
 `hex make test <name>` writes a black-box `app/<snake>_test.go` kernel smoke
 test in `package app_test` that boots via `hex.New` + `app.Bootstrap` and
 shuts down in `t.Cleanup`.
+
+## Making factories and seeders
+
+```text
+hex make factory <name> [--model=<model>] [shared flags]
+```
+
+`hex make factory widget` writes `database/factories/widget_factory.go`: a typed
+`WidgetFactory` built from the `domain/widget` struct it finds under `domain/`
+(or named by `--model=widget`). It exposes `Definition()` with seeded
+gofakeit/v7 defaults, `State(mutators...)`, `Count(n)`, `Make()`, and
+`Create(ctx)` through `widget.Repository` (override with `WithWidgetCreate`).
+Primary keys and readonly timestamps are left zero by `Definition`; `Make`
+fills an empty string primary key from the factory's `<model>-<seed>-<n>`
+sequence and stamps zero timestamps. The generator does not edit `go.mod`; run
+`go mod tidy` after the first factory so `github.com/brianvoe/gofakeit/v7` is
+recorded. A missing model is an error and writes nothing.
+
+```text
+hex make seeder <name> [shared flags]
+```
+
+`hex make seeder widget` writes `database/seeders/widget_seeder.go` with a
+`WidgetSeeder` type whose `Run(ctx, deps)` you fill in with repositories and
+factories. On first use it also creates `database/seeders/database_seeder.go`
+with `Deps`, `DatabaseSeeder`, and the `// hex:seeders` marker; later runs insert
+the `WidgetSeeder` call above that marker. If a pre-existing `DatabaseSeeder`
+has no marker, the generator refuses before writing any file and tells you to
+add it manually.
 
 ## Making a command
 
@@ -832,6 +863,7 @@ the rest of the file alone.
 | `// hex:commands:<group>` | `app/command/<group>/root.go` | `make command --group` |
 | `// hex:routes` | `app/provider/routes.go` | `make controller`, `make middleware` |
 | `// hex:events` | `app/provider/events.go` | `make listener` |
+| `// hex:seeders` | `database/seeders/database_seeder.go` | `make seeder` |
 | `// hex:lua-modules` | `app/lua/catalog.go` | `make lua` |
 | `// hex:repl` | `app/provider/repl_bindings.go` | nothing — wire Lua module bindings by hand; REPL UI hooks are embedded `app/repl/*.{lua,tl,fnl}` scripts (no generator), see [[REPL Lua hooks]] |
 

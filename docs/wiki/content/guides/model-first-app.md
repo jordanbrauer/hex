@@ -407,8 +407,9 @@ it resolves the repository from the container and runs `DatabaseSeeder`. No
 provider seeds on boot. Tests invoke the same factories and seeders directly
 against their migrated test database for deterministic fixtures. See
 "Seed with factories and seeders" in [[Database and migrations]] and
-`examples/widgets/database`. `hex make factory` / `hex make seeder` generators
-will scaffold this app-owned pattern.
+`examples/widgets/database`. `hex make factory widget` scaffolds the typed
+factory and `hex make seeder widget` scaffolds a seeder registered in
+`DatabaseSeeder`.
 
 ## Models versus scripts, mixins, and views
 

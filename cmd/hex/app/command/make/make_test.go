@@ -2,6 +2,7 @@ package make_test
 
 import (
 	"errors"
+	"go/format"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/controller"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/domain"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/event"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/factory"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/job"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/listener"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/lua"
@@ -24,6 +26,7 @@ import (
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/policy"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/provider"
 	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/request"
+	"github.com/jordanbrauer/hex/cmd/hex/app/command/make/seeder"
 	maketest "github.com/jordanbrauer/hex/cmd/hex/app/command/make/test"
 	"github.com/jordanbrauer/hex/cmd/hex/domain/generator"
 )
@@ -39,6 +42,9 @@ type generatorCommand struct {
 	// freeform marks generators whose argument is a label rather than a Go
 	// identifier (migrations), so an unfamiliar spelling is the user's choice.
 	freeform bool
+	// prepare seeds input a generator needs from the project before it runs
+	// (a factory needs a domain model to inspect).
+	prepare func(*testing.T, string)
 }
 
 func generatorCommands() []generatorCommand {
@@ -48,6 +54,7 @@ func generatorCommands() []generatorCommand {
 		{name: "controller", args: []string{"users"}, build: controller.New},
 		{name: "domain", args: []string{"user"}, build: domain.New},
 		{name: "event", args: []string{"order-placed"}, build: event.New},
+		{name: "factory", args: []string{"widget"}, build: factory.New, prepare: seedWidgetModel},
 		{name: "job", args: []string{"send-email"}, build: job.New},
 		{name: "listener", args: []string{"order-placed"}, build: listener.New},
 		{name: "lua", args: []string{"payment"}, build: lua.New},
@@ -57,16 +64,56 @@ func generatorCommands() []generatorCommand {
 		{name: "policy", args: []string{"project"}, build: policy.New},
 		{name: "provider", args: []string{"payments"}, build: provider.New},
 		{name: "request", args: []string{"create-user"}, build: request.New},
+		{name: "seeder", args: []string{"widget"}, build: seeder.New},
 		{name: "test", args: []string{"smoke"}, build: maketest.New},
 	}
 }
 
+func prepareGenerator(t *testing.T, gen generatorCommand, dir string) {
+	t.Helper()
+
+	if gen.prepare != nil {
+		gen.prepare(t, dir)
+	}
+}
+
+// seedWidgetModel writes the domain model and repository port a factory
+// generator inspects.
+func seedWidgetModel(t *testing.T, dir string) {
+	t.Helper()
+
+	src := `package widget
+
+import "time"
+
+type Widget struct {
+	ID string ` + "`model:\"primary\" db:\"id\"`" + `
+	Name string ` + "`db:\"name\" validate:\"required\"`" + `
+	Status string ` + "`db:\"status\" validate:\"oneof=draft published\"`" + `
+	CreatedAt time.Time ` + "`model:\"readonly\" db:\"created_at\"`" + `
+	UpdatedAt time.Time ` + "`model:\"readonly\" db:\"updated_at\"`" + `
+}
+`
+
+	formatted, err := format.Source([]byte(src))
+	if err != nil {
+		t.Fatalf("format widget model: %v", err)
+	}
+
+	writeFiles(t, dir, map[string]string{
+		"domain/widget/widget.go":     string(formatted),
+		"domain/widget/repository.go": "package widget\n\nimport \"context\"\n\ntype Repository interface {\n\tCreate(ctx context.Context, input Widget) (Widget, error)\n}\n",
+	})
+}
+
 // TestMakeCommands_requireExactlyOneName proves every generator goes through
 // cobra's argument validation before touching the project.
+
 func TestMakeCommands_requireExactlyOneName(t *testing.T) {
 	for _, gen := range generatorCommands() {
 		t.Run(gen.name, func(t *testing.T) {
 			dir := seedProject(t)
+			prepareGenerator(t, gen, dir)
 
 			for _, args := range [][]string{{}, append(slices.Clone(gen.args), "extra")} {
 				before := tree(t, dir)
@@ -112,6 +159,7 @@ func TestMakeCommands_rejectInvalidNames(t *testing.T) {
 
 		t.Run(gen.name, func(t *testing.T) {
 			dir := seedProject(t)
+			prepareGenerator(t, gen, dir)
 			before := tree(t, dir)
 
 			_, err := runCmd(t, gen.build(newApp(t)), "user:list")
@@ -134,6 +182,7 @@ func TestMakeCommands_rejectUnknownFormat(t *testing.T) {
 	for _, gen := range generatorCommands() {
 		t.Run(gen.name, func(t *testing.T) {
 			dir := seedProject(t)
+			prepareGenerator(t, gen, dir)
 			before := tree(t, dir)
 
 			args := append(slices.Clone(gen.args), "--format", "yaml")
@@ -155,6 +204,7 @@ func TestMakeCommands_writeFormattedGo(t *testing.T) {
 	for _, gen := range generatorCommands() {
 		t.Run(gen.name, func(t *testing.T) {
 			dir := seedProject(t)
+			prepareGenerator(t, gen, dir)
 
 			if _, err := runCmd(t, gen.build(newApp(t)), gen.args...); err != nil {
 				t.Fatalf("execute: %v", err)
@@ -172,6 +222,7 @@ func TestMakeCommands_dryRunWritesNothing(t *testing.T) {
 	for _, gen := range generatorCommands() {
 		t.Run(gen.name, func(t *testing.T) {
 			dir := seedProject(t)
+			prepareGenerator(t, gen, dir)
 			before := tree(t, dir)
 
 			args := append(slices.Clone(gen.args), "--dry-run")

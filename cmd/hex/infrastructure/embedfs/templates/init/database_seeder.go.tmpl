@@ -1,0 +1,21 @@
+// Package seeders holds the application's database seeders. Seeders are
+// ordinary app-owned code that write through domain repositories and factories
+// rather than raw SQL.
+package seeders
+
+import "context"
+
+// Deps are the repositories seeders write through. Start empty; add repository
+// fields when you add seeders and resolve them from app in Seed before calling
+// DatabaseSeeder.Run.
+type Deps struct{}
+
+// DatabaseSeeder composes every application seeder explicitly, mirroring
+// Laravel's DatabaseSeeder.
+type DatabaseSeeder struct{}
+
+// Run invokes each child seeder in order.
+func (DatabaseSeeder) Run(ctx context.Context, deps Deps) error {
+	// hex:seeders
+	return nil
+}

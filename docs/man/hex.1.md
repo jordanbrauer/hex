@@ -71,7 +71,10 @@ name should not name the binary.
 
 The generated project is runnable immediately: it wires an app kernel, a
 provider registry, config, logging, and an embedded Lua REPL, and drops the
-`// hex:*` marker comments that `hex make` uses to auto-wire new code.
+`// hex:*` marker comments that `hex make` uses to auto-wire new code. It also
+scaffolds `database/seeders/database_seeder.go` (with the `// hex:seeders`
+marker) and the `seed` command wired into `app/command/root.go`; `seed` runs
+`DatabaseSeeder` after boot migrations and nothing seeds automatically on boot.
 
 The generated SQLite provider leaves `database.dsn` empty and resolves it at
 boot through `sqlite.DefaultPath`, which follows the OS per-user state
@@ -682,6 +685,62 @@ hex make event order-placed
 hex make event order-placed --dry-run
 ```
 
+## hex make factory
+
+Generate a typed model factory at `database/factories/<snake>_factory.go`.
+
+The factory is app-owned Go code, not a framework runtime package. It imports
+`github.com/brianvoe/gofakeit/v7` for seeded fake defaults and the domain
+package's `Repository` port for persistence:
+
+  Definition()    generated field defaults from the seeded gofakeit.Faker
+  State(...)      fluent mutators overriding fields after Definition
+  Count(n)        fluent batch size (default 1)
+  Make()          unpersisted values, filling empty string IDs and timestamps
+  Create(ctx)     persist through Repository.Create or an injected create func
+
+The model is inferred from the factory name (`widget` -> `domain/widget`) or
+supplied with `--model=<model>`. Fields are read from the generated model
+struct's tags: primary keys and readonly timestamps are filled by Make, and
+`oneof` validation values become deterministic fake choices. Fields with
+unsupported types stay zero for you to fill.
+
+Run `go mod tidy` after the first factory in a project so gofakeit is recorded
+in go.mod/go.sum.
+
+Usage:
+
+```
+hex make factory <name> [flags]
+```
+
+Options:
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+`--model` *string*
+:   model name to generate the factory for (default: inferred from <name>)
+
+Examples:
+
+```sh
+# Generate database/factories/widget_factory.go for domain/widget
+hex make factory widget --model=widget
+
+# Infer the model from the factory name
+hex make factory widget
+
+# Preview the generated factory without writing
+hex make factory widget --model=widget --dry-run
+```
+
 ## hex make frontend
 
 Add a frontend toolchain to an existing hex project.
@@ -1283,6 +1342,47 @@ hex make request create-user
 
 # Preview without writing
 hex make request create-user --dry-run
+```
+
+## hex make seeder
+
+Generate a database seeder at `database/seeders/<snake>_seeder.go`.
+
+The seeder is an app-owned type with `Run(ctx context.Context, deps Deps)
+error`. Write seed data through domain repositories and the factories under
+`database/factories` rather than raw SQL.
+
+On first use the command creates `database/seeders/database_seeder.go` if it
+does not exist. Later runs register the new seeder's `Run` call above the
+`// hex:seeders` marker in `DatabaseSeeder`; the generated app's `seed` command
+calls `DatabaseSeeder` after migrations. No provider seeds automatically on
+boot.
+
+Usage:
+
+```
+hex make seeder <name> [flags]
+```
+
+Options:
+
+`--dry-run`
+:   print the actions without writing any files
+
+`--force`
+:   overwrite existing files
+
+`--format` *string*
+:   output format: text or json (default "text")
+
+Examples:
+
+```sh
+# Generate database/seeders/widget_seeder.go and register it with DatabaseSeeder
+hex make seeder widget
+
+# Preview the seeder and DatabaseSeeder wiring without writing
+hex make seeder widget --dry-run
 ```
 
 ## hex make test

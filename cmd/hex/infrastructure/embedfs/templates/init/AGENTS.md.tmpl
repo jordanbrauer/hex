@@ -19,6 +19,8 @@ app — the parts that are easy to get wrong. Preview any generator with
 - `hex make provider <name>` — a service provider, wired into `app/boot.go`
 - `hex make domain <name>` — a domain package (entity, repository port, service, errors)
 - `hex make model <name>` — a model package + repository port, raw SQL migration, model catalog wiring (`// hex:models`), and optional SQL adapter (`--adapter sqlite|postgres`; repeatable `--field`/`--relation`)
+- `hex make factory <name>` — a typed model factory under `database/factories` with seeded gofakeit defaults, states, Count/Make, and repository Create (`--model=<model>`)
+- `hex make seeder <name>` — a seeder under `database/seeders`, registered above `// hex:seeders` in `DatabaseSeeder`
 {{- if .HasDatabase}}
 - `hex make migration <name>` — a timestamped SQL migration pair
 - `hex make adapter <domain>` — a SQL adapter implementing a domain repository
@@ -68,9 +70,7 @@ Run `hex make:<cmd> --help` for the full flag set, or `man hex` for all of them.
   `~/.local/state/<binary>/`, macOS `~/Library/Application Support/<binary>/`,
   Windows `%LOCALAPPDATA%\<binary>\`). Set `database.dsn` to override.
 {{- end }}
-{{- if .HasDatabase}}
-- `database/` — migrations
-{{- end}}
+- `database/` — `database/seeders/database_seeder.go` (and, with a database, migrations)
 
 ## Marker comments — never remove them
 
@@ -84,6 +84,8 @@ on its own line:
 {{- end}}
 - `// hex:models` in `app/provider/models.go` — model definitions registered by
   `hex make model`
+- `// hex:seeders` in `database/seeders/database_seeder.go` — seeders registered
+  by `hex make seeder`
 {{- if .HasFrontend}}
 - `// hex:web-provider` in `app/provider/web.go` — where `hex make frontend`
   wires the built-frontend asset set and the `web/public` static mount

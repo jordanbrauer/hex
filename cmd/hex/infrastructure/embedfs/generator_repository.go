@@ -55,6 +55,22 @@ var blueprints = map[string]*generator.Blueprint{
 			{Template: "templates/domain/errors.go.tmpl", Target: "domain/{{.Package}}/errors.go"},
 		},
 	},
+	"factory": {
+		ID:          "factory",
+		Name:        "Model factory",
+		Description: "A typed model factory with seeded gofakeit defaults, states, Count/Make, and repository Create.",
+		Files: []generator.FileSpec{
+			{Template: "templates/factory.go.tmpl", Target: "database/factories/{{.File}}.go"},
+		},
+	},
+	"seeder": {
+		ID:          "seeder",
+		Name:        "Database seeder",
+		Description: "An app-owned database seeder wired into DatabaseSeeder.",
+		Files: []generator.FileSpec{
+			{Template: "templates/seeder.go.tmpl", Target: "database/seeders/{{.File}}.go"},
+		},
+	},
 	"adapter": {
 		ID:          "adapter",
 		Name:        "Infrastructure adapter",
@@ -199,7 +215,7 @@ var blueprints = map[string]*generator.Blueprint{
 }
 
 // blueprintOrder fixes List's output order.
-var blueprintOrder = []string{"provider", "domain", "model", "adapter", "controller", "middleware", "event", "listener", "job", "policy", "request", "test", "command", "migration", "lua", "auth", "auth-rbac"}
+var blueprintOrder = []string{"provider", "domain", "model", "factory", "seeder", "adapter", "controller", "middleware", "event", "listener", "job", "policy", "request", "test", "command", "migration", "lua", "auth", "auth-rbac"}
 
 // Repository implements generator.Repository over the embedded
 // templates tree. The built-in blueprint set is fixed at compile time —
