@@ -1,9 +1,10 @@
 ---
 id: TASK-272
 title: 'ci: fix macOS temp-dir module cache cleanup failure in init tests'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-25T20:43:00Z'
+updated_date: '2026-12-25T20:48:00Z'
 labels:
   - ci
   - bug
@@ -41,7 +42,27 @@ Fix is test-harness scoped: keep the generated app runtime isolation without cap
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Both failing tests (and all cmd/hex/app/command/init tests) pass on macOS with GOPATH/GOMODCACHE unset so the isolated HOME cannot leak the Go module cache into t.TempDir.
-- [ ] #2 Regression coverage proves the isolated generated-app env does not place the Go module cache under t.TempDir (or that temp cleanup succeeds when it does), independent of the developer's GOPATH.
-- [ ] #3 Verified with env -u GOPATH -u GOMODCACHE go test -race -count=1 ./cmd/hex/app/command/init and gofmt/vet/lint gates; no production template or dependency changes.
+- [x] #1 Both failing tests (and all cmd/hex/app/command/init tests) pass on macOS with GOPATH/GOMODCACHE unset so the isolated HOME cannot leak the Go module cache into t.TempDir.
+- [x] #2 Regression coverage proves the isolated generated-app env does not place the Go module cache under t.TempDir (or that temp cleanup succeeds when it does), independent of the developer's GOPATH.
+- [x] #3 Verified with env -u GOPATH -u GOMODCACHE go test -race -count=1 ./cmd/hex/app/command/init and gofmt/vet/lint gates; no production template or dependency changes.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Pin GOPATH/GOMODCACHE/GOCACHE from parent go env before isolateGeneratedRuntimeEnv overrides HOME/XDG/LOCALAPPDATA
+2. Add regression test asserting isolated env Go caches stay outside t.TempDir with GOPATH/GOMODCACHE/GOCACHE unset
+3. Verify env -u GOPATH -u GOMODCACHE go test -race -count=1 ./cmd/hex/app/command/init plus gofmt/build/vet/just check
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Pinned parent GOPATH/GOMODCACHE/GOCACHE into isolated env so generated-app builds never cache modules under temp HOME; added regression test with env vars unset.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Changed: cmd/hex/app/command/init/cmd_test.go harness and regression test; ticket note. Verified with GOPATH/GOMODCACHE unset init suite, gofmt, build, vet, go test -race ./..., just check, git diff --check. Reviewer: 3/3 AC pass, no blocking findings.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -1377,6 +1377,7 @@ func buildGeneratedApp(t *testing.T, project string) []string {
 func isolateGeneratedRuntimeEnv(t *testing.T, env []string, binary string) ([]string, string, string) {
 	t.Helper()
 
+	env = preserveGoToolchainPaths(t, env)
 	base := t.TempDir()
 
 	switch runtime.GOOS {
@@ -1397,6 +1398,64 @@ func isolateGeneratedRuntimeEnv(t *testing.T, env []string, binary string) ([]st
 		env = setEnvValue(env, "XDG_CONFIG_HOME", configBase)
 
 		return env, filepath.Join(base, binary, binary+".db"), filepath.Join(configBase, binary)
+	}
+}
+
+// preserveGoToolchainPaths pins GOPATH, GOMODCACHE, and GOCACHE to the parent
+// environment's values before runtime isolation overrides HOME. Otherwise an
+// unset GOPATH resolves to $HOME/go under t.TempDir, and Go's read-only module
+// cache trees make macOS TempDir cleanup fail.
+func preserveGoToolchainPaths(t *testing.T, env []string) []string {
+	t.Helper()
+
+	cmd := exec.Command("go", "env", "GOPATH", "GOMODCACHE", "GOCACHE")
+	cmd.Env = env
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go env toolchain paths: %v", err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("go env toolchain paths returned %d lines, want 3:\n%s", len(lines), output)
+	}
+
+	env = setEnvValue(env, "GOPATH", lines[0])
+	env = setEnvValue(env, "GOMODCACHE", lines[1])
+	env = setEnvValue(env, "GOCACHE", lines[2])
+
+	return env
+}
+
+// TestInit_isolatedRuntimeEnvKeepsGoToolchainPathsOutsideTempDir proves the
+// isolated generated-app environment carries stable Go toolchain paths even
+// when GOPATH, GOMODCACHE, and GOCACHE are unset, so the module cache cannot
+// land under the macOS temp HOME and break t.TempDir cleanup.
+func TestInit_isolatedRuntimeEnvKeepsGoToolchainPathsOutsideTempDir(t *testing.T) {
+	tempRoot := t.TempDir()
+	t.Setenv("TMPDIR", tempRoot)
+	t.Setenv("TMP", tempRoot)
+	t.Setenv("TEMP", tempRoot)
+
+	parent := os.Environ()
+	parent = removeEnvValue(parent, "GOPATH")
+	parent = removeEnvValue(parent, "GOMODCACHE")
+	parent = removeEnvValue(parent, "GOCACHE")
+
+	env, _, _ := isolateGeneratedRuntimeEnv(t, parent, "example")
+
+	for _, key := range []string{"GOPATH", "GOMODCACHE", "GOCACHE"} {
+		value, ok := envValue(env, key)
+		if !ok || value == "" {
+			t.Errorf("%s missing from isolated env", key)
+
+			continue
+		}
+
+		rel, err := filepath.Rel(tempRoot, value)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			t.Errorf("%s=%q points under temp dir %s", key, value, tempRoot)
+		}
 	}
 }
 
@@ -1543,6 +1602,31 @@ func setEnvValue(env []string, key, value string) []string {
 	}
 
 	return append(out, prefix+value)
+}
+
+func removeEnvValue(env []string, key string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env))
+
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, prefix) {
+			out = append(out, entry)
+		}
+	}
+
+	return out
+}
+
+func envValue(env []string, key string) (string, bool) {
+	prefix := key + "="
+
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			return strings.TrimPrefix(entry, prefix), true
+		}
+	}
+
+	return "", false
 }
 
 func mustOutput(t *testing.T, dir string, env []string, name string, args ...string) []byte {
