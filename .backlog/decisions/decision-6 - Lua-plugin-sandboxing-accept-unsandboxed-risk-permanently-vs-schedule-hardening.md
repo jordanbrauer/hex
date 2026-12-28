@@ -40,6 +40,12 @@ partial by construction, and the doc gap was the real defect.
 
 ## Consequences
 
+- **Amended 2026-12-28 by decision-37/ADR-0038:** the trusted-code posture
+  covers project `.hex/` Lua (app command plugins) and the user extension root
+  `<UserConfigDir>/hex/` (CLI command plugins and CLI-only custom generators).
+  The tripwire above no longer blocks user-dir local discovery; TASK-86 remains
+  optional post-1.0 sandbox work. Docs and `SECURITY.md` must reflect this
+  scope when the shared discovery loader lands.
 - TASK-28 implements the documentation + SECURITY.md scope and closes.
 - TASK-86 tracks sandbox mode (icebox, post-1.0) with the tripwire written
   into its description; it must not be used to justify loading untrusted

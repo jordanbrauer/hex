@@ -112,7 +112,7 @@ Static imports do not measure the hex-specific coupling that matters:
   - Lua module descriptors and Teal stubs;
   - view template scripts/scopes;
   - site hooks/blocks;
-  - `.hex/command` Lua plugins;
+  - project `.hex/command` Lua app command plugins (plus temporary user-root CLI command plugins, TASK-277);
   - Cobra commands;
   - MCP tools/resources;
   - theme/assets.
@@ -197,7 +197,7 @@ application for now.
 | Assets / frontend | `asset` source/prefix/manifest contract, Vite/pnpm scaffolding, `asset()` in views | Strong. Remaining: manifest logical keys/hashing and component asset conventions are future work. |
 | Lua runtime / REPL | Shared environment, module/function/record descriptors, `(value, err)`, generated Teal stubs/LuaDoc, REPL/run commands, template scripts | Strong for framework modules. Missing: app resource/operation exposure, broader package binding coverage, app capability inspection in REPL/LSP. |
 | Views / components | Pug/Go templates, directory Lua scopes, mixins, HTMX/Alpine-friendly rendering, view bundles | Strong engine mechanics; component composition/data contract intentionally userland. Mixins inline; routable components are templates (or userland wrappers). |
-| CLI / codegen | Cobra command tree, `hex init`, `hex make` generators (Laravel/Rails/Phoenix style), Lua command plugins | Strong scaffolding. Missing: resource/operation-aware generators, custom user blueprint workflow (TASK-13), CLI projection from shared capabilities. |
+| CLI / codegen | Cobra command tree, `hex init`, `hex make` generators (Laravel/Rails/Phoenix style), Lua command plugins | Strong scaffolding. Missing: resource/operation-aware generators, CLI projection from shared capabilities. Custom generators are CLI-only under `.hex/generator/` (m-26 TASK-273–276; TASK-13 superseded). |
 | HTTP / API | Echo v5 `web` wrapper, middleware stack, raw controller generator, `model/http` with programmatic OpenAPI 3.1, `errors` HTTP boundary | Strong. `model/http` + `/openapi.json` shipped (ADR-0029/0030/0036); raw Echo remains escape hatch. |
 | MCP | Thin `mcp-go` wrapper (`hex/mcp`), provider mounting `/mcp`, custom tools/resources, `model/mcp` action adapter | Strong. Model-action catalog → `hex/mcp` tool adapter shipped (ADR-0031); custom tools coexist. |
 | TUI | Bubble Tea component library (`spinner`, `progress`, REPL UI pieces) | Partial/userland. No provider shell, capability projection, or app-level state convention. |

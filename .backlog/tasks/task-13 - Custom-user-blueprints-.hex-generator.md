@@ -1,17 +1,22 @@
 ---
 id: TASK-13
 title: Custom user blueprints (.hex/generator/)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-04T20:41:00Z'
-updated_date: '2026-12-21T19:53:00Z'
+updated_date: '2026-12-28T19:53:00Z'
 labels:
   - feature
   - scaffolder
+  - superseded
 milestone: m-1
 dependencies: []
 references:
   - cmd/hex/domain/generator/
+  - docs/adr/0038-cli-only-generators-and-unified-hex-discovery.md
+documentation:
+  - doc-19
+  - decision-37
 ordinal: 13000
 ---
 
@@ -32,7 +37,17 @@ Generator Repository Store/Delete currently error out — user-defined blueprint
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Groom 2026-12-06: under-specified — write acceptance criteria before starting (policy: no implementation without ACs).
-
-Groom 2026-12-21: ACs written and approved.
+Superseded by decision-37 / ADR-0038 / doc-19. Implementation split into TASK-273 (root resolver + binary ownership), TASK-274 (blueprint.toml CLI discovery/static plan), TASK-275 (Lua script/console stage), TASK-276 (make generator), TASK-277 (remove CLI command plugins pre-1.0). Rejected model: app-boot-loaded repo-local blueprints, Repository Store/Delete custom set, app-provided generator precedence.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-28T19:53:00Z
+
+---
+
+Closed as superseded by decision-37 / ADR-0038 / doc-19 (m-26 TASK-273..276, TASK-277). Old ACs are historical and remain unchecked.
+
+---
+<!-- COMMENTS:END -->

@@ -43,9 +43,9 @@ editing anything under `cmd/hex/domain/generator`,
    `make controller`'s route wiring call `Service` methods directly from
    the command package; follow that pattern rather than bending the
    Blueprint model.
-5. User-defined blueprints (`.hex/generator/`) are deliberately stubbed —
-   `Repository` Store/Delete error out. That's TASK-13, don't
-   half-implement it in passing.
+5. Custom generators are CLI-only filesystem entries under
+   `.hex/generator/<id>/` (m-26 TASK-274, ADR-0038); the built-in `Repository`
+   Store/Delete stay unsupported. See doc-19/ADR-0038 before touching discovery.
 
 ## Marker contract
 
