@@ -5,13 +5,13 @@
 class Hex < Formula
   desc "An opinionated Go application framework."
   homepage "https://github.com/jordanbrauer/hex"
-  version "0.9.0-alpha"
+  version "0.0.9-alpha"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.intel?
-      url "https://github.com/jordanbrauer/hex/releases/download/v0.9.0-alpha/hex_0.9.0-alpha_darwin_x86_64.tar.gz"
-      sha256 "ee84b9cbdba72d40873d4a10a7a2f6f531a5c69329cbadc90c04e555f0626973"
+      url "https://github.com/jordanbrauer/hex/releases/download/v0.0.9-alpha/hex_0.0.9-alpha_darwin_x86_64.tar.gz"
+      sha256 "fee8ceb614c41c04b1a27306f7169ed682c50feb632dc2b16ebd0973b90766a9"
 
       define_method(:install) do
         bin.install "hex"
@@ -22,8 +22,8 @@ class Hex < Formula
       end
     end
     if Hardware::CPU.arm?
-      url "https://github.com/jordanbrauer/hex/releases/download/v0.9.0-alpha/hex_0.9.0-alpha_darwin_arm64.tar.gz"
-      sha256 "258555bd1409972a7e01c63d00f02817ec25058e72d415e275e773639b618c81"
+      url "https://github.com/jordanbrauer/hex/releases/download/v0.0.9-alpha/hex_0.0.9-alpha_darwin_arm64.tar.gz"
+      sha256 "35b9e387f990bd1888b09442b93857216905264f94126fd5668cdf3921b53551"
 
       define_method(:install) do
         bin.install "hex"
@@ -37,8 +37,8 @@ class Hex < Formula
 
   on_linux do
     if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-      url "https://github.com/jordanbrauer/hex/releases/download/v0.9.0-alpha/hex_0.9.0-alpha_linux_x86_64.tar.gz"
-      sha256 "5b14085593fdf01cb1866049a268433ffa73dc5a15efc846a6f035a2025ab249"
+      url "https://github.com/jordanbrauer/hex/releases/download/v0.0.9-alpha/hex_0.0.9-alpha_linux_x86_64.tar.gz"
+      sha256 "a2c38337fe35d0099cc8247b04f957ac3adf96d90737138673a85834516901b9"
       define_method(:install) do
         bin.install "hex"
         man1.install "man/hex.1"
@@ -48,8 +48,8 @@ class Hex < Formula
       end
     end
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/jordanbrauer/hex/releases/download/v0.9.0-alpha/hex_0.9.0-alpha_linux_arm64.tar.gz"
-      sha256 "94d489adda185c8a4ae276dc3270472358a90498ecab6f48df55760bb3b065a0"
+      url "https://github.com/jordanbrauer/hex/releases/download/v0.0.9-alpha/hex_0.0.9-alpha_linux_arm64.tar.gz"
+      sha256 "f85bc5b9356132260f28109ec4629deb8ea67cc3f4ea91c9e1e04dbe91411c61"
       define_method(:install) do
         bin.install "hex"
         man1.install "man/hex.1"
