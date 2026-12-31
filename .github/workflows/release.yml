@@ -30,6 +30,12 @@ jobs:
       - name: Install pandoc
         run: sudo apt-get update && sudo apt-get install -y pandoc
 
+      # The Go module proxy builds a zip from every tracked file at the tag
+      # and rejects paths outside module.CheckFilePath. Fail before GoReleaser
+      # uploads assets or bumps the formula if a path would break indexing.
+      - name: Check tracked paths are valid module zip paths
+        run: go test . -run TestModuleZipPaths -count=1
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6
         with:
